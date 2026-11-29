@@ -5,8 +5,9 @@
 import * as THREE from 'three'
 import { clamp, cm, type Geometry } from '../../../lib/vindsplanen/attic'
 import { FF, hallRect, swRect } from '../../../lib/vindsplanen/below'
-import type { MeasureStep } from '../../../lib/vindsplanen/measure'
+import type { HlBox, MeasureDim } from '../../../lib/vindsplanen/measure'
 import type { PlanV2 } from '../../../lib/vindsplanen/plan'
+import type { FocusDim, FocusPoly } from '../../../lib/vindsplanen/warningFocus'
 import { LABEL } from './labels'
 import type { SceneMats } from './materials'
 import { dimLine, hlBox, label } from './util'
@@ -54,17 +55,121 @@ export function buildDims(geo: Geometry, plan: Slice, mats: SceneMats): { attic:
   return { attic, below }
 }
 
-/** What the Measure tab highlights for one step. */
-export type MeasureHighlight = Pick<MeasureStep, 'code' | 'dims' | 'boxes' | 'hl'>
+/**
+ * What the 3D view highlights: the Measure tab's current step, or where a
+ * warning applies ("Show where", lib/vindsplanen/warningFocus.ts). Never both.
+ */
+export interface MeasureHighlight {
+  code: string
+  dims: (MeasureDim | FocusDim)[]
+  boxes: HlBox[]
+  /** Rafters to highlight: [rafter x, slope]. */
+  hl: [number, 'S' | 'N'][]
+  /** Outlined planar regions (warnings only). */
+  polys?: FocusPoly[]
+}
+
+/** A warning's highlight ("Show where") has regions; a Measure step's does not. */
+export const isFocus = (hl: MeasureHighlight | null | undefined): boolean => !!hl && Array.isArray(hl.polys)
+
+const UP = new THREE.Vector3(0, 1, 0)
+
+/** A solid rod from a to b (a thick line that reads at any zoom), drawn over everything. */
+function rod(a: THREE.Vector3, b: THREE.Vector3, r: number, mat: THREE.Material): THREE.Mesh {
+  const d = b.clone().sub(a)
+  const len = Math.max(d.length(), 1e-4)
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 10, 1), mat)
+  m.position.copy(a).add(b).multiplyScalar(0.5)
+  m.quaternion.setFromUnitVectors(UP, d.normalize())
+  m.renderOrder = 9
+  m.userData.overlay = true
+  return m
+}
+
+/** A warning's measuring line: a rod with end ticks, its label beside the middle. */
+function focusDim(d: FocusDim, mats: SceneMats): THREE.Group {
+  const g = new THREE.Group()
+  const A = new THREE.Vector3(...d.a)
+  const B = new THREE.Vector3(...d.b)
+  g.add(rod(A, B, 0.009, mats.focusLine))
+  const dir = B.clone().sub(A).normalize()
+  // ticks across the line: horizontal for a vertical line, vertical otherwise
+  const tk = Math.abs(dir.y) > 0.9 ? new THREE.Vector3(0.08, 0, 0) : new THREE.Vector3(0, 0.08, 0)
+  for (const P of [A, B]) g.add(rod(P.clone().sub(tk), P.clone().add(tk), 0.007, mats.focusLine))
+  const l = label(LABEL.focus(d.tag, d.cm), 'focus')
+  l.position.copy(A).add(B).multiplyScalar(0.5)
+  g.add(l)
+  return g
+}
+
+/** A warning's region: a translucent fill and a solid outline, over everything. */
+function focusPoly(pts: readonly (readonly number[])[], mats: SceneMats): THREE.Object3D[] {
+  const out = polyMesh(pts, mats.focusFill, null)
+  out.forEach((o) => (o.renderOrder = 7))
+  const v = pts.map((p) => new THREE.Vector3(p[0], p[1], p[2]))
+  v.forEach((a, i) => out.push(rod(a, v[(i + 1) % v.length], 0.006, mats.focusLine)))
+  return out
+}
+
+/** A planar polygon as a filled mesh (triangulated in its own plane) and an outline always drawn on top. */
+function polyMesh(pts: readonly (readonly number[])[], fill: THREE.Material, line: THREE.Material | null): THREE.Object3D[] {
+  const v = pts.map((p) => new THREE.Vector3(p[0], p[1], p[2]))
+  if (v.length < 3) return []
+  // Newell's normal: drop the axis it points along most, triangulate in the other two
+  const n = new THREE.Vector3()
+  v.forEach((a, i) => {
+    const b = v[(i + 1) % v.length]
+    n.x += (a.y - b.y) * (a.z + b.z)
+    n.y += (a.z - b.z) * (a.x + b.x)
+    n.z += (a.x - b.x) * (a.y + b.y)
+  })
+  const ax = Math.abs(n.x) >= Math.abs(n.y) && Math.abs(n.x) >= Math.abs(n.z) ? 'x' : Math.abs(n.y) >= Math.abs(n.z) ? 'y' : 'z'
+  const flat = v.map((p) => (ax === 'x' ? new THREE.Vector2(p.y, p.z) : ax === 'y' ? new THREE.Vector2(p.x, p.z) : new THREE.Vector2(p.x, p.y)))
+  const tris = THREE.ShapeUtils.triangulateShape(flat, [])
+  const out: THREE.Object3D[] = []
+  if (tris.length) {
+    const g = new THREE.BufferGeometry().setFromPoints(v)
+    g.setIndex(tris.flat())
+    const m = new THREE.Mesh(g, fill)
+    m.renderOrder = 4
+    m.userData.overlay = true
+    out.push(m)
+  }
+  if (!line) return out
+  const l = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(v), line)
+  l.renderOrder = 6
+  l.userData.overlay = true
+  out.push(l)
+  return out
+}
 
 /**
- * The step's dimension lines, highlight boxes and highlighted rafters.
+ * The highlight's dimension lines, boxes, regions and highlighted rafters.
  * `rafters`: the rafter meshes per slope (their `userData.rx` is the rafter x).
  */
 export function buildHighlights(hl: MeasureHighlight, rafters: Record<'S' | 'N', THREE.Object3D>, mats: SceneMats): THREE.Group {
   const g = new THREE.Group()
-  hl.dims.forEach((d) => g.add(dimLine(d.a, d.b, LABEL.step(hl.code, d.cm, d.sill), mats.dim, 0, true)))
+  if (isFocus(hl)) {
+    hl.dims.forEach((d) => {
+      if ('tag' in d) g.add(focusDim(d, mats))
+    })
+    hl.boxes.forEach((b) => {
+      const m = hlBox(mats.focusFill, ...b)
+      m.renderOrder = 7
+      g.add(m)
+    })
+    hl.polys?.forEach((p) => focusPoly(p.pts, mats).forEach((o) => g.add(o)))
+    addRafters(hl, rafters, mats, g)
+    return g
+  }
+  hl.dims.forEach((d) => g.add(dimLine(d.a, d.b, 'tag' in d ? LABEL.focus(d.tag, d.cm) : LABEL.step(hl.code, d.cm, d.sill), mats.dim, 0, true)))
   hl.boxes.forEach((b) => g.add(hlBox(mats.hl, ...b)))
+  hl.polys?.forEach((p) => polyMesh(p.pts, mats.hl, mats.dim).forEach((o) => g.add(o)))
+  addRafters(hl, rafters, mats, g)
+  return g
+}
+
+function addRafters(hl: MeasureHighlight, rafters: Record<'S' | 'N', THREE.Object3D>, mats: SceneMats, g: THREE.Group) {
   hl.hl.forEach(([x, side]) => {
     rafters[side].children.forEach((o) => {
       const m = o as THREE.Mesh
@@ -78,5 +183,4 @@ export function buildHighlights(hl: MeasureHighlight, rafters: Record<'S' | 'N',
       g.add(c)
     })
   })
-  return g
 }

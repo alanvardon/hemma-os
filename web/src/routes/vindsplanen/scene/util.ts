@@ -133,7 +133,7 @@ export function bar(g: THREE.Object3D, p: readonly number[], q: readonly number[
 
 // ---------- Labels: page elements pinned to 3D points (see Scene's label layer)
 
-export type LabelKind = 'dim' | 'big' | 'sign'
+export type LabelKind = 'dim' | 'big' | 'sign' | 'focus'
 
 export interface LabelData {
   text: string

@@ -14,6 +14,7 @@ import RulesPanel from './RulesPanel'
 
 export default function LayoutPanel({
   geo, plan, zones, warnings, rules, holesOk, selectedId, onSelect, onAdd, onPatch, onDuplicate, onDelete,
+  onLocate, onLocateRule, located,
 }: {
   geo: Geometry
   plan: PlanV2
@@ -27,6 +28,12 @@ export default function LayoutPanel({
   onPatch: (id: string, patch: Record<string, unknown>) => void
   onDuplicate: (id: string) => void
   onDelete: (id: string) => void
+  /** "Show where" on a warning of the selected item. */
+  onLocate?: (itemId: string, w: Warning) => void
+  /** "Show where" on a rules row. */
+  onLocateRule?: (r: RuleResult) => void
+  /** What is shown now: a warning's code on an item, or a rules row's `ruleKey`. */
+  located?: { itemId?: string; code?: string; ruleKey?: string } | null
 }) {
   const selected: Item | undefined = plan.items.find((i) => i.id === selectedId)
   const area = (n: number) => fmt(n * zones.cellArea, 1)
@@ -55,6 +62,8 @@ export default function LayoutPanel({
           onDone={() => onSelect(null)}
           onDuplicate={() => onDuplicate(selected.id)}
           onDelete={() => onDelete(selected.id)}
+          onLocate={onLocate && ((w) => onLocate(selected.id, w))}
+          locatedCode={located?.itemId === selected.id ? located.code : null}
         />
       )}
 
@@ -100,7 +109,7 @@ export default function LayoutPanel({
         </div>
       </div>
 
-      <RulesPanel rules={rules} items={plan.items} selectedId={selectedId} onSelect={onSelect} />
+      <RulesPanel rules={rules} items={plan.items} selectedId={selectedId} onSelect={onSelect} onLocate={onLocateRule} locatedKey={located?.ruleKey ?? null} />
     </div>
   )
 }

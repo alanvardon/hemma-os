@@ -75,6 +75,23 @@
     clip: rect(0 0 0 0); white-space: nowrap; border: 0;
   }
   .vp-warns { display: flex; flex-direction: column; gap: 6px; }
+  /* "Show where": a warning is a button that points the 3D view at its spot */
+  .vp-locate {
+    display: flex; align-items: flex-start; gap: 8px; width: 100%; min-height: 40px;
+    text-align: left; font: inherit; font-size: 13px; line-height: 1.45; cursor: pointer;
+  }
+  button.vp-ok.vp-locate {
+    background: var(--accent-faint); border: 1px solid var(--accent-light); border-radius: var(--r-sm); padding: 6px 9px;
+  }
+  .vp-locate-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .vp-locate-icon { flex: none; margin-top: 2px; opacity: 0.75; }
+  .vp-locate:hover .vp-locate-icon, .vp-locate[aria-pressed='true'] .vp-locate-icon { opacity: 1; }
+  .vp-locate:hover { border-color: currentColor; }
+  .vp-locate[aria-pressed='true'] { border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor; }
+  .vp-locate:focus-visible, button.vp-rule-locatable:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .vp-rule-locatable { position: relative; padding-right: 34px; }
+  .vp-rule-locate { position: absolute; top: 9px; right: 10px; color: var(--ink-mid); margin: 0; }
+  button.vp-rule-locatable[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
   .vp-info { display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; color: var(--ink-mid); }
   .vp-link {
     background: none; border: none; padding: 0; cursor: pointer; font: inherit; font-weight: 550;
@@ -114,6 +131,16 @@
   }
   .vp-legend span { display: flex; align-items: center; gap: 6px; }
   .vp-hist[hidden], .vp-cams[hidden] { display: none; }
+  /* the caption while a warning's spot is shown, under the history buttons */
+  .vp-where {
+    position: absolute; top: 56px; left: 8px; z-index: 3; max-width: calc(100% - 16px);
+    display: flex; align-items: center; gap: 4px 10px;
+    background: var(--glass); backdrop-filter: blur(6px); border: 1px solid var(--warn-light); border-radius: 999px;
+    padding: 3px 4px 3px 12px; font-size: 13px; font-weight: 600; color: var(--ink);
+  }
+  .vp-where-text { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+  .vp-where-text svg { flex: none; color: var(--warn); }
+  .vp-where .btn { min-height: 32px; padding: 4px 12px; font-size: 12.5px; border-radius: 999px; background: var(--glass); }
 
   /* ── Photo mode (plan 143) ─────────────────────────────────────────────── */
   .vp-photo {

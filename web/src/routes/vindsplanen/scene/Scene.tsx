@@ -30,7 +30,7 @@ import { cameraPresets, type Camera } from '../../../lib/vindsplanen/measure'
 import type { Item, PlanV2, ViewPrefs } from '../../../lib/vindsplanen/plan'
 import { applyDoorSwings, applyHallwayLamp, buildBelow, disposeBelow, syncHallwayEnv } from './belowScene'
 import { buildSwings } from './swingsScene'
-import { buildDims, buildHighlights, type MeasureHighlight } from './dims'
+import { buildDims, buildHighlights, isFocus, type MeasureHighlight } from './dims'
 import { buildItem } from './itemsScene'
 import { createModels, type SceneModels } from './models'
 import { buildLamps, roomEnvMap } from './lighting'
@@ -224,6 +224,8 @@ interface CutLayer {
 const LABEL_STYLE: Record<LabelData['kind'], Partial<CSSStyleDeclaration>> = {
   dim: { font: '600 11px ui-monospace, Menlo, Consolas, monospace', color: '#7c2d12', background: 'rgba(255,250,245,.94)', border: '1px solid #e8762b', borderRadius: '6px', padding: '1px 6px' },
   big: { font: '600 13px ui-monospace, Menlo, Consolas, monospace', color: '#7c2d12', background: 'rgba(255,250,245,.94)', border: '1px solid #e8762b', borderRadius: '6px', padding: '2px 8px' },
+  // a warning's measuring line ("Show where"): the dim chip, larger, in the warning colour, beside the line
+  focus: { font: '700 13.5px ui-monospace, Menlo, Consolas, monospace', color: '#7a1f0a', background: 'rgba(255,250,245,.97)', border: '1.5px solid #d2401c', borderRadius: '7px', padding: '3px 9px', boxShadow: '0 1px 4px rgba(0,0,0,.18)' },
   sign: { font: '600 13px var(--font-ui, system-ui, sans-serif)', color: '#1d2420', background: 'rgba(255,250,245,.94)', border: '1px solid rgba(0,0,0,.12)', borderRadius: '999px', padding: '3px 10px' },
 }
 
@@ -900,7 +902,8 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     zones.visible = p.view.zones
     graph.rafterGroup.visible = rafters.S.visible = rafters.N.visible = p.view.rafters
     const sel = p.selectedId ? groups.get(p.selectedId) : undefined
-    if (sel && sel.visible) {
+    // the selection box would compete with a warning's highlight: hidden while one is shown
+    if (sel && sel.visible && !isFocus(p.highlights)) {
       helper.setFromObject(sel)
       helper.visible = true
     } else helper.visible = false
@@ -940,7 +943,14 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
           px = Math.min(Math.max(px, hw), Math.max(hw, w - hw))
           py = Math.min(Math.max(py, hh), Math.max(hh, h - hh))
         }
-        el.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px) translate(-50%,-50%)`
+        // a warning's label sits just beside its line's midpoint, not on top of the line: to
+        // the right, else the left, and kept inside the view (on a phone it may then cover the line)
+        if (el.dataset.kind === 'focus') {
+          const lw = el.offsetWidth
+          let x = px + 12 + lw <= w - 4 ? px + 12 : px - 12 - lw
+          x = Math.min(Math.max(x, 4), Math.max(4, w - 4 - lw))
+          el.style.transform = `translate(${x.toFixed(1)}px,${py.toFixed(1)}px) translate(0,-50%)`
+        } else el.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px) translate(-50%,-50%)`
       })
     }
   }, 1)

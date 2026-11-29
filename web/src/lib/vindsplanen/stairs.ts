@@ -76,15 +76,13 @@ const isConvex = (p: readonly Pt[]): boolean => {
 }
 
 /**
- * How wide the overlap of two polygons is: 2 × area / perimeter of their
- * intersection (a rectangle's short side when it is long and thin; a 1 mm
- * sliver along a shared edge scores ~1 mm), 0 when they do not overlap.
- * Sutherland–Hodgman against whichever is convex (every tread polygon is);
- * if neither is, any positive-area overlap (`polysOverlap`) scores Infinity.
+ * The intersection of two polygons (Sutherland–Hodgman against whichever is
+ * convex — every tread polygon is): the overlap region, [] when they do not
+ * overlap, or null when neither polygon is convex.
  */
-export function overlapWidth(a: readonly Pt[], b: readonly Pt[]): number {
+export function clipConvex(a: readonly Pt[], b: readonly Pt[]): Pt[] | null {
   const clip = isConvex(b) ? b : isConvex(a) ? a : null
-  if (!clip) return polysOverlap(a, b) ? Infinity : 0
+  if (!clip) return null
   let out: Pt[] = [...(clip === b ? a : b)]
   const area2 = clip.reduce((s, [x, z], i) => s + x * clip[(i + 1) % clip.length][1] - clip[(i + 1) % clip.length][0] * z, 0)
   const sgn = area2 >= 0 ? 1 : -1
@@ -106,6 +104,19 @@ export function overlapWidth(a: readonly Pt[], b: readonly Pt[]): number {
     }
     out = next
   }
+  return out.length < 3 ? [] : out
+}
+
+/**
+ * How wide the overlap of two polygons is: 2 × area / perimeter of their
+ * intersection (a rectangle's short side when it is long and thin; a 1 mm
+ * sliver along a shared edge scores ~1 mm), 0 when they do not overlap.
+ * The intersection is `clipConvex`; if neither polygon is convex, any
+ * positive-area overlap (`polysOverlap`) scores Infinity.
+ */
+export function overlapWidth(a: readonly Pt[], b: readonly Pt[]): number {
+  const out = clipConvex(a, b)
+  if (!out) return polysOverlap(a, b) ? Infinity : 0
   if (out.length < 3) return 0
   let area = 0
   let per = 0

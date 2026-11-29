@@ -123,3 +123,6 @@ export function rulesSummary(rules: readonly RuleResult[]): string {
   if (unknown) parts.push(`${unknown} can’t tell`)
   return parts.length ? parts.join(' · ') : 'All checks OK'
 }
+
+/** Tells rules rows apart: several rows share an id (one per stair or window). */
+export const ruleKey = (r: Pick<RuleResult, 'id' | 'itemId' | 'params'>): string => `${r.id}|${r.itemId ?? ''}|${r.params?.window ?? ''}`

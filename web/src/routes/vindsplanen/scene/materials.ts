@@ -176,6 +176,9 @@ export interface SceneMats {
   /** Dimension lines and measuring highlights. */
   dim: THREE.LineBasicMaterial
   hl: THREE.MeshBasicMaterial
+  /** "Show where" (a warning's spot): solid lines and the translucent fill, drawn over everything. */
+  focusLine: THREE.MeshBasicMaterial
+  focusFill: THREE.MeshBasicMaterial
   shared: Set<THREE.Material>
   /** Apply the plan's surface choices (v41 applyAllMats). */
   apply(materials: Materials): void
@@ -302,7 +305,10 @@ export function createMats(maxAnisotropy: number, initialRes: TexRes = '1k'): Sc
   }
   const dim = new THREE.LineBasicMaterial({ color: '#c2410c', depthTest: false, transparent: true })
   const hl = new THREE.MeshBasicMaterial({ color: '#e8762b', transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide })
-  const shared = new Set<THREE.Material>([...Object.values(mats), ...Object.values(M), ...Object.values(M2), dim, hl])
+  // the clash overlay's orange-red (swingsScene SWING_HIT): a warning's colour in the 3D view
+  const focusLine = new THREE.MeshBasicMaterial({ color: '#d2401c', depthTest: false, depthWrite: false, transparent: true })
+  const focusFill = new THREE.MeshBasicMaterial({ color: '#d2401c', transparent: true, opacity: 0.35, depthTest: false, depthWrite: false, side: THREE.DoubleSide })
+  const shared = new Set<THREE.Material>([...Object.values(mats), ...Object.values(M), ...Object.values(M2), dim, hl, focusLine, focusFill])
 
   // ----- PBR swapping: each textured material shows its canvas (or plain)
   // look at once and swaps to its CC0 set when that has loaded.
@@ -447,6 +453,8 @@ export function createMats(maxAnisotropy: number, initialRes: TexRes = '1k'): Sc
     M2,
     dim,
     hl,
+    focusLine,
+    focusFill,
     shared,
     apply(m) {
       applyMat(mats.floor, 'floor', m.floor, m.panel)
