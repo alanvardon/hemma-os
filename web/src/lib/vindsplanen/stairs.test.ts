@@ -81,7 +81,7 @@ describe('hand-verified stairs', () => {
 
   it('a straight flight: Blondel 2·rise + going, warning only outside 59–66 cm', () => {
     const geo = deriveGeometry(ATTIC_DEF)
-    const s = stairInfo(geo, { id: 's', type: 'stairs', x: 4.25, z: 0, rot: 0, w: 0.9, run: 3.6, drop: 2.58 })
+    const s = stairInfo(geo, { id: 's', type: 'stairs', x: 4.25, z: 0, rot: 0, w: 0.9, run: 3.6, drop: 2.58 }, [])
     expect(s.n).toBe(14)
     expect(s.blondel).toBeCloseTo((2 * 2.58) / 14 + 3.6 / 14, 12)
     expect(s.warn.map((w) => w.code)).toEqual([])
@@ -89,7 +89,7 @@ describe('hand-verified stairs', () => {
 
   it('a rise over 20 cm is flagged (only reachable below the 1.8 m drop sanitize allows)', () => {
     const geo = deriveGeometry(ATTIC_DEF)
-    const s = stairInfo(geo, { id: 's', type: 'stairs', x: 4.25, z: 0, rot: 0, w: 0.9, run: 1.2, drop: 0.62 })
+    const s = stairInfo(geo, { id: 's', type: 'stairs', x: 4.25, z: 0, rot: 0, w: 0.9, run: 1.2, drop: 0.62 }, [])
     expect(s.n).toBe(3)
     expect(s.warn.find((w) => w.code === 'stairs-steep-rise')?.params).toEqual({ rise: 20.7 })
   })

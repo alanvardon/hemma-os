@@ -278,13 +278,39 @@ describe('sectionDrawing — through one stair', () => {
     expect(floor.map((l) => [l.a[0], l.b[0]])).toEqual([[-geo.HALF, -1.415], [-0.19000000000000017, geo.HALF]])
   })
 
+  it('an insulated bay: the plasterboard line, and the headroom measured to it', () => {
+    const p0 = examplePlan()
+    const plan = { ...p0, options: { ...p0.options, board: geoOf(p0).BAYS.map((_, i) => i) } }
+    const geo = geoOf(plan)
+    const s = sectionDrawing(geo, plan, 'c1')
+    const c1 = plan.items.find((i) => i.id === 'c1')
+    if (!s || !c1 || !isUpStair(c1)) throw new Error('fixture')
+    const c = curvedInfo(geo, plan, c1, new Set())
+    // 1.9655 (to the panelling, as unboarded) − BOARD_DY 0.31022 = 1.6553 → 166 cm
+    expect(c.head).toBeCloseTo(1.965483 - geo.BOARD_DY, 6)
+    expect(dims(s.prims, 'curved:c1').map((p) => p.text)).toEqual(['166'])
+    const hd = dims(s.prims, 'curved:c1')[0]
+    expect(Math.abs(hd.b[1] - hd.a[1])).toBeCloseTo(c.head, 9)
+    // the plasterboard: one thin line per side from the knee-wall top, BOARD_DY lower, to the ridge, BOARD_DY lower
+    const pb = lines(s.prims, 'shell').filter((l) => l.style === 'thin' && l.b[0] === 0 && l.b[1] !== 0)
+    expect(pb).toHaveLength(2)
+    for (const l of pb) {
+      expect(-l.b[1]).toBeCloseTo(geo.H - geo.BOARD_DY, 12)
+      expect(Math.abs(l.a[0])).toBeCloseTo(geo.KZ, 12)
+      expect(-l.a[1]).toBeCloseTo(geo.KNEE_H - geo.BOARD_DY, 12)
+    }
+    // and the 1.90 m line ends where the plasterboard comes down to 1.90 m
+    const stand = lines(s.prims, 'stand')[0]
+    expect(stand.b[0]).toBeCloseTo(geo.HALF - (1.9 + geo.BOARD_DY) / geo.SLOPE, 12)
+  })
+
   it('straight stairs: headroom equals stairInfo.minHead', () => {
     const { plan, geo } = goldPlan('straight')
     for (const it of plan.items) {
       if (it.type !== 'stairs') continue
       const s = sectionDrawing(geo, plan, it.id)
       if (!s) throw new Error(it.id)
-      const info = stairInfo(geo, it)
+      const info = stairInfo(geo, it, plan.options.board)
       const hd = dims(s.prims, `stairs:${it.id}`)[0]
       expect(Math.abs(hd.b[1] - hd.a[1]), it.id).toBeCloseTo(info.minHead, 9)
       expect(lines(s.prims, `stairs:${it.id}`)).toHaveLength(info.n)

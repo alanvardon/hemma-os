@@ -64,14 +64,15 @@ describe('checkRules — example plan golden statuses', () => {
     ])
   })
 
-  it('c1 free height is the curved stair headroom under the roof, 1.965 m < 2.00 m', () => {
-    // curvedInfo.head (pinned to v41 by the warnings golden test): the tightest
-    // tread is under the south slope, roofY + F − t = 1.9655 m. downHead is
-    // 2.3507 m and there is no spiral landing, so the roof limits it.
+  it('c1 free height is limited by the old stairs below, 1.644 m < 2.00 m', () => {
+    // curvedInfo.head (nothing boarded, so as v41): 1.9655 m to the roof. But
+    // downHead, over the old stairs' full walked width: new tread 7 (top at
+    // 7 × 2.58/12 = 1.505) over the old stairs' top step (2.58/14 = 0.1843
+    // below the hallway floor): 1.505 − 0.045 + 0.18429 = 1.64429 m, the worst.
     const r = one(rs, 'stair-free-height', 'c1')
-    expect(r.have).toBeCloseTo(1.965483, 6)
+    expect(r.have).toBeCloseTo(1.505 - 0.045 + 2.58 / 14, 9)
     expect(r.need).toBe(2)
-    expect(r.params).toEqual({ limit: 'roof' })
+    expect(r.params).toEqual({ limit: 'below' })
     expect(r.ref).toBe('BFS 2024:9 2 kap. 25 §')
   })
 
@@ -135,7 +136,7 @@ describe('grading boundaries', () => {
 describe('free height over the stairs (2 kap. 25 §)', () => {
   it('a straight stair whose roof clearance is exactly 2.00 m is ok', () => {
     const st = stairWithHead(2.0)
-    expect(stairInfo(geo, st).minHead).toBeCloseTo(2.0, 12)
+    expect(stairInfo(geo, st, []).minHead).toBeCloseTo(2.0, 12)
     expect(one(checkRules(geo, withItems([st])), 'stair-free-height', 'st')).toMatchObject({ status: 'ok', params: { limit: 'roof' } })
   })
 
@@ -145,12 +146,18 @@ describe('free height over the stairs (2 kap. 25 §)', () => {
     expect(r.have).toBeCloseTo(1.999, 9)
   })
 
-  it('an ok stair in an insulated bay is downgraded to unknown (plasterboard sits lower)', () => {
-    const st = stairWithHead(2.1) // x 2.4–3.6: bays 1 (1.2–2.42) and 2 (2.42–3.64)
-    expect(one(checkRules(geo, withItems([st], { board: [2] })), 'stair-free-height', 'st')).toMatchObject({ status: 'unknown', params: { reason: 'boarded' } })
-    expect(one(checkRules(geo, withItems([st], { board: [5] })), 'stair-free-height', 'st').status).toBe('ok')
-    // a fail stays a fail: boarding only lowers the ceiling
-    expect(one(checkRules(geo, withItems([stairWithHead(1.9)], { board: [2] })), 'stair-free-height', 'st').status).toBe('fail')
+  it('an insulated bay is graded to the plasterboard: ok/fail directly, never a "boarded" unknown', () => {
+    // BOARD_DY = (0.19 + 0.013) / cos θ = 0.3102 m on the default roof
+    const dy = geo.BOARD_DY
+    // x 2.4–3.6 spans bays 1 (1.2–2.42) and 2 (2.42–3.64); boarding bay 2 lowers the top tread's east corners
+    const ok = one(checkRules(geo, withItems([stairWithHead(2.0 + dy)], { board: [2] })), 'stair-free-height', 'st')
+    expect(ok).toMatchObject({ status: 'ok', params: { limit: 'roof' } })
+    expect(ok.have).toBeCloseTo(2.0, 9)
+    const fail = one(checkRules(geo, withItems([stairWithHead(2.1)], { board: [2] })), 'stair-free-height', 'st')
+    expect(fail).toMatchObject({ status: 'fail', params: { limit: 'roof' } })
+    expect(fail.have).toBeCloseTo(2.1 - dy, 9) // 1.7898 m
+    // a bay the stair is not in changes nothing
+    expect(one(checkRules(geo, withItems([stairWithHead(2.1)], { board: [5] })), 'stair-free-height', 'st')).toMatchObject({ status: 'ok', have: 2.1 })
   })
 
   it('headroom that cannot be computed (NaN drop) is unknown, with no measured value', () => {
@@ -182,12 +189,14 @@ describe('free height over the stairs (2 kap. 25 §)', () => {
     }
   })
 
-  // v41 golden info.c1.downHead (with the old stairs' turn starting at least one going before the corner)
-  it('attic-custom: the old stairs under the new ones limit c1 (1.781 m, "below")', () => {
+  // downHead over the old stairs' full walked width (v41's centroid test gave
+  // 1.7807): new tread 5 (top 0.921) over old step 13 (0.360 below the
+  // hallway floor): 0.921 − 0.045 + 0.360 = 1.2364 m
+  it('attic-custom: the old stairs under the new ones limit c1 (1.236 m, "below")', () => {
     const { plan, geo: g } = goldPlan('attic-custom')
     const r = one(checkRules(g, plan), 'stair-free-height', 'c1')
     expect(r).toMatchObject({ status: 'fail', params: { limit: 'below' } })
-    expect(r.have).toBeCloseTo(1.780714, 5)
+    expect(r.have).toBeCloseTo(1.236429, 5)
   })
 })
 

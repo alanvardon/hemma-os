@@ -24,6 +24,99 @@ export function pip(poly: readonly Pt[], x: number, z: number): boolean {
   return c
 }
 
+/**
+ * Whether two simple polygons overlap with positive area (touching along an
+ * edge or at a corner does not count). True when an edge of one properly
+ * crosses an edge of the other, or when a vertex of one, nudged 1 mm toward
+ * its own polygon's centroid (so a vertex lying on the other's edge does not
+ * count), lies inside the other — which covers containment and identical
+ * polygons.
+ */
+export function polysOverlap(a: readonly Pt[], b: readonly Pt[]): boolean {
+  const E = 1e-9
+  const cross = (o: Pt, p: Pt, q: Pt) => (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0])
+  for (let i = 0; i < a.length; i++) {
+    const A0 = a[i]
+    const A1 = a[(i + 1) % a.length]
+    for (let j = 0; j < b.length; j++) {
+      const B0 = b[j]
+      const B1 = b[(j + 1) % b.length]
+      const d1 = cross(A0, A1, B0)
+      const d2 = cross(A0, A1, B1)
+      const d3 = cross(B0, B1, A0)
+      const d4 = cross(B0, B1, A1)
+      if (((d1 > E && d2 < -E) || (d1 < -E && d2 > E)) && ((d3 > E && d4 < -E) || (d3 < -E && d4 > E))) return true
+    }
+  }
+  const inside = (p: readonly Pt[], q: readonly Pt[]) => {
+    const cx = p.reduce((s, v) => s + v[0], 0) / p.length
+    const cz = p.reduce((s, v) => s + v[1], 0) / p.length
+    return p.some(([x, z]) => {
+      const d = Math.hypot(cx - x, cz - z)
+      if (d < 1e-6) return pip(q, x, z)
+      const k = Math.min(1, 0.001 / d)
+      return pip(q, x + (cx - x) * k, z + (cz - z) * k)
+    })
+  }
+  return inside(a, b) || inside(b, a)
+}
+
+const isConvex = (p: readonly Pt[]): boolean => {
+  let pos = false
+  let neg = false
+  for (let i = 0; i < p.length; i++) {
+    const [ax, az] = p[i]
+    const [bx, bz] = p[(i + 1) % p.length]
+    const [cx, cz] = p[(i + 2) % p.length]
+    const k = (bx - ax) * (cz - bz) - (bz - az) * (cx - bx)
+    if (k > 1e-12) pos = true
+    if (k < -1e-12) neg = true
+  }
+  return !(pos && neg)
+}
+
+/**
+ * How wide the overlap of two polygons is: 2 × area / perimeter of their
+ * intersection (a rectangle's short side when it is long and thin; a 1 mm
+ * sliver along a shared edge scores ~1 mm), 0 when they do not overlap.
+ * Sutherland–Hodgman against whichever is convex (every tread polygon is);
+ * if neither is, any positive-area overlap (`polysOverlap`) scores Infinity.
+ */
+export function overlapWidth(a: readonly Pt[], b: readonly Pt[]): number {
+  const clip = isConvex(b) ? b : isConvex(a) ? a : null
+  if (!clip) return polysOverlap(a, b) ? Infinity : 0
+  let out: Pt[] = [...(clip === b ? a : b)]
+  const area2 = clip.reduce((s, [x, z], i) => s + x * clip[(i + 1) % clip.length][1] - clip[(i + 1) % clip.length][0] * z, 0)
+  const sgn = area2 >= 0 ? 1 : -1
+  for (let i = 0; i < clip.length && out.length; i++) {
+    const [ax, az] = clip[i]
+    const [bx, bz] = clip[(i + 1) % clip.length]
+    const side = ([x, z]: Pt) => sgn * ((bx - ax) * (z - az) - (bz - az) * (x - ax))
+    const next: Pt[] = []
+    for (let j = 0; j < out.length; j++) {
+      const P = out[j]
+      const Q = out[(j + 1) % out.length]
+      const sp = side(P)
+      const sq = side(Q)
+      if (sp >= 0) next.push(P)
+      if ((sp >= 0) !== (sq >= 0)) {
+        const t = sp / (sp - sq)
+        next.push([P[0] + t * (Q[0] - P[0]), P[1] + t * (Q[1] - P[1])])
+      }
+    }
+    out = next
+  }
+  if (out.length < 3) return 0
+  let area = 0
+  let per = 0
+  out.forEach(([x, z], i) => {
+    const [nx, nz] = out[(i + 1) % out.length]
+    area += x * nz - nx * z
+    per += Math.hypot(nx - x, nz - z)
+  })
+  return per > 0 ? Math.abs(area) / per : 0
+}
+
 /** Sutherland–Hodgman clip of a polygon to a box; null when < 3 points remain. */
 export function clipBox(poly: readonly Pt[], x0: number, x1: number, z0: number, z1: number): Pt[] | null {
   const cut = (pts: Pt[], keep: (q: Pt) => boolean, at: (A: Pt, B: Pt) => Pt): Pt[] => {

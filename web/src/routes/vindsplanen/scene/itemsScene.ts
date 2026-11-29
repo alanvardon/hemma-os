@@ -245,7 +245,7 @@ export function buildSkylight(geo: Geometry, plan: Slice, it: SkylightItem, mats
 export function buildStairs(geo: Geometry, it: StairsItem, mats: SceneMats): Built {
   const { M } = mats
   const g = new THREE.Group()
-  const { n, rise, going } = stairInfo(geo, it)
+  const { n, rise, going } = stairInfo(geo, it, []) // only the steps; they do not depend on the ceiling
   const hw = it.w / 2
   for (let k = 1; k < n; k++) {
     const xc = it.run / 2 - (k - 0.5) * going

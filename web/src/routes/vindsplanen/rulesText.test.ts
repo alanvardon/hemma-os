@@ -27,7 +27,7 @@ describe('ruleText', () => {
 
   it('formats free height in whole cm, rounded toward the miss', () => {
     const base = { id: 'stair-free-height', status: 'fail', need: 2, itemId: 'c1' } as const
-    expect(ruleText(row({ ...base, have: 1.965, params: { limit: 'roof' } }))).toBe('Free height 196 cm under the roof — at least 200 cm needed.')
+    expect(ruleText(row({ ...base, have: 1.965, params: { limit: 'roof' } }))).toBe('Free height 196 cm under the ceiling — at least 200 cm needed.')
     expect(ruleText(row({ ...base, have: 1.9996, params: { limit: 'roof' } }))).toContain('Free height 199 cm')
     expect(ruleText(row({ ...base, status: 'ok', have: 2, params: { limit: 'landing' } }))).toContain('Free height 200 cm under the top landing')
     expect(ruleText(row({ ...base, have: 1.8, params: { limit: 'below' } }))).toContain('above someone on the existing stairs below')
@@ -43,11 +43,12 @@ describe('ruleText', () => {
     expect(ruleText(row({ ...u, have: 0.4, params: { window: 'roof', reason: 'behind-knee-wall', kneeH: 0.6 } }))).toContain('knee wall is 60 cm')
   })
 
-  it('explains window size, boarding, tread gaps and floor area', () => {
+  it('explains window size, tread gaps and floor area', () => {
     const size = { id: 'escape-window-size', status: 'unknown', params: { window: 'roof', frameW: 0.78, frameH: 1.18, needW: 0.5, needH: 0.6, needSum: 1.5 } } as const
     expect(ruleText(row({ ...size, params: { ...size.params, reason: 'frame-not-free-opening' } }))).toContain('Frame 78 × 118 cm')
     expect(ruleText(row({ ...size, status: 'fail', params: { ...size.params, frameW: 0.4, reason: 'frame-too-small' } }))).toContain('too small')
-    expect(ruleText(row({ id: 'stair-free-height', status: 'unknown', have: 2.05, need: 2, params: { limit: 'roof', reason: 'boarded' } }))).toContain('plasterboard')
+    // no 'boarded' reason any more: headroom is measured to the plasterboard, so a stray one falls back to the plain line
+    expect(ruleText(row({ id: 'stair-free-height', status: 'ok', have: 2.05, need: 2, params: { limit: 'roof', reason: 'boarded' } }))).toBe('Free height 205 cm under the ceiling — at least 200 cm needed.')
     expect(ruleText(row({ id: 'stair-free-height', status: 'unknown', need: 2, params: { reason: 'not-measured' } }))).toContain('couldn’t be measured')
     expect(ruleText(row({ id: 'stair-tread-gaps', status: 'unknown', need: 0.1, params: { reason: 'no-riser-data' } }))).toContain('at most 100 mm')
     expect(ruleText(row({ id: 'floor-escape-door', have: 27.34, need: 25, params: { branch: 'over' } }))).toContain('about 27,3 m², more than 25 m²')
