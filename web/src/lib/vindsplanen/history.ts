@@ -62,6 +62,15 @@ export function redo<T>(h: History<T>, same: Same<T> = sameJson): History<T> {
   return { present: next, committed: next, undo: [...c.undo, c.committed], redo: redoStack, pending: false }
 }
 
+/**
+ * One change recorded as exactly one undo step of its own (a suggested fix,
+ * plan 152): a pending burst is committed first, so it is not merged into
+ * this step, then `present` is committed at once. No step when nothing changes.
+ */
+export function editStep<T>(h: History<T>, present: T, same: Same<T> = sameJson): History<T> {
+  return commit(edit(commit(h, same), present), same)
+}
+
 /** Undo/redo button state, as v41 `updateUndoButtons` (which ran after a commit). */
 export const canUndo = <T>(h: History<T>): boolean => h.undo.length > 0
 export const canRedo = <T>(h: History<T>): boolean => h.redo.length > 0

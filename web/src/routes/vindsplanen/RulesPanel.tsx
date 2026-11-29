@@ -7,6 +7,7 @@
 // (`ruleLocatable`) also show it in 3D ("Show where").
 
 import { LocateFixed } from 'lucide-react'
+import type { ReactNode } from 'react'
 import type { Item } from '../../lib/vindsplanen/plan'
 import { RULES_SOURCE, type RuleResult, type RuleStatus } from '../../lib/vindsplanen/rules'
 import { ruleLocatable } from '../../lib/vindsplanen/warningFocus'
@@ -16,7 +17,7 @@ import { ruleKey, ruleText, rulesSummary, STATUS_LABEL } from './rulesText'
 const ICON: Record<RuleStatus, string> = { ok: '✓', fail: '✕', unknown: '?', info: 'i' }
 
 function Row({
-  r, item, selectedId, onSelect, onLocate, located,
+  r, item, selectedId, onSelect, onLocate, located, fixList,
 }: {
   r: RuleResult
   item?: Item
@@ -24,6 +25,7 @@ function Row({
   onSelect: (id: string) => void
   onLocate?: (r: RuleResult) => void
   located: boolean
+  fixList?: ReactNode
 }) {
   const text = `${item ? `${TYPE_LABEL[item.type]}. ` : ''}${ruleText(r)}`
   const locate = onLocate && ruleLocatable(r) && (!r.itemId || item)
@@ -61,12 +63,13 @@ function Row({
       ) : (
         <div className="vp-rule">{body}</div>
       )}
+      {located && fixList}
     </li>
   )
 }
 
 export default function RulesPanel({
-  rules, items, selectedId, onSelect, onLocate, locatedKey,
+  rules, items, selectedId, onSelect, onLocate, locatedKey, fixList,
 }: {
   rules: readonly RuleResult[]
   items: readonly Item[]
@@ -76,6 +79,8 @@ export default function RulesPanel({
   onLocate?: (r: RuleResult) => void
   /** `ruleKey` of the row whose spot is shown now. */
   locatedKey?: string | null
+  /** Suggested fixes for the row shown now (plan 152), under it. */
+  fixList?: ReactNode
 }) {
   const byId = new Map(items.map((i) => [i.id, i]))
   const checked = rules.filter((r) => r.status !== 'info')
@@ -91,6 +96,7 @@ export default function RulesPanel({
           onSelect={onSelect}
           onLocate={onLocate}
           located={!!locatedKey && locatedKey === ruleKey(r)}
+          fixList={fixList}
         />
       ))}
     </ul>

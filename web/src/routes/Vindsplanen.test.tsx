@@ -5,7 +5,7 @@
 // replay; an unreadable cloud row shows the read-error state and is never
 // saved over; a cleared sync conflict reloads the plan. The 3D scene (three.js)
 // and the store are mocked; the pure core is real.
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
     plan: PlanV2
     onMoveItem: (id: string, patch: { x: number; z?: number }) => void
     onDragEnd: () => void
+    ghost?: { itemId: string | null; plan: PlanV2 } | null
   },
   listener: null as null | ((c: unknown) => void),
   copies: 0,
@@ -537,3 +538,81 @@ function importOwnerLike(input: unknown): PlanV2 {
   if (!r.ok) throw new Error('fixture must import')
   return r.plan
 }
+
+describe('Suggested fixes (plan 152)', () => {
+  // owner-like (fictional): the dresser d1 hits the roof slope; the smallest
+  // fixes are 65 cm tall, or 15 cm toward the middle
+  const dresser = () => h.props!.plan.items.find((i) => i.id === 'd1') as { h: number; z: number }
+  const ROOF = /Show where: Hits the roof slope/
+
+  async function showRoofClash() {
+    loadPlans.mockResolvedValue({ rows: [row(importOwnerLike(ownerLike.input))], fromCache: false, invalid: [] })
+    renderRoute()
+    await screen.findByTestId('scene')
+    await userEvent.click(screen.getAllByRole('button', { name: /^Dresser/ })[0])
+    await userEvent.click(screen.getByRole('button', { name: ROOF }))
+    const editor = screen.getByRole('region', { name: 'Edit dresser' })
+    return within(editor)
+  }
+
+  it('lists the fixes under the warning: description and effect, smallest first', async () => {
+    const ed = await showRoofClash()
+    await ed.findByRole('button', { name: 'Apply fix 1' })
+    const items = ed.getAllByRole('listitem')
+    expect(items.map((li) => li.querySelector('.vp-fix-text')?.textContent)).toEqual(['Make it 65 cm tall', 'Move 15 cm toward the middle', 'Make it 20 cm deep'])
+    expect(items[0].querySelector('.vp-fix-effect')?.textContent).toBe('Clears the warning')
+  })
+
+  it('Preview toggles a ghost of the changed item and never changes the plan', async () => {
+    const ed = await showRoofClash()
+    const h0 = dresser().h
+    const before = JSON.stringify(h.props!.plan)
+    const btn = await ed.findByRole('button', { name: 'Preview fix 1' })
+    await userEvent.click(btn)
+    expect(btn.getAttribute('aria-pressed')).toBe('true')
+    expect(h.props!.ghost?.itemId).toBe('d1')
+    expect((h.props!.ghost!.plan.items.find((i) => i.id === 'd1') as { h: number }).h).toBe(0.65)
+    expect(JSON.stringify(h.props!.plan)).toBe(before)
+    expect(dresser().h).toBe(h0)
+    await userEvent.click(btn)
+    expect(btn.getAttribute('aria-pressed')).toBe('false')
+    expect(h.props!.ghost ?? null).toBeNull()
+  })
+
+  it('Apply makes one undo step: the toast offers Undo, the pill says Fixed, one Undo restores the plan', async () => {
+    const ed = await showRoofClash()
+    const before = JSON.stringify(h.props!.plan)
+    await userEvent.click(await ed.findByRole('button', { name: 'Apply fix 1' }))
+    expect(dresser().h).toBe(0.65)
+    expect(h.props!.ghost ?? null).toBeNull()
+    expect(await screen.findByText(/^Fixed: Where it hits the roof/)).toBeTruthy()
+    expect(document.querySelector('.vp-toast')?.textContent).toContain('Fix applied')
+    // keyboard focus lands on the pill's Undo; the warning is gone
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Undo the fix' })))
+    expect(screen.queryByRole('button', { name: ROOF })).toBeNull()
+    // exactly one history step: one undo restores the plan and leaves nothing to undo
+    await userEvent.click(screen.getByRole('button', { name: /↶ Undo/ }))
+    expect(JSON.stringify(h.props!.plan)).toBe(before)
+    expect((screen.getByRole('button', { name: /↶ Undo/ }) as HTMLButtonElement).disabled).toBe(true)
+    // the warning is back, still shown in 3D
+    expect(await screen.findByRole('button', { name: ROOF })).toBeTruthy()
+    await waitFor(() => expect(screen.queryByText(/^Fixed:/)).toBeNull())
+  })
+
+  it('the toast offers Undo too', async () => {
+    const ed = await showRoofClash()
+    const z0 = dresser().z
+    await userEvent.click(await ed.findByRole('button', { name: 'Apply fix 2' }))
+    expect(dresser().z).toBe(1.04)
+    await userEvent.click(within(document.querySelector('.vp-toast') as HTMLElement).getByRole('button', { name: 'Undo' }))
+    expect(dresser().z).toBe(z0)
+  })
+
+  it('says so when no simple fix is found', async () => {
+    renderRoute()
+    await screen.findByTestId('scene')
+    await userEvent.click(screen.getAllByRole('button', { name: /^Turning stairs/ })[0])
+    await userEvent.click(screen.getByRole('button', { name: /Show where: Each step is/ }))
+    expect(await screen.findAllByText('No simple fix found — try moving it by hand.')).not.toHaveLength(0)
+  })
+})

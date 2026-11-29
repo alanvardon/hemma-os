@@ -32,6 +32,8 @@ import { applyDoorSwings, applyHallwayLamp, buildBelow, disposeBelow, syncHallwa
 import { buildSwings } from './swingsScene'
 import { buildDims, buildHighlights, isFocus, type MeasureHighlight } from './dims'
 import { buildItem } from './itemsScene'
+import { buildGhost } from './ghostScene'
+import type { FixPreview } from '../../../lib/vindsplanen/fixes'
 import { createModels, type SceneModels } from './models'
 import { buildLamps, roomEnvMap } from './lighting'
 import { createMats, ENV_INTENSITY, EXPOSURE, realSunLook, skyTexture, SUN_STYLE, type SceneMats } from './materials'
@@ -65,6 +67,8 @@ export interface SceneProps {
   shellToday?: boolean
   /** Walk mode is on: doors are drawn closed and no swings are shown, whatever `view.doorSwings` says. */
   walking?: boolean
+  /** A suggested fix's preview (plan 152): the changed item as a ghost, the real one faded. Never changes the plan. */
+  ghost?: FixPreview | null
   className?: string
   ref?: Ref<SceneHandle>
 }
@@ -274,7 +278,7 @@ interface Drag {
 }
 
 function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement | null>; apiRef: RefObject<SceneHandle | null> }) {
-  const { plan, view, camera: camReq, highlights, shellToday = false, walking = false, layerRef, apiRef } = props
+  const { plan, view, camera: camReq, highlights, shellToday = false, walking = false, ghost, layerRef, apiRef } = props
   const gl = useThree((s) => s.gl)
   const scene = useThree((s) => s.scene)
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera
@@ -301,6 +305,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   const stairSlice = useMemo<Slice>(() => ({ items: stairItems, options }), [stairItems, options])
   const zoneSlice = useMemo<Slice>(() => ({ items: zoneItems, options }), [zoneItems, options])
   const hlStable = useJson(highlights ?? null)
+  const ghostStable = useJson(ghost ?? null)
 
   // ----- photo mode (plan 143). These effects come first so a plan, view or
   // measuring-step change ends the session (putting the scene back) before the
@@ -478,6 +483,10 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   useOwned(dims, (d) => d && (disposeObject(d.attic, mats.shared), disposeObject(d.below, mats.shared)), dirty)
   const hl = useMemo(() => (hlStable ? buildHighlights(hlStable, rafters, mats) : null), [hlStable, rafters, mats])
   useOwned(hl, (g) => g && disposeObject(g, mats.shared), dirty)
+  // a fix's preview: built from the fix's own plan, the real item hidden meanwhile
+  const ghostBuilt = useMemo(() => (ghostStable && !today ? buildGhost(geo, full, ghostStable, mats) : null), [ghostStable, today, geo, full, mats])
+  useOwned(ghostBuilt, (g) => g?.dispose(), dirty)
+  const fadeId = ghostBuilt?.fadeId ?? null
 
   // ----- selection helper
   const [helper] = useState(() => {
@@ -959,7 +968,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   const skyIn = (side: 'S' | 'N'): ReactNode =>
     items
       .filter((i) => i.type === 'skylight' && i.slope === side)
-      .map((it) => <ItemView key={it.id} geo={geo} plan={skySlice} it={it} mats={mats} models={models} graph={graph} groups={groups} hidden={today} dirty={dirty} />)
+      .map((it) => <ItemView key={it.id} geo={geo} plan={skySlice} it={it} mats={mats} models={models} graph={graph} groups={groups} hidden={today || it.id === fadeId} dirty={dirty} />)
   graph.below.visible = rplan.options.below.show
   return (
     <>
@@ -1014,7 +1023,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
               models={models}
               graph={graph}
               groups={groups}
-              hidden={today}
+              hidden={today || it.id === fadeId}
               dirty={dirty}
             />
           ))}
@@ -1025,6 +1034,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
       </primitive>
       <primitive object={graph.walk}>{hl && <primitive object={hl} />}</primitive>
       {swings && <primitive object={swings.group} />}
+      {ghostBuilt && <primitive object={ghostBuilt.group} />}
     </>
   )
 }

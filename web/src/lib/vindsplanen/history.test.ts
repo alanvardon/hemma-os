@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canRedo, canUndo, commit, edit, HISTORY_LIMIT, initHistory, redo, undo, type History } from './history'
+import { canRedo, canUndo, commit, edit, editStep, HISTORY_LIMIT, initHistory, redo, undo, type History } from './history'
 
 type S = { x: number }
 const s = (x: number): S => ({ x })
@@ -60,6 +60,18 @@ describe('history — v41 commit semantics', () => {
     let h = initHistory(s(1))
     h = commit(edit(h, { x: 1 }))
     expect(canUndo(h)).toBe(false)
+  })
+
+  it('editStep: one step of its own, never merged with a pending burst; undo restores', () => {
+    let h = commit(edit(initHistory(s(0)), s(1)))
+    h = edit(h, s(2)) // a drag still settling
+    h = editStep(h, s(7))
+    expect(h.undo).toEqual([s(0), s(1), s(2)])
+    expect(h.present).toEqual(s(7))
+    expect(h.pending).toBe(false)
+    h = undo(h)
+    expect(h.present).toEqual(s(2))
+    expect(editStep(initHistory(s(3)), s(3)).undo).toEqual([]) // nothing changed: no step
   })
 
   it('accepts a custom equality', () => {

@@ -25,7 +25,7 @@
 import type { Geometry } from './attic'
 import { skyHolesOk, SKY_SIZES } from './items'
 import type { Item, PlanV2 } from './plan'
-import { BAL_CC, isUpStair, RAIL_H } from './stairs'
+import { BAL_CC, isUpStair, planOf, RAIL_H } from './stairs'
 import { curvedInfo, stairInfo } from './warnings'
 import { computeZones } from './zones'
 
@@ -276,7 +276,7 @@ function stairGeometry(geo: Geometry, plan: PlanSlice, it: StairItem): RuleResul
     params.going = s.going
     params.risers = s.n
   } else {
-    const P = curvedInfo(geo, plan, it, new Set()).P
+    const P = planOf(plan.options.below, it) // what curvedInfo(…).P is, without its headroom and walkway scans
     params.rise = P.r
     params.going = P.g
     params.risers = P.n

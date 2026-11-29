@@ -5,7 +5,7 @@
 // saves and the read/empty/error states. Geometry and advice come from the
 // pure core in lib/vindsplanen; nothing here computes them.
 
-import { LocateFixed } from 'lucide-react'
+import { Check, LocateFixed } from 'lucide-react'
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useToolPageActive } from '../lib/toolTransition'
 import PageHeader from '../components/PageHeader'
@@ -18,7 +18,9 @@ import { deriveGeometry } from '../lib/vindsplanen/attic'
 import { skyHolesOk } from '../lib/vindsplanen/items'
 import { measureSteps } from '../lib/vindsplanen/measure'
 import { examplePlan, type PlanV2, type ViewPrefs } from '../lib/vindsplanen/plan'
+import { applyFixAll, fixPreview, type Fix } from '../lib/vindsplanen/fixes'
 import { checkRules, type RuleResult } from '../lib/vindsplanen/rules'
+import { warningFocus } from '../lib/vindsplanen/warningFocus'
 import { planWarnings, type Warning } from '../lib/vindsplanen/warnings'
 import { computeZones } from '../lib/vindsplanen/zones'
 import type { CameraPresetId, MovePatch, SceneHandle } from './vindsplanen/scene/Scene'
@@ -38,12 +40,16 @@ import { photoStatus, type PhotoPhase } from './vindsplanen/photoMode'
 import { addItem, duplicateItem, newItemId, patchItem, removeItem } from './vindsplanen/planOps'
 import { usePlanEditor } from './vindsplanen/usePlanEditor'
 import { useWarningFocus } from './vindsplanen/useWarningFocus'
+import { fixTarget, useFixes } from './vindsplanen/useFixes'
+import FixList from './vindsplanen/FixList'
 import { loadViewPrefs, saveViewPrefs } from './vindsplanen/viewPrefs'
 
 // walk mode is its own small chunk, loaded the first time someone walks
 const WalkMode = lazy(() => import('./vindsplanen/WalkMode'))
 
 const NO_WARNINGS: Record<string, Warning[]> = {}
+/** The toast after a suggested fix is applied (plan 152); it carries an Undo button. */
+const FIX_APPLIED = 'Fix applied'
 const NO_RULES: readonly RuleResult[] = []
 
 type Tab = 'plan' | 'material' | 'room' | 'measure' | 'save'
@@ -119,6 +125,67 @@ export default function Vindsplanen() {
     escBusy: walking || photoOn || measuring,
   })
   const hideWhere = where.hide
+
+  // Suggested fixes (plan 152) for what "Show where" shows: searched on demand, previewed as a ghost, applied as one undo step
+  const located = where.located
+  const fixState = useFixes(lagGeo, lag, fixTarget(located, derived?.rules ?? NO_RULES))
+  const [previewKey, setPreviewKey] = useState<string | null>(null)
+  const [pillFixes, setPillFixes] = useState(false)
+  const shownKey = located ? `${located.itemId}|${located.code ?? ''}|${located.ruleKey ?? ''}` : ''
+  const [lastShown, setLastShown] = useState(shownKey)
+  if (lastShown !== shownKey) {
+    // another issue (or none): no ghost from the last one, and the pill's list starts closed
+    setLastShown(shownKey)
+    setPreviewKey(null)
+    setPillFixes(false)
+  }
+  const previewFix = previewKey && fixState.status === 'done' ? fixState.fixes.find((f) => f.key === previewKey) ?? null : null
+  const ghost = useMemo(() => (previewFix && lagGeo ? fixPreview(lagGeo, previewFix) : null), [previewFix, lagGeo])
+  // while previewing: the warning's measuring lines as they would be after the fix (or as now, when it has none)
+  const afterFocus = useMemo(
+    () => (previewFix && lagGeo && previewFix.target.code ? warningFocus(lagGeo, previewFix.plan, previewFix.target.itemId, { code: previewFix.target.code }) : null),
+    [previewFix, lagGeo],
+  )
+  const undoBtn = useRef<HTMLButtonElement>(null)
+  const hideBtn = useRef<HTMLButtonElement>(null)
+  const focusUndo = useRef(false)
+  const fixedNow = where.fixed
+  useEffect(() => {
+    // after Apply the fix's buttons are gone: keyboard focus goes to the pill's Undo
+    if (fixedNow && focusUndo.current) {
+      focusUndo.current = false
+      undoBtn.current?.focus()
+    }
+  }, [fixedNow])
+  function applyFix(fix: Fix) {
+    editor.editStep((p) => applyFixAll(p, fix))
+    setPreviewKey(null)
+    setPillFixes(false)
+    focusUndo.current = true
+    where.noteApplied()
+    showToast(FIX_APPLIED)
+  }
+  function undoFix(fromPill: boolean) {
+    editor.undo()
+    showToast('Fix undone.')
+    if (fromPill) requestAnimationFrame(() => hideBtn.current?.focus())
+  }
+  const fixList = (idPrefix: string) =>
+    lag && (
+      <FixList
+        state={fixState}
+        plan={lag}
+        previewKey={previewKey}
+        onPreview={(f) => {
+          setPreviewKey(f ? f.key : null)
+          // on a phone the pill's list covers the 3D view: close it so the ghost shows
+          if (f && idPrefix === 'vp-pill') setPillFixes(false)
+        }}
+        onApply={applyFix}
+        idPrefix={idPrefix}
+      />
+    )
+  const fixCount = fixState.status === 'done' && fixState.present ? fixState.fixes.length : null
   /** Selecting another item (in the list or the 3D view) hides the spot shown for the old one. */
   const selectItem = (id: string | null) => {
     setSelectedId(id)
@@ -326,9 +393,10 @@ export default function Vindsplanen() {
             onDragEnd={editor.commit}
             camera={cam}
             onCameraDone={() => setCam(null)}
-            highlights={step ?? where.focus}
+            highlights={step ?? (previewFix ? afterFocus ?? where.focus : where.focus)}
             shellToday={!!step?.attic}
             walking={walking}
+            ghost={step ? null : ghost}
           />
           {walking && (
             <Suspense fallback={null}>
@@ -361,15 +429,37 @@ export default function Vindsplanen() {
               </button>
             ))}
           </div>
-          {where.focus && !walking && !photoOn && (
-            <div className="vp-where" role="status">
-              <span className="vp-where-text">
-                <LocateFixed size={15} strokeWidth={1.75} aria-hidden />
-                {where.caption}
+          {(where.focus || where.fixed) && !walking && !photoOn && (
+            <div className={'vp-where' + (where.fixed ? ' is-fixed' : '')}>
+              <span className="vp-where-text" role="status">
+                {where.fixed ? <Check size={15} strokeWidth={2} aria-hidden /> : <LocateFixed size={15} strokeWidth={1.75} aria-hidden />}
+                {where.fixed ? `Fixed: ${where.fixed}` : where.caption}
               </span>
-              <button type="button" className="btn btn-ghost" onClick={() => hideWhere(true)} title="Hide the highlight (Esc)">
+              {where.fixed ? (
+                <button ref={undoBtn} type="button" className="btn btn-ghost" onClick={() => undoFix(true)} aria-label="Undo the fix">
+                  Undo
+                </button>
+              ) : (
+                fixCount !== null && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost vp-where-fixes-btn"
+                    aria-expanded={pillFixes}
+                    aria-controls="vp-where-fixes"
+                    onClick={() => setPillFixes((v) => !v)}
+                  >
+                    {fixCount ? `Fixes (${fixCount})` : 'Fixes'}
+                  </button>
+                )
+              )}
+              <button ref={hideBtn} type="button" className="btn btn-ghost" onClick={() => hideWhere(true)} title="Hide the highlight (Esc)">
                 Hide
               </button>
+            </div>
+          )}
+          {where.focus && pillFixes && !walking && !photoOn && (
+            <div id="vp-where-fixes" className="vp-where-fixes">
+              {fixList('vp-pill')}
             </div>
           )}
           {view.sunMode === 'real' && !walking && !photoOn && <SunControl view={view} site={plan.options.site} onView={setView} />}
@@ -446,6 +536,7 @@ export default function Vindsplanen() {
               onLocate={where.locateWarning}
               onLocateRule={where.locateRule}
               located={where.located}
+              fixList={fixList('vp-ed')}
             />
           )}
           {tab === 'material' && <MaterialsPanel geo={geo} plan={plan} onChange={editor.edit} />}
@@ -468,7 +559,20 @@ export default function Vindsplanen() {
     <div className={'vp-root' + (ready ? ' vp-ready' : '') + (active ? ' vt-page' : '')}>
       <PageHeader backTo="/vindsplanen" title="Vindsplanen" tagline="Plan the attic in 3D" saveVisible={saved} actions={<ThemeToggle />} />
       {body}
-      <div className={'vp-toast' + (toast.show ? ' show' : '')} role="status" aria-live="polite">{toast.msg}</div>
+      <div className={'vp-toast' + (toast.show ? ' show' : '') + (toast.msg === FIX_APPLIED ? ' has-action' : '')} role="status" aria-live="polite">
+        {toast.msg === FIX_APPLIED ? (
+          <>
+            <span>Fix applied — </span>
+            {toast.show && (
+              <button type="button" className="vp-toast-act" onClick={() => undoFix(false)}>
+                Undo
+              </button>
+            )}
+          </>
+        ) : (
+          toast.msg
+        )}
+      </div>
     </div>
   )
 }

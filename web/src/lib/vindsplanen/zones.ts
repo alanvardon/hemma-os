@@ -48,7 +48,12 @@ export function computeZones(geo: Geometry, plan: Pick<PlanV2, 'items' | 'option
   const { nx, nz, dx, dz } = zoneGrid(geo)
   const board = plan.options.board
   const cells = new Uint8Array(nx * nz)
-  const holes = stairHoles(geo, plan, KZ).holes
+  // each opening with its bounding box: a point outside the box is never inside (pip), so testing it there first changes nothing
+  const holes = stairHoles(geo, plan, KZ).holes.map((h) => {
+    const xs = h.map((p) => p[0])
+    const zs = h.map((p) => p[1])
+    return { h, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) }
+  })
   const walls = plan.items.flatMap((i) => (i.type === 'wall' ? [i.x] : [])).sort((a, b) => a - b)
   const bounds = [0, ...walls, L]
   const segs: ZoneSegment[] = bounds.slice(0, -1).map((a, i) => ({ a, b: bounds[i + 1], stand: 0, boa: 0 }))
@@ -62,7 +67,7 @@ export function computeZones(geo: Geometry, plan: Pick<PlanV2, 'items' | 'option
       const k = j * nx + i
       const y = ceilAt(geo, board, x, z)
       const drop = roofY(geo, z) - y
-      if (holes.some((h) => pip(h, x, z))) {
+      if (holes.some((o) => x >= o.x0 && x <= o.x1 && z >= o.z0 && z <= o.z1 && pip(o.h, x, z))) {
         cells[k] = ZONE_HOLE
         continue
       }

@@ -245,6 +245,26 @@ export function usePlanEditor(cb: { onSaved(): void; onError(message: string): v
     },
     [scheduleSave, setHist],
   )
+  /**
+   * One change from the latest plan, recorded as exactly one undo step of its
+   * own (a suggested fix, plan 152): a burst still settling is committed first.
+   * Saved on the usual debounce.
+   */
+  const editStep = useCallback(
+    (fn: (p: PlanV2) => PlanV2) => {
+      const h = histRef.current
+      if (!h) return
+      clearTimer(commitTimer)
+      const next = H.editStep(h, fitted(fn(H.commit(h).present)))
+      if (next === h) return
+      setHist(next)
+      dirty.current = true
+      rev.current++
+      scheduleSave()
+    },
+    [scheduleSave, setHist],
+  )
+
   const undo = useCallback(() => step(H.undo), [step])
   const redo = useCallback(() => step(H.redo), [step])
 
@@ -551,6 +571,7 @@ export function usePlanEditor(cb: { onSaved(): void; onError(message: string): v
     saveState,
     edit,
     update,
+    editStep,
     commit,
     undo,
     redo,

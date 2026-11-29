@@ -176,6 +176,32 @@ export interface CurvedInfo {
   warn: Warning[]
 }
 
+/**
+ * For a search over many candidate stairs (fixes.ts): `P`, the stair plan when
+ * already worked out (`planOf` depends only on the shape, not the position);
+ * `walkway: false` skips the walk-past scan (`minFree` stays Infinity, no
+ * 'up-walkway-narrow') and `down: false` the old-stairs headroom (`downHead`
+ * Infinity, no 'up-down-head'). The defaults are the full check.
+ */
+export interface CurvedInfoOptions {
+  P?: StairPlan
+  walkway?: boolean
+  down?: boolean
+}
+
+type Box = [number, number, number, number]
+const boxOf = (pts: readonly Pt[]): Box => {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
+  for (const [x, z] of pts) {
+    if (x < x0) x0 = x
+    if (x > x1) x1 = x
+    if (z < z0) z0 = z
+    if (z > z1) z1 = z
+  }
+  return [x0, x1, z0, z1]
+}
+const boxesMeet = (a: Box, b: Box): boolean => a[0] <= b[1] && b[0] <= a[1] && a[2] <= b[3] && b[2] <= a[3]
+
 /** Narrowest overlap of a new tread over an old one that counts for `downHead` (m). */
 export const MIN_OVERLAP = 0.01
 
@@ -183,10 +209,12 @@ export const MIN_OVERLAP = 0.01
  * `holeClash` is v41's module-level clash set as it stood when this item was
  * drawn — see `planWarnings` for which `stairHoles` call left it there.
  */
-export function curvedInfo(geo: Geometry, plan: PlanSlice, it: UpStair, holeClash: ReadonlySet<string>): CurvedInfo {
+export function curvedInfo(geo: Geometry, plan: PlanSlice, it: UpStair, holeClash: ReadonlySet<string>, opts: CurvedInfoOptions = {}): CurvedInfo {
   const { L, KZ, EDGES } = geo
   const B = plan.options.below
-  const P = planOf(B, it)
+  const P = opts.P ?? planOf(B, it)
+  const walkway = opts.walkway !== false
+  const down = opts.down !== false
   const r = swRect(geo, B)
   const h = hallRect(geo, B)
   const out: Warning[] = []
@@ -196,7 +224,7 @@ export function curvedInfo(geo: Geometry, plan: PlanSlice, it: UpStair, holeClas
   let outside = false
   let overWell = false
   // the old stairs as walk mode walks them (full opening width, every tread)
-  const oldT = oldWalkTreads(geo, B)
+  const oldT = down ? oldWalkTreads(geo, B).map((o) => ({ ...o, box: boxOf(o.poly) })) : []
   P.treads.forEach((tr, i) => {
     const wp = Wp(tr.poly)
     const cx = wp.reduce((s, q) => s + q[0], 0) / wp.length
@@ -208,18 +236,34 @@ export function curvedInfo(geo: Geometry, plan: PlanSlice, it: UpStair, holeClas
     // so the minimum over the overlap is exact. Slivers narrower than 1 cm
     // (where a winder's edge grazes a tread) are no place to stand and are
     // skipped. 0.045 is the tread thickness, as in walk mode's fpHeadroom.
-    if (!tr.landing) for (const o of oldT) if (overlapWidth(o.poly, wp) >= MIN_OVERLAP) downHead = Math.min(downHead, tr.t - 0.045 - o.t)
+    if (!tr.landing && oldT.length) {
+      // boxes apart: the treads cannot overlap (overlapWidth would be 0), so skip the clipping
+      const bw = boxOf(wp)
+      for (const o of oldT) if (boxesMeet(o.box, bw) && overlapWidth(o.poly, wp) >= MIN_OVERLAP) downHead = Math.min(downHead, tr.t - 0.045 - o.t)
+    }
     if (i === 0 && wp.some(([x, z]) => x > r.x0 + B.fill + 0.02 && x < r.x1 - 0.02 && z > r.z0 + 0.02 && z < r.z1 - 0.02)) overWell = true
   })
   // the walk-past scan: 5 cm strips across the hallway, each 5 cm sample free
   // unless inside the stairwell or under a tread lower than 2.0 m
-  const low = P.treads.filter((tr) => tr.t - 0.045 < 2.0).map((tr) => Wp(tr.poly))
+  // (each tread's bounding box first: a point outside it is never inside, so
+  // skipping `pip` there changes nothing, it only saves time)
+  const low = walkway
+    ? P.treads
+        .filter((tr) => tr.t - 0.045 < 2.0)
+        .map((tr) => {
+          const q = Wp(tr.poly)
+          const xs = q.map((p) => p[0])
+          const zs = q.map((p) => p[1])
+          return { q, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) }
+        })
+    : []
   let minFree = Infinity
-  for (let x = h.xw + 0.025; x < L; x += 0.05) {
+  for (let x = h.xw + 0.025; walkway && x < L; x += 0.05) {
     let free = 0
+    const near = low.filter((b) => x >= b.x0 && x <= b.x1)
     for (let z = h.za + 0.025; z < h.zb; z += 0.05) {
       if (x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1) continue
-      if (low.some((q) => pip(q, x, z))) continue
+      if (near.some((b) => z >= b.z0 && z <= b.z1 && pip(b.q, x, z))) continue
       free += 0.05
     }
     minFree = Math.min(minFree, free)
@@ -273,7 +317,15 @@ export function curvedInfo(geo: Geometry, plan: PlanSlice, it: UpStair, holeClas
 export function doorsInFront(geo: Geometry, B: PlanV2['options']['below'], it: UpStair, P: StairPlan = planOf(B, it)): number[] {
   const { L } = geo
   const h = hallRect(geo, B)
-  const Wp = (pts: Pt[]) => pts.map(([a, b]) => toWorld(it, a, b))
+  // the low steps in world x/z with their centroids, once for every door
+  const low = P.treads
+    .filter((tr) => tr.t - 0.045 < 2.0) // a step whose underside is above 2 m can be walked under
+    .map((tr) => {
+      const wp = tr.poly.map(([a, b]) => toWorld(it, a, b))
+      const cx = wp.reduce((a, q) => a + q[0], 0) / wp.length
+      const cz = wp.reduce((a, q) => a + q[1], 0) / wp.length
+      return [...wp, [cx, cz] as Pt]
+    })
   const out: number[] = []
   B.doors.forEach((d, i) => {
     // the 80 cm in front of each door on the floor below must stay clear
@@ -284,13 +336,7 @@ export function doorsInFront(geo: Geometry, B: PlanV2['options']['below'], it: U
         : d.wall === 'N'
           ? [L - d.at - half, L - d.at + half, h.za, h.za + 0.8]
           : [L - d.at - half, L - d.at + half, h.zb - 0.8, h.zb]
-    const blocked = P.treads.some((tr) => {
-      if (tr.t - 0.045 >= 2.0) return false // a step whose underside is above 2 m can be walked under
-      const wp = Wp(tr.poly)
-      const cx = wp.reduce((a, q) => a + q[0], 0) / wp.length
-      const cz = wp.reduce((a, q) => a + q[1], 0) / wp.length
-      return [...wp, [cx, cz] as Pt].some(([x, z]) => x > zone[0] && x < zone[1] && z > zone[2] && z < zone[3])
-    })
+    const blocked = low.some((pts) => pts.some(([x, z]) => x > zone[0] && x < zone[1] && z > zone[2] && z < zone[3]))
     if (blocked) out.push(i)
   })
   return out
