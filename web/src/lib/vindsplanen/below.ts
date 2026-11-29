@@ -106,12 +106,22 @@ export interface OldStairsItem extends CurvedLike {
   g: number
   wk: number
   b: number
+  lead: number
 }
 
 /**
  * The old stairs, ground floor → hallway (v41 `oldStairs`, line 861): storey
  * height and step count as measured, else assumed equal to the floor above.
- * Against the long wall, turning at the east end toward the hallway.
+ * Against the long wall, turning at the east end toward the hallway. The
+ * front of step 2 sits under the west end of the stairwell opening (B4), as
+ * on the owner's stairs (2026-11-25): the turn begins as far before the
+ * corner as that needs, so its winders also taper over the end of the first
+ * flight (v41 fanned them all inside the corner square and let the foot land
+ * wherever that put it). The turn always begins at least one going before
+ * the corner, so no winder tapers to a point at the inner corner: the
+ * photos (2026-11-29) show a curved string there, not a post with the
+ * winders meeting at it. When the opening is too short for step 2 to sit
+ * under it, the foot simply lands farther west.
  */
 export function oldStairs(geo: Geometry, B: Below): { it: OldStairsItem; P: StairPlan } {
   const r = swRect(geo, B)
@@ -121,19 +131,158 @@ export function oldStairs(geo: Geometry, B: Below): { it: OldStairsItem; P: Stai
   const n = B.oldN >= 4 ? B.oldN : Math.max(4, Math.round(F2 / 0.185))
   const r2 = F2 / n
   const g = B.oldG > 0 ? B.oldG : GOING // step depth as measured (B9), else assumed
+  // how far before the corner the turn begins, for `a` straight steps, so the
+  // foot sits one going west of the opening's west end; at least one going
+  const leadFor = (a: number) => Math.max(g, r.x1 - w - a * g - (r.x0 - g))
   // steps in the turn as counted (B9); until then, the fewest that give the
   // existing stairs normal headroom (1.9 m) under the edge of this floor
   const clear = (k: number) => {
     const a = n - 1 - k
-    const x = r.x1 - w - a * g
+    const x = r.x1 - w - a * g - leadFor(a)
     const i = Math.ceil((r.x0 - x) / g - 1e-9)
     return i <= 0 || i > a || F2 - i * r2 - 0.25 >= 1.9
   }
   const wk = B.oldK >= 2 ? B.oldK : [3, 4, 5, 6].find(clear) || 6
   const b = B.oldK >= 2 ? B.oldB : 0
   const a = Math.max(0, n - 1 - wk - b)
-  const it: OldStairsItem = { x: r.x1 - w - a * g, z: north ? r.z0 + w / 2 : r.z1 - w / 2, rot: 0, turn: north ? 'R' : 'L', a, w, risers: n, g, wk, b }
+  const lead = leadFor(a)
+  const it: OldStairsItem = { x: r.x1 - w - a * g - lead, z: north ? r.z0 + w / 2 : r.z1 - w / 2, rot: 0, turn: north ? 'R' : 'L', a, w, risers: n, g, wk, b, lead }
   return { it, P: curvedPlan(B, it, F2) }
+}
+
+// ---------- Old stairs: closed string, risers and landing nosing (owner's photos, 2026-11-29)
+
+/** One station along the closed string on the old stairs' inner (stairwell) side, in the stairs' local plan. */
+export interface StringStation {
+  /** The string's edge on the treads' side (tucked under the tread ends). */
+  tread: Pt
+  /** Its face on the stairwell side. */
+  well: Pt
+  /** Top and bottom of the string, above the foot of the stairs. */
+  top: number
+  bottom: number
+}
+
+export interface OldStairsDetail {
+  /** The painted string, from the foot round the turn to the landing (empty for stairs without a turn). */
+  string: StringStation[]
+  /** The front edge of the landing (the hallway floor at the top), where the brass nosing sits, at height P.F. */
+  nosing: [Pt, Pt]
+  /** The front edge of every step (and of the landing): its riser closes the rise below `t`. */
+  risers: { a: Pt; b: Pt; t: number }[]
+}
+
+/** How far the string stands out past the tread ends into the stairwell. */
+export const STRING_T = 0.04
+/** Radius of the string's curve round the turn (stairwell face), as in the photos: no post at the corner. */
+export const STRING_R = 0.15
+/** The string's top above the line through the step fronts. */
+export const STRING_OVER = 0.12
+/** Depth of the string below its top. */
+export const STRING_DEPTH = 0.3
+/** How far the string reaches in under the tread ends. */
+const STRING_TUCK = 0.01
+
+const onSeg = ([x, z]: Pt, [ax, az]: Pt, [bx, bz]: Pt): boolean => {
+  const dx = bx - ax
+  const dz = bz - az
+  const l2 = dx * dx + dz * dz
+  const q = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2)) : 0
+  return Math.hypot(ax + q * dx - x, az + q * dz - z) < 1e-6
+}
+const onPoly = (p: Pt, poly: readonly Pt[]) => poly.some((A, i) => onSeg(p, A, poly[(i + 1) % poly.length]))
+
+/**
+ * The parts of the old stairs that are not treads (local coordinates of
+ * `oldStairs().it`, heights above its foot): a closed white string along the
+ * inner side that curves round the turn (the photos show no post there), the
+ * front edge of each step for its riser, and the landing's front edge for the
+ * brass nosing.
+ */
+export function oldStairsDetail(it: CurvedLike, P: StairPlan): OldStairsDetail {
+  const w = it.w
+  const m = it.turn === 'R' ? -1 : 1
+  const mir = ([x, z]: Pt): Pt => [x, z * m]
+  const T = P.treads.map((q) => ({ ...q, poly: q.poly.map(mir) })) // as built, before the mirror for a right turn
+  const g = P.g
+  const b = T.filter((q) => q.dir === 'z').length
+  const x0 = P.pivot[0]
+  const zi = -w / 2 // the inner edge of the first flight
+  const zEnd = P.turn ? zi - b * g : 0
+  const top: [Pt, Pt] = P.turn ? [[x0, zEnd], [x0 + w, zEnd]] : [[x0, -w / 2], [x0, w / 2]]
+  // risers: the edge each step shares with the one below (the first: its edge at x = 0)
+  const risers = T.map((q, i) => {
+    const prev = T[i - 1]
+    for (let k = 0; k < q.poly.length; k++) {
+      const A = q.poly[k]
+      const B = q.poly[(k + 1) % q.poly.length]
+      const hit = prev ? onPoly(A, prev.poly) && onPoly(B, prev.poly) : Math.abs(A[0]) < 1e-9 && Math.abs(B[0]) < 1e-9
+      if (hit && Math.hypot(B[0] - A[0], B[1] - A[1]) > 1e-6) return { a: mir(A), b: mir(B), t: q.t }
+    }
+    return null
+  }).filter((q): q is { a: Pt; b: Pt; t: number } => q !== null)
+  risers.push({ a: mir(top[0]), b: mir(top[1]), t: P.F })
+  if (!P.turn) return { string: [], nosing: [mir(top[0]), mir(top[1])], risers }
+
+  // the line through the step fronts along the inner side, by distance s along
+  // it: the first flight's inner edge (s = x), then the top flight's (s = x0 + …)
+  const sIn = ([x, z]: Pt): number | null =>
+    Math.abs(z - zi) < 1e-6 && x <= x0 + 1e-6 ? x : Math.abs(x - x0) < 1e-6 && z <= zi + 1e-6 ? x0 + (zi - z) : null
+  const fronts: { s: number; h: number }[] = []
+  T.forEach((q) => {
+    const ss = q.poly.map(sIn).filter((s): s is number => s !== null)
+    if (ss.length) fronts.push({ s: Math.min(...ss), h: q.t })
+  })
+  const sEnd = x0 + b * g
+  fronts.push({ s: sEnd, h: P.F })
+  fronts.sort((p, q) => p.s - q.s || p.h - q.h)
+  const lineAt = (s: number): number => {
+    let k = 0
+    while (k + 1 < fronts.length && fronts[k + 1].s <= s) k++
+    const A = fronts[k]
+    const B = fronts[k + 1]
+    if (!B || s <= A.s) return A.h
+    return A.h + ((B.h - A.h) * (s - A.s)) / (B.s - A.s)
+  }
+  const S: StringStation[] = []
+  const add = (s: number, tread: Pt, well: Pt) => {
+    const t = lineAt(s) + STRING_OVER
+    S.push({ tread: mir(tread), well: mir(well), top: t, bottom: Math.max(0, t - STRING_DEPTH) })
+  }
+  const run = (s0: number, s1: number, at: (s: number) => [Pt, Pt]) => {
+    const k = Math.max(1, Math.ceil((s1 - s0) / 0.05))
+    for (let j = 0; j <= k; j++) {
+      const s = s0 + ((s1 - s0) * j) / k
+      add(s, ...at(s))
+    }
+  }
+  const e = STRING_TUCK
+  if (b === 0) {
+    // the turn ends at the landing: the string runs straight to it
+    run(0, x0 + e, (s) => [[s, zi + e], [s, zi - STRING_T]])
+    return { string: S, nosing: [mir(top[0]), mir(top[1])], risers }
+  }
+  const rc = Math.max(0, Math.min(STRING_R, x0 - STRING_T, b * g - STRING_T))
+  const s1 = x0 - STRING_T - rc
+  const s2 = x0 + STRING_T + rc
+  run(0, s1, (s) => [[s, zi + e], [s, zi - STRING_T]])
+  S.pop() // the curve starts where the straight ends
+  // round the turn: the stairwell face on a circle about C, the treads' edge
+  // where the same ray meets the steps' inner corner
+  const C: Pt = [x0 - STRING_T - rc, zi - STRING_T - rc]
+  const N = 16
+  for (let j = 0; j <= N; j++) {
+    const f = (Math.PI / 2) * (1 - j / N)
+    const c = Math.cos(f)
+    const sn = Math.sin(f)
+    const lx = c > 1e-9 ? (x0 + e - C[0]) / c : Infinity
+    const lz = sn > 1e-9 ? (zi + e - C[1]) / sn : Infinity
+    const l = Math.min(lx, lz)
+    add(s1 + ((s2 - s1) * j) / N, [C[0] + l * c, C[1] + l * sn], [C[0] + rc * c, C[1] + rc * sn])
+  }
+  S.pop()
+  run(s2, sEnd, (s) => [[x0 + e, zi - (s - x0)], [x0 - STRING_T, zi - (s - x0)]])
+  return { string: S, nosing: [mir(top[0]), mir(top[1])], risers }
 }
 
 // ---------- Layout of the floor below (v41 `buildBelow`, line 890)
@@ -149,8 +298,8 @@ export type BelowPart =
   | { kind: 'plane'; w: number; h: number; mat: Mat; x: number; y: number; z: number; rotX: number; rotY: number; cut?: BelowCut }
   /** The east end wall (profile from za to zb, ceil high) at x = L, with the window cut out. */
   | { kind: 'eastWall'; za: number; zb: number; ceil: number; x: number; y: number; window: { wc: number; wW: number; wH: number; sill: number } | null; cut: 'E' }
-  /** The old stairs group, placed at its foot; treads from `oldStairs()`; a post at P.pivot when it turns. */
-  | { kind: 'oldStairs'; x: number; y: number; z: number; post: boolean }
+  /** The old stairs group, placed at its foot; treads from `oldStairs()`, string, risers and nosing from `oldStairsDetail()`. */
+  | { kind: 'oldStairs'; x: number; y: number; z: number }
   | { kind: 'lamp' | 'lampDisc' | 'smoke' | 'smokeLed'; x: number; y: number; z: number }
   | { kind: 'door'; door: BelowDoor; index: number; dh: number; x: number; y: number; z: number; rotY: number; cut: BelowCut }
 
@@ -194,10 +343,24 @@ export function belowLayout(geo: Geometry, plan: Pick<PlanV2, 'items' | 'options
   const ox1 = clamp(r.x1, h.xw, L)
   const oz0 = clamp(r.z0, h.za, h.zb)
   const oz1 = clamp(r.z1, h.za, h.zb)
+  // The old stairs' top flight may reach past the stairwell into the hallway
+  // (stairs + steps after the turn wider than the well): the floor is open
+  // over that strip too, between the corner post and the east end.
+  const OS = oldStairs(geo, B)
+  const north = B.side === 'N'
+  const reach = OS.it.w / 2 + OS.it.b * OS.it.g
+  const out = Math.max(0, north ? OS.it.z + reach - r.z1 : r.z0 - (OS.it.z - reach))
+  const ax0 = clamp(OS.it.x + OS.P.pivot[0], ox0, ox1)
   rect(h.xw, ox0, h.za, h.zb)
   rect(ox1, L, h.za, h.zb)
-  rect(ox0, ox1, h.za, oz0)
-  rect(ox0, ox1, oz1, h.zb)
+  if (out > 0.005 && !north) {
+    rect(ox0, ax0, h.za, oz0)
+    rect(ax0, ox1, h.za, clamp(r.z0 - out, h.za, h.zb))
+  } else rect(ox0, ox1, h.za, oz0)
+  if (out > 0.005 && north) {
+    rect(ox0, ax0, oz1, h.zb)
+    rect(ax0, ox1, clamp(r.z1 + out, h.za, h.zb), h.zb)
+  } else rect(ox0, ox1, oz1, h.zb)
   // walls: hallway long walls, west end and the east wall with its window
   const wallZ = (z: number, cut: BelowCut) => plane(L - h.xw, B.ceil, 'wall', (h.xw + L) / 2, y0 + B.ceil / 2, z, 0, 0, cut)
   wallZ(h.zb, 'S')
@@ -254,7 +417,6 @@ export function belowLayout(geo: Geometry, plan: Pick<PlanV2, 'items' | 'options
     }
   }
   const inner = B.side === 'S' ? r.z0 : r.z1
-  const OS = oldStairs(geo, B)
   const ow = OLD_W(B)
   const px = clamp(r.x0 + B.screen, r.x0, r.x1)
   const ax = Math.max(px, r.x1 - ow)
@@ -299,14 +461,21 @@ export function belowLayout(geo: Geometry, plan: Pick<PlanV2, 'items' | 'options
   rail([r.x0 + B.fill, r.z0], [r.x0 + B.fill, r.z1])
   if (B.east > 0.05) rail([r.x1, r.z0], [r.x1, r.z1])
   // the old stairs: up from the ground floor along the long wall, winders at the top
-  parts.push({ kind: 'oldStairs', x: OS.it.x, y: y0 - OS.P.F, z: OS.it.z, post: OS.P.turn })
+  parts.push({ kind: 'oldStairs', x: OS.it.x, y: y0 - OS.P.F, z: OS.it.z })
   // stairwell walls below this floor (hallway side and the bottom), plus a patch of the ground floor
   const sx0 = OS.it.x
   const yb = y0 - OS.P.F
   const sl = r.x1 - sx0
   const gr = GROUND_RUN
   const wz = inner + (B.side === 'N' ? 0.01 : -0.01)
-  plane(sl, OS.P.F, 'wall', sx0 + sl / 2, yb + OS.P.F / 2, wz, 0, 0)
+  if (out > 0.005) {
+    // where the top flight passes through this wall's line, the wall stops
+    // under the first step after the turn (the bottom of its riser)
+    const wl = ax0 - sx0
+    const hE = (OS.P.a + (OS.P.wk ?? 0)) * OS.P.r
+    plane(wl, OS.P.F, 'wall', sx0 + wl / 2, yb + OS.P.F / 2, wz, 0, 0)
+    plane(r.x1 - ax0, hE, 'wall', (ax0 + r.x1) / 2, yb + hE / 2, wz, 0, 0)
+  } else plane(sl, OS.P.F, 'wall', sx0 + sl / 2, yb + OS.P.F / 2, wz, 0, 0)
   plane(r.z1 - r.z0, OS.P.F, 'wall', sx0 - gr, yb + OS.P.F / 2, (r.z0 + r.z1) / 2, 0, Math.PI / 2)
   plane(gr, OS.P.F, 'wall', sx0 - gr / 2, yb + OS.P.F / 2, wz, 0, 0)
   plane(sl + gr, r.z1 - r.z0, 'floor', sx0 - gr + (sl + gr) / 2, yb, (r.z0 + r.z1) / 2, -Math.PI / 2, 0)

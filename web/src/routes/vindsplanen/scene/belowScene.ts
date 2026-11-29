@@ -5,7 +5,7 @@
 
 import * as THREE from 'three'
 import type { Geometry } from '../../../lib/vindsplanen/attic'
-import { belowLayout, oldStairs, type BelowCut, type BelowPart } from '../../../lib/vindsplanen/below'
+import { belowLayout, oldStairs, oldStairsDetail, type BelowCut, type BelowPart, type OldStairsDetail } from '../../../lib/vindsplanen/below'
 import type { BelowDoor, PlanV2 } from '../../../lib/vindsplanen/plan'
 import type { StairPlan } from '../../../lib/vindsplanen/stairs'
 import type { SceneMats } from './materials'
@@ -13,8 +13,8 @@ import { box, planeM, profileGeo, rb, rectPath } from './util'
 
 type Slice = Pick<PlanV2, 'items' | 'options'>
 
-/** Treads of a stair plan (v41 `renderTreads`): oak treads and painted risers under straight ones. */
-export function renderTreads(g: THREE.Object3D, P: StairPlan, turn: string, mats: SceneMats) {
+/** Treads of a stair plan (v41 `renderTreads`): oak treads and, unless `risers` is false, painted risers under straight ones. */
+export function renderTreads(g: THREE.Object3D, P: StairPlan, turn: string, mats: SceneMats, risers = true) {
   const { M } = mats
   P.treads.forEach((tr) => {
     if (tr.landing) return // the attic floor itself is the landing
@@ -27,7 +27,7 @@ export function renderTreads(g: THREE.Object3D, P: StairPlan, turn: string, mats
     const m = new THREE.Mesh(geo, M.oak)
     m.castShadow = m.receiveShadow = true
     g.add(m)
-    if (tr.straight) {
+    if (risers && tr.straight) {
       const xs = tr.poly.map((q) => q[0])
       const zs = tr.poly.map((q) => q[1])
       const xmin = Math.min(...xs)
@@ -40,6 +40,67 @@ export function renderTreads(g: THREE.Object3D, P: StairPlan, turn: string, mats
       } else g.add(box(0.02, P.r - 0.045, zmax - zmin, M.trim, xmin, tr.t - 0.045 - (P.r - 0.045) / 2, (zmax + zmin) / 2))
     }
   })
+}
+
+/** A box from A to B in plan (local x along the edge), its top at `top`. */
+function edgeBox(A: [number, number], B: [number, number], h: number, d: number, top: number, mat: THREE.Material): THREE.Mesh {
+  const dx = B[0] - A[0]
+  const dz = B[1] - A[1]
+  const len = Math.hypot(dx, dz)
+  const m = box(len, h, d, mat, (A[0] + B[0]) / 2, top - h / 2, (A[1] + B[1]) / 2)
+  m.rotation.y = Math.atan2(-dz, dx)
+  return m
+}
+
+/**
+ * The old stairs as in the owner's photos: an oak riser under every step, a
+ * closed white string curving round the inner side of the turn (no post), and
+ * a brass nosing on the landing's front edge.
+ */
+function renderOldStairsDetail(g: THREE.Object3D, D: OldStairsDetail, rise: number, mirrored: boolean, mats: SceneMats) {
+  const { M } = mats
+  // under each tread (4.5 cm thick); the landing's runs right up to the hallway floor
+  D.risers.forEach((q, i) => {
+    const landing = i === D.risers.length - 1
+    g.add(edgeBox(q.a, q.b, landing ? rise : rise - 0.045, 0.018, landing ? q.t : q.t - 0.045, M.oak))
+  })
+  // brass nosing: a thin strip over the landing's front edge
+  g.add(edgeBox(D.nosing[0], D.nosing[1], 0.022, 0.035, D.risers[D.risers.length - 1].t + 0.003, M.brass))
+  const S = D.string
+  if (S.length < 2) return
+  // the string: four faces (top, stairwell side, treads' side, underside) swept along the stations, plus end caps
+  const pos: number[] = []
+  const idx: number[] = []
+  const face = (pts: (i: number) => [THREE.Vector3Tuple, THREE.Vector3Tuple]) => {
+    const base = pos.length / 3
+    S.forEach((_, i) => {
+      const [u, v] = pts(i)
+      pos.push(...u, ...v)
+    })
+    for (let i = 0; i + 1 < S.length; i++) {
+      const a = base + 2 * i
+      idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3)
+    }
+  }
+  const P3 = (p: [number, number], y: number): THREE.Vector3Tuple => [p[0], y, p[1]]
+  face((i) => [P3(S[i].tread, S[i].top), P3(S[i].well, S[i].top)])
+  face((i) => [P3(S[i].well, S[i].top), P3(S[i].well, S[i].bottom)])
+  face((i) => [P3(S[i].well, S[i].bottom), P3(S[i].tread, S[i].bottom)])
+  face((i) => [P3(S[i].tread, S[i].bottom), P3(S[i].tread, S[i].top)])
+  ;[0, S.length - 1].forEach((i) => {
+    const base = pos.length / 3
+    const s = S[i]
+    pos.push(...P3(s.tread, s.top), ...P3(s.well, s.top), ...P3(s.well, s.bottom), ...P3(s.tread, s.bottom))
+    if (i === 0) idx.push(base, base + 1, base + 2, base, base + 2, base + 3)
+    else idx.push(base, base + 2, base + 1, base, base + 3, base + 2)
+  })
+  // the faces above wind outward for a left turn; a right turn is its mirror image
+  if (mirrored) for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]]
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  geo.setIndex(idx)
+  geo.computeVertexNormals()
+  g.add(new THREE.Mesh(geo, M.trim))
 }
 
 /** A four-panel door with casing and brass handle, or a flush cupboard panel. */
@@ -132,12 +193,8 @@ export function buildBelow(geo: Geometry, plan: Slice, mats: SceneMats): BelowBu
       case 'oldStairs': {
         const OS = oldStairs(geo, B)
         const og = new THREE.Group()
-        renderTreads(og, OS.P, OS.it.turn, mats)
-        if (p.post) {
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, OS.P.F, 16), M.trim)
-          post.position.set(OS.P.pivot[0], OS.P.F / 2, OS.P.pivot[1])
-          og.add(post)
-        }
+        renderTreads(og, OS.P, OS.it.turn, mats, false)
+        renderOldStairsDetail(og, oldStairsDetail(OS.it, OS.P), OS.P.r, OS.it.turn === 'R', mats)
         og.position.set(p.x, p.y, p.z)
         og.traverse((o) => {
           if ((o as THREE.Mesh).isMesh) o.castShadow = o.receiveShadow = true
