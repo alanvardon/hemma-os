@@ -170,6 +170,127 @@ export interface OldStairsDetail {
   nosing: [Pt, Pt]
   /** The front edge of every step (and of the landing): its riser closes the rise below `t`. */
   risers: { a: Pt; b: Pt; t: number }[]
+  /** The handrail on the outer wall, from the foot round the turn to the landing edge. */
+  rail: WallRail
+}
+
+/** A handrail fixed to the wall: its centreline (plan point, height above the foot) and its brackets. */
+export interface WallRail {
+  pts: { p: Pt; y: number }[]
+  /** Each bracket runs from the wall (`wall`) out to the rail (`rail`), under the rail at height `y`. */
+  brackets: { wall: Pt; rail: Pt; y: number }[]
+  /** Its two ends turn back into the wall (from the rail end `rail` to `wall`, at height `y`). */
+  returns: { wall: Pt; rail: Pt; y: number }[]
+}
+
+/** The wall handrail's height above the line through the step fronts (BBR: 0.9 m on stairs). */
+export const WALLRAIL_H = 0.9
+/** Its centreline's distance from the wall: a 5 cm gap plus its radius. */
+export const WALLRAIL_OFF = 0.07
+/** Its radius. */
+export const WALLRAIL_RAD = 0.02
+/** The radius it bends round the inside corner of the walls in the turn. */
+export const WALLRAIL_BEND = 0.12
+/** Brackets at most this far apart along the rail. */
+export const WALLRAIL_BRACKETS = 1.0
+
+/** A line through points (s, h), sorted by s: linear between them, flat beyond the ends. */
+function frontLine(fronts: { s: number; h: number }[]): (s: number) => number {
+  const F = [...fronts].sort((p, q) => p.s - q.s || p.h - q.h)
+  return (s) => {
+    let k = 0
+    while (k + 1 < F.length && F[k + 1].s <= s) k++
+    const A = F[k]
+    const B = F[k + 1]
+    if (!B || s <= A.s) return A.h
+    return A.h + ((B.h - A.h) * (s - A.s)) / (B.s - A.s)
+  }
+}
+
+/**
+ * The handrail on the old stairs' outer walls (as built, before the mirror for
+ * a right turn): along the long wall (z = w/2), bending round the inside
+ * corner, then down the end wall (x = x0 + w) to the landing edge (z = zEnd),
+ * WALLRAIL_H above the line through the step fronts along those walls.
+ */
+function wallRail(edges: { a: Pt; b: Pt; t: number }[], w: number, x0: number, zEnd: number, F: number): WallRail {
+  const zo = w / 2
+  const xo = x0 + w
+  const sEnd = xo + (zo - zEnd) // distance along the walls: the long wall (s = x), then the end wall
+  const d = WALLRAIL_OFF
+  const R = Math.max(0, Math.min(WALLRAIL_BEND, xo - d, zo - d - zEnd))
+  const s1 = xo - d - R
+  const s2 = xo + d + R
+  const pts: { p: Pt; y: number; s: number }[] = []
+  const add = (s: number, p: Pt) => pts.push({ p, y: 0, s })
+  const run = (a: number, b: number, at: (s: number) => Pt, first: boolean) => {
+    const k = Math.max(1, Math.ceil((b - a) / 0.1))
+    for (let j = first ? 0 : 1; j <= k; j++) add(a + ((b - a) * j) / k, at(a + ((b - a) * j) / k))
+  }
+  run(0, s1, (s) => [s, zo - d], true)
+  const C: Pt = [xo - d - R, zo - d - R]
+  const N = 12
+  for (let j = 1; j <= N; j++) {
+    const f = (Math.PI / 2) * (1 - j / N)
+    add(s1 + ((s2 - s1) * j) / N, [C[0] + R * Math.cos(f), C[1] + R * Math.sin(f)])
+  }
+  run(s2, sEnd, (s) => [xo - d, zo - (s - xo)], false)
+  const along = [0]
+  for (let i = 1; i < pts.length; i++) along.push(along[i - 1] + Math.hypot(pts[i].p[0] - pts[i - 1].p[0], pts[i].p[1] - pts[i - 1].p[1]))
+  // the line through the step fronts where the rail passes over them: each
+  // front edge crossing the rail's path, and the landing edge at its end
+  const cross: { s: number; h: number }[] = [{ s: along[along.length - 1], h: F }]
+  edges.forEach(({ a: A, b: B, t }) => {
+    for (let i = 1; i < pts.length; i++) {
+      const P0 = pts[i - 1].p
+      const P1 = pts[i].p
+      const ux = P1[0] - P0[0]
+      const uz = P1[1] - P0[1]
+      const vx = B[0] - A[0]
+      const vz = B[1] - A[1]
+      const den = ux * vz - uz * vx
+      if (Math.abs(den) < 1e-12) continue
+      const q = ((A[0] - P0[0]) * vz - (A[1] - P0[1]) * vx) / den
+      const e = ((A[0] - P0[0]) * uz - (A[1] - P0[1]) * ux) / den
+      if (q >= -1e-9 && q <= 1 + 1e-9 && e >= -1e-9 && e <= 1 + 1e-9) {
+        cross.push({ s: along[i - 1] + q * (along[i] - along[i - 1]), h: t })
+        break
+      }
+    }
+  })
+  const lineAt = frontLine(cross)
+  pts.forEach((q, i) => (q.y = lineAt(along[i]) + WALLRAIL_H))
+  // brackets: evenly spaced, at most WALLRAIL_BRACKETS apart, 15 cm in from each end, never in the bend
+  const len = along[along.length - 1]
+  const at = (u: number) => {
+    let i = 1
+    while (i < pts.length - 1 && along[i] < u) i++
+    const q = (u - along[i - 1]) / (along[i] - along[i - 1] || 1)
+    const A = pts[i - 1]
+    const B = pts[i]
+    return { p: [A.p[0] + (B.p[0] - A.p[0]) * q, A.p[1] + (B.p[1] - A.p[1]) * q] as Pt, y: A.y + (B.y - A.y) * q, s: A.s + (B.s - A.s) * q }
+  }
+  const brackets: WallRail['brackets'] = []
+  const e0 = Math.min(0.15, len / 2)
+  const k = Math.max(1, Math.ceil((len - 2 * e0) / WALLRAIL_BRACKETS))
+  for (let j = 0; j <= k; j++) {
+    let u = e0 + ((len - 2 * e0) * j) / k
+    let q = at(u)
+    if (q.s > s1 && q.s < s2) {
+      // in the bend: move it to the nearer straight
+      u = q.s - s1 < s2 - q.s ? along[pts.findIndex((r) => r.s >= s1)] : along[pts.findIndex((r) => r.s >= s2)]
+      q = at(u)
+    }
+    const wall: Pt = q.s <= s1 + 1e-9 ? [q.p[0], zo] : [xo, q.p[1]]
+    brackets.push({ wall, rail: q.p, y: q.y })
+  }
+  const p0 = pts[0]
+  const p1 = pts[pts.length - 1]
+  const returns = [
+    { wall: [p0.p[0], zo] as Pt, rail: p0.p, y: p0.y },
+    { wall: [xo, p1.p[1]] as Pt, rail: p1.p, y: p1.y },
+  ]
+  return { pts: pts.map(({ p, y }) => ({ p, y })), brackets, returns }
 }
 
 /** How far the string stands out past the tread ends into the stairwell. */
@@ -211,18 +332,25 @@ export function oldStairsDetail(it: CurvedLike, P: StairPlan): OldStairsDetail {
   const zEnd = P.turn ? zi - b * g : 0
   const top: [Pt, Pt] = P.turn ? [[x0, zEnd], [x0 + w, zEnd]] : [[x0, -w / 2], [x0, w / 2]]
   // risers: the edge each step shares with the one below (the first: its edge at x = 0)
-  const risers = T.map((q, i) => {
+  const fronts0 = T.map((q, i) => {
     const prev = T[i - 1]
     for (let k = 0; k < q.poly.length; k++) {
       const A = q.poly[k]
       const B = q.poly[(k + 1) % q.poly.length]
       const hit = prev ? onPoly(A, prev.poly) && onPoly(B, prev.poly) : Math.abs(A[0]) < 1e-9 && Math.abs(B[0]) < 1e-9
-      if (hit && Math.hypot(B[0] - A[0], B[1] - A[1]) > 1e-6) return { a: mir(A), b: mir(B), t: q.t }
+      if (hit && Math.hypot(B[0] - A[0], B[1] - A[1]) > 1e-6) return { a: A, b: B, t: q.t }
     }
     return null
   }).filter((q): q is { a: Pt; b: Pt; t: number } => q !== null)
+  const risers = fronts0.map((q) => ({ a: mir(q.a), b: mir(q.b), t: q.t }))
   risers.push({ a: mir(top[0]), b: mir(top[1]), t: P.F })
-  if (!P.turn) return { string: [], nosing: [mir(top[0]), mir(top[1])], risers }
+  if (!P.turn) return { string: [], nosing: [mir(top[0]), mir(top[1])], risers, rail: { pts: [], brackets: [], returns: [] } }
+  const wr = wallRail(fronts0, w, x0, zEnd, P.F)
+  const rail: WallRail = {
+    pts: wr.pts.map((q) => ({ p: mir(q.p), y: q.y })),
+    brackets: wr.brackets.map((q) => ({ wall: mir(q.wall), rail: mir(q.rail), y: q.y })),
+    returns: wr.returns.map((q) => ({ wall: mir(q.wall), rail: mir(q.rail), y: q.y })),
+  }
 
   // the line through the step fronts along the inner side, by distance s along
   // it: the first flight's inner edge (s = x), then the top flight's (s = x0 + …)
@@ -235,15 +363,7 @@ export function oldStairsDetail(it: CurvedLike, P: StairPlan): OldStairsDetail {
   })
   const sEnd = x0 + b * g
   fronts.push({ s: sEnd, h: P.F })
-  fronts.sort((p, q) => p.s - q.s || p.h - q.h)
-  const lineAt = (s: number): number => {
-    let k = 0
-    while (k + 1 < fronts.length && fronts[k + 1].s <= s) k++
-    const A = fronts[k]
-    const B = fronts[k + 1]
-    if (!B || s <= A.s) return A.h
-    return A.h + ((B.h - A.h) * (s - A.s)) / (B.s - A.s)
-  }
+  const lineAt = frontLine(fronts)
   const S: StringStation[] = []
   const add = (s: number, tread: Pt, well: Pt) => {
     const t = lineAt(s) + STRING_OVER
@@ -260,7 +380,7 @@ export function oldStairsDetail(it: CurvedLike, P: StairPlan): OldStairsDetail {
   if (b === 0) {
     // the turn ends at the landing: the string runs straight to it
     run(0, x0 + e, (s) => [[s, zi + e], [s, zi - STRING_T]])
-    return { string: S, nosing: [mir(top[0]), mir(top[1])], risers }
+    return { string: S, nosing: [mir(top[0]), mir(top[1])], risers, rail }
   }
   const rc = Math.max(0, Math.min(STRING_R, x0 - STRING_T, b * g - STRING_T))
   const s1 = x0 - STRING_T - rc
@@ -282,7 +402,7 @@ export function oldStairsDetail(it: CurvedLike, P: StairPlan): OldStairsDetail {
   }
   S.pop()
   run(s2, sEnd, (s) => [[x0 + e, zi - (s - x0)], [x0 - STRING_T, zi - (s - x0)]])
-  return { string: S, nosing: [mir(top[0]), mir(top[1])], risers }
+  return { string: S, nosing: [mir(top[0]), mir(top[1])], risers, rail }
 }
 
 // ---------- Layout of the floor below (v41 `buildBelow`, line 890)

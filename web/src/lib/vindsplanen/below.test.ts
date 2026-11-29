@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ATTIC_DEF, deriveGeometry } from './attic'
-import { BELOW_DEF, belowLayout, belowWin, FF, hallRect, OLD_W, oldStairs, oldStairsDetail, STRING_OVER, STRING_R, STRING_T, swRect, type BelowPart } from './below'
+import { BELOW_DEF, belowLayout, belowWin, FF, hallRect, OLD_W, oldStairs, oldStairsDetail, STRING_OVER, STRING_R, STRING_T, swRect, WALLRAIL_BRACKETS, WALLRAIL_H, WALLRAIL_OFF, type BelowPart } from './below'
+import { fpGround, fpTry, walkWorld, type WalkPose } from './walk'
 import { pip, toWorld, type Pt } from './stairs'
 import { measureSteps } from './measure'
 import { examplePlan } from './plan'
@@ -350,5 +351,121 @@ describe('old stairs as in the photos: straight steps at the top, winders round 
       expect(end.top).toBeCloseTo(O.P.F + STRING_OVER, 12)
       expect(D0.string.every((q) => Math.abs(q.well[1] - D0.string[0].well[1]) < 1e-12)).toBe(true)
     })
+  })
+})
+
+// The photos (IMG_8646/8647/8649/8650): a white handrail on brackets along the
+// outer walls, from the foot round the turn to the landing edge.
+describe('the handrail on the old stairs\' outer wall (14 rises, 92 cm, 21 cm going, 7 winders, 1 after)', () => {
+  const geo = deriveGeometry(ATTIC_DEF)
+  const B = { ...BELOW_DEF, oldN: 14, oldW: 0.92, oldG: 0.21, oldK: 7, oldB: 1 }
+  const { it: os, P } = oldStairs(geo, B)
+  const D = oldStairsDetail(os, P)
+  const rail = D.rail
+  const r = swRect(geo, B)
+  const W = (p: Pt) => toWorld(os, p[0], p[1])
+  const pts = rail.pts.map((q) => ({ w: W(q.p), y: q.y, p: q.p }))
+
+  it('runs from the foot of the stairs to the landing edge, 0.9 m above the step fronts at both ends', () => {
+    const [a, b] = [pts[0], pts[pts.length - 1]]
+    expect(a.p[0]).toBeCloseTo(0, 12) // over the front of step 1
+    expect(a.w[1]).toBeCloseTo(r.z0 + WALLRAIL_OFF, 12) // along the long (north) wall
+    expect(a.y).toBeCloseTo(P.r + WALLRAIL_H, 12)
+    expect(b.w[0]).toBeCloseTo(r.x1 - WALLRAIL_OFF, 12) // along the east wall
+    expect(b.p[1]).toBeCloseTo(D.nosing[0][1], 12) // ends level with the landing's brass nosing
+    expect(b.y).toBeCloseTo(P.F + WALLRAIL_H, 12)
+  })
+
+  it('stays 0.9 m above the line through the step fronts: between 0.9 m and 0.9 m + one rise above the step under it', () => {
+    let over = 0
+    pts.forEach((q) => {
+      const under = P.treads.filter((t) => pip(t.poly, q.p[0], q.p[1]))
+      under.forEach((t) => {
+        expect(q.y - t.t).toBeGreaterThanOrEqual(WALLRAIL_H - 1e-9)
+        expect(q.y - t.t).toBeLessThanOrEqual(WALLRAIL_H + P.r + 1e-9)
+      })
+      over += under.length ? 1 : 0
+    })
+    expect(over).toBeGreaterThan(pts.length * 0.9)
+    // on the straight flight exactly on the pitch line: rise / going
+    const straight = pts.filter((q) => q.p[0] < (P.a - 1) * P.g)
+    expect(straight.length).toBeGreaterThan(5)
+    straight.forEach((q) => expect(q.y).toBeCloseTo(WALLRAIL_H + P.r + (q.p[0] / P.g) * P.r, 10))
+    for (let i = 1; i < pts.length; i++) expect(pts[i].y).toBeGreaterThanOrEqual(pts[i - 1].y - 1e-12) // only ever climbs
+  })
+
+  it('stays inside the wall faces, WALLRAIL_OFF clear of both walls', () => {
+    pts.forEach((q) => {
+      expect(q.w[1] - r.z0).toBeGreaterThanOrEqual(WALLRAIL_OFF - 1e-9)
+      expect(r.x1 - q.w[0]).toBeGreaterThanOrEqual(WALLRAIL_OFF - 1e-9)
+    })
+  })
+
+  it('bends smoothly round the inside corner: no gap over 10 cm, never more than 90°/12 between segments', () => {
+    for (let i = 1; i < pts.length; i++) expect(Math.hypot(pts[i].w[0] - pts[i - 1].w[0], pts[i].w[1] - pts[i - 1].w[1])).toBeLessThanOrEqual(0.1 + 1e-9)
+    for (let i = 2; i < pts.length; i++) {
+      const a = Math.atan2(pts[i - 1].w[1] - pts[i - 2].w[1], pts[i - 1].w[0] - pts[i - 2].w[0])
+      const b = Math.atan2(pts[i].w[1] - pts[i - 1].w[1], pts[i].w[0] - pts[i - 1].w[0])
+      expect(Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)))).toBeLessThanOrEqual(Math.PI / 24 + 1e-9)
+    }
+  })
+
+  it('brackets at most 1 m apart, each fixed to a wall and reaching out to the rail', () => {
+    const bw = rail.brackets.map((q) => ({ wall: W(q.wall), rail: W(q.rail), y: q.y }))
+    expect(bw.length).toBeGreaterThanOrEqual(4)
+    bw.forEach((q) => {
+      const onNorth = Math.abs(q.wall[1] - r.z0) < 1e-9
+      const onEast = Math.abs(q.wall[0] - r.x1) < 1e-9
+      expect(onNorth || onEast).toBe(true)
+      expect(Math.hypot(q.rail[0] - q.wall[0], q.rail[1] - q.wall[1])).toBeCloseTo(WALLRAIL_OFF, 9)
+    })
+    for (let i = 1; i < bw.length; i++) expect(Math.hypot(bw[i].rail[0] - bw[i - 1].rail[0], bw[i].rail[1] - bw[i - 1].rail[1])).toBeLessThanOrEqual(WALLRAIL_BRACKETS + 1e-9)
+    // both ends turn back into the wall
+    expect(rail.returns).toHaveLength(2)
+  })
+
+  it.each([3, 4, 5, 6, 7, 8].flatMap((k) => [0, 1, 2].map((b) => ({ k, b }))))('$k winders, $b after: foot to landing edge, always climbing', ({ k, b }) => {
+    const Bk = { ...B, oldK: k, oldB: b }
+    const O = oldStairs(geo, Bk)
+    const Dk = oldStairsDetail(O.it, O.P)
+    const q = Dk.rail.pts
+    expect(q[0].y).toBeCloseTo(O.P.r + WALLRAIL_H, 12)
+    expect(q[q.length - 1].y).toBeCloseTo(O.P.F + WALLRAIL_H, 12)
+    expect(q[q.length - 1].p[1]).toBeCloseTo(Dk.nosing[0][1], 12)
+    for (let i = 1; i < q.length; i++) expect(q[i].y).toBeGreaterThanOrEqual(q[i - 1].y - 1e-12)
+    q.forEach((pt) =>
+      O.P.treads.filter((t) => pip(t.poly, pt.p[0], pt.p[1])).forEach((t) => {
+        expect(pt.y - t.t).toBeGreaterThanOrEqual(WALLRAIL_H - 1e-9)
+        expect(pt.y - t.t).toBeLessThanOrEqual(WALLRAIL_H + O.P.r + 1e-9)
+      }),
+    )
+  })
+
+  it('walk mode does not collide with it: a walk hand-on-rail, 30 cm off both walls, goes from the foot up to the landing', () => {
+    // the rail is only drawn: walk mode keeps its own surfaces, and nothing in them is the rail
+    const base = examplePlan()
+    const plan = { items: [], options: { ...base.options, below: B } }
+    const world = walkWorld(geo, plan)
+    const near = 0.3
+    const path: Pt[] = [
+      [os.x - 0.1, r.z0 + near],
+      [r.x1 - near, r.z0 + near],
+      [r.x1 - near, W(D.nosing[0])[1] + 0.1],
+    ]
+    const s0 = fpGround(world, path[0][0], path[0][1], -FF(B) - P.F)
+    expect(s0).not.toBeNull()
+    let pose: WalkPose = { x: path[0][0], z: path[0][1], feet: s0!.y, where: s0!.where }
+    for (const q of path.slice(1)) {
+      const k = Math.ceil(Math.hypot(q[0] - pose.x, q[1] - pose.z) / 0.03)
+      const [x0, z0] = [pose.x, pose.z]
+      for (let j = 1; j <= k; j++) {
+        const next = fpTry(geo, plan, world, pose, x0 + ((q[0] - x0) * j) / k, z0 + ((q[1] - z0) * j) / k)
+        expect(next).not.toBeNull()
+        pose = next!
+      }
+    }
+    expect(pose.feet).toBeCloseTo(-FF(B), 6) // up on the hallway floor past the landing edge
+    // and, beside the rail, every point of it lies over somewhere you can stand
+    pts.forEach((q) => expect(fpGround(world, q.w[0], q.w[1], q.y - FF(B) - P.F)).not.toBeNull())
   })
 })

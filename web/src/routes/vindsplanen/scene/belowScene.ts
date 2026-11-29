@@ -5,7 +5,7 @@
 
 import * as THREE from 'three'
 import type { Geometry } from '../../../lib/vindsplanen/attic'
-import { belowLayout, oldStairs, oldStairsDetail, type BelowCut, type BelowPart, type OldStairsDetail } from '../../../lib/vindsplanen/below'
+import { belowLayout, oldStairs, oldStairsDetail, WALLRAIL_RAD, type BelowCut, type BelowPart, type OldStairsDetail } from '../../../lib/vindsplanen/below'
 import type { BelowDoor, PlanV2 } from '../../../lib/vindsplanen/plan'
 import type { StairPlan } from '../../../lib/vindsplanen/stairs'
 import type { SceneMats } from './materials'
@@ -66,6 +66,14 @@ function renderOldStairsDetail(g: THREE.Object3D, D: OldStairsDetail, rise: numb
   })
   // brass nosing: a thin strip over the landing's front edge
   g.add(edgeBox(D.nosing[0], D.nosing[1], 0.022, 0.035, D.risers[D.risers.length - 1].t + 0.003, M.brass))
+  // the handrail on the outer wall: a white rail on brackets, turning back into the wall at both ends
+  const R = D.rail
+  if (R.pts.length >= 2) {
+    const curve = new THREE.CatmullRomCurve3(R.pts.map((q) => new THREE.Vector3(q.p[0], q.y, q.p[1])), false, 'centripetal')
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, R.pts.length * 3, WALLRAIL_RAD, 12, false), M.trim))
+    R.returns.forEach((q) => g.add(edgeBox(q.rail, q.wall, 2 * WALLRAIL_RAD, 2 * WALLRAIL_RAD, q.y + WALLRAIL_RAD, M.trim)))
+    R.brackets.forEach((q) => g.add(edgeBox(q.wall, q.rail, 0.012, 0.025, q.y - WALLRAIL_RAD + 0.004, M.trim)))
+  }
   const S = D.string
   if (S.length < 2) return
   // the string: four faces (top, stairwell side, treads' side, underside) swept along the stations, plus end caps
