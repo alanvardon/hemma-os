@@ -182,11 +182,12 @@ describe('free height over the stairs (2 kap. 25 §)', () => {
     }
   })
 
-  it('attic-custom: the old stairs under the new ones limit c1 (1.794 m, "below")', () => {
+  // v41 golden info.c1.downHead (with the old stairs' turn starting at least one going before the corner)
+  it('attic-custom: the old stairs under the new ones limit c1 (1.781 m, "below")', () => {
     const { plan, geo: g } = goldPlan('attic-custom')
     const r = one(checkRules(g, plan), 'stair-free-height', 'c1')
     expect(r).toMatchObject({ status: 'fail', params: { limit: 'below' } })
-    expect(r.have).toBeCloseTo(1.793571, 5)
+    expect(r.have).toBeCloseTo(1.780714, 5)
   })
 })
 
