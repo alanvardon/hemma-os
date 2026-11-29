@@ -99,6 +99,24 @@ describe('Sun and site fields', () => {
     expect(screen.getByRole('img', { name: 'The ridge points N' })).toBeInTheDocument()
   })
 
+  it('hallway light dimmer shows the level and updates belowLamp', () => {
+    const onView = vi.fn()
+    const view = defaultViewPrefs(false, '01-15')
+    render(<RoomPanel geo={geo} plan={examplePlan()} view={view} onView={onView} onChange={() => {}} onMeasure={() => {}} />)
+    const slider = screen.getByLabelText('Hallway light (floor below)')
+    expect(slider).toHaveValue('50')
+    expect(slider).toHaveAttribute('step', '10')
+    expect(screen.getByText('50 %')).toBeInTheDocument()
+    fireEvent.change(slider, { target: { value: '80' } })
+    expect(onView).toHaveBeenCalledWith({ ...view, belowLamp: 0.8 })
+  })
+
+  it('hallway light dimmer says Off at zero', () => {
+    const view = { ...defaultViewPrefs(false, '01-15'), belowLamp: 0 }
+    render(<RoomPanel geo={geo} plan={examplePlan()} view={view} onView={() => {}} onChange={() => {}} onMeasure={() => {}} />)
+    expect(screen.getByText('Off')).toBeInTheDocument()
+  })
+
   it('clamps latitude to one decimal in range and ignores garbage', async () => {
     const onPlan = vi.fn()
     render(<Harness onPlan={onPlan} />)

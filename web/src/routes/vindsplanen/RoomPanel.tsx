@@ -6,7 +6,7 @@ import { cm, type Geometry } from '../../lib/vindsplanen/attic'
 import { FF } from '../../lib/vindsplanen/below'
 import { gableWindowFit, SUN_IDS } from '../../lib/vindsplanen/items'
 import type { BelowDoor, Below, PlanV2, ViewPrefs } from '../../lib/vindsplanen/plan'
-import { CheckField, CmField, CmInput, NumField, SelectField } from './controls'
+import { CheckField, CmField, CmInput, NumField, Row, SelectField } from './controls'
 import { patchAttic, patchBelow, patchGable, patchSite, toggleBay } from './planOps'
 import { compassLabel } from './sunText'
 import { todayMonthDay } from './viewPrefs'
@@ -92,6 +92,19 @@ export default function RoomPanel({
         />
         {view.sunMode === 'real' && <p className="vp-note">Pick the date and time under the 3D view. The sun follows the house orientation and place below.</p>}
         <SelectField id="vp-quality" label="Quality" value={view.quality} options={[['nice', 'High (shading, sharper shadows)'], ['fast', 'Fast (for phones)']]} onChange={(quality) => onView({ ...view, quality })} />
+        <Row id="vp-below-lamp" label="Hallway light (floor below)" out={view.belowLamp > 0 ? `${Math.round(view.belowLamp * 100)} %` : 'Off'}>
+          <input
+            id="vp-below-lamp"
+            className="vp-dimmer"
+            type="range"
+            min={0}
+            max={100}
+            step={10}
+            value={Math.round(view.belowLamp * 100)}
+            aria-valuetext={view.belowLamp > 0 ? `${Math.round(view.belowLamp * 100)} %` : 'Off'}
+            onChange={(e) => onView({ ...view, belowLamp: Number(e.target.value) / 100 })}
+          />
+        </Row>
         <CheckField id="vp-zones" label="Headroom zones" checked={view.zones} onChange={(zones) => onView({ ...view, zones })} />
         <CheckField id="vp-rafters" label="Show rafters" checked={view.rafters} onChange={(rafters) => onView({ ...view, rafters })} />
         <CheckField id="vp-cutaway" label="Hide the nearest walls" checked={view.cutaway} onChange={(cutaway) => onView({ ...view, cutaway })} />

@@ -9,7 +9,7 @@ import { belowLayout, oldStairs, oldStairsDetail, WALLRAIL_RAD, type BelowCut, t
 import type { BelowDoor, PlanV2 } from '../../../lib/vindsplanen/plan'
 import type { StairPlan } from '../../../lib/vindsplanen/stairs'
 import type { SceneMats } from './materials'
-import { box, planeM, profileGeo, rb, rectPath } from './util'
+import { box, disposeObject, planeM, profileGeo, rb, rectPath } from './util'
 
 type Slice = Pick<PlanV2, 'items' | 'options'>
 
@@ -38,6 +38,29 @@ export function renderTreads(g: THREE.Object3D, P: StairPlan, turn: string, mats
         const zf = turn === 'R' ? zmin : zmax
         g.add(box(xmax - xmin, P.r - 0.045, 0.02, M.trim, (xmax + xmin) / 2, tr.t - 0.045 - (P.r - 0.045) / 2, zf))
       } else g.add(box(0.02, P.r - 0.045, zmax - zmin, M.trim, xmin, tr.t - 0.045 - (P.r - 0.045) / 2, (zmax + zmin) / 2))
+    }
+  })
+}
+
+/** Full-brightness hallway lamp (v41): point-light intensity and the disc's emissive intensity. */
+export const LAMP_FULL = 6
+export const DISC_FULL = 1.6
+
+/** Intensities for a dimmer level (0-1, clamped); at 0 the light is switched off entirely so it costs no shadow pass. */
+export function hallwayLampLevels(level: number): { light: number; disc: number; on: boolean } {
+  const l = Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : 0
+  return { light: LAMP_FULL * l, disc: DISC_FULL * l, on: l > 0 }
+}
+
+/** Apply the dimmer to the lamp and disc built by `buildBelow` (tagged via userData), without rebuilding anything. */
+export function applyHallwayLamp(root: THREE.Object3D, level: number): void {
+  const { light, disc, on } = hallwayLampLevels(level)
+  root.traverse((o) => {
+    if (o.userData.hallwayLamp === 'light') {
+      ;(o as THREE.PointLight).intensity = light
+      o.visible = on
+    } else if (o.userData.hallwayLamp === 'disc') {
+      ;((o as THREE.Mesh).material as THREE.MeshStandardMaterial).emissiveIntensity = disc
     }
   })
 }
@@ -143,9 +166,76 @@ export interface BelowBuilt {
   cut: Record<BelowCut, THREE.Group>
   /** Cut-away anchor points (v41 CUT_B …p) for S, N and W; E is fixed at (L, −1, 0). */
   anchors: Record<BelowCut, THREE.Vector3>
+  /** The floor's own material clones, kept in step and dimmed by `syncHallwayEnv`. */
+  dimMats: DimMat[]
 }
 
-export function buildBelow(geo: Geometry, plan: Slice, mats: SceneMats): BelowBuilt {
+/**
+ * The floor below has its own clones of the standard materials it shares with
+ * the attic, so the dimmer can scale their environment fill without touching
+ * the attic. `syncHallwayEnv` keeps a clone in step with its source (textures
+ * and colours change when the plan's materials or the texture resolution do).
+ */
+export interface DimMat {
+  src: THREE.MeshStandardMaterial
+  clone: THREE.MeshStandardMaterial
+  sig: string
+}
+
+const texId = (t: THREE.Texture | null) => (t ? t.uuid : '-')
+function matSig(m: THREE.MeshStandardMaterial): string {
+  return [m.color.getHex(), m.roughness, m.metalness, m.normalScale.x, texId(m.map), texId(m.bumpMap), texId(m.normalMap), texId(m.roughnessMap), texId(m.aoMap), texId(m.metalnessMap)].join('|')
+}
+
+/** Floor-below fill: environment light at full dimmer is today's look; at 0 it stays at this fraction so the hallway is dim but readable. */
+export const ENV_FLOOR = 0.35
+/** f(level) = 0.35 + 0.65 x level. */
+export const envFactor = (level: number): number => ENV_FLOOR + (1 - ENV_FLOOR) * (Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : 0)
+
+/**
+ * Per frame: refresh stale clones, then give each the scene's environment map
+ * and an intensity of `envIntensity` x envFactor(level). (three ignores a
+ * material's envMapIntensity unless the material has its own envMap, so each
+ * clone is pointed at the scene's.)
+ */
+export function syncHallwayEnv(dims: readonly DimMat[], env: THREE.Texture | null, envIntensity: number, level: number): void {
+  const k = envIntensity * envFactor(level)
+  for (const d of dims) {
+    const sig = matSig(d.src)
+    if (sig !== d.sig) {
+      d.clone.copy(d.src)
+      d.sig = sig
+      d.clone.needsUpdate = true
+    }
+    if (d.clone.envMap !== env) {
+      d.clone.envMap = env
+      d.clone.needsUpdate = true
+    }
+    d.clone.envMapIntensity = k
+  }
+}
+
+/** Dispose a built floor below: its geometry and own materials, then the clones (their textures belong to the source materials). */
+export function disposeBelow(b: BelowBuilt, shared: ReadonlySet<THREE.Material>): void {
+  const clones = new Set<THREE.Material>(b.dimMats.map((d) => d.clone))
+  disposeObject(b.root, new Set([...shared, ...clones]))
+  clones.forEach((m) => m.dispose())
+}
+
+export function buildBelow(geo: Geometry, plan: Slice, baseMats: SceneMats): BelowBuilt {
+  const dimMats: DimMat[] = []
+  const own = <T extends THREE.Material>(m: T): T => {
+    if (!(m as unknown as THREE.MeshStandardMaterial).isMeshStandardMaterial) return m
+    const src = m as unknown as THREE.MeshStandardMaterial
+    const clone = src.clone()
+    dimMats.push({ src, clone, sig: matSig(src) })
+    return clone as unknown as T
+  }
+  const mats: SceneMats = {
+    ...baseMats,
+    M: Object.fromEntries(Object.entries(baseMats.M).map(([k, m]) => [k, own(m)])) as SceneMats['M'],
+    M2: Object.fromEntries(Object.entries(baseMats.M2).map(([k, m]) => [k, own(m)])) as SceneMats['M2'],
+  }
   const { M, M2 } = mats
   const lay = belowLayout(geo, plan)
   const B = plan.options.below
@@ -211,8 +301,9 @@ export function buildBelow(geo: Geometry, plan: Slice, mats: SceneMats): BelowBu
         return
       }
       case 'lamp': {
-        const lamp = new THREE.PointLight('#fff1dc', 6, 0, 2)
+        const lamp = new THREE.PointLight('#fff1dc', LAMP_FULL, 0, 2)
         lamp.position.set(p.x, p.y, p.z)
+        lamp.userData.hallwayLamp = 'light'
         lamp.castShadow = true // as v41: `add()` set it on everything
         root.add(lamp) // in the floor-below group, never in a cut-away layer
         return
@@ -220,8 +311,9 @@ export function buildBelow(geo: Geometry, plan: Slice, mats: SceneMats): BelowBu
       case 'lampDisc': {
         const disc = new THREE.Mesh(
           new THREE.CylinderGeometry(0.2, 0.2, 0.06, 32),
-          new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#fff4e2', emissiveIntensity: 1.6 }),
+          new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#fff4e2', emissiveIntensity: DISC_FULL }),
         )
+        disc.userData.hallwayLamp = 'disc'
         disc.position.set(p.x, p.y, p.z)
         add(disc)
         disc.castShadow = false
@@ -264,5 +356,5 @@ export function buildBelow(geo: Geometry, plan: Slice, mats: SceneMats): BelowBu
     W: new THREE.Vector3(lay.hall.xw, y0 + 1, 0),
     E: new THREE.Vector3(geo.L, -1, 0),
   }
-  return { root, cut, anchors }
+  return { root, cut, anchors, dimMats }
 }

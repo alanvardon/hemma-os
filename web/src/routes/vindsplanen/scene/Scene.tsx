@@ -28,7 +28,7 @@ import { withFittedClosets } from '../../../lib/vindsplanen/items'
 import { lampSpots } from '../../../lib/vindsplanen/lamps'
 import { cameraPresets, type Camera } from '../../../lib/vindsplanen/measure'
 import type { Item, PlanV2, ViewPrefs } from '../../../lib/vindsplanen/plan'
-import { buildBelow } from './belowScene'
+import { applyHallwayLamp, buildBelow, disposeBelow, syncHallwayEnv } from './belowScene'
 import { buildDims, buildHighlights, type MeasureHighlight } from './dims'
 import { buildItem } from './itemsScene'
 import { createModels, type SceneModels } from './models'
@@ -460,7 +460,9 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   const zones = useMemo(() => buildZones(geo, zoneSlice), [geo, zoneSlice])
   useOwned(zones, (m) => disposeObject(m, mats.shared), dirty)
   const below = useMemo(() => buildBelow(geo, stairSlice, mats), [geo, mats, stairSlice])
-  useOwned(below, (b) => disposeObject(b.root, mats.shared), dirty)
+  useOwned(below, (b) => disposeBelow(b, mats.shared), dirty)
+  // The hallway dimmer only touches the lamp's intensities, never the geometry.
+  useEffect(() => applyHallwayLamp(below.root, view.belowLamp), [below, view.belowLamp])
   const dims = useMemo(() => (view.dims ? buildDims(geo, stairSlice, mats) : null), [geo, mats, view.dims, stairSlice])
   useOwned(dims, (d) => d && (disposeObject(d.attic, mats.shared), disposeObject(d.below, mats.shared)), dirty)
   const hl = useMemo(() => (hlStable ? buildHighlights(hlStable, rafters, mats) : null), [hlStable, rafters, mats])
@@ -897,6 +899,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
       dims.attic.visible = !p.highlights && camera.position.y >= 0
       dims.below.visible = !p.highlights && camera.position.y < 0
     }
+    syncHallwayEnv(below.dimMats, scene.environment, scene.environmentIntensity, p.view.belowLamp)
     const composer = composerRef.current
     if (p.view.quality === 'nice' && composer) composer.render(dt)
     else gl.render(scene, camera)
