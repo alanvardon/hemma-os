@@ -461,6 +461,31 @@
   }
 }
 
+/* ── Full-height plan layout ────────────────────────────────────────────────
+   While a plan is shown the page itself does not scroll: the 3D view keeps
+   its place and the panel scrolls in its own window, so a warning and the
+   model are on screen together. (A sticky stage cannot work here: the app's
+   body has overflow-x: hidden, which makes it the sticky scroll container.) */
+.vp-root.vp-ready { display: flex; flex-direction: column; height: 100svh; }
+.vp-root.vp-ready > .vp-main {
+  flex: 1 1 auto; min-height: 0;
+  display: flex; flex-direction: column; gap: 10px; padding-bottom: 10px;
+}
+.vp-root.vp-ready .vp-stage { position: relative; top: auto; flex: 0 0 auto; height: 42svh; min-height: 240px; }
+.vp-root.vp-ready .vp-panel {
+  flex: 1 1 auto; min-height: 0;
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable;
+  padding-bottom: 1rem;
+}
+@media (min-width: 900px) {
+  .vp-root.vp-ready > .vp-main {
+    display: grid; grid-template-columns: minmax(0, 1fr) var(--vp-panel-w);
+    grid-template-rows: minmax(0, 1fr); align-items: stretch; padding-bottom: 1.25rem;
+  }
+  .vp-root.vp-ready .vp-stage { height: auto; min-height: 0; }
+  .vp-root.vp-ready .vp-panel { padding-right: 4px; }
+}
+
 /* ── Builder's drawing sheet (plan 145) ─────────────────────────────────────
    Rendered in a portal on <body>, so it is styled outside `.vp-root`. Always
    black on white, in both themes. */

@@ -264,6 +264,8 @@ export default function Vindsplanen() {
   const photoSt = photo ? photoStatus(photo.phase, photo.samples, photo.max) : null
 
   let body
+  // the full-height layout (plan view + its own scrolling panel) only while a plan is shown
+  let ready = false
   if (phase.kind === 'loading') {
     body = <p className="vp-state" role="status">Loading the plan…</p>
   } else if (phase.kind === 'error') {
@@ -308,6 +310,7 @@ export default function Vindsplanen() {
     // ready, but the deferred copy the derived numbers follow has not caught up yet (first render)
     body = <p className="vp-state" role="status">Loading the plan…</p>
   } else {
+    ready = true
     const z = derived.zones
     const area = (n: number) => fmt(n * z.cellArea, 1)
     body = (
@@ -462,7 +465,7 @@ export default function Vindsplanen() {
   }
 
   return (
-    <div className={'vp-root' + (active ? ' vt-page' : '')}>
+    <div className={'vp-root' + (ready ? ' vp-ready' : '') + (active ? ' vt-page' : '')}>
       <PageHeader backTo="/vindsplanen" title="Vindsplanen" tagline="Plan the attic in 3D" saveVisible={saved} actions={<ThemeToggle />} />
       {body}
       <div className={'vp-toast' + (toast.show ? ' show' : '')} role="status" aria-live="polite">{toast.msg}</div>
