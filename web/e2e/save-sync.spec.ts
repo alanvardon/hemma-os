@@ -1037,7 +1037,13 @@ const VP_EXAMPLE_INPUT = JSON.parse(
 const atticItemTypes = (backend: Backend) =>
   ((backend.atticPlans[0]?.plan as { items: { type: string }[] } | undefined)?.items ?? []).map((i) => i.type)
 
+// Vindsplanen loads a 3D scene that, under CI's SwiftShader, blocks the main
+// thread for seconds per page load; give its debounced-save polls and tests
+// room (flaked on PRs #381, #383, #384, #385, #387). Assertions are unchanged.
+const VP_POLL = 30_000
+
 test('Vindsplanen: an example plan edit autosaves and survives reload', async ({ page }) => {
+  test.setTimeout(90_000) // a debounced save + a reload, each slowed by the 3D scene on CI
   const errors = trackPageErrors(page)
   const backend = await mockBackend(page)
   await page.goto('/#/vindsplanen')
@@ -1051,7 +1057,7 @@ test('Vindsplanen: an example plan edit autosaves and survives reload', async ({
   await expect(list).toContainText('Sofa')
 
   // debounced (1.5 s) household save lands in the mocked attic_plans table
-  await expect.poll(() => atticItemTypes(backend), { timeout: 10_000 }).toContain('sofa')
+  await expect.poll(() => atticItemTypes(backend), { timeout: VP_POLL }).toContain('sofa')
 
   await page.reload()
   await expect(page.locator('.vp-list')).toContainText('Sofa')
@@ -1059,6 +1065,7 @@ test('Vindsplanen: an example plan edit autosaves and survives reload', async ({
 })
 
 test('Vindsplanen: a v41 export imported on the Save tab is saved and shown after reload', async ({ page }) => {
+  test.setTimeout(90_000) // a debounced save + a reload, each slowed by the 3D scene on CI
   const errors = trackPageErrors(page)
   const backend = await mockBackend(page)
   await page.goto('/#/vindsplanen')
@@ -1075,7 +1082,7 @@ test('Vindsplanen: a v41 export imported on the Save tab is saved and shown afte
   await page.getByRole('radio', { name: 'Plan' }).click()
   await expect(page.locator('.vp-list')).toContainText('Bed')
   await expect(page.locator('.vp-list')).not.toContainText('Roof window')
-  await expect.poll(() => atticItemTypes(backend).sort(), { timeout: 10_000 }).toEqual(['bed', 'dresser'])
+  await expect.poll(() => atticItemTypes(backend).sort(), { timeout: VP_POLL }).toEqual(['bed', 'dresser'])
 
   await page.reload()
   await expect(page.locator('.vp-list')).toContainText('Dresser')
@@ -1095,12 +1102,12 @@ test('Vindsplanen: a revision conflict asks which version to keep, and both choi
   await page.goto('/#/vindsplanen')
   await page.getByRole('button', { name: 'Start with the example' }).click()
   await page.getByRole('button', { name: '+ Sofa' }).click()
-  await expect.poll(() => atticItemTypes(backend), { timeout: 10_000 }).toContain('sofa')
+  await expect.poll(() => atticItemTypes(backend), { timeout: VP_POLL }).toContain('sofa')
 
   // Partner device removes the sofa (revision 2); this tab still holds revision 1.
   backend.remoteUpdateAtticPlan((p) => { p.items = p.items.filter((i) => i.type !== 'sofa') })
   await page.getByRole('button', { name: '+ Storage room' }).click()
-  await expect(page.locator('.persistence-conflict')).toBeVisible({ timeout: 10_000 })
+  await expect(page.locator('.persistence-conflict')).toBeVisible({ timeout: VP_POLL })
   // "Ladda molnversionen" reloads the page: assert on the reloaded page, not
   // on the old one racing its unload.
   const reloaded = page.waitForEvent('load')
@@ -1116,13 +1123,13 @@ test('Vindsplanen: a revision conflict asks which version to keep, and both choi
 
   // Conflict again from the now-current revision, this time keeping the local plan.
   await page.getByRole('button', { name: '+ Storage room' }).click()
-  await expect.poll(() => atticItemTypes(backend), { timeout: 10_000 }).toContain('storage')
+  await expect.poll(() => atticItemTypes(backend), { timeout: VP_POLL }).toContain('storage')
   backend.remoteUpdateAtticPlan((p) => { p.items = p.items.filter((i) => i.type !== 'storage') })
   await page.getByRole('button', { name: '+ Sofa' }).click()
-  await expect(page.locator('.persistence-conflict')).toBeVisible({ timeout: 10_000 })
+  await expect(page.locator('.persistence-conflict')).toBeVisible({ timeout: VP_POLL })
   await page.getByRole('button', { name: 'Behåll min version' }).click()
   await expect(page.locator('.persistence-conflict')).not.toBeVisible()
-  await expect.poll(() => atticItemTypes(backend), { timeout: 10_000 }).toEqual(expect.arrayContaining(['storage', 'sofa']))
+  await expect.poll(() => atticItemTypes(backend), { timeout: VP_POLL }).toEqual(expect.arrayContaining(['storage', 'sofa']))
 
   await page.reload()
   await expect(page.locator('.vp-list')).toContainText('Storage room')
@@ -1131,19 +1138,19 @@ test('Vindsplanen: a revision conflict asks which version to keep, and both choi
 })
 
 test('Vindsplanen: a new copy of the plan survives reload, and so does deleting it', async ({ page }) => {
-  test.setTimeout(60_000) // a debounced first save + two reloads
+  test.setTimeout(120_000) // a debounced first save + two reloads, each slowed by the 3D scene on CI
   const errors = trackPageErrors(page)
   const backend = await mockBackend(page)
   await page.goto('/#/vindsplanen')
   await page.getByRole('button', { name: 'Start with the example' }).click()
   await expect(page.locator('.vp-list')).toBeVisible()
-  await expect.poll(() => backend.atticPlans.length, { timeout: 10_000 }).toBe(1)
+  await expect.poll(() => backend.atticPlans.length, { timeout: VP_POLL }).toBe(1)
 
   const bar = page.getByRole('region', { name: 'Plan variants' })
   const picker = bar.getByLabel('Plan', { exact: true })
   await bar.getByRole('button', { name: 'New copy' }).click()
   await expect(picker.locator('option:checked')).toHaveText('Vindsplanen (copy)')
-  await expect.poll(() => backend.atticPlans.map((r) => r.name), { timeout: 10_000 })
+  await expect.poll(() => backend.atticPlans.map((r) => r.name), { timeout: VP_POLL })
     .toEqual(['Vindsplanen', 'Vindsplanen (copy)'])
 
   await page.reload()
@@ -1154,7 +1161,7 @@ test('Vindsplanen: a new copy of the plan survives reload, and so does deleting 
   await bar.getByRole('button', { name: 'Delete', exact: true }).click()
   await page.getByRole('button', { name: 'Delete plan' }).click()
   await expect(picker.locator('option')).toHaveText(['Vindsplanen'])
-  await expect.poll(() => backend.atticPlans.map((r) => r.name), { timeout: 10_000 }).toEqual(['Vindsplanen'])
+  await expect.poll(() => backend.atticPlans.map((r) => r.name), { timeout: VP_POLL }).toEqual(['Vindsplanen'])
 
   await page.reload()
   await expect(picker.locator('option')).toHaveText(['Vindsplanen'])
