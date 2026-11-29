@@ -150,6 +150,22 @@ export function oldStairs(geo: Geometry, B: Below): { it: OldStairsItem; P: Stai
   return { it, P: curvedPlan(B, it, F2) }
 }
 
+/**
+ * The old stairs as you walk on them (walk mode, and the headroom under the
+ * new stairs): the treads widened to fill the stairwell opening's width, so
+ * there is no gap to trip on at the hallway edge (v41 `fpSurfaces`). `t` is
+ * each tread's top relative to the hallway floor (<= 0); polygons in world x/z.
+ */
+export function oldWalkTreads(geo: Geometry, B: Below): { poly: Pt[]; t: number }[] {
+  const r = swRect(geo, B)
+  const OS = oldStairs(geo, B)
+  const ow = clamp(r.z1 - r.z0 - OS.it.b * OS.it.g, 0.6, r.z1 - r.z0)
+  const north = B.side === 'N'
+  const wit = { ...OS.it, w: ow, x: r.x1 - ow - OS.it.a * OS.it.g - OS.it.lead, z: north ? r.z0 + ow / 2 : r.z1 - ow / 2 }
+  const WP = curvedPlan(B, wit, OS.P.F)
+  return WP.treads.map((t) => ({ poly: t.poly.map(([a, b]) => toWorld(wit, a, b)), t: t.t - OS.P.F }))
+}
+
 // ---------- Old stairs: closed string, risers and landing nosing (owner's photos, 2026-11-29)
 
 /** One station along the closed string on the old stairs' inner (stairwell) side, in the stairs' local plan. */

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // Plan 146: the Rules check group in the Plan tab. The example plan's turning
-// stairs are a hair under 200 cm of free height, its window sills pass, and a
-// row tied to an item selects it.
+// stairs leave 164 cm of free height above someone on the existing stairs
+// below (under 200 cm), its window sills pass, and a row tied to an item
+// selects it.
 import { useState } from 'react'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -36,9 +37,9 @@ describe('RulesPanel', () => {
 
   it('shows the c1 free-height row as Not OK with the numbers', () => {
     render(<Harness />)
-    const row = screen.getByText(/Free height 196 cm/).closest('.vp-rule') as HTMLElement
+    const row = screen.getByText(/Free height 164 cm/).closest('.vp-rule') as HTMLElement
     expect(within(row).getByText(/Not OK/)).toBeTruthy()
-    expect(row.textContent).toContain('196')
+    expect(row.textContent).toContain('above someone on the existing stairs below')
     expect(row.textContent).toContain('200')
     expect(row.textContent).toContain('BFS 2024:9 2 kap. 25 §')
   })
@@ -60,7 +61,7 @@ describe('RulesPanel', () => {
 
   it('selects the item when its row is clicked', async () => {
     render(<Harness />)
-    await userEvent.click(screen.getByRole('button', { name: /Free height 196 cm/ }))
+    await userEvent.click(screen.getByRole('button', { name: /Free height 164 cm/ }))
     expect(screen.getByTestId('sel').textContent).toBe('c1')
   })
 })

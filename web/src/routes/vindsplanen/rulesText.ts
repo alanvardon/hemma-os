@@ -26,15 +26,13 @@ export const STATUS_LABEL: Record<RuleStatus, string> = {
 }
 
 const HEIGHT_LIMIT = {
-  roof: 'under the roof',
+  roof: 'under the ceiling',
   landing: 'under the top landing',
   below: 'above someone on the existing stairs below',
 } as const
 
 const FREE_HEIGHT_REASON = {
   'not-measured': (r: RuleResult) => `Free height over the stairs couldn’t be measured — at least ${cm(r.need)} cm is needed.`,
-  boarded: (r: RuleResult) =>
-    `Free height ${cmDown(r.have)} cm to the roof, but plasterboard in this bay sits lower, so it can’t be confirmed — at least ${cm(r.need)} cm is needed.`,
 } as const
 
 const SILL_REASON = {

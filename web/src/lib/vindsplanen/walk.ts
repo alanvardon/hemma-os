@@ -3,9 +3,9 @@
 // floor or stair tread is underfoot. The camera and input stay in the scene.
 
 import { ceilAt, clamp, type Geometry } from './attic'
-import { FF, GROUND_RUN, hallRect, oldStairs, swRect } from './below'
+import { FF, GROUND_RUN, hallRect, oldStairs, oldWalkTreads, swRect } from './below'
 import { closetGeom, storageGeom } from './items'
-import { curvedPlan, isUpStair, pip, planOf, stairHoles, toWorld, type Pt } from './stairs'
+import { isUpStair, pip, planOf, stairHoles, toWorld, type Pt } from './stairs'
 import type { ClosetItem, PlanV2, StorageItem } from './plan'
 
 export const EYE = 1.68
@@ -79,11 +79,7 @@ export function walkWorld(geo: Geometry, plan: PlanSlice): WalkWorld {
       where: 'below',
     })
     // walk on the old stairs as filling the opening's width, so there is no gap to trip on at the hallway edge
-    const ow = clamp(r.z1 - r.z0 - OS.it.b * OS.it.g, 0.6, r.z1 - r.z0)
-    const north = B.side === 'N'
-    const wit = { ...OS.it, w: ow, x: r.x1 - ow - OS.it.a * OS.it.g - OS.it.lead, z: north ? r.z0 + ow / 2 : r.z1 - ow / 2 }
-    const WP = curvedPlan(B, wit, OS.P.F)
-    WP.treads.forEach((t) => S.push({ poly: t.poly.map(([a, b]) => toWorld(wit, a, b)), y: yb + t.t, where: 'old', over: true }))
+    oldWalkTreads(geo, B).forEach((t) => S.push({ poly: t.poly, y: -F + t.t, where: 'old', over: true }))
     S.push({ rect: [OS.it.x - GROUND_RUN, r.x1, r.z0, r.z1], holes: [], y: yb, where: 'ground' })
     plan.items.filter(isUpStair).forEach((it) =>
       planOf(B, it).treads.forEach((t) => {
