@@ -68,7 +68,13 @@ export default function ItemEditor({
         <>
           <RangeField id={id('x')} label="From the west gable" value={it.x} min={0} max={geo.L} step={0.05} format={metres} onChange={set('x')} />
           <CheckField id={id('door')} label="Door opening" checked={it.door} onChange={set('door')} />
-          {it.door && <RangeField id={id('doorZ')} label="Door position across" value={it.doorZ} min={-0.9} max={0.9} step={0.05} format={metres} onChange={set('doorZ')} />}
+          {it.door && (
+            <>
+              <RangeField id={id('doorZ')} label="Door position across" value={it.doorZ} min={-0.9} max={0.9} step={0.05} format={metres} onChange={set('doorZ')} />
+              <SelectField id={id('swingTo')} label="Door opens toward" value={it.swingTo} options={[['E', 'East'], ['W', 'West']]} onChange={set('swingTo')} />
+              <SelectField id={id('hinge')} label="Hinge on" value={it.hinge} options={[['N', 'North side'], ['S', 'South side']]} onChange={set('hinge')} />
+            </>
+          )}
         </>
       )
       break

@@ -36,6 +36,8 @@ describe('measureSteps — the registry, parity with v41 walkSteps', () => {
       else {
         const below = { ...(g.below as Record<string, unknown>) }
         delete below.v
+        // v41 had no door swings: each door keeps its kind's default
+        if (Array.isArray(below.doors)) below.doors = (below.doors as Record<string, unknown>[]).map((d) => ({ ...d, swing: d.kind === 'panel' ? 'hall' : 'room' }))
         expectClose(out.options.below, below, 1e-3, g.code)
         expectClose(out.options.gable, g.gable, 1e-3, g.code)
       }

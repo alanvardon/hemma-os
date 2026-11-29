@@ -62,9 +62,9 @@ describe('lampSpots', () => {
   it('more than six candidates: the room pendants first, then the small lamps in plan order', () => {
     const items: Item[] = [
       ...examplePlan().items.filter((i) => i.type !== 'wall'),
-      { id: 'wa', type: 'wall', x: 6, door: true, doorZ: 0 },
-      { id: 'wb', type: 'wall', x: 2, door: true, doorZ: 0 },
-      { id: 'wc', type: 'wall', x: 4, door: true, doorZ: 0 },
+      { id: 'wa', type: 'wall', x: 6, door: true, doorZ: 0, swingTo: 'E', hinge: 'N' },
+      { id: 'wb', type: 'wall', x: 2, door: true, doorZ: 0, swingTo: 'E', hinge: 'N' },
+      { id: 'wc', type: 'wall', x: 4, door: true, doorZ: 0, swingTo: 'E', hinge: 'N' },
     ]
     const spots = lampSpots(geo, items)
     expect(spots).toHaveLength(MAX_LAMPS)

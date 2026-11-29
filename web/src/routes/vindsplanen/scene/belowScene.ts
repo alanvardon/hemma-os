@@ -6,6 +6,7 @@
 import * as THREE from 'three'
 import type { Geometry } from '../../../lib/vindsplanen/attic'
 import { belowLayout, oldStairs, oldStairsDetail, WALLRAIL_RAD, type BelowCut, type BelowPart, type OldStairsDetail } from '../../../lib/vindsplanen/below'
+import { belowLeaf } from '../../../lib/vindsplanen/doors'
 import type { BelowDoor, PlanV2 } from '../../../lib/vindsplanen/plan'
 import type { StairPlan } from '../../../lib/vindsplanen/stairs'
 import type { SceneMats } from './materials'
@@ -134,12 +135,25 @@ function renderOldStairsDetail(g: THREE.Object3D, D: OldStairsDetail, rise: numb
   g.add(new THREE.Mesh(geo, M.trim))
 }
 
-/** A four-panel door with casing and brass handle, or a flush cupboard panel. */
+/**
+ * A four-panel door with casing and brass handle, or a flush cupboard panel.
+ * The leaf (with its panels and handle) hangs in its own group pivoting on the
+ * hinge jamb (`belowLeaf`: opposite the handle); `userData.doorLeaf` holds the
+ * rotation that opens it 90° the way it swings, for `applyDoorSwings`.
+ */
 function doorGroup(d: BelowDoor, dh: number, mats: SceneMats): THREE.Group {
   const { M } = mats
   const g = new THREE.Group()
+  const { hingeX, openRotY } = belowLeaf(d)
+  const leaf = new THREE.Group()
+  leaf.position.x = hingeX
+  leaf.userData.doorLeaf = openRotY
+  const inner = new THREE.Group() // the leaf's parts at their closed positions, shifted so the hinge is the pivot
+  inner.position.x = -hingeX
+  leaf.add(inner)
+  g.add(leaf)
   const cs = 0.07
-  g.add(box(d.w, dh, 0.025, M.trim, 0, dh / 2, 0.012))
+  inner.add(box(d.w, dh, 0.025, M.trim, 0, dh / 2, 0.012))
   if (d.kind === 'door') {
     g.add(
       box(cs, dh + cs, 0.018, M.frame, -d.w / 2 - cs / 2, (dh + cs) / 2, 0.009),
@@ -151,12 +165,19 @@ function doorGroup(d: BelowDoor, dh: number, mats: SceneMats): THREE.Group {
     const ph2 = dh * 0.3
     ;[-1, 1].forEach((sx) => {
       const px = sx * (pw / 2 + 0.045)
-      g.add(box(pw, ph1, 0.012, M.frame, px, dh - 0.12 - ph1 / 2, 0.03), box(pw, ph2, 0.012, M.frame, px, 0.14 + ph2 / 2, 0.03))
+      inner.add(box(pw, ph1, 0.012, M.frame, px, dh - 0.12 - ph1 / 2, 0.03), box(pw, ph2, 0.012, M.frame, px, 0.14 + ph2 / 2, 0.03))
     })
     const hs = d.flip ? -1 : 1 // handle on the right as seen from the hallway, or the left when flipped
-    g.add(box(0.025, 0.025, 0.06, M.brass, hs * (d.w / 2 - 0.08), 1.0, 0.05), box(0.12, 0.02, 0.02, M.brass, hs * (d.w / 2 - 0.12), 1.0, 0.08))
-  } else g.add(box(0.02, 0.12, 0.03, M.brass, (d.flip ? -1 : 1) * (d.w / 2 - 0.05), 1.0, 0.04))
+    inner.add(box(0.025, 0.025, 0.06, M.brass, hs * (d.w / 2 - 0.08), 1.0, 0.05), box(0.12, 0.02, 0.02, M.brass, hs * (d.w / 2 - 0.12), 1.0, 0.08))
+  } else inner.add(box(0.02, 0.12, 0.03, M.brass, (d.flip ? -1 : 1) * (d.w / 2 - 0.05), 1.0, 0.04))
   return g
+}
+
+/** Open (90°, the way each swings) or close every floor-below door leaf, without rebuilding anything. */
+export function applyDoorSwings(root: THREE.Object3D, open: boolean): void {
+  root.traverse((o) => {
+    if (typeof o.userData.doorLeaf === 'number') o.rotation.y = open ? (o.userData.doorLeaf as number) : 0
+  })
 }
 
 export interface BelowBuilt {

@@ -150,6 +150,12 @@ export function englishWarning(w: Warning): string {
       const walls = String(p.walls).split(',').map((k) => WALL_NAMES[k]).join(', ')
       return `The steps stand in front of ${p.count > 1 ? p.count + ' doors' : 'a door'} on the floor below (${walls}). Move the stairs or the door.`
     }
+    // not in v41: the door-swing check (doors.ts), worded as the app words it
+    case 'door-swing-blocked': {
+      const names: Record<string, string> = { W: 'west end below', N: 'north wall below', S: 'south wall below', P: 'partition wall' }
+      const walls = String(p.walls).split(',').map((k) => names[k]).join(', ')
+      return `${p.count > 1 ? p.count + ' doors hit' : 'A door hits'} this as ${p.count > 1 ? 'they open' : 'it opens'} (${walls}). Move it, or change which way the door opens or which side it is hinged on.`
+    }
     case 'storage-hole-overlap': return 'The storage room overlaps the stair opening. Make it shorter or slide it along.'
     case 'storage-low-front': return `Only ${p.h} cm high at the front. Make it shallower so the front wall sits where the roof is higher.`
     case 'closet-hole-overlap': return 'The closet overlaps the stair opening. Make it shallower.'
@@ -163,11 +169,14 @@ export function v1ToV2(s: Record<string, unknown>): unknown {
   const o = s.options as Record<string, unknown>
   const below = { ...(o.below as Record<string, unknown>) }
   delete below.v
+  // v1 has no door swings: each door gets its kind's default, each partition wall 'E' / 'N'
+  if (Array.isArray(below.doors)) below.doors = (below.doors as Record<string, unknown>[]).map((d) => ({ ...d, swing: d.kind === 'panel' ? 'hall' : 'room' }))
+  const items = Array.isArray(s.items) ? (s.items as Record<string, unknown>[]).map((i) => (i && i.type === 'wall' ? { ...i, swingTo: 'E', hinge: 'N' } : i)) : s.items
   return {
     v: 2,
     materials: s.materials,
     options: { gable: o.gable, below, knee: o.knee, board: o.board, attic: o.attic, measured: o.measured, site: { ...SITE_DEF } }, // v1 has no site (plan 144)
-    items: s.items,
+    items,
     prices: { ...PRICES_NONE }, // v1 has no prices (plan 150)
   }
 }

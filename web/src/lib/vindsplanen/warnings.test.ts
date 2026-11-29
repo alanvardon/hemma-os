@@ -46,19 +46,34 @@ const adjInfo = (name: FixtureName, id: string, k: string, v41: unknown): unknow
 
 /** v41's rendered warnings for one item, with the warning of `code` replaced (or inserted at `at`). */
 const w = (code: WarningCode, params: Record<string, number | string>) => englishWarning({ code, params })
-type Fix = { replace?: [number, string]; insert?: [number, string] }
+type Fix = { replace?: [number, string]; insert?: [number, string]; append?: string[] }
+// 3. Door swings (not in v41): 'door-swing-blocked' follows each item's own
+//    warnings. With the default swings (doors into their rooms, the cupboard
+//    into the hallway, partition doors east on the north jamb):
+//    - owner-like / curved-80: the partition door at x 3.65 opens east into
+//      the straight stairs st1's opening; attic-custom likewise w5 into st1
+//      (doors.test.ts has hand-computed cases of the same check).
+//    - straight: the north-wall doors below (2.8 and 4.25 from the east wall)
+//      open north into rooms where the hatch flights st1 and st4 come down; the
+//      west-end door at 0.5 opens west over st1's foot; w3's door (doorZ 1.2)
+//      opens east onto the bed b2.
+//    - spiral: every door/stair pair the swing check finds is already named by
+//      'up-door-blocked' on the same stairs, so nothing is added there.
+const swing = (count: number, walls: string) => w('door-swing-blocked', { count, walls })
 const V41_WARN: Partial<Record<FixtureName, Record<string, Fix>>> = {
   // up-down-head now fires (164 cm) in the plans where v41's centroid test missed it; 183 → 164 in owner-like
   example: { c1: { insert: [1, w('up-down-head', { head: 164 })] } },
-  'owner-like': { c1: { replace: [2, w('up-down-head', { head: 164 })] } },
-  'curved-80': { c1: { insert: [0, w('up-down-head', { head: 164 })] } },
+  'owner-like': { c1: { replace: [2, w('up-down-head', { head: 164 })] }, st1: { append: [swing(1, 'P')] } },
+  'curved-80': { c1: { insert: [0, w('up-down-head', { head: 164 })] }, st1: { append: [swing(1, 'P')] } },
   straight: {
-    st1: { insert: [1, w('stairs-low-head', { head: 177 })] }, // 208 − 31 = 177 cm: now under 190
+    st1: { insert: [1, w('stairs-low-head', { head: 177 })], append: [swing(2, 'N,W')] }, // 208 − 31 = 177 cm: now under 190
+    st4: { append: [swing(2, 'N,N')] },
+    b2: { append: [swing(1, 'P')] },
     c5: { insert: [2, w('up-down-head', { head: 180 })] },
     c6: { replace: [3, w('up-low-head', { head: 115 })] }, // 146 − 31
   },
   spiral: { sp3: { replace: [1, w('up-low-head', { head: 92 })] } }, // 123 − 31
-  'attic-custom': { c1: { replace: [2, w('up-down-head', { head: 124 })] } }, // 178 → 124
+  'attic-custom': { c1: { replace: [2, w('up-down-head', { head: 124 })] }, st1: { append: [swing(1, 'P')] } },
 }
 function expectedWarnings(name: FixtureName, gold: Record<string, string[]>): Record<string, string[]> {
   const out = { ...gold }
@@ -66,6 +81,7 @@ function expectedWarnings(name: FixtureName, gold: Record<string, string[]>): Re
     const ws = [...(out[id] ?? [])]
     if (f.replace) ws[f.replace[0]] = f.replace[1]
     if (f.insert) ws.splice(f.insert[0], 0, f.insert[1])
+    if (f.append) ws.push(...f.append)
     out[id] = ws
   }
   return out
@@ -91,7 +107,7 @@ describe('planWarnings — parity with v41 rebuildAll', () => {
       'furn-roof-clash', 'furn-outside', 'wall-door-low', 'wall-on-rafter', 'sky-wider-than-bay', 'sky-reaches-ridge', 'sky-overlap',
       'stairs-outside', 'stairs-steep-rise', 'stairs-too-steep', 'stairs-shallow', 'stairs-low-head', 'up-walkway-narrow', 'up-outside-hall',
       'up-over-well', 'up-low-head', 'up-down-head', 'up-knee-wall', 'up-hole-clash', 'spiral-landing-head', 'spiral-shallow', 'up-steep-rise',
-      'up-door-blocked', 'storage-hole-overlap', 'storage-low-front', 'closet-hole-overlap', 'closet-door-low', 'closet-shallow',
+      'up-door-blocked', 'door-swing-blocked', 'storage-hole-overlap', 'storage-low-front', 'closet-hole-overlap', 'closet-door-low', 'closet-shallow',
     ]
     const missing = all.filter((c) => !seen.has(c))
     expect(missing).toEqual(unreached)

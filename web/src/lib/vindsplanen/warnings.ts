@@ -6,8 +6,9 @@
 // Numeric params carry exactly the value v41 printed: whole centimetres from
 // `cm()`, or the value v41 showed with toFixed(1) / toFixed(0), as a number.
 
-import { ceilAt, clamp, cm, roofY, type Geometry } from './attic'
+import { ceilAt, cm, type Geometry } from './attic'
 import { hallRect, oldWalkTreads, swRect } from './below'
+import { doorSwingConflicts, partitionDoor, PARTITION_DOOR_W, type SwingConflict } from './doors'
 import { closetGeom, furnitureChecks, skyHolesOk, SKY_SIZES, storageGeom } from './items'
 import { HEAD, isUpStair, overlapWidth, pip, planOf, stairHoles, stairsInside, toWorld, type Pt, type StairPlan, type UpStair } from './stairs'
 import type { ClosetItem, Item, PlanV2, SkylightItem, StairsItem, StorageItem, WallItem } from './plan'
@@ -41,6 +42,8 @@ export type WarningCode =
   | 'spiral-shallow' // { going }
   | 'up-steep-rise' // { rise }
   | 'up-door-blocked' // { count, walls: 'W,N,S' in door order }
+  // door swings (any item a door's leaf hits as it opens 90°)
+  | 'door-swing-blocked' // { count, walls: 'W,N,S' for doors below, 'P' for a partition-wall door, in door order }
   // storage room
   | 'storage-hole-overlap'
   | 'storage-low-front' // { h }
@@ -86,17 +89,14 @@ export function furnWarnings(geo: Geometry, plan: PlanSlice, it: Extract<Item, {
 
 // ---------- Partition wall
 
-export const WALL_DOOR_W = 0.8
+export const WALL_DOOR_W = PARTITION_DOOR_W
 
 export function wallInfo(geo: Geometry, it: WallItem): { zc: number; dh: number; warn: Warning[] } {
-  const { KZ } = geo
-  const dw = WALL_DOOR_W
   const out: Warning[] = []
   let zc = 0
   let dh = 0
   if (it.door) {
-    zc = clamp(it.doorZ, -KZ + dw / 2 + 0.05, KZ - dw / 2 - 0.05)
-    dh = Math.min(2.0, roofY(geo, Math.abs(zc) + dw / 2) - 0.1)
+    ;({ zc, dh } = partitionDoor(geo, it))
     if (dh < 1.9) out.push(W('wall-door-low', { h: cm(dh) }))
   }
   // one per rafter within 7 cm, as v41
@@ -259,7 +259,23 @@ export function curvedInfo(geo: Geometry, plan: PlanSlice, it: UpStair, holeClas
   }
   if (P.spiral && P.g < 0.2) out.push(W('spiral-shallow', { going: cm(P.g) }))
   if (P.r > 0.2) out.push(W('up-steep-rise', { rise: fixed(P.r * 100, 1) }))
-  const blockedDoors = B.doors.filter((d) => {
+  const blockedDoors = doorsInFront(geo, B, it, P).map((i) => B.doors[i])
+  if (blockedDoors.length) out.push(W('up-door-blocked', { count: blockedDoors.length, walls: blockedDoors.map((d) => d.wall).join(',') }))
+  return { P, head, downHead, minFree, landingHead: lowest, warn: out }
+}
+
+/**
+ * The doors on the floor below (indices, in door order) whose 80 cm in front,
+ * on the hallway side and 5 cm wider than the door each way, has a step of
+ * these stairs low enough to walk into (underside below 2 m) — the check
+ * behind 'up-door-blocked' (v41).
+ */
+export function doorsInFront(geo: Geometry, B: PlanV2['options']['below'], it: UpStair, P: StairPlan = planOf(B, it)): number[] {
+  const { L } = geo
+  const h = hallRect(geo, B)
+  const Wp = (pts: Pt[]) => pts.map(([a, b]) => toWorld(it, a, b))
+  const out: number[] = []
+  B.doors.forEach((d, i) => {
     // the 80 cm in front of each door on the floor below must stay clear
     const half = d.w / 2 + 0.05
     const zone =
@@ -268,16 +284,57 @@ export function curvedInfo(geo: Geometry, plan: PlanSlice, it: UpStair, holeClas
         : d.wall === 'N'
           ? [L - d.at - half, L - d.at + half, h.za, h.za + 0.8]
           : [L - d.at - half, L - d.at + half, h.zb - 0.8, h.zb]
-    return P.treads.some((tr) => {
+    const blocked = P.treads.some((tr) => {
       if (tr.t - 0.045 >= 2.0) return false // a step whose underside is above 2 m can be walked under
       const wp = Wp(tr.poly)
       const cx = wp.reduce((a, q) => a + q[0], 0) / wp.length
       const cz = wp.reduce((a, q) => a + q[1], 0) / wp.length
       return [...wp, [cx, cz] as Pt].some(([x, z]) => x > zone[0] && x < zone[1] && z > zone[2] && z < zone[3])
     })
+    if (blocked) out.push(i)
   })
-  if (blockedDoors.length) out.push(W('up-door-blocked', { count: blockedDoors.length, walls: blockedDoors.map((d) => d.wall).join(',') }))
-  return { P, head, downHead, minFree, landingHead: lowest, warn: out }
+  return out
+}
+
+// ---------- Door swings
+
+/**
+ * 'door-swing-blocked' per item: the doors whose leaf, opening 90°, hits it
+ * (doorSwingConflicts). One warning per item, on the thing in the way, never
+ * also on the door: a door is not a plan item, and the fix is usually to move
+ * the item or turn the door (Room → Floor below; the wall's own editor).
+ *
+ * Not double-reported with 'up-door-blocked': for curved and spiral stairs, a
+ * door below that 'up-door-blocked' already lists for the same stairs is left
+ * out here. A hallway-side swing lies almost wholly inside that check's
+ * 80 cm zone (it reaches the door's width, 80–90 cm, deep), so in practice
+ * this adds only the swings that zone misses: a leaf hitting a tread between
+ * 2.00 m and the top of the door, or the last centimetres of a wide door.
+ * A swing into the open stairwell has no item to carry it; the floor-below
+ * door editor and the 3D view show it.
+ */
+export function doorSwingWarnings(geo: Geometry, plan: PlanSlice, conflicts: readonly SwingConflict[] = doorSwingConflicts(geo, plan)): Record<string, Warning[]> {
+  const B = plan.options.below
+  const inFront = new Map<string, Set<number>>()
+  const byItem = new Map<string, string[]>()
+  for (const c of conflicts) {
+    for (const h of c.hits) {
+      if (h.kind !== 'item') continue
+      const ref = c.door.ref
+      if (ref.kind === 'below') {
+        const it = plan.items.find((i) => i.id === h.id)
+        if (it && isUpStair(it)) {
+          if (!inFront.has(it.id)) inFront.set(it.id, new Set(doorsInFront(geo, B, it)))
+          if (inFront.get(it.id)?.has(ref.index)) continue
+        }
+      }
+      const label = ref.kind === 'below' ? B.doors[ref.index].wall : 'P'
+      byItem.set(h.id, [...(byItem.get(h.id) ?? []), label])
+    }
+  }
+  const out: Record<string, Warning[]> = {}
+  byItem.forEach((walls, id) => (out[id] = [W('door-swing-blocked', { count: walls.length, walls: walls.join(',') })]))
+  return out
 }
 
 // ---------- Storage room and closet
@@ -356,6 +413,8 @@ export function planWarnings(geo: Geometry, plan: PlanSlice): Record<string, War
     } else warn = furnWarnings(geo, plan, it, furnitureChecks(it).checks).warn
     out[it.id] = warn
   }
+  // door swings: not in v41, after each item's own warnings
+  for (const [id, ws] of Object.entries(doorSwingWarnings(geo, plan))) if (out[id]) out[id] = [...out[id], ...ws]
   return out
 }
 

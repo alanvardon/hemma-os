@@ -2,10 +2,12 @@
 // the floor below with its doors, knee-wall and insulated-ceiling bays, and the
 // east-gable window. v41 Room tab (1700–1771, 2043–2080).
 
+import { useMemo } from 'react'
 import { cm, type Geometry } from '../../lib/vindsplanen/attic'
 import { FF } from '../../lib/vindsplanen/below'
+import { doorSwingConflicts } from '../../lib/vindsplanen/doors'
 import { gableWindowFit, SUN_IDS } from '../../lib/vindsplanen/items'
-import type { BelowDoor, Below, PlanV2, ViewPrefs } from '../../lib/vindsplanen/plan'
+import { defaultSwing, type BelowDoor, type Below, type PlanV2, type ViewPrefs } from '../../lib/vindsplanen/plan'
 import { CheckField, CmField, CmInput, NumField, Row, SelectField } from './controls'
 import { patchAttic, patchBelow, patchGable, patchSite, toggleBay } from './planOps'
 import { compassLabel } from './sunText'
@@ -73,6 +75,15 @@ export default function RoomPanel({
     onChange(patchBelow(plan, { doors: B.doors.map((d, k) => (k === i ? { ...d, ...patch } : d)) }))
   const site = plan.options.site
   const fit = gableWindowFit(geo, g).fits
+  // what each floor-below door's leaf would hit as it opens (by door index)
+  const swingHits = useMemo(() => {
+    const out = new Map<number, { stairwell: boolean; items: number }>()
+    for (const c of doorSwingConflicts(geo, plan)) {
+      if (c.door.ref.kind !== 'below' || !c.hits.length) continue
+      out.set(c.door.ref.index, { stairwell: c.hits.some((h) => h.kind === 'stairwell'), items: c.hits.filter((h) => h.kind === 'item').length })
+    }
+    return out
+  }, [geo, plan])
 
   return (
     <div className="vp-pane">
@@ -109,6 +120,8 @@ export default function RoomPanel({
         <CheckField id="vp-rafters" label="Show rafters" checked={view.rafters} onChange={(rafters) => onView({ ...view, rafters })} />
         <CheckField id="vp-cutaway" label="Hide the nearest walls" checked={view.cutaway} onChange={(cutaway) => onView({ ...view, cutaway })} />
         <CheckField id="vp-dims" label="Show measurements on the model" checked={view.dims} onChange={(dims) => onView({ ...view, dims })} />
+        <CheckField id="vp-door-swings" label="Show door swings" checked={view.doorSwings} onChange={(doorSwings) => onView({ ...view, doorSwings })} />
+        {view.doorSwings && <p className="vp-note">Every door is drawn open, with the floor it sweeps. Swings that hit something are orange.</p>}
       </div>
 
       <div className="vp-group">
@@ -178,12 +191,13 @@ export default function RoomPanel({
           {B.doors.length > 0 && (
             <div className="vp-doors">
               <div className="vp-door vp-door-head" aria-hidden="true">
-                {['Wall', 'Type', 'Centre cm', 'Width cm', 'Handle', ''].map((t, i) => (
+                {['Wall', 'Type', 'Centre cm', 'Width cm', 'Handle', 'Opens into', ''].map((t, i) => (
                   <span key={i}>{t}</span>
                 ))}
               </div>
               {B.doors.map((d, i) => {
                 const at = d.wall === 'W' ? 'Centre, cm from the north wall' : 'Centre, cm from the east wall'
+                const hit = swingHits.get(i)
                 return (
                   <div className="vp-door" key={i}>
                     <select aria-label={`Door ${i + 1}, wall`} value={d.wall} onChange={(e) => setDoor(i, { wall: e.target.value as BelowDoor['wall'] })}>
@@ -191,7 +205,14 @@ export default function RoomPanel({
                       <option value="N">North</option>
                       <option value="W">West end</option>
                     </select>
-                    <select aria-label={`Door ${i + 1}, type`} value={d.kind} onChange={(e) => setDoor(i, { kind: e.target.value as BelowDoor['kind'] })}>
+                    <select
+                      aria-label={`Door ${i + 1}, type`}
+                      value={d.kind}
+                      onChange={(e) => {
+                        const kind = e.target.value as BelowDoor['kind']
+                        setDoor(i, { kind, swing: defaultSwing(kind) }) // a new type starts with its usual swing
+                      }}
+                    >
                       <option value="door">Door</option>
                       <option value="panel">Cupboard</option>
                     </select>
@@ -201,21 +222,36 @@ export default function RoomPanel({
                       <option value="R">Right</option>
                       <option value="L">Left</option>
                     </select>
+                    <select aria-label={`Door ${i + 1}, opens into`} value={d.swing} onChange={(e) => setDoor(i, { swing: e.target.value as BelowDoor['swing'] })}>
+                      <option value="room">Room</option>
+                      <option value="hall">Hallway</option>
+                    </select>
                     <button type="button" className="btn btn-ghost" aria-label={`Remove door ${i + 1}`} onClick={() => onChange(patchBelow(plan, { doors: B.doors.filter((_, k) => k !== i) }))}>
                       ✕
                     </button>
+                    {hit && (
+                      <p className="vp-warn vp-door-warn">
+                        <span className="vp-sr">Warning: </span>
+                        {hit.stairwell && hit.items
+                          ? 'Opening fully, it swings over the stairwell and into stairs.'
+                          : hit.stairwell
+                            ? 'Opening fully, it swings over the stairwell.'
+                            : 'Opening fully, it swings into stairs.'}{' '}
+                        Change which way it opens or the handle side.
+                      </p>
+                    )}
                   </div>
                 )
               })}
             </div>
           )}
           <p className="vp-note">
-            Each door: wall, type, centre position (cm from the east wall, or from the north wall at the west end), width, and which side the handle is on when you stand in the hallway facing the door.
+            Each door: wall, type, centre position (cm from the east wall, or from the north wall at the west end), width, which side the handle is on when you stand in the hallway facing the door (it hangs on the other side), and whether it opens into the room or the hallway.
           </p>
           <button
             type="button"
             className="btn btn-ghost"
-            onClick={() => onChange(patchBelow(plan, { doors: [...B.doors, { wall: 'S', at: 1.5, w: 0.82, kind: 'door', flip: false }] }))}
+            onClick={() => onChange(patchBelow(plan, { doors: [...B.doors, { wall: 'S', at: 1.5, w: 0.82, kind: 'door', flip: false, swing: 'room' }] }))}
           >
             + Door
           </button>
