@@ -224,6 +224,17 @@ function atticObstacles(geo: Geometry, plan: Pick<PlanV2, 'items' | 'options'>):
   return out
 }
 
+/**
+ * The footprints a door's leaf is checked against (what `doorSwingConflicts`
+ * tests): stair treads too low to pass under on the floor below, or the
+ * attic floor's furniture, storage, closets and stair openings.
+ */
+export const swingObstacles = (geo: Geometry, plan: Pick<PlanV2, 'items' | 'options'>, door: DoorSwing): { ob: SwingObstacle; polys: Pt[][] }[] =>
+  door.floor === 'below' ? belowObstacles(geo, plan, door.h) : atticObstacles(geo, plan)
+
+/** Whether a leaf's swept sector overlaps a footprint by at least SWING_MIN_OVERLAP. */
+export const sectorHits = (sector: Pt[], poly: readonly Pt[]): boolean => hits(sector, poly)
+
 /** Every door's swing and what it hits (empty `hits`: it opens freely). */
 export function doorSwingConflicts(geo: Geometry, plan: Pick<PlanV2, 'items' | 'options'>): SwingConflict[] {
   const atticObs = atticObstacles(geo, plan)

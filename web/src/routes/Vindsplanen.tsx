@@ -5,6 +5,7 @@
 // saves and the read/empty/error states. Geometry and advice come from the
 // pure core in lib/vindsplanen; nothing here computes them.
 
+import { LocateFixed } from 'lucide-react'
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useToolPageActive } from '../lib/toolTransition'
 import PageHeader from '../components/PageHeader'
@@ -17,8 +18,8 @@ import { deriveGeometry } from '../lib/vindsplanen/attic'
 import { skyHolesOk } from '../lib/vindsplanen/items'
 import { measureSteps } from '../lib/vindsplanen/measure'
 import { examplePlan, type PlanV2, type ViewPrefs } from '../lib/vindsplanen/plan'
-import { checkRules } from '../lib/vindsplanen/rules'
-import { planWarnings } from '../lib/vindsplanen/warnings'
+import { checkRules, type RuleResult } from '../lib/vindsplanen/rules'
+import { planWarnings, type Warning } from '../lib/vindsplanen/warnings'
 import { computeZones } from '../lib/vindsplanen/zones'
 import type { CameraPresetId, MovePatch, SceneHandle } from './vindsplanen/scene/Scene'
 import LayoutPanel from './vindsplanen/LayoutPanel'
@@ -36,10 +37,14 @@ import { downloadJson } from './vindsplanen/importPlan'
 import { photoStatus, type PhotoPhase } from './vindsplanen/photoMode'
 import { addItem, duplicateItem, newItemId, patchItem, removeItem } from './vindsplanen/planOps'
 import { usePlanEditor } from './vindsplanen/usePlanEditor'
+import { useWarningFocus } from './vindsplanen/useWarningFocus'
 import { loadViewPrefs, saveViewPrefs } from './vindsplanen/viewPrefs'
 
 // walk mode is its own small chunk, loaded the first time someone walks
 const WalkMode = lazy(() => import('./vindsplanen/WalkMode'))
+
+const NO_WARNINGS: Record<string, Warning[]> = {}
+const NO_RULES: readonly RuleResult[] = []
 
 type Tab = 'plan' | 'material' | 'room' | 'measure' | 'save'
 const TABS: { v: Tab; label: string }[] = [
@@ -84,6 +89,7 @@ export default function Vindsplanen() {
   const sceneRef = useRef<SceneHandle>(null)
   const photoBtn = useRef<HTMLButtonElement>(null)
   const photoExit = useRef<HTMLButtonElement>(null)
+  const stageRef = useRef<HTMLElement>(null)
 
   // Everything derived comes from the pure core. The heavy parts follow a
   // deferred copy so dragging stays smooth.
@@ -96,6 +102,28 @@ export default function Vindsplanen() {
   }, [lag, lagGeo])
   const steps = useMemo(() => (plan && geo ? measureSteps(geo, plan) : []), [plan, geo])
   const step = tab === 'measure' && activeStep && activeStep !== MEASURE_END ? steps.find((s) => s.code === activeStep) ?? null : null
+  const photoOn = !!photo
+  const measuring = tab === 'measure' && !!activeStep
+
+  // "Show where": a warning's spot, highlighted in 3D (never together with a Measure step)
+  const where = useWarningFocus({
+    geo: lagGeo,
+    plan: lag,
+    warnings: derived?.warnings ?? NO_WARNINGS,
+    rules: derived?.rules ?? NO_RULES,
+    sceneRef,
+    stageRef,
+    select: setSelectedId,
+    showBelow: () => update((p) => (p.options.below.show ? p : { ...p, options: { ...p.options, below: { ...p.options.below, show: true } } })),
+    beforeShow: () => { setActiveStep(null); setWalking(false) },
+    escBusy: walking || photoOn || measuring,
+  })
+  const hideWhere = where.hide
+  /** Selecting another item (in the list or the 3D view) hides the spot shown for the old one. */
+  const selectItem = (id: string | null) => {
+    setSelectedId(id)
+    if (where.focus && where.itemId !== id) hideWhere()
+  }
 
   // Opening a step: fly the camera to where the tape goes, and make sure the
   // floor below is visible for a floor-below step.
@@ -115,7 +143,6 @@ export default function Vindsplanen() {
   }, [tab, activeStep, walking, photo])
 
   // Photo mode: Esc leaves it; focus moves to Exit on the way in and back to the button on the way out
-  const photoOn = !!photo
   const wasPhoto = useRef(false)
   useEffect(() => {
     const was = wasPhoto.current
@@ -130,16 +157,16 @@ export default function Vindsplanen() {
     return () => document.removeEventListener('keydown', onKey)
   }, [photoOn])
 
-  const changeTab = (t: Tab) => { setTab(t); if (t !== 'measure') setActiveStep(null) }
+  const changeTab = (t: Tab) => { if (t !== tab) hideWhere(); setTab(t); if (t !== 'measure') setActiveStep(null) }
   // opening a measuring step leaves walk mode, and starting a walk closes the step (v41 openStep / fpStart)
-  const openStep = (code: string | null) => { if (code) setWalking(false); setActiveStep(code) }
+  const openStep = (code: string | null) => { if (code) { setWalking(false); hideWhere() } setActiveStep(code) }
   const openMeasure = (code: string | null) => { setTab('measure'); openStep(code) }
-  const startWalk = () => { setActiveStep(null); setSelectedId(null); setCam(null); setWalking(true) }
+  const startWalk = () => { setActiveStep(null); hideWhere(); setSelectedId(null); setCam(null); setWalking(true) }
   const goCamera = (id: CameraPresetId) => { setWalking(false); setCam(id) }
-  const measuring = tab === 'measure' && !!activeStep
   function startPhoto() {
     const scene = sceneRef.current
     if (!scene) return
+    hideWhere()
     setPhoto({ phase: 'preparing', samples: 0, max: 0 })
     scene.startPhoto({
       onPhase: (ph) => {
@@ -181,12 +208,14 @@ export default function Vindsplanen() {
     if (await editor.switchTo(id)) {
       setSelectedId(null)
       setActiveStep(null)
+      hideWhere()
     }
   }
   async function duplicateVariant() {
     if (await editor.duplicate()) {
       setSelectedId(null)
       setActiveStep(null)
+      hideWhere()
       showToast('Copy made. You are now editing the copy.')
     }
   }
@@ -202,6 +231,7 @@ export default function Vindsplanen() {
     if (await editor.deleteVariant(row.id)) {
       setSelectedId(null)
       setActiveStep(null)
+      hideWhere()
       showToast(`“${row.name}” deleted.`)
     }
   }
@@ -282,18 +312,18 @@ export default function Vindsplanen() {
     const area = (n: number) => fmt(n * z.cellArea, 1)
     body = (
       <main className="vp-main">
-        <section className={'vp-stage' + (view.sunMode === 'real' && !walking && !photoOn ? ' has-sun' : '')} aria-label="3D view">
+        <section ref={stageRef} className={'vp-stage' + (view.sunMode === 'real' && !walking && !photoOn ? ' has-sun' : '')} aria-label="3D view">
           <SceneHost
             sceneRef={sceneRef}
             plan={plan}
             view={view}
             selectedId={selectedId}
-            onSelect={(id) => { if (walking) return; setSelectedId(id); if (id) changeTab('plan') }}
+            onSelect={(id) => { if (walking) return; selectItem(id); if (id) changeTab('plan') }}
             onMoveItem={(id, patch: MovePatch) => update((p) => patchItem(p, id, patch))}
             onDragEnd={editor.commit}
             camera={cam}
             onCameraDone={() => setCam(null)}
-            highlights={step}
+            highlights={step ?? where.focus}
             shellToday={!!step?.attic}
             walking={walking}
           />
@@ -328,6 +358,17 @@ export default function Vindsplanen() {
               </button>
             ))}
           </div>
+          {where.focus && !walking && !photoOn && (
+            <div className="vp-where" role="status">
+              <span className="vp-where-text">
+                <LocateFixed size={15} strokeWidth={1.75} aria-hidden />
+                {where.caption}
+              </span>
+              <button type="button" className="btn btn-ghost" onClick={() => hideWhere(true)} title="Hide the highlight (Esc)">
+                Hide
+              </button>
+            </div>
+          )}
           {view.sunMode === 'real' && !walking && !photoOn && <SunControl view={view} site={plan.options.site} onView={setView} />}
           {photo && photoSt && (
             <div className="vp-photo" role="group" aria-label="Photo mode">
@@ -394,11 +435,14 @@ export default function Vindsplanen() {
               rules={derived.rules}
               holesOk={derived.holesOk}
               selectedId={selectedId}
-              onSelect={setSelectedId}
+              onSelect={selectItem}
               onAdd={addNew}
               onPatch={(id, patch) => update((p) => patchItem(p, id, patch))}
               onDuplicate={duplicate}
               onDelete={remove}
+              onLocate={where.locateWarning}
+              onLocateRule={where.locateRule}
+              located={where.located}
             />
           )}
           {tab === 'material' && <MaterialsPanel geo={geo} plan={plan} onChange={editor.edit} />}

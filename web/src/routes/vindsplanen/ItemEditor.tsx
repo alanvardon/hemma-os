@@ -3,6 +3,7 @@
 // merges the burst into one undo step); number and select fields commit once.
 
 import type { ReactNode } from 'react'
+import { LocateFixed } from 'lucide-react'
 import { cm, type Geometry } from '../../lib/vindsplanen/attic'
 import { FF } from '../../lib/vindsplanen/below'
 import { SKY_SIZES, BED_SIZES } from '../../lib/vindsplanen/items'
@@ -20,13 +21,17 @@ const metres = (v: number) => `${fmt(v)} m`
 const SIDES = [['N', 'North side'], ['S', 'South side']] as const
 
 export default function ItemEditor({
-  geo, plan, item, warnings, holesOk, onPatch, onDone, onDuplicate, onDelete,
+  geo, plan, item, warnings, holesOk, onPatch, onDone, onDuplicate, onDelete, onLocate, locatedCode,
 }: {
   geo: Geometry
   plan: PlanV2
   item: Item
   warnings: readonly Warning[]
   holesOk: ReadonlySet<string>
+  /** "Show where": point the 3D view at a warning's spot (each warning becomes a button). */
+  onLocate?: (w: Warning) => void
+  /** The warning whose spot is shown now. */
+  locatedCode?: string | null
   onPatch: (patch: Patch) => void
   onDone: () => void
   onDuplicate: () => void
@@ -179,12 +184,30 @@ export default function ItemEditor({
         </div>
       )}
       <div className="vp-warns" aria-live="polite">
-        {warnings.map((w, i) => (
-          <p key={i} className={INFO_CODES.has(w.code) ? 'vp-ok' : 'vp-warn'}>
-            {!INFO_CODES.has(w.code) && <span className="vp-sr">Warning: </span>}
-            {warningText(w)}
-          </p>
-        ))}
+        {warnings.map((w, i) => {
+          const info = INFO_CODES.has(w.code)
+          const text = warningText(w)
+          // the whole warning is a "Show where" button: it points the 3D view at the spot
+          return onLocate ? (
+            <button
+              key={i}
+              type="button"
+              className={(info ? 'vp-ok' : 'vp-warn') + ' vp-locate'}
+              aria-label={`Show where: ${text}`}
+              aria-pressed={locatedCode === w.code}
+              title="Show where in 3D"
+              onClick={() => onLocate(w)}
+            >
+              <span className="vp-locate-text">{text}</span>
+              <LocateFixed className="vp-locate-icon" size={16} strokeWidth={1.75} aria-hidden />
+            </button>
+          ) : (
+            <p key={i} className={info ? 'vp-ok' : 'vp-warn'}>
+              {!info && <span className="vp-sr">Warning: </span>}
+              {text}
+            </p>
+          )
+        })}
         {real.length === 0 && <p className="vp-ok">Fits.</p>}
       </div>
       <div className="vp-actions">

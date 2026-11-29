@@ -3,6 +3,8 @@
 // the numbers are the ones v41 printed (whole cm, or one decimal where it did).
 // One entry per WarningCode, so adding a code without wording fails the build.
 
+import type { RuleId } from '../../lib/vindsplanen/rules'
+import type { FocusKey } from '../../lib/vindsplanen/warningFocus'
 import type { Warning, WarningCode } from '../../lib/vindsplanen/warnings'
 
 type Params = Record<string, number | string>
@@ -66,3 +68,46 @@ export function warningText(w: Warning): string {
 }
 
 export const WARNING_CODES = Object.keys(TEXT) as WarningCode[]
+
+/** The caption over the 3D view while a warning's place is shown ("Show where"). One per WarningCode. */
+const FOCUS_CAPTION: Record<WarningCode, string> = {
+  'furn-roof-clash': 'Where it hits the roof',
+  'furn-outside': 'The part outside the room',
+  'wall-door-low': 'Door height in the wall',
+  'wall-on-rafter': 'The rafter it sits on',
+  'sky-wider-than-bay': 'Window against the gap between rafters',
+  'sky-reaches-ridge': 'Window top to the ridge',
+  'sky-overlap': 'The windows that clash',
+  'stairs-outside': 'Where the opening runs past',
+  'stairs-steep-rise': 'One step: rise and going',
+  'stairs-too-steep': 'One step: rise and going',
+  'stairs-shallow': 'One step: rise and going',
+  'stairs-low-head': 'Tightest headroom on the stairs',
+  'up-walkway-narrow': 'Narrowest walk-past in the hallway',
+  'up-outside-hall': 'Steps outside the hallway',
+  'up-over-well': 'First step over the stairwell',
+  'up-low-head': 'Tightest headroom on the stairs',
+  'up-down-head': 'Headroom above the old stairs',
+  'up-knee-wall': 'Opening behind the knee wall',
+  'up-hole-clash': 'Where the openings overlap',
+  'spiral-landing-head': 'Headroom under the landing',
+  'spiral-shallow': 'One step: going on the walking line',
+  'up-steep-rise': 'One step: rise and going',
+  'up-door-blocked': 'Steps in front of the door',
+  'door-swing-blocked': 'Where the door hits it',
+  'storage-hole-overlap': 'Where it overlaps the stair opening',
+  'storage-low-front': 'Height at the front',
+  'closet-hole-overlap': 'Where it overlaps the stair opening',
+  'closet-door-low': 'Door height',
+  'closet-shallow': 'Depth inside',
+}
+
+const RULE_CAPTION: Partial<Record<RuleId, string>> = {
+  'stair-free-height': 'Free height on the stairs',
+  'stair-geometry': 'One step: rise and going',
+  'escape-window-sill': 'Window sill height',
+  'escape-window-size': 'Window frame size',
+}
+
+export const focusCaption = (code: FocusKey): string =>
+  (FOCUS_CAPTION as Record<string, string>)[code] ?? RULE_CAPTION[code as RuleId] ?? 'Where it applies'
