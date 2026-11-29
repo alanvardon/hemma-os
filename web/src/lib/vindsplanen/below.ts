@@ -8,15 +8,15 @@ import type { Below, BelowDoor, PlanV2 } from './plan'
 
 export { GOING, HEAD }
 
-/** The doors along the hallway, estimated from the owner's photos (v41 line 343). */
+/** The doors along the hallway, estimated from the owner's photos (v41 line 343); doors open into their rooms, the cupboard into the hallway. */
 export const BELOW_DOORS: readonly Readonly<BelowDoor>[] = Object.freeze([
-  { wall: 'S', at: 2.2, w: 0.82, kind: 'door', flip: false },
-  { wall: 'S', at: 3.3, w: 0.82, kind: 'door', flip: false },
-  { wall: 'N', at: 2.8, w: 0.9, kind: 'door', flip: false },
-  { wall: 'N', at: 4.25, w: 0.82, kind: 'door', flip: false },
-  { wall: 'W', at: 0.5, w: 0.8, kind: 'door', flip: false },
-  { wall: 'W', at: 1.16, w: 0.34, kind: 'panel', flip: false },
-  { wall: 'W', at: 1.8, w: 0.8, kind: 'door', flip: false },
+  { wall: 'S', at: 2.2, w: 0.82, kind: 'door', flip: false, swing: 'room' },
+  { wall: 'S', at: 3.3, w: 0.82, kind: 'door', flip: false, swing: 'room' },
+  { wall: 'N', at: 2.8, w: 0.9, kind: 'door', flip: false, swing: 'room' },
+  { wall: 'N', at: 4.25, w: 0.82, kind: 'door', flip: false, swing: 'room' },
+  { wall: 'W', at: 0.5, w: 0.8, kind: 'door', flip: false, swing: 'room' },
+  { wall: 'W', at: 1.16, w: 0.34, kind: 'panel', flip: false, swing: 'hall' },
+  { wall: 'W', at: 1.8, w: 0.8, kind: 'door', flip: false, swing: 'room' },
 ] as BelowDoor[])
 
 /** v41 `BELOW_DEF` (line 345) without its migration version `v: 11`. */

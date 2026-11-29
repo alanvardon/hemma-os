@@ -11,6 +11,15 @@ const nf = new Intl.NumberFormat('sv-SE', { maximumFractionDigits: 1 })
 const n = (v: unknown): string => nf.format(Number(v))
 
 const WALL: Record<string, string> = { W: 'west end', N: 'north wall', S: 'south wall' }
+/** Where a swinging door is: on the floor below by wall, or in an attic partition wall ('P'). */
+export const SWING_DOOR: Record<string, string> = { W: 'west end below', N: 'north wall below', S: 'south wall below', P: 'partition wall' }
+
+const doorList = (walls: unknown, names: Record<string, string>): string =>
+  String(walls ?? '')
+    .split(',')
+    .filter(Boolean)
+    .map((w) => names[w] ?? w)
+    .join(', ')
 
 const TEXT: Record<WarningCode, (p: Params) => string> = {
   'furn-roof-clash': () => 'Hits the roof slope. Move it toward the middle or make it lower.',
@@ -37,12 +46,12 @@ const TEXT: Record<WarningCode, (p: Params) => string> = {
   'up-steep-rise': (p) => `Each step is ${n(p.rise)} cm high, which is steep (about 18–20 cm is comfortable). Keep every step the same height.`,
   'up-door-blocked': (p) => {
     const count = Number(p.count)
-    const walls = String(p.walls ?? '')
-      .split(',')
-      .filter(Boolean)
-      .map((w) => WALL[w] ?? w)
-      .join(', ')
+    const walls = doorList(p.walls, WALL)
     return `The steps stand in front of ${count > 1 ? `${count} doors` : 'a door'} on the floor below (${walls}). Move the stairs or the door.`
+  },
+  'door-swing-blocked': (p) => {
+    const count = Number(p.count)
+    return `${count > 1 ? `${count} doors hit` : 'A door hits'} this as ${count > 1 ? 'they open' : 'it opens'} (${doorList(p.walls, SWING_DOOR)}). Move it, or change which way the door opens or which side it is hinged on.`
   },
   'storage-hole-overlap': () => 'The storage room overlaps the stair opening. Make it shorter or slide it along.',
   'storage-low-front': (p) => `Only ${n(p.h)} cm high at the front. Make it shallower so the front wall sits where the roof is higher.`,

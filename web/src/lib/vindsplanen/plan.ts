@@ -55,6 +55,15 @@ export interface WallItem {
   x: number
   door: boolean
   doorZ: number
+  /**
+   * Which side of the wall the door leaf opens into (east = +x). Default 'E'.
+   * Like `hinge`, kept even without a door, so ticking the door back on
+   * restores it. An older client (before door swings) drops both when it
+   * saves; accepted, as for `options.site`: they revert to the defaults.
+   */
+  swingTo: 'E' | 'W'
+  /** Which jamb the leaf hangs on: the north (−z) or south (+z) one. Default 'N'. */
+  hinge: 'N' | 'S'
 }
 export interface StairsItem extends Base {
   type: 'stairs'
@@ -121,9 +130,24 @@ export interface BelowDoor {
   at: number
   w: number
   kind: 'door' | 'panel'
-  /** Handle on the left as seen from the hallway. */
+  /** Handle on the left as seen from the hallway. The hinge is on the other jamb. */
   flip: boolean
+  /**
+   * Which side the leaf opens into: the room behind the wall, or the hallway.
+   * Default when missing or invalid: 'room' for a door, 'hall' for a cupboard
+   * panel (`defaultSwing`). An older client (before door swings) drops it when
+   * it saves; accepted, as for `options.site`: it reverts to the default.
+   */
+  swing: DoorSwing
 }
+
+export type DoorSwing = 'room' | 'hall'
+
+/** A door opens into its room; a cupboard panel opens into the hallway. */
+export const defaultSwing = (kind: BelowDoor['kind']): DoorSwing => (kind === 'panel' ? 'hall' : 'room')
+
+/** A wall item's swing fields, invalid or missing → the defaults ('E', 'N'). */
+export const WALL_SWING_DEF = { swingTo: 'E', hinge: 'N' } as const
 
 export interface Below {
   show: boolean
@@ -283,6 +307,8 @@ export interface ViewPrefs {
    * bright (2026-11-29).
    */
   belowLamp: number
+  /** Draw every hinged door open at 90° with its swing on the floor (plan: door swings). Default off. */
+  doorSwings: boolean
 }
 
 /**
@@ -310,7 +336,7 @@ export function defaultViewPrefs(coarse = false, sunDate: string = SUN_DATE_DEF)
   return {
     zones: true, rafters: true, cutaway: true, sun: 'morning', quality: coarse ? 'fast' : 'nice', dims: false,
     sunMode: 'preset', sunDate: isMonthDay(sunDate) ? sunDate : SUN_DATE_DEF, sunMinutes: SUN_MINUTES_DEF,
-    belowLamp: BELOW_LAMP_DEF,
+    belowLamp: BELOW_LAMP_DEF, doorSwings: false,
   }
 }
 
@@ -333,6 +359,7 @@ export function sanitizeViewPrefs(raw: unknown, coarse = false, sunDate: string 
   if (Number.isInteger(raw.sunMinutes) && (raw.sunMinutes as number) >= 0 && (raw.sunMinutes as number) <= 1439) out.sunMinutes = raw.sunMinutes as number
   // A view preference, not financial input: clamping to the slider's range is fine.
   if (typeof raw.belowLamp === 'number' && Number.isFinite(raw.belowLamp)) out.belowLamp = Math.min(1, Math.max(0, raw.belowLamp))
+  out.doorSwings = raw.doorSwings === true
   return out
 }
 
@@ -351,7 +378,7 @@ export function examplePlan(attic: Attic = ATTIC_DEF): PlanV2 {
       site: { ...SITE_DEF },
     },
     items: [
-      { id: 'w1', type: 'wall', x: 4.8, door: true, doorZ: 0 },
+      { id: 'w1', type: 'wall', x: 4.8, door: true, doorZ: 0, ...WALL_SWING_DEF },
       { id: 'b1', type: 'bed', x: 1.05, z: 0, rot: 90, size: '160×200' },
       { id: 'n1', type: 'nightstand', x: 0.25, z: -1.07, rot: 90, w: 0.45, d: 0.4, h: 0.5 },
       { id: 'n2', type: 'nightstand', x: 0.25, z: 1.07, rot: 90, w: 0.45, d: 0.4, h: 0.5 },
@@ -416,7 +443,7 @@ export function sanitizeShape(p: unknown, opts: SanitizeOptions = {}): PlanV2 | 
   const { L, HALF, BAYS } = geo
 
   let gable: Gable = { ...ex.options.gable }
-  let below: Below = { ...BELOW_DEF, doors: BELOW_DEF.doors.map((d) => ({ ...d, flip: false })) }
+  let below: Below = { ...BELOW_DEF, doors: BELOW_DEF.doors.map((d) => ({ ...d, flip: false, swing: defaultSwing(d.kind) })) }
   if (hasOptions) {
     const g: Loose = isObj(o.gable) ? o.gable : {}
     gable = { on: g.on !== false, w: num(g.w, 0.3, 2.5, 1), h: num(g.h, 0.3, 2.2, 1.2), sill: num(g.sill, 0, 2, 0.8), off: num(g.off, -2, 2, 0) }
@@ -454,13 +481,17 @@ export function sanitizeShape(p: unknown, opts: SanitizeOptions = {}): PlanV2 | 
       doors: doorsIn
         .filter(isObj)
         .slice(0, 20)
-        .map((d) => ({
-          wall: d.wall === 'N' || d.wall === 'S' || d.wall === 'W' ? d.wall : 'S',
-          at: num(d.at, 0, L, 1),
-          w: num(d.w, 0.3, 2, 0.82),
-          kind: d.kind === 'panel' ? 'panel' : 'door',
-          flip: d.flip === true,
-        })),
+        .map((d): BelowDoor => {
+          const kind = d.kind === 'panel' ? 'panel' : 'door'
+          return {
+            wall: d.wall === 'N' || d.wall === 'S' || d.wall === 'W' ? d.wall : 'S',
+            at: num(d.at, 0, L, 1),
+            w: num(d.w, 0.3, 2, 0.82),
+            kind,
+            flip: d.flip === true,
+            swing: d.swing === 'room' || d.swing === 'hall' ? d.swing : defaultSwing(kind),
+          }
+        }),
     }
   }
 
@@ -498,7 +529,15 @@ export function sanitizeShape(p: unknown, opts: SanitizeOptions = {}): PlanV2 | 
       continue
     }
     if (it.type === 'wall') {
-      items.push({ id, type: 'wall', x: num(it.x, 0, L, L / 2), door: !!it.door, doorZ: num(it.doorZ, -1.2, 1.2, 0) })
+      items.push({
+        id,
+        type: 'wall',
+        x: num(it.x, 0, L, L / 2),
+        door: !!it.door,
+        doorZ: num(it.doorZ, -1.2, 1.2, 0),
+        swingTo: it.swingTo === 'E' || it.swingTo === 'W' ? it.swingTo : WALL_SWING_DEF.swingTo,
+        hinge: it.hinge === 'N' || it.hinge === 'S' ? it.hinge : WALL_SWING_DEF.hinge,
+      })
       continue
     }
     const base = { id, x: num(it.x, 0, L, L / 2), z: num(it.z, -HALF, HALF, 0), rot: num(it.rot, 0, 359, 0) }

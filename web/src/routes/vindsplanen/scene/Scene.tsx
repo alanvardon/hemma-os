@@ -28,7 +28,8 @@ import { withFittedClosets } from '../../../lib/vindsplanen/items'
 import { lampSpots } from '../../../lib/vindsplanen/lamps'
 import { cameraPresets, type Camera } from '../../../lib/vindsplanen/measure'
 import type { Item, PlanV2, ViewPrefs } from '../../../lib/vindsplanen/plan'
-import { applyHallwayLamp, buildBelow, disposeBelow, syncHallwayEnv } from './belowScene'
+import { applyDoorSwings, applyHallwayLamp, buildBelow, disposeBelow, syncHallwayEnv } from './belowScene'
+import { buildSwings } from './swingsScene'
 import { buildDims, buildHighlights, type MeasureHighlight } from './dims'
 import { buildItem } from './itemsScene'
 import { createModels, type SceneModels } from './models'
@@ -62,6 +63,8 @@ export interface SceneProps {
   highlights?: MeasureHighlight | null
   /** The attic as it is today: no furniture or plasterboard, every knee wall and rafter. */
   shellToday?: boolean
+  /** Walk mode is on: doors are drawn closed and no swings are shown, whatever `view.doorSwings` says. */
+  walking?: boolean
   className?: string
   ref?: Ref<SceneHandle>
 }
@@ -269,7 +272,7 @@ interface Drag {
 }
 
 function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement | null>; apiRef: RefObject<SceneHandle | null> }) {
-  const { plan, view, camera: camReq, highlights, shellToday = false, layerRef, apiRef } = props
+  const { plan, view, camera: camReq, highlights, shellToday = false, walking = false, layerRef, apiRef } = props
   const gl = useThree((s) => s.gl)
   const scene = useThree((s) => s.scene)
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera
@@ -463,6 +466,12 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   useOwned(below, (b) => disposeBelow(b, mats.shared), dirty)
   // The hallway dimmer only touches the lamp's intensities, never the geometry.
   useEffect(() => applyHallwayLamp(below.root, view.belowLamp), [below, view.belowLamp])
+  // Door swings: the floor-below leaves turn open in place; the sectors, arcs
+  // and partition-door leaves are a small overlay built only while shown.
+  const swingsOn = view.doorSwings && !walking && !today
+  useEffect(() => applyDoorSwings(below.root, swingsOn), [below, swingsOn])
+  const swings = useMemo(() => (swingsOn ? buildSwings(geo, full, mats) : null), [swingsOn, geo, full, mats])
+  useOwned(swings, (s) => s && disposeObject(s.group, mats.shared), dirty)
   const dims = useMemo(() => (view.dims ? buildDims(geo, stairSlice, mats) : null), [geo, mats, view.dims, stairSlice])
   useOwned(dims, (d) => d && (disposeObject(d.attic, mats.shared), disposeObject(d.below, mats.shared)), dirty)
   const hl = useMemo(() => (hlStable ? buildHighlights(hlStable, rafters, mats) : null), [hlStable, rafters, mats])
@@ -1005,6 +1014,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
         {dims && <primitive object={dims.below} />}
       </primitive>
       <primitive object={graph.walk}>{hl && <primitive object={hl} />}</primitive>
+      {swings && <primitive object={swings.group} />}
     </>
   )
 }

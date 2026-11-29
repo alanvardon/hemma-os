@@ -11,14 +11,14 @@ const ALL: WarningCode[] = [
   'furn-roof-clash', 'furn-outside', 'wall-door-low', 'wall-on-rafter', 'sky-wider-than-bay', 'sky-reaches-ridge',
   'sky-overlap', 'stairs-outside', 'stairs-steep-rise', 'stairs-too-steep', 'stairs-shallow', 'stairs-low-head',
   'up-walkway-narrow', 'up-outside-hall', 'up-over-well', 'up-low-head', 'up-down-head', 'up-knee-wall',
-  'up-hole-clash', 'spiral-landing-head', 'spiral-shallow', 'up-steep-rise', 'up-door-blocked',
+  'up-hole-clash', 'spiral-landing-head', 'spiral-shallow', 'up-steep-rise', 'up-door-blocked', 'door-swing-blocked',
   'storage-hole-overlap', 'storage-low-front', 'closet-hole-overlap', 'closet-door-low', 'closet-shallow',
 ]
 const PARAMS = { h: 187, w: 114, clear: 101.5, rise: 21.5, blondel: 68, head: 176, free: 75, reach: 13, need: 15, step: 4, going: 18, count: 2, walls: 'W,N', depth: 30 }
 
 describe('warningText', () => {
-  it('has Swedish wording for all 28 codes', () => {
-    expect(ALL).toHaveLength(28)
+  it('has Swedish wording for all 29 codes', () => {
+    expect(ALL).toHaveLength(29)
     expect([...WARNING_CODES].sort()).toEqual([...ALL].sort())
     for (const code of ALL) {
       const t = warningText({ code, params: PARAMS })
@@ -39,6 +39,13 @@ describe('warningText', () => {
     expect(warningText({ code: 'up-door-blocked', params: { count: 1, walls: 'N' } })).toContain('a door')
     expect(warningText({ code: 'up-door-blocked', params: { count: 2, walls: 'W,S' } })).toContain('2 doors')
     expect(warningText({ code: 'up-door-blocked', params: { count: 2, walls: 'W,S' } })).toContain('west end, south wall')
+  })
+
+  it('names the doors whose swing hits an item', () => {
+    expect(warningText({ code: 'door-swing-blocked', params: { count: 1, walls: 'P' } })).toBe(
+      'A door hits this as it opens (partition wall). Move it, or change which way the door opens or which side it is hinged on.',
+    )
+    expect(warningText({ code: 'door-swing-blocked', params: { count: 2, walls: 'N,W' } })).toContain('2 doors hit this as they open (north wall below, west end below)')
   })
 
   it('words every warning the owner-like fixture produces', () => {

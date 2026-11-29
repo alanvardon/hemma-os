@@ -343,7 +343,7 @@ export function makeItem(geo: Geometry, plan: Pick<PlanV2, 'items' | 'options'>,
       return { id, type, slope: 'S', bay: bay == null ? 3 : bay, size: '78×118', bottom: 1.0 }
     }
     case 'wall':
-      return { id, type, x: L / 2, door: true, doorZ: 0 }
+      return { id, type, x: L / 2, door: true, doorZ: 0, swingTo: 'E', hinge: 'N' }
     case 'stairs':
       return { id, type, x: L / 2, z: 0, rot: 0, w: 0.9, run: 2.8, drop: +FF(plan.options.below).toFixed(2) }
     case 'storage':

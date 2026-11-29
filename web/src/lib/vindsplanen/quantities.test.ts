@@ -348,9 +348,9 @@ describe('quantities — boundaries', () => {
     // doorZ 1.2 → zc = KZ − 0.4 − 0.05 = 0.985; dh = roofY(1.385) − 0.1
     //   = (2.250030153 − 1.385)·1.155540070 − 0.1 = 0.865030153·1.155540070 − 0.1 = 0.999577 − 0.1 = 0.899577
     //   doors: 2 · 0.8 · 0.899577 = 1.439323
-    const items: PlanV2['items'] = [{ id: 'w', type: 'wall', x: 3, door: true, doorZ: 1.2 }]
+    const items: PlanV2['items'] = [{ id: 'w', type: 'wall', x: 3, door: true, doorZ: 1.2, swingTo: 'E', hinge: 'N' }]
     expect(quantityParts(geo, withOptions({}, items)).partitionDoors).toBeCloseTo(1.439323, 5)
-    const noDoor: PlanV2['items'] = [{ id: 'w', type: 'wall', x: 3, door: false, doorZ: 0 }]
+    const noDoor: PlanV2['items'] = [{ id: 'w', type: 'wall', x: 3, door: false, doorZ: 0, swingTo: 'E', hinge: 'N' }]
     expect(quantityParts(geo, withOptions({}, noDoor)).partitionDoors).toBe(0)
   })
 

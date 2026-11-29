@@ -295,6 +295,7 @@ export default function Vindsplanen() {
             onCameraDone={() => setCam(null)}
             highlights={step}
             shellToday={!!step?.attic}
+            walking={walking}
           />
           {walking && (
             <Suspense fallback={null}>

@@ -8,7 +8,8 @@ describe('makeItem — v41 defaults for every type, against this plan', () => {
     for (const t of ADD_ORDER) {
       const { id, ...rest } = makeItem(geo, plan, t, 'new')
       expect(id).toBe('new')
-      expectClose(rest, gold.makeItems[t], 1e-3, t)
+      // v41 had no door swings: a new partition wall opens east, hinged on the north jamb
+      expectClose(rest, t === 'wall' ? { ...gold.makeItems[t], swingTo: 'E', hinge: 'N' } : gold.makeItems[t], 1e-3, t)
     }
   })
 })

@@ -87,7 +87,7 @@ describe('view prefs', () => {
   it('default to v41 example options; quality is fast on touch', () => {
     expect(defaultViewPrefs()).toEqual({
       zones: true, rafters: true, cutaway: true, sun: 'morning', quality: 'nice', dims: false,
-      sunMode: 'preset', sunDate: '06-21', sunMinutes: 720, belowLamp: 0.5,
+      sunMode: 'preset', sunDate: '06-21', sunMinutes: 720, belowLamp: 0.5, doorSwings: false,
     })
     expect(defaultViewPrefs(true).quality).toBe('fast')
   })
@@ -95,7 +95,7 @@ describe('view prefs', () => {
   it('take booleans, known suns and qualities only; dims only when exactly true', () => {
     expect(sanitizeViewPrefs({ zones: false, rafters: 'no', cutaway: false, sun: 'evening', quality: 'fast', dims: 1 })).toEqual({
       zones: false, rafters: true, cutaway: false, sun: 'evening', quality: 'fast', dims: false,
-      sunMode: 'preset', sunDate: '06-21', sunMinutes: 720, belowLamp: 0.5,
+      sunMode: 'preset', sunDate: '06-21', sunMinutes: 720, belowLamp: 0.5, doorSwings: false,
     })
     expect(sanitizeViewPrefs({ sun: 'dusk', quality: 'ultra', dims: true })).toMatchObject({ sun: 'morning', quality: 'nice', dims: true })
     expect(sanitizeViewPrefs('x')).toEqual(defaultViewPrefs())
@@ -232,5 +232,49 @@ describe('view prefs — real sun (plan 144)', () => {
     expect(sanitizeViewPrefs({}, false, '11-26').sunDate).toBe('11-26')
     expect(sanitizeViewPrefs({ sunDate: '03-01' }, false, '11-26').sunDate).toBe('03-01')
     expect(defaultViewPrefs(false, '02-29').sunDate).toBe('06-21')
+  })
+})
+
+describe('door swings (persisted: below.doors[].swing, wall swingTo / hinge)', () => {
+  const withDoors = (doors: unknown[], items: unknown[] = []) => sanitizePlan({ v: 2, items, options: { below: { doors } } }) as PlanV2
+
+  it('an older plan without swings loads: a door opens into its room, a cupboard into the hallway', () => {
+    const p = withDoors([{ wall: 'N', at: 2, w: 0.9, kind: 'door' }, { wall: 'W', at: 1, w: 0.34, kind: 'panel' }])
+    expect(p.options.below.doors.map((d) => d.swing)).toEqual(['room', 'hall'])
+    expect(sanitizePlan({ v: 2, items: [] })?.options.below.doors.map((d) => d.swing)).toEqual(['room', 'room', 'room', 'room', 'room', 'hall', 'room'])
+  })
+
+  it('keeps a valid swing; anything else takes the default for its kind', () => {
+    const p = withDoors([
+      { kind: 'door', swing: 'hall' },
+      { kind: 'panel', swing: 'room' },
+      { kind: 'door', swing: 'HALL' },
+      { kind: 'panel', swing: 1 },
+      { kind: 'weird', swing: null },
+    ])
+    expect(p.options.below.doors.map((d) => [d.kind, d.swing])).toEqual([['door', 'hall'], ['panel', 'room'], ['door', 'room'], ['panel', 'hall'], ['door', 'room']])
+  })
+
+  it('a partition wall without (or with bad) swing fields opens east on the north jamb; valid ones are kept', () => {
+    const p = withDoors([], [
+      { id: 'a', type: 'wall', x: 3, door: true },
+      { id: 'b', type: 'wall', x: 3, door: true, swingTo: 'W', hinge: 'S' },
+      { id: 'c', type: 'wall', x: 3, door: false, swingTo: 'west', hinge: 2 },
+    ])
+    expect(p.items.map((i) => (i.type === 'wall' ? [i.swingTo, i.hinge] : null))).toEqual([['E', 'N'], ['W', 'S'], ['E', 'N']])
+  })
+
+  it('round-trips through JSON and is idempotent', () => {
+    const p = withDoors([{ wall: 'S', at: 2, w: 0.82, kind: 'door', flip: true, swing: 'hall' }], [{ id: 'w', type: 'wall', x: 4, door: true, doorZ: 0.3, swingTo: 'W', hinge: 'S' }])
+    const again = sanitizePlan(JSON.parse(JSON.stringify(p)))
+    expect(again).toEqual(p)
+    expect(sanitizePlan(again)).toEqual(p)
+  })
+
+  it('view prefs: door swings are off unless exactly true', () => {
+    expect(defaultViewPrefs().doorSwings).toBe(false)
+    expect(sanitizeViewPrefs({ doorSwings: true }).doorSwings).toBe(true)
+    expect(sanitizeViewPrefs({ doorSwings: 'yes' }).doorSwings).toBe(false)
+    expect(sanitizeViewPrefs({ doorSwings: 1 }).doorSwings).toBe(false)
   })
 })
