@@ -277,6 +277,12 @@ export interface ViewPrefs {
   sunDate: string
   /** Swedish clock time for the real sun, minutes after midnight (0–1439). */
   sunMinutes: number
+  /**
+   * Hallway ceiling lamp on the floor below, 0 (off) to 1 (full). A view
+   * preference, per device. Default 0.5: the owner found full brightness too
+   * bright (2026-11-29).
+   */
+  belowLamp: number
 }
 
 /**
@@ -285,6 +291,7 @@ export interface ViewPrefs {
  */
 export const SUN_DATE_DEF = '06-21'
 export const SUN_MINUTES_DEF = 720
+export const BELOW_LAMP_DEF = 0.5
 
 const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 
@@ -303,6 +310,7 @@ export function defaultViewPrefs(coarse = false, sunDate: string = SUN_DATE_DEF)
   return {
     zones: true, rafters: true, cutaway: true, sun: 'morning', quality: coarse ? 'fast' : 'nice', dims: false,
     sunMode: 'preset', sunDate: isMonthDay(sunDate) ? sunDate : SUN_DATE_DEF, sunMinutes: SUN_MINUTES_DEF,
+    belowLamp: BELOW_LAMP_DEF,
   }
 }
 
@@ -323,6 +331,8 @@ export function sanitizeViewPrefs(raw: unknown, coarse = false, sunDate: string 
   if (raw.sunMode === 'preset' || raw.sunMode === 'real') out.sunMode = raw.sunMode
   if (isMonthDay(raw.sunDate)) out.sunDate = raw.sunDate
   if (Number.isInteger(raw.sunMinutes) && (raw.sunMinutes as number) >= 0 && (raw.sunMinutes as number) <= 1439) out.sunMinutes = raw.sunMinutes as number
+  // A view preference, not financial input: clamping to the slider's range is fine.
+  if (typeof raw.belowLamp === 'number' && Number.isFinite(raw.belowLamp)) out.belowLamp = Math.min(1, Math.max(0, raw.belowLamp))
   return out
 }
 
