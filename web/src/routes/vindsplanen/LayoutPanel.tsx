@@ -1,6 +1,7 @@
 // Plan tab: add menu, the selected item's editor, the item list with warning
 // counts, and the rooms the partition walls make (v41 Layout tab).
 
+import type { ReactNode } from 'react'
 import type { Geometry } from '../../lib/vindsplanen/attic'
 import { ADD_ORDER } from '../../lib/vindsplanen/items'
 import type { Item, ItemType, PlanV2 } from '../../lib/vindsplanen/plan'
@@ -14,7 +15,7 @@ import RulesPanel from './RulesPanel'
 
 export default function LayoutPanel({
   geo, plan, zones, warnings, rules, holesOk, selectedId, onSelect, onAdd, onPatch, onDuplicate, onDelete,
-  onLocate, onLocateRule, located,
+  onLocate, onLocateRule, located, fixList,
 }: {
   geo: Geometry
   plan: PlanV2
@@ -34,6 +35,8 @@ export default function LayoutPanel({
   onLocateRule?: (r: RuleResult) => void
   /** What is shown now: a warning's code on an item, or a rules row's `ruleKey`. */
   located?: { itemId?: string; code?: string; ruleKey?: string } | null
+  /** Suggested fixes for what is shown now (plan 152): under its warning, or its rules row. */
+  fixList?: ReactNode
 }) {
   const selected: Item | undefined = plan.items.find((i) => i.id === selectedId)
   const area = (n: number) => fmt(n * zones.cellArea, 1)
@@ -64,6 +67,7 @@ export default function LayoutPanel({
           onDelete={() => onDelete(selected.id)}
           onLocate={onLocate && ((w) => onLocate(selected.id, w))}
           locatedCode={located?.itemId === selected.id ? located.code : null}
+          fixList={located?.code ? fixList : undefined}
         />
       )}
 
@@ -109,7 +113,7 @@ export default function LayoutPanel({
         </div>
       </div>
 
-      <RulesPanel rules={rules} items={plan.items} selectedId={selectedId} onSelect={onSelect} onLocate={onLocateRule} locatedKey={located?.ruleKey ?? null} />
+      <RulesPanel rules={rules} items={plan.items} selectedId={selectedId} onSelect={onSelect} onLocate={onLocateRule} locatedKey={located?.ruleKey ?? null} fixList={located?.ruleKey ? fixList : undefined} />
     </div>
   )
 }

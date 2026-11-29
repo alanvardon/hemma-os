@@ -2,7 +2,7 @@
 // `warnBlock`, with English labels. Sliders edit continuously (the controller
 // merges the burst into one undo step); number and select fields commit once.
 
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { LocateFixed } from 'lucide-react'
 import { cm, type Geometry } from '../../lib/vindsplanen/attic'
 import { FF } from '../../lib/vindsplanen/below'
@@ -21,7 +21,7 @@ const metres = (v: number) => `${fmt(v)} m`
 const SIDES = [['N', 'North side'], ['S', 'South side']] as const
 
 export default function ItemEditor({
-  geo, plan, item, warnings, holesOk, onPatch, onDone, onDuplicate, onDelete, onLocate, locatedCode,
+  geo, plan, item, warnings, holesOk, onPatch, onDone, onDuplicate, onDelete, onLocate, locatedCode, fixList,
 }: {
   geo: Geometry
   plan: PlanV2
@@ -32,6 +32,8 @@ export default function ItemEditor({
   onLocate?: (w: Warning) => void
   /** The warning whose spot is shown now. */
   locatedCode?: string | null
+  /** Suggested fixes for the warning shown now (plan 152), under it. */
+  fixList?: ReactNode
   onPatch: (patch: Patch) => void
   onDone: () => void
   onDuplicate: () => void
@@ -189,8 +191,8 @@ export default function ItemEditor({
           const text = warningText(w)
           // the whole warning is a "Show where" button: it points the 3D view at the spot
           return onLocate ? (
+            <Fragment key={i}>
             <button
-              key={i}
               type="button"
               className={(info ? 'vp-ok' : 'vp-warn') + ' vp-locate'}
               aria-label={`Show where: ${text}`}
@@ -201,6 +203,8 @@ export default function ItemEditor({
               <span className="vp-locate-text">{text}</span>
               <LocateFixed className="vp-locate-icon" size={16} strokeWidth={1.75} aria-hidden />
             </button>
+            {locatedCode === w.code && fixList}
+            </Fragment>
           ) : (
             <p key={i} className={info ? 'vp-ok' : 'vp-warn'}>
               {!info && <span className="vp-sr">Warning: </span>}
