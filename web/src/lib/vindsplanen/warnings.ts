@@ -7,9 +7,9 @@
 // `cm()`, or the value v41 showed with toFixed(1) / toFixed(0), as a number.
 
 import { ceilAt, clamp, cm, roofY, type Geometry } from './attic'
-import { hallRect, oldStairs, swRect } from './below'
+import { hallRect, oldWalkTreads, swRect } from './below'
 import { closetGeom, furnitureChecks, skyHolesOk, SKY_SIZES, storageGeom } from './items'
-import { HEAD, isUpStair, pip, planOf, stairHoles, stairsInside, toWorld, type Pt, type StairPlan, type UpStair } from './stairs'
+import { HEAD, isUpStair, overlapWidth, pip, planOf, stairHoles, stairsInside, toWorld, type Pt, type StairPlan, type UpStair } from './stairs'
 import type { ClosetItem, Item, PlanV2, SkylightItem, StairsItem, StorageItem, WallItem } from './plan'
 
 export type WarningCode =
@@ -122,7 +122,14 @@ export function skyInfo(geo: Geometry, it: SkylightItem, holesOk: ReadonlySet<st
 
 // ---------- Straight stairs (a hatch-style flight down from the attic)
 
-export function stairInfo(geo: Geometry, it: StairsItem) {
+/**
+ * `board`: the insulated bays (plan.options.board). Headroom is measured to the
+ * finished ceiling (`ceilAt`: the plasterboard, BOARD_DY below the panelling,
+ * in an insulated bay) at each tread corner's own (x, z), so a flight across a
+ * boarded and an open bay uses each corner's own bay. v41 measured to the
+ * panelling (`roofY`) everywhere, overstating headroom under plasterboard.
+ */
+export function stairInfo(geo: Geometry, it: StairsItem, board: readonly number[]) {
   const n = Math.max(3, Math.round(it.drop / 0.18))
   const rise = it.drop / n
   const going = it.run / n
@@ -130,8 +137,8 @@ export function stairInfo(geo: Geometry, it: StairsItem) {
   for (let k = 0; k < n; k++) {
     const x0 = it.run / 2 - (k + 1) * going
     const x1 = it.run / 2 - k * going
-    const zs = ([[x0, -it.w / 2], [x1, -it.w / 2], [x0, it.w / 2], [x1, it.w / 2]] as Pt[]).map(([a, b]) => toWorld(it, a, b)[1])
-    minHead = Math.min(minHead, Math.min(...zs.map((z) => roofY(geo, z))) + k * rise)
+    const wp = ([[x0, -it.w / 2], [x1, -it.w / 2], [x0, it.w / 2], [x1, it.w / 2]] as Pt[]).map(([a, b]) => toWorld(it, a, b))
+    minHead = Math.min(minHead, Math.min(...wp.map(([x, z]) => ceilAt(geo, board, x, z))) + k * rise)
   }
   const out: Warning[] = []
   const blondel = 2 * rise + going
@@ -147,9 +154,16 @@ export function stairInfo(geo: Geometry, it: StairsItem) {
 
 export interface CurvedInfo {
   P: StairPlan
-  /** Tightest headroom under the roof on the way up. */
+  /**
+   * Tightest headroom under the finished ceiling on the way up: per tread, from
+   * its centroid to `ceilAt` there (the plasterboard in an insulated bay).
+   */
   head: number
-  /** Headroom for someone on the old stairs under the new ones (Infinity if none overlap). */
+  /**
+   * Headroom for someone on the old stairs under the new ones: the least gap
+   * from a new tread's underside to any old tread it overlaps (the old stairs
+   * as walk mode has them, filling the opening's width); Infinity if none.
+   */
   downHead: number
   /** Narrowest walk-past width left in the hallway below. */
   minFree: number
@@ -161,6 +175,9 @@ export interface CurvedInfo {
   landingHead: number
   warn: Warning[]
 }
+
+/** Narrowest overlap of a new tread over an old one that counts for `downHead` (m). */
+export const MIN_OVERLAP = 0.01
 
 /**
  * `holeClash` is v41's module-level clash set as it stood when this item was
@@ -178,16 +195,20 @@ export function curvedInfo(geo: Geometry, plan: PlanSlice, it: UpStair, holeClas
   let downHead = Infinity
   let outside = false
   let overWell = false
-  const OS = oldStairs(geo, B)
-  const oldT = OS.P.treads.map((q) => ({ t: q.t - OS.P.F, wp: q.poly.map(([a, b]) => toWorld(OS.it, a, b)) }))
+  // the old stairs as walk mode walks them (full opening width, every tread)
+  const oldT = oldWalkTreads(geo, B)
   P.treads.forEach((tr, i) => {
     const wp = Wp(tr.poly)
     const cx = wp.reduce((s, q) => s + q[0], 0) / wp.length
     const cz = wp.reduce((s, q) => s + q[1], 0) / wp.length
     if (!tr.landing && wp.some(([x, z]) => x < h.xw - 0.01 || x > L + 0.01 || z < h.za - 0.01 || z > h.zb + 0.01)) outside = true
-    head = Math.min(head, roofY(geo, cz) + P.F - tr.t)
-    const ot = oldT.find((o) => pip(o.wp, cx, cz))
-    if (ot) downHead = Math.min(downHead, tr.t - 0.045 - ot.t)
+    head = Math.min(head, ceilAt(geo, plan.options.board, cx, cz) + P.F - tr.t)
+    // headroom over every old tread this one overlaps anywhere (v41 tested only
+    // this tread's centroid against the old stairs' true width): both are flat,
+    // so the minimum over the overlap is exact. Slivers narrower than 1 cm
+    // (where a winder's edge grazes a tread) are no place to stand and are
+    // skipped. 0.045 is the tread thickness, as in walk mode's fpHeadroom.
+    if (!tr.landing) for (const o of oldT) if (overlapWidth(o.poly, wp) >= MIN_OVERLAP) downHead = Math.min(downHead, tr.t - 0.045 - o.t)
     if (i === 0 && wp.some(([x, z]) => x > r.x0 + B.fill + 0.02 && x < r.x1 - 0.02 && z > r.z0 + 0.02 && z < r.z1 - 0.02)) overWell = true
   })
   // the walk-past scan: 5 cm strips across the hallway, each 5 cm sample free
@@ -324,7 +345,7 @@ export function planWarnings(geo: Geometry, plan: PlanSlice): Record<string, War
     let warn: Warning[]
     if (it.type === 'skylight') warn = skyInfo(geo, it, holesOk).warn
     else if (it.type === 'wall') warn = wallInfo(geo, it).warn
-    else if (it.type === 'stairs') warn = stairInfo(geo, it).warn
+    else if (it.type === 'stairs') warn = stairInfo(geo, it, plan.options.board).warn
     else if (isUpStair(it)) warn = curvedInfo(geo, plan, it, clashAt(lastLim)).warn
     else if (it.type === 'storage') {
       warn = storageWarnings(geo, plan, it)

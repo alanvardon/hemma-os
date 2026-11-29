@@ -28,7 +28,7 @@ const TEXT: Record<WarningCode, (p: Params) => string> = {
   'up-walkway-narrow': (p) => `Leaves only ${n(p.free)} cm to walk past in the hallway below (about 80 cm is needed), which would block the way to the existing stairs.`,
   'up-outside-hall': () => 'The stairs run outside the hallway below, through a wall. Move or turn them.',
   'up-over-well': (p) => `The first step reaches ${n(p.reach)} cm over the existing stairwell. Start on solid floor: move the stairs west, or extend the hallway floor ${n(p.need)} cm over the stairwell (Room → Floor below).`,
-  'up-low-head': (p) => `Low headroom under the roof: ${n(p.head)} cm at the tightest step (aim for 190 or more). Turn toward the middle of the attic sooner.`,
+  'up-low-head': (p) => `Low headroom under the ceiling: ${n(p.head)} cm at the tightest step (aim for 190 or more). Turn toward the middle of the attic sooner.`,
   'up-down-head': (p) => `Someone walking down the existing stairs would have only ${n(p.head)} cm above their head under these stairs.`,
   'up-knee-wall': () => 'The opening in the attic floor reaches behind a knee wall, so that knee wall would need to move or be framed around the stairs.',
   'up-hole-clash': () => 'Its opening overlaps another stair opening. Delete or move the other stairs.',

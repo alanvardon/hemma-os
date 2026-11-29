@@ -21,7 +21,7 @@
 // shows elsewhere (headroom: whole cm from `cm()`, as the warnings and the
 // item info lines print it) uses that number verbatim.
 
-import { bayAt, clamp, cm, roofY, roofZAt, slopePoint, STAND, type Geometry } from './attic'
+import { bayAt, boardCapProfile, boardedAt, ceilAt, clamp, cm, roofZAt, slopePoint, STAND, type Geometry } from './attic'
 import { BED_SIZES, closetGeom, skyRect, storageGeom } from './items'
 import { isUpStair, stairHoles, toWorld, type Pt, type UpStair } from './stairs'
 import { curvedInfo, stairInfo, wallInfo, WALL_DOOR_W } from './warnings'
@@ -304,7 +304,7 @@ function drawStairOpening(d: Sheet, geo: Geometry, plan: Slice, it: StairItem, h
 /** "12 steps · rise 21,5 · going 24", the numbers the item info shows (cm). */
 function stairSteps(geo: Geometry, plan: Slice, it: StairItem): string {
   if (it.type === 'stairs') {
-    const s = stairInfo(geo, it)
+    const s = stairInfo(geo, it, plan.options.board)
     return `${s.n} steps · rise ${fixed(s.rise * 100, 1)} · going ${fixed(s.going * 100, 1)}`
   }
   const P = curvedInfo(geo, plan, it, new Set()).P
@@ -408,28 +408,29 @@ export function sectionDrawing(geo: Geometry, plan: PlanV2, stairId: string): Dr
   if (!it || !isStair(it)) return null
   const { HALF, KZ, H, KNEE_H, Z190 } = geo
   const B = plan.options.below
+  const board = plan.options.board
   const tag = `${it.type}:${it.id}`
   const d = new Sheet()
   const P = (z: number, y: number): Pt => [z, -y]
 
   // the stair's own numbers, from the same functions as its warnings
   let F: number
-  let treads: { z0: number; z1: number; y: number; zc: number }[]
+  // per tread: its z extent, its height, and the point (xc, zc) its headroom is measured at
+  let treads: { z0: number; z1: number; y: number; xc: number; zc: number }[]
   let head: number
   let steps: string
   if (it.type === 'stairs') {
-    const s = stairInfo(geo, it)
+    const s = stairInfo(geo, it, board)
     F = it.drop
     // step k from the top: the k-th going down the run, k rises below the attic floor (as stairInfo walks it)
     treads = Array.from({ length: s.n }, (_, k) => {
       const xa = it.run / 2 - (k + 1) * s.going
       const xb = it.run / 2 - k * s.going
-      const zs = ([[xa, -it.w / 2], [xb, -it.w / 2], [xa, it.w / 2], [xb, it.w / 2]] as Pt[]).map(([a, b]) => toWorld(it, a, b)[1])
-      const z0 = Math.min(...zs)
-      const z1 = Math.max(...zs)
-      // the tightest corner of this step: where the roof is lowest
-      const zc = roofY(geo, z0) <= roofY(geo, z1) ? z0 : z1
-      return { z0, z1, y: -k * s.rise, zc }
+      const wp = ([[xa, -it.w / 2], [xb, -it.w / 2], [xa, it.w / 2], [xb, it.w / 2]] as Pt[]).map(([a, b]) => toWorld(it, a, b))
+      const zs = wp.map((q) => q[1])
+      // the tightest corner of this step: where the finished ceiling is lowest
+      const [xc, zc] = wp.reduce((a, q) => (ceilAt(geo, board, q[0], q[1]) < ceilAt(geo, board, a[0], a[1]) ? q : a))
+      return { z0: Math.min(...zs), z1: Math.max(...zs), y: -k * s.rise, xc, zc }
     })
     head = s.minHead
     steps = `${s.n} steps · rise ${fixed(s.rise * 100, 1)} cm · going ${fixed(s.going * 100, 1)} cm`
@@ -439,7 +440,7 @@ export function sectionDrawing(geo: Geometry, plan: PlanV2, stairId: string): Dr
     treads = c.P.treads.map((tr) => {
       const wp = tr.poly.map(([a, b]) => toWorld(it, a, b))
       const zs = wp.map((q) => q[1])
-      return { z0: Math.min(...zs), z1: Math.max(...zs), y: tr.t - c.P.F, zc: wp.reduce((a, q) => a + q[1], 0) / wp.length }
+      return { z0: Math.min(...zs), z1: Math.max(...zs), y: tr.t - c.P.F, xc: wp.reduce((a, q) => a + q[0], 0) / wp.length, zc: wp.reduce((a, q) => a + q[1], 0) / wp.length }
     })
     head = c.head
     steps = `${c.P.n} steps · rise ${fixed(c.P.r * 100, 1)} cm · going ${fixed(c.P.g * 100, 0)} cm`
@@ -465,15 +466,27 @@ export function sectionDrawing(geo: Geometry, plan: PlanV2, stairId: string): Dr
   const bay = bayAt(geo, clamp(it.x, 0, geo.L - 1e-6))
   if (!plan.options.knee.N.includes(bay)) d.line(P(-KZ, 0), P(-KZ, KNEE_H), 'wall', 'shell')
   if (!plan.options.knee.S.includes(bay)) d.line(P(KZ, 0), P(KZ, KNEE_H), 'wall', 'shell')
-  d.line(P(-Z190, STAND), P(Z190, STAND), 'hidden', 'stand')
+  // the treads, and the tightest one: least clearance to the finished ceiling over it
+  const room = (t: (typeof treads)[number]) => ceilAt(geo, board, t.xc, t.zc) - t.y
+  const tight = treads.reduce((best, t) => (room(t) < room(best) ? t : best), treads[0])
+  // an insulated bay (the tightest tread's, so the headroom dim ends on it):
+  // the plasterboard ceiling BOARD_DY below the roof, and the 1.90 m line under it
+  const boarded = !!tight && boardedAt(geo, board, tight.xc)
+  if (boarded) {
+    const tb = bayAt(geo, clamp(tight.xc, 0, geo.L - 1e-6))
+    for (const sg of [-1, 1]) {
+      const [[zf, yf], , , [, yr]] = boardCapProfile(geo, plan.options.knee[sg < 0 ? 'N' : 'S'].includes(tb))
+      d.line(P(sg * zf, yf), P(0, yr), 'thin', 'shell')
+    }
+  }
+  const z190 = boarded ? clamp(roofZAt(geo, STAND + geo.BOARD_DY), 0, HALF) : Z190
+  d.line(P(-z190, STAND), P(z190, STAND), 'hidden', 'stand')
   d.dim(P(0, 0), P(0, H), 0.15, [1, 0], 'overall')
   d.dim(P(HALF, -F), P(HALF, 0), 0.3, [1, 0], 'overall')
 
-  // the treads, and the headroom over the tightest one
   treads.forEach((t) => d.line(P(t.z0, t.y), P(t.z1, t.y), 'wall', tag))
-  const tight = treads.reduce((best, t) => (roofY(geo, t.zc) - t.y < roofY(geo, best.zc) - best.y ? t : best), treads[0])
   if (tight && Number.isFinite(head)) {
-    d.dim(P(tight.zc, tight.y), P(tight.zc, roofY(geo, tight.zc)), 0.1, [-Math.sign(tight.zc) || 1, 0], tag, nf.format(cm(head)))
+    d.dim(P(tight.zc, tight.y), P(tight.zc, ceilAt(geo, board, tight.xc, tight.zc)), 0.1, [-Math.sign(tight.zc) || 1, 0], tag, nf.format(cm(head)))
     d.label(P(tight.zc, tight.y - 0.15), `Tightest headroom ${nf.format(cm(head))} cm`, tag)
   }
   d.label(P(0, -F / 2), it.type === 'stairs' ? 'Stairs' : it.type === 'spiral' ? 'Spiral stairs' : 'Turning stairs', tag, steps)

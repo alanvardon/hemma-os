@@ -22,10 +22,10 @@
 // Pure: no React, three.js or browser APIs. Uses the app's own measures
 // (stairInfo, curvedInfo, computeZones, SKY_SIZES, skylight `bottom`).
 
-import { bayAt, clamp, type Geometry } from './attic'
+import type { Geometry } from './attic'
 import { skyHolesOk, SKY_SIZES } from './items'
 import type { Item, PlanV2 } from './plan'
-import { BAL_CC, isUpStair, RAIL_H, stairCorners, toWorld, type Pt } from './stairs'
+import { BAL_CC, isUpStair, RAIL_H } from './stairs'
 import { curvedInfo, stairInfo } from './warnings'
 import { computeZones } from './zones'
 
@@ -237,32 +237,21 @@ type StairItem = Extract<Item, { type: 'stairs' | 'curved' | 'spiral' }>
 
 const isStair = (it: Item): it is StairItem => it.type === 'stairs' || isUpStair(it)
 
-/** Whether any of these plan points lies in an insulated (plasterboarded) bay. */
-function touchesBoarded(geo: Geometry, board: readonly number[], pts: readonly Pt[]): boolean {
-  if (!board.length || !pts.length) return false
-  const xs = pts.map((p) => p[0])
-  const b0 = bayAt(geo, clamp(Math.min(...xs), 0, geo.L - 1e-6))
-  const b1 = bayAt(geo, clamp(Math.max(...xs), 0, geo.L - 1e-6))
-  return board.some((b) => b >= b0 && b <= b1)
-}
-
 /**
  * Free height over one stair (2:25). Straight (hatch) stairs: `stairInfo`
- * minHead (worst tread corner to the roof). Curved/spiral: the worst of
- * curvedInfo `head` (tread to the roof), `landingHead` (spiral: step to the
- * underside of the top landing) and `downHead` (someone on the old stairs
- * under the new ones). Those measure to the roof panelling; in an insulated
- * bay the plasterboard sits lower, so an 'ok' there is downgraded to
- * 'unknown' (a 'fail' stands — boarding only lowers it).
+ * minHead (worst tread corner to the finished ceiling). Curved/spiral: the
+ * worst of curvedInfo `head` (tread to the finished ceiling), `landingHead`
+ * (spiral: step to the underside of the top landing) and `downHead` (someone
+ * on the old stairs under the new ones). The ceiling is `ceilAt`: the
+ * plasterboard in an insulated bay, the panelling elsewhere — so the row is
+ * graded ok/fail directly, boarded or not.
  */
 function freeHeight(geo: Geometry, plan: PlanSlice, it: StairItem): RuleResult {
   let have: number
   let limit: string
-  let pts: Pt[]
   if (it.type === 'stairs') {
-    have = stairInfo(geo, it).minHead
+    have = stairInfo(geo, it, plan.options.board).minHead
     limit = 'roof'
-    pts = stairCorners(it)
   } else {
     const c = curvedInfo(geo, plan, it, new Set())
     const cands: [number, string][] = [
@@ -273,23 +262,16 @@ function freeHeight(geo: Geometry, plan: PlanSlice, it: StairItem): RuleResult {
     const worst = cands.reduce((a, b) => (b[0] < a[0] || Number.isNaN(b[0]) ? b : a))
     have = worst[0]
     limit = worst[1]
-    pts = c.P.treads.flatMap((t) => t.poly.map(([a, b]) => toWorld(it, a, b)))
   }
   const res: RuleResult = { id: 'stair-free-height', ref: REF_FREE_HEIGHT, status: 'unknown', need: FREE_HEIGHT_MIN, itemId: it.id }
   if (typeof have !== 'number' || !Number.isFinite(have)) return { ...res, params: { reason: 'not-measured' } }
-  let status = gradeAtLeast(have, FREE_HEIGHT_MIN)
-  const params: Record<string, number | string> = { limit }
-  if (status === 'ok' && touchesBoarded(geo, plan.options.board, pts)) {
-    status = 'unknown'
-    params.reason = 'boarded'
-  }
-  return { ...res, status, have, params }
+  return { ...res, status: gradeAtLeast(have, FREE_HEIGHT_MIN), have, params: { limit } }
 }
 
 function stairGeometry(geo: Geometry, plan: PlanSlice, it: StairItem): RuleResult {
   const params: Record<string, number | string> = {}
   if (it.type === 'stairs') {
-    const s = stairInfo(geo, it)
+    const s = stairInfo(geo, it, plan.options.board)
     params.rise = s.rise
     params.going = s.going
     params.risers = s.n

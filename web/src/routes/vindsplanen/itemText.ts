@@ -76,14 +76,14 @@ export function infoLines(geo: Geometry, plan: Slice, it: Item, holesOk: Readonl
     const out = [
       `${P.n} steps · rise ${fmt(P.r * 100, 1)} cm · going ${fmt(P.g * 100, 0)} cm${P.spiral ? ' along the walking line' : ''} · 2 × rise + going = ${fmt((2 * P.r + P.g) * 100, 0)} cm`,
       `Floor-to-floor ${cm(P.F)} cm (set under Room → Floor below)`,
-      `Tightest headroom under the roof: ${cm(c.head)} cm`,
+      `Tightest headroom under the ceiling: ${cm(c.head)} cm`,
     ]
     if (Number.isFinite(c.downHead)) out.push(`Above the existing stairs: ${cm(c.downHead)} cm`)
     out.push(`Narrowest walkway left in the hallway below: ${cm(c.minFree)} cm`)
     return out
   }
   if (it.type === 'stairs') {
-    const s = stairInfo(geo, it)
+    const s = stairInfo(geo, it, plan.options.board)
     return [
       `${s.n} steps · rise ${fmt(s.rise * 100, 1)} cm · going ${fmt(s.going * 100, 1)} cm`,
       `2 × rise + going = ${fmt(s.blondel * 100, 0)} cm (comfortable 60–65)`,
