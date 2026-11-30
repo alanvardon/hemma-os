@@ -1,0 +1,22 @@
+.cv-print-document {
+  display: none;
+}
+
+.cv-export-error {
+  flex-basis: 100%;
+  color: var(--warn);
+}
+
+@media print {
+  body:has(> .cv-print-document) > :not(.cv-print-document) {
+    display: none !important;
+  }
+
+  .cv-print-document {
+    display: block;
+  }
+
+  .cv-print-document > .cv-document-page + .cv-document-page {
+    break-before: page;
+  }
+}

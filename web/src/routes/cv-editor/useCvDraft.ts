@@ -1,0 +1,115 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { CvDocument } from '../../lib/cv'
+import { CvStoreError } from '../../lib/cv-store'
+
+const AUTOSAVE_MS = 550
+const UNDO_LIMIT = 40
+
+type DraftPhase = 'saved' | 'pending' | 'saving' | 'failed' | 'conflict'
+
+interface DraftState {
+  document: CvDocument
+  phase: DraftPhase
+  error?: string
+}
+
+interface UndoEntry {
+  document: CvDocument
+  group?: string
+}
+
+export type CvDraftEdit = (change: (draft: CvDocument) => void, group?: string) => void
+
+function changed(previous: DraftState, document: CvDocument): DraftState {
+  if (previous.phase === 'failed' || previous.phase === 'conflict' || previous.phase === 'saving') {
+    return { ...previous, document }
+  }
+  return { document, phase: 'pending' }
+}
+
+export function useCvDraft(initial: CvDocument, persist: (snapshot: CvDocument) => Promise<CvDocument>) {
+  const [state, setState] = useState<DraftState>(() => ({ document: initial, phase: 'saved' }))
+  const current = useRef(state)
+  const [history, setHistory] = useState<UndoEntry[]>([])
+  const inFlight = useRef<Promise<boolean> | null>(null)
+  const mounted = useRef(false)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+
+  const publish = useCallback((next: DraftState) => {
+    current.current = next
+    if (mounted.current) setState(next)
+  }, [])
+
+  const update = useCallback((rebuild: (document: CvDocument) => CvDocument, group?: string) => {
+    const previous = current.current
+    const document = rebuild(previous.document)
+    setHistory((items) => {
+      if (group && items.at(-1)?.group === group) return items
+      return [...items.slice(-(UNDO_LIMIT - 1)), { document: previous.document, group }]
+    })
+    publish(changed(previous, document))
+  }, [publish])
+
+  const edit: CvDraftEdit = useCallback((change, group) => {
+    update((previous) => {
+      const next = structuredClone(previous)
+      change(next)
+      return next
+    }, group)
+  }, [update])
+
+  function undo() {
+    const entry = history.at(-1)
+    if (!entry) return
+    const previous = current.current
+    publish(changed(previous, { ...entry.document, revision: previous.document.revision }))
+    setHistory(history.slice(0, -1))
+  }
+
+  const save = useCallback((): Promise<boolean> => {
+    if (inFlight.current) return inFlight.current
+    const { document: snapshot, phase } = current.current
+    if (phase === 'saved') return Promise.resolve(true)
+    if (phase === 'conflict') return Promise.resolve(false)
+
+    publish({ document: snapshot, phase: 'saving' })
+    const request = Promise.resolve()
+      .then(() => persist(snapshot))
+      .then((saved) => {
+        const latest = current.current.document
+        if (latest === snapshot) publish({ document: { ...snapshot, revision: saved.revision }, phase: 'saved' })
+        else publish({ document: { ...latest, revision: saved.revision }, phase: 'pending' })
+        return true
+      }, (error: unknown) => {
+        const storeError = error instanceof CvStoreError ? error : new CvStoreError('write')
+        publish({
+          document: current.current.document,
+          phase: storeError.kind === 'conflict' ? 'conflict' : 'failed',
+          error: storeError.message,
+        })
+        return false
+      })
+      .finally(() => { inFlight.current = null })
+    inFlight.current = request
+    return request
+  }, [persist, publish])
+
+  useEffect(() => {
+    if (state.phase !== 'pending') return
+    const timer = window.setTimeout(() => void save(), AUTOSAVE_MS)
+    return () => window.clearTimeout(timer)
+  }, [save, state])
+
+  function replace(document: CvDocument, expected?: CvDocument) {
+    if (expected && current.current.document !== expected) return false
+    publish({ document, phase: 'saved' })
+    setHistory([])
+    return true
+  }
+
+  return { ...state, edit, update, undo, canUndo: history.length > 0, save, replace }
+}

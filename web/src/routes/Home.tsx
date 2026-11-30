@@ -167,6 +167,16 @@ const STANDARD_TOOLS: ToolDef[] = [
     ),
   },
   {
+    path: '/cv',
+    name: 'CV-redigerare',
+    desc: 'Redigera ditt master-CV och skapa anpassade kopior för jobben du söker.',
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M6 3.5h8l4 4V20H6zM14 3.5v4h4M9 11h6M9 15h6" pathLength="1"/>
+      </svg>
+    ),
+  },
+  {
     path: '/lonevaxling',
     name: 'Löneväxling',
     desc: "Salary sacrifice into pension — at what salary it pays off, the tax you save now and what it's worth net at payout. Sweden, 2026.",
@@ -246,6 +256,7 @@ export default function Home() {
     '/lonevaxling': useToolCardActive('/lonevaxling'),
     '/huskalendern': useToolCardActive('/huskalendern'),
     '/vindsplanen': useToolCardActive('/vindsplanen'),
+    '/cv': useToolCardActive('/cv'),
     '/student-loan': useToolCardActive('/student-loan'),
   }
 
