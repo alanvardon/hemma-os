@@ -1,0 +1,134 @@
+import { decodeCv, decodeCvThemePreset, type CvDocument, type CvThemePreset } from './cv'
+import { supabase } from './supabase'
+import { syncCoordinator } from './sync'
+
+export type SavedCvTheme = CvThemePreset & { revision: number }
+type CvStoreErrorKind = 'conflict' | 'session' | 'invalid' | 'write' | 'read'
+
+const messages: Record<CvStoreErrorKind, string> = {
+  conflict: 'En nyare version finns. Dina ändringar finns kvar i redigeraren.',
+  session: 'Sessionen har ändrats. Logga in igen för att fortsätta.',
+  invalid: 'Uppgifterna kunde inte sparas. Kontrollera dem och försök igen.',
+  write: 'Ändringen kunde inte sparas. Försök igen.',
+  read: 'Dina CV:n och teman kunde inte hämtas. Försök igen.',
+}
+
+export class CvStoreError extends Error {
+  readonly kind: CvStoreErrorKind
+
+  constructor(kind: CvStoreErrorKind) {
+    super(messages[kind])
+    this.name = 'CvStoreError'
+    this.kind = kind
+  }
+}
+
+const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i
+
+function asObject(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null
+}
+
+function isRevision(value: unknown, min: number): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= min
+}
+
+function readRecord(value: unknown) {
+  const row = asObject(value)
+  const payload = asObject(row?.payload)
+  if (!payload || typeof row?.id !== 'string' || !UUID.test(row.id) || !isRevision(row.revision, 1)) return null
+  // Metadata comes from the table even if an old payload still includes it.
+  return { ...payload, id: row.id, revision: row.revision }
+}
+
+function readDocument(value: unknown): CvDocument | null {
+  const record = readRecord(value)
+  return record ? decodeCv(record) : null
+}
+
+function readTheme(value: unknown): SavedCvTheme | null {
+  const record = readRecord(value)
+  const theme = record ? decodeCvThemePreset(record) : null
+  return record && theme ? { ...theme, revision: record.revision } : null
+}
+
+function writeError(error: { code?: string }): CvStoreError {
+  if (error.code === 'CV409') return new CvStoreError('conflict')
+  if (error.code === '42501' || error.code === 'PGRST301' || error.code === 'PGRST303') return new CvStoreError('session')
+  if (error.code?.startsWith('22') || error.code?.startsWith('23')) return new CvStoreError('invalid')
+  return new CvStoreError('write')
+}
+
+function readError(error: { code?: string }): CvStoreError {
+  const classified = writeError(error)
+  return classified.kind === 'session' ? classified : new CvStoreError('read')
+}
+
+/** Personal, cloud-backed records. A failed write leaves the caller's draft in memory. */
+export function createCvStore(userId: string) {
+  function assertAccount() {
+    if (syncCoordinator.getActiveIdentity()?.userId !== userId) throw new CvStoreError('session')
+  }
+
+  async function load() {
+    assertAccount()
+    const [documentsResult, themesResult] = await Promise.all([
+      supabase.from('cv_documents').select('id,revision,payload').eq('owner_id', userId).order('updated_at', { ascending: false }),
+      supabase.from('cv_themes').select('id,revision,payload').eq('owner_id', userId).order('updated_at', { ascending: false }),
+    ])
+    assertAccount()
+    if (documentsResult.error) throw readError(documentsResult.error)
+    if (themesResult.error) throw readError(themesResult.error)
+    if (!Array.isArray(documentsResult.data) || !Array.isArray(themesResult.data)) throw new CvStoreError('read')
+
+    const documents = documentsResult.data.map(readDocument).filter((record) => record !== null)
+    const themes = themesResult.data.map(readTheme).filter((record) => record !== null)
+    return {
+      documents,
+      themes,
+      invalidCount: documentsResult.data.length + themesResult.data.length - documents.length - themes.length,
+    }
+  }
+
+  async function write(
+    rpc: 'save_cv_document' | 'save_cv_theme',
+    id: string,
+    expectedRevision: number,
+    payload: Omit<CvDocument, 'id' | 'revision'> | Omit<CvThemePreset, 'id'>,
+  ) {
+    assertAccount()
+    if (!UUID.test(id) || !isRevision(expectedRevision, 0) || expectedRevision === Number.MAX_SAFE_INTEGER) {
+      throw new CvStoreError('invalid')
+    }
+    const { data, error } = await supabase.rpc(rpc, {
+      p_owner_id: userId,
+      p_id: id,
+      p_expected_revision: expectedRevision,
+      p_payload: payload,
+    })
+    assertAccount()
+    if (error) throw writeError(error)
+    if (data !== expectedRevision + 1) throw new CvStoreError('write')
+    return expectedRevision + 1
+  }
+
+  async function saveDocument(document: CvDocument): Promise<CvDocument> {
+    const checked = decodeCv(document)
+    if (!checked) throw new CvStoreError('invalid')
+    const { id, revision: _revision, ...payload } = checked
+    const nextRevision = await write('save_cv_document', id, document.revision, payload)
+    return { ...checked, revision: nextRevision }
+  }
+
+  async function saveTheme(preset: CvThemePreset & { revision?: number }): Promise<SavedCvTheme> {
+    const checked = decodeCvThemePreset(preset)
+    if (!checked) throw new CvStoreError('invalid')
+    const { id, ...payload } = checked
+    const revision = await write('save_cv_theme', id, preset.revision ?? 0, payload)
+    return { ...checked, revision }
+  }
+
+  return { load, saveDocument, saveTheme }
+}

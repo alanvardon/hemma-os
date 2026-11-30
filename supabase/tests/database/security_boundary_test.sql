@@ -11,7 +11,7 @@ select is(
     join pg_catalog.pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'public' and c.relkind in ('r', 'p')
   ),
-  25::bigint,
+  27::bigint,
   'the audited public-table inventory is complete'
 );
 
@@ -235,13 +235,15 @@ select ok(
       ('public.sync_delete_rows(text,text,text[],jsonb)'),
       ('public.sync_settle_items(text,jsonb,jsonb)'),
       ('public.sync_unsettle_payment(text,text,jsonb)'),
-      ('public.sync_delete_mortgage_loan_part(text,text,jsonb)')
+      ('public.sync_delete_mortgage_loan_part(text,text,jsonb)'),
+      ('public.save_cv_document(uuid,uuid,bigint,jsonb)'),
+      ('public.save_cv_theme(uuid,uuid,bigint,jsonb)')
     ) functions(signature)
     where has_function_privilege('public', signature, 'execute')
        or has_function_privilege('anon', signature, 'execute')
        or not has_function_privilege('authenticated', signature, 'execute')
   ),
-  'only authenticated can execute the receipt-backed mutation RPCs; legacy mutation RPCs are retired'
+  'only authenticated can execute the revision-checked mutation RPCs; legacy mutation RPCs are retired'
 );
 
 select ok(
@@ -252,7 +254,7 @@ select ok(
         'tool_state', 'scenarios', 'salary_submissions', 'monthend_items',
         'monthend_payments', 'mortgage_loan_parts', 'mortgage_rate_periods',
         'mortgage_payments', 'mortgage_valuations', 'mortgage_contributions',
-        'mortgage_banks', 'mortgages', 'house_items', 'attic_plans'
+        'mortgage_banks', 'mortgages', 'house_items', 'attic_plans', 'cv_documents', 'cv_themes'
       ]::text[])
       and grantee in ('anon', 'authenticated')
       and privilege_type in ('INSERT', 'UPDATE', 'DELETE')

@@ -3,6 +3,7 @@
 // (plan 132) so App.tsx can branch to the public `#/lon/<token>` page
 // (SalarySubmitPage) before any of this renders.
 import { createHashRouter,Navigate, Outlet, RouterProvider, ScrollRestoration } from 'react-router-dom'
+import { lazy, Suspense } from 'react'
 import AuthGate from './components/AuthGate'
 import Home from './routes/Home'
 import ScenariosDashboard from './routes/ScenariosDashboard'
@@ -21,6 +22,8 @@ import UpdateNotice from './components/UpdateNotice'
 import ErrorBoundary from './components/ErrorBoundary'
 import OfflineBanner from './components/OfflineBanner'
 import { ConfirmProvider } from './components/useConfirm'
+
+const CvEditor = lazy(() => import('./routes/CvEditor'))
 
 function Layout() {
   return (
@@ -53,6 +56,7 @@ const router = createHashRouter([
       { path: '/loner', element: <Loner /> },
       { path: '/huskalendern', element: <Huskalendern /> },
       { path: '/vindsplanen', element: <Vindsplanen /> },
+      { path: '/cv/:id?', element: <Suspense fallback={<p role="status">Öppnar CV-redigeraren…</p>}><CvEditor /></Suspense> },
       // Catch-all: unknown hashes (incl. the magic-link `#access_token…`
       // callback, which supabase-js consumes on load) fall back to the hub
       // instead of React Router's error page — plan 16a.

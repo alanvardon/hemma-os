@@ -1,0 +1,128 @@
+// @vitest-environment jsdom
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+import { describe, expect, it, vi } from 'vitest'
+import { ConfirmProvider } from '../../components/useConfirm'
+import type { CvDocument } from '../../lib/cv'
+import { createExampleCv } from '../../lib/cv-example'
+import { CvStoreError } from '../../lib/cv-store'
+import type { CvPreviewSelection } from './CvPreview'
+import CvWorkspace from './CvWorkspace'
+
+const firstBulletId = 'staff-engineer-bullet-1'
+
+vi.mock('./CvPreview', () => ({
+  default: ({ onSelect }: { onSelect: (item: CvPreviewSelection) => void }) => (
+    <button type="button" onClick={() => onSelect({ type: 'bullet', id: firstBulletId })}>Välj punkt i förhandsvisningen</button>
+  ),
+}))
+
+const initialDocument = () => ({ ...createExampleCv(), revision: 1 })
+
+function renderWorkspace(onSave = vi.fn(async (document: CvDocument) => ({ ...document, revision: document.revision + 1 }))) {
+  const initial = initialDocument()
+  const onReload = vi.fn(async () => ({ ...initial, title: 'Sparat från annan enhet', revision: 9 }))
+  const router = createMemoryRouter([
+    {
+      path: '/cv/:id',
+      element: <CvWorkspace initial={initial} presets={[]} onSave={onSave}
+        onReload={onReload}
+        onSavePreset={vi.fn()} />,
+    },
+    { path: '/cv', element: <h1>Mina CV:n</h1> },
+  ], { initialEntries: [`/cv/${initial.id}`] })
+  render(<ConfirmProvider><RouterProvider router={router} /></ConfirmProvider>)
+  return { initial, router, onSave, onReload, user: userEvent.setup() }
+}
+
+function selectedBullet(document: CvDocument) {
+  const experience = document.sections.find((section) => section.kind === 'experience')
+  return experience?.employers[0].roles[0].bullets[0]
+}
+
+describe('CV workspace', () => {
+  it('keeps edits made while saving and sends them at the revision returned by that save', async () => {
+    let resolveFirstSave!: (value: CvDocument) => void
+    const persist = vi.fn(async (document: CvDocument) => ({ ...document, revision: document.revision + 1 }))
+      .mockImplementationOnce(() => new Promise<CvDocument>((resolve) => { resolveFirstSave = resolve }))
+    const { user } = renderWorkspace(persist)
+    const name = screen.getByRole('textbox', { name: 'Namn' })
+    await user.clear(name)
+    await user.type(name, 'Sam By')
+    await waitFor(() => expect(persist).toHaveBeenCalledTimes(1))
+    await user.type(screen.getByRole('textbox', { name: 'Yrkesrubrik' }), ' in Test')
+    const first = persist.mock.calls[0][0]
+    await act(async () => resolveFirstSave({ ...first, revision: 2 }))
+    await waitFor(() => expect(persist).toHaveBeenCalledTimes(2))
+    expect(persist.mock.calls[1][0]).toMatchObject({
+      revision: 2,
+      header: { name: 'Sam By', title: 'Staff Software Engineer in Test' },
+    })
+    expect(screen.getByText('Ändringar sparade')).toBeInTheDocument()
+  })
+
+  it('shows a failed save, keeps the draft on navigation, and retries the same change', async () => {
+    const persist = vi.fn(async (document: CvDocument) => ({ ...document, revision: document.revision + 1 }))
+      .mockRejectedValueOnce(new CvStoreError('write'))
+    const { user, router } = renderWorkspace(persist)
+    await user.click(screen.getByRole('button', { name: 'Välj punkt i förhandsvisningen' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Dölj punkt' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Ändringen kunde inte sparas')
+    await user.click(screen.getByRole('link', { name: /Mina CV:n/ }))
+    expect(router.state.location.pathname).not.toBe('/cv')
+    await user.click(screen.getByRole('button', { name: 'Stanna i redigeraren' }))
+    expect(screen.getByRole('checkbox', { name: 'Dölj punkt' })).toBeChecked()
+    await user.click(screen.getByRole('button', { name: 'Försök spara igen' }))
+    await screen.findByText('Ändringar sparade')
+    expect(persist).toHaveBeenCalledTimes(2)
+    expect(selectedBullet(persist.mock.calls[1][0])?.hidden).toBe(true)
+  })
+
+  it('supports reordering, undo and editing content from the outline independently of the preview', async () => {
+    const { user, onSave } = renderWorkspace()
+    await user.click(screen.getByRole('button', { name: /Led technical planning for the routing platform/ }))
+    await user.click(screen.getByRole('button', { name: 'Flytta ned' }))
+    await user.click(screen.getByRole('button', { name: 'Ångra' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Dölj punkt' }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+    expect(selectedBullet(onSave.mock.calls[0][0])).toMatchObject({ id: firstBulletId, hidden: true })
+    const outline = screen.getByRole('navigation', { name: 'CV-innehåll' })
+    expect(within(outline).getByRole('button', { name: /Led technical planning for the routing platform/ })).toHaveTextContent('Dold')
+  })
+
+  it('refreshes the original after saving a conflicting draft as a separate copy', async () => {
+    const persist = vi.fn(async (document: CvDocument) => ({ ...document, revision: document.revision + 1 }))
+      .mockRejectedValueOnce(new CvStoreError('conflict'))
+    const { user, initial, onReload } = renderWorkspace(persist)
+    const title = screen.getByRole('textbox', { name: 'Dokumentnamn' })
+    await user.clear(title)
+    await user.type(title, 'Min ändring')
+    await screen.findByText('En nyare version finns. Dina ändringar finns kvar i redigeraren.')
+    await user.click(screen.getByRole('button', { name: 'Spara utkast som kopia' }))
+    const dialog = screen.getByRole('dialog', { name: 'Skapa anpassad kopia' })
+    await user.click(within(dialog).getByRole('button', { name: 'Skapa kopia' }))
+    await waitFor(() => expect(onReload).toHaveBeenCalledWith(initial.id))
+    expect(persist.mock.calls[1][0]).toMatchObject({ kind: 'tailored', revision: 0, sourceId: initial.id })
+  })
+
+  it('preserves a conflict draft until the user confirms the fresh cloud version', async () => {
+    const persist = vi.fn(async (document: CvDocument) => ({ ...document, revision: document.revision + 1 }))
+      .mockRejectedValueOnce(new CvStoreError('conflict'))
+    const { user } = renderWorkspace(persist)
+    const title = screen.getByRole('textbox', { name: 'Dokumentnamn' })
+    await user.clear(title)
+    await user.type(title, 'Min ändring')
+    expect(await screen.findByRole('alert')).toHaveTextContent('En nyare version finns')
+    await user.click(screen.getByRole('button', { name: 'Öppna sparad version' }))
+    const dialog = screen.getByRole('dialog', { name: 'Öppna den sparade versionen?' })
+    await user.click(within(dialog).getByRole('button', { name: 'Avbryt' }))
+    expect(title).toHaveValue('Min ändring')
+    await user.click(screen.getByRole('button', { name: 'Öppna sparad version' }))
+    await user.click(within(screen.getByRole('dialog', { name: 'Öppna den sparade versionen?' })).getByRole('button', {
+      name: 'Öppna sparad version',
+    }))
+    expect(title).toHaveValue('Sparat från annan enhet')
+    expect(persist).toHaveBeenCalledTimes(1)
+  })
+})

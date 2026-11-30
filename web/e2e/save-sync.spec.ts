@@ -12,7 +12,7 @@
  * supabase-js session into localStorage — getSession() restores it without a
  * network call — plus a mocked claim_household RPC.
  */
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { test, expect, type Page } from '@playwright/test'
 
@@ -75,6 +75,9 @@ interface Backend {
   partnerEmailsHalf(month: string, slot: 'a' | 'b', items: { label: string; amount: number }[]): void
   /** Plan 140: the household's attic_plans rows as the cloud holds them. */
   atticPlans: Record<string, unknown>[]
+  cvDocuments: Record<string, unknown>[]
+  cvThemes: Record<string, unknown>[]
+  failCvWrites: boolean
   /** Simulate the partner saving a newer attic plan (bumps the revision). */
   remoteUpdateAtticPlan(mutate: (plan: { items: Record<string, unknown>[] }) => void): void
 }
@@ -102,6 +105,8 @@ async function mockBackend(page: Page): Promise<Backend> {
   const salaryRows: Record<string, unknown>[] = []
   const salaryDrafts: Record<string, unknown>[] = []
   const atticPlans: Record<string, unknown>[] = []
+  const cvDocuments: Record<string, unknown>[] = []
+  const cvThemes: Record<string, unknown>[] = []
   const resources: Record<string, Record<string, unknown>[]> = {
     salary_submissions: salaryRows,
     salary_submission_drafts: salaryDrafts,
@@ -112,6 +117,8 @@ async function mockBackend(page: Page): Promise<Backend> {
     mortgage_rate_periods: periods,
     monthend_items: monthendItems,
     attic_plans: atticPlans,
+    cv_documents: cvDocuments,
+    cv_themes: cvThemes,
   }
   const receipts = new Map<string, unknown>()
   const PERSON_A = '11111111-1111-4111-8111-111111111111'
@@ -149,6 +156,9 @@ async function mockBackend(page: Page): Promise<Backend> {
     // what household_identity() returns before "Personer i hushållet" is saved.
     identity: { household_id: HH_UUID, my_person_id: null, my_profile_name: null, people: [] },
     atticPlans,
+    cvDocuments,
+    cvThemes,
+    failCvWrites: false,
     remoteUpdateAtticPlan(mutate) {
       const row = atticPlans[0]
       if (!row) throw new Error('No mocked attic plan to update')
@@ -347,6 +357,23 @@ async function mockBackend(page: Page): Promise<Backend> {
     }
     // Plan 139 save_salary_half: upsert one half; the second half finalizes the
     // month into a salary_submissions row (same maths as private.finalize_salary_month).
+    if ((path === '/rest/v1/rpc/save_cv_document' || path === '/rest/v1/rpc/save_cv_theme') && req.method() === 'POST') {
+      if (backend.failCvWrites) return route.fulfill({ status: 503, json: { message: 'CV storage unavailable' } })
+      const { p_id: id, p_expected_revision: expected, p_owner_id: owner_id, p_payload: payload } = req.postDataJSON() as {
+        p_id: string
+        p_expected_revision: number
+        p_owner_id: string
+        p_payload: Record<string, unknown>
+      }
+      const collection = path.endsWith('document') ? cvDocuments : cvThemes
+      const row = collection.find((item) => item.id === id && item.owner_id === owner_id)
+      if ((row?.revision ?? 0) !== expected) {
+        return route.fulfill({ status: 400, json: { code: 'CV409', message: 'CV revision conflict' } })
+      }
+      if (row) Object.assign(row, { payload, revision: expected + 1 })
+      else collection.push({ id, owner_id, payload, revision: 1 })
+      return route.fulfill({ json: expected + 1 })
+    }
     if (path === '/rest/v1/rpc/save_salary_half' && req.method() === 'POST') {
       const b = req.postDataJSON() as {
         p_month: string; p_slot: 'a' | 'b'; p_items: { label: string; amount: number }[]
@@ -1169,4 +1196,97 @@ test('Vindsplanen: a new copy of the plan survives reload, and so does deleting 
   // one variant left: delete is not offered
   await expect(bar.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0)
   expect(errors).toEqual([])
+})
+
+test('CV editor tailors a copy, syncs it, and exports the active draft in both formats', async ({ page }, testInfo) => {
+  const backend = await mockBackend(page)
+  await page.goto('/#/')
+  await page.getByRole('link', { name: /CV-redigerare/ }).click()
+  await page.getByRole('button', { name: 'Skapa exempel-CV' }).click()
+
+  const preview = page.locator('.cv-preview-pages')
+  const sheets = preview.locator('.cv-document-page')
+  const bullets = preview.locator('[data-cv-item="bullet"]')
+  const firstBullet = preview.locator('[data-cv-item-id="staff-engineer-bullet-1"]')
+  const secondRole = preview.locator('[data-cv-item-id="senior-engineer"]')
+  await expect(sheets).toHaveCount(2)
+  await expect(bullets).toHaveCount(24)
+  await expect(secondRole).toHaveText(/Feb 2018 – Dec 2021/)
+  const masterUrl = page.url()
+
+  await page.getByRole('button', { name: 'Skapa anpassad kopia' }).click()
+  await page.getByLabel('Kopians namn').fill('Lovable')
+  await page.getByRole('button', { name: 'Skapa kopia', exact: true }).click()
+  await expect.poll(() => backend.cvDocuments.length).toBe(2)
+  await expect.poll(() => page.url()).not.toBe(masterUrl)
+
+  await firstBullet.click()
+  await page.getByLabel('Dölj punkt').check()
+  await expect(bullets).toHaveCount(23)
+  await preview.locator('[data-cv-item-id="staff-engineer-bullet-2"]').click()
+  await page.getByRole('button', { name: 'Flytta ned', exact: true }).click()
+  await expect(bullets.first()).toHaveAttribute('data-cv-item-id', 'staff-engineer-bullet-3')
+  await secondRole.locator('h4').click()
+  await page.getByLabel('Datum').fill('Mar 2018 – Dec 2021')
+  await expect(secondRole).toHaveText(/Mar 2018 – Dec 2021/)
+
+  await page.getByRole('tab', { name: 'Design' }).click()
+  await page.getByLabel('Temamall').selectOption({ label: 'Wine & Gold' })
+  await expect(sheets.first().locator('.cv-page-banner')).toHaveCSS('background-color', 'rgb(91, 25, 37)')
+  await page.getByRole('textbox', { name: 'Punktmarkörer', exact: true }).fill('#365E70')
+  await page.keyboard.press('Tab')
+  await expect(sheets.first().locator('.cv-page-bullet-mark').first()).toHaveCSS('color', 'rgb(54, 94, 112)')
+  await expect(page.getByText('Ändringar sparade', { exact: true })).toBeVisible()
+  const copyUrl = page.url()
+  await page.reload()
+
+  await expect(bullets).toHaveCount(23)
+  await expect(bullets.first()).toHaveAttribute('data-cv-item-id', 'staff-engineer-bullet-3')
+  await expect(secondRole).toHaveText(/Mar 2018 – Dec 2021/)
+  await expect(sheets.first().locator('.cv-page-banner')).toHaveCSS('background-color', 'rgb(91, 25, 37)')
+
+  await page.goto(masterUrl)
+  await expect(bullets).toHaveCount(24)
+  await expect(secondRole).toHaveText(/Feb 2018 – Dec 2021/)
+  await expect(sheets.first().locator('.cv-page-banner')).toHaveCSS('background-color', 'rgb(25, 52, 92)')
+  await page.goto(copyUrl)
+  await expect(bullets).toHaveCount(23)
+
+  // Hold back the next save. Both exports must reflect the live edit.
+  backend.failCvWrites = true
+  await secondRole.locator('h4').click()
+  await page.getByLabel('Datum').fill('Apr 2018 – Dec 2021')
+  await expect(secondRole).toHaveText(/Apr 2018 – Dec 2021/)
+
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Ladda ner Word' }).click()
+  const word = await download
+  expect(word.suggestedFilename()).toBe('Lovable.docx')
+  const wordPath = testInfo.outputPath('Lovable.docx')
+  await word.saveAs(wordPath)
+  expect(readFileSync(wordPath).subarray(0, 4)).toEqual(Buffer.from([0x50, 0x4b, 0x03, 0x04]))
+
+  await page.evaluate(() => {
+    window.print = () => { document.body.dataset.printInvoked = 'true' }
+  })
+  await page.getByRole('button', { name: 'Skriv ut / spara PDF' }).click()
+  await expect(page.locator('body')).toHaveAttribute('data-print-invoked', 'true')
+  const pdf = await page.pdf({
+    path: testInfo.outputPath('Lovable.pdf'),
+    preferCSSPageSize: true,
+    printBackground: true,
+  })
+  expect(pdf.subarray(0, 5).toString()).toBe('%PDF-')
+
+  await expect(page.getByRole('alert')).toContainText('Ändringen kunde inte sparas')
+  await expect(secondRole).toHaveText(/Apr 2018 – Dec 2021/)
+  backend.failCvWrites = false
+  await page.getByRole('button', { name: 'Försök spara igen' }).click()
+  await expect(page.getByText('Ändringar sparade', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(secondRole).toHaveText(/Apr 2018 – Dec 2021/)
+  const activeId = new URL(page.url()).hash.split('/').at(-1)
+  const saved = backend.cvDocuments.find((row) => row.id === activeId)
+  expect(saved).toBeDefined()
+  writeFileSync(testInfo.outputPath('active-cv.json'), JSON.stringify(saved?.payload))
 })
