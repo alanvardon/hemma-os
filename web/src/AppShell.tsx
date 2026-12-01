@@ -16,7 +16,7 @@ import Manadsavslut from './routes/Manadsavslut'
 import Hushallsbudget from './routes/Hushallsbudget'
 import Huskalendern from './routes/Huskalendern'
 import Loner from './routes/Loner'
-import Vindsplanen from './routes/Vindsplanen'
+import Husplanen from './routes/Husplanen'
 import PersistenceNotice from './components/PersistenceNotice'
 import UpdateNotice from './components/UpdateNotice'
 import ErrorBoundary from './components/ErrorBoundary'
@@ -55,7 +55,8 @@ const router = createHashRouter([
       { path: '/hushallsbudget', element: <Hushallsbudget /> },
       { path: '/loner', element: <Loner /> },
       { path: '/huskalendern', element: <Huskalendern /> },
-      { path: '/vindsplanen', element: <Vindsplanen /> },
+      { path: '/husplanen', element: <Husplanen /> },
+      { path: '/vindsplanen', element: <Navigate to="/husplanen" replace /> },
       { path: '/cv/:id?', element: <Suspense fallback={<p role="status">Öppnar CV-redigeraren…</p>}><CvEditor /></Suspense> },
       // Catch-all: unknown hashes (incl. the magic-link `#access_token…`
       // callback, which supabase-js consumes on load) fall back to the hub
