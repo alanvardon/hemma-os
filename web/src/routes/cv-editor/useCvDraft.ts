@@ -36,6 +36,9 @@ export function useCvDraft(initial: CvDocument, persist: (snapshot: CvDocument) 
   const [state, setState] = useState<DraftState>(() => ({ document: initial, phase: 'saved' }))
   const current = useRef(state)
   const [history, setHistory] = useState<UndoEntry[]>([])
+  // Bumps once per update/undo/replace. History length cannot identify "no edit
+  // since X": it stays flat at UNDO_LIMIT and grouped edits do not grow it.
+  const [edits, setEdits] = useState(0)
   const inFlight = useRef<Promise<boolean> | null>(null)
   const mounted = useRef(false)
 
@@ -57,6 +60,7 @@ export function useCvDraft(initial: CvDocument, persist: (snapshot: CvDocument) 
       return [...items.slice(-(UNDO_LIMIT - 1)), { document: previous.document, group }]
     })
     publish(changed(previous, document))
+    setEdits((count) => count + 1)
   }, [publish])
 
   const edit: CvDraftEdit = useCallback((change, group) => {
@@ -73,6 +77,7 @@ export function useCvDraft(initial: CvDocument, persist: (snapshot: CvDocument) 
     const previous = current.current
     publish(changed(previous, { ...entry.document, revision: previous.document.revision }))
     setHistory(history.slice(0, -1))
+    setEdits((count) => count + 1)
   }
 
   const save = useCallback((): Promise<boolean> => {
@@ -125,8 +130,9 @@ export function useCvDraft(initial: CvDocument, persist: (snapshot: CvDocument) 
     if (expected && current.current.document !== expected) return false
     publish({ document, phase: 'saved' })
     setHistory([])
+    setEdits((count) => count + 1)
     return true
   }
 
-  return { ...state, edit, update, undo, canUndo: history.length > 0, save, replace }
+  return { ...state, edit, update, undo, canUndo: history.length > 0, edits, save, replace }
 }
