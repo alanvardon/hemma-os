@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { RotateCcw, Undo2 } from 'lucide-react'
 import {
-  CV_COLOR_KEYS, CV_FONTS, CV_ICON_SYMBOLS, CV_THEME_LIMITS, NAVY_GOLD, WINE_GOLD,
+  CV_BUILT_IN_PRESETS, CV_COLOR_KEYS, CV_FONTS, CV_ICON_SYMBOLS, CV_THEME_LIMITS, NAVY_GOLD,
   defaultCvIcon, resolveCvIcon,
   type CvColorKey, type CvContact, type CvDocument, type CvIcon, type CvIconSymbol,
   type CvSection, type CvTheme, type CvThemeNumber, type CvThemePreset,
@@ -20,11 +20,6 @@ interface CvDesignPanelProps {
   onUndo: () => void
   canUndo: boolean
 }
-
-const BUILT_IN_PRESETS: CvThemePreset[] = [
-  { id: 'navy-gold', name: 'Navy & Gold', theme: NAVY_GOLD },
-  { id: 'wine-gold', name: 'Wine & Gold', theme: WINE_GOLD },
-]
 
 const COLOR_LABELS: Record<CvColorKey, string> = {
   banner: 'Banner',
@@ -285,7 +280,7 @@ function PresetControls({ theme, presets, activeId, onApply, onSavePreset, onSav
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string; conflict?: boolean }>()
   const saving = useRef(false)
   const selected = presets.find((preset) => preset.id === activeId)
-  const all = [...BUILT_IN_PRESETS, ...presets]
+  const all = [...CV_BUILT_IN_PRESETS, ...presets]
   const selectId = useId()
   const nameId = useId()
 
@@ -334,7 +329,7 @@ function PresetControls({ theme, presets, activeId, onApply, onSavePreset, onSav
           onChange={(event) => onApply(all.find((preset) => preset.id === event.currentTarget.value))}>
           <option value="">Välj temamall</option>
           <optgroup label="Inbyggda teman">
-            {BUILT_IN_PRESETS.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
+            {CV_BUILT_IN_PRESETS.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
           </optgroup>
           {presets.length > 0 && <optgroup label="Mina teman">
             {presets.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
@@ -377,7 +372,7 @@ export default function CvDesignPanel({ document, presets, selection, onChangeTh
   const { theme } = document
   const panel = useRef<HTMLDivElement>(null)
   const [activePresetId, setActivePresetId] = useState('')
-  const activePreset = [...BUILT_IN_PRESETS, ...presets].find((preset) => preset.id === activePresetId)
+  const activePreset = [...CV_BUILT_IN_PRESETS, ...presets].find((preset) => preset.id === activePresetId)
   const baseline = activePreset?.theme ?? NAVY_GOLD
   const fontId = useId()
 

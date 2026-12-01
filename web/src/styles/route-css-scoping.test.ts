@@ -20,6 +20,15 @@ const routeSheets: readonly RouteSheet[] = [
   { file: 'loner.css', root: '.ln-root' },
   { file: 'huskalendern.css', root: '.hk-root' },
   { file: 'dashboard.css', root: '.bk-page-root' },
+  // The CV editor sheets sit beside the route. They scope with `:where(root)`
+  // so specificity stays what it was before scoping. The page sheet has its own
+  // root because CvPage also renders in the print portal, outside `.cv-editor`.
+  // Its named @font-face/@page at-rules are skipped by the audit (they cannot
+  // leak). cv-print.css styles the document-level print portal.
+  { file: '../routes/cv-editor/cv-editor.css', root: '.cv-editor' },
+  { file: '../routes/cv-editor/cv-design.css', root: '.cv-editor' },
+  { file: '../routes/cv-editor/cv-page.css', root: '.cv-document-page' },
+  { file: '../routes/cv-editor/cv-print.css', root: '.cv-print-document' },
 ]
 
 type Scope = { scoped: boolean; keyframes: boolean }
