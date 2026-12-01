@@ -1053,27 +1053,29 @@ test('Löner: own half survives reload as waiting, the partner half completes it
   expect(errors).toEqual([])
 })
 
-// ── Plan 140 — Vindsplanen ──
+// ── Plan 140 — Husplanen ──
 // The 3D scene is not asserted on (SwiftShader WebGL is flaky and its error
 // boundary falls back to a notice); these specs drive the panels only.
 
 const VP_EXAMPLE_INPUT = JSON.parse(
-  readFileSync(fileURLToPath(new URL('../src/lib/vindsplanen/__fixtures__/example.json', import.meta.url)), 'utf8'),
+  readFileSync(fileURLToPath(new URL('../src/lib/husplanen/__fixtures__/example.json', import.meta.url)), 'utf8'),
 ).input as { items: { type: string }[] }
 
 const atticItemTypes = (backend: Backend) =>
   ((backend.atticPlans[0]?.plan as { items: { type: string }[] } | undefined)?.items ?? []).map((i) => i.type)
 
-// Vindsplanen loads a 3D scene that, under CI's SwiftShader, blocks the main
+// Husplanen loads a 3D scene that, under CI's SwiftShader, blocks the main
 // thread for seconds per page load; give its debounced-save polls and tests
 // room (flaked on PRs #381, #383, #384, #385, #387). Assertions are unchanged.
 const VP_POLL = 30_000
 
-test('Vindsplanen: an example plan edit autosaves and survives reload', async ({ page }) => {
+test('Husplanen: an example plan edit autosaves and survives reload', async ({ page }) => {
   test.setTimeout(90_000) // a debounced save + a reload, each slowed by the 3D scene on CI
   const errors = trackPageErrors(page)
   const backend = await mockBackend(page)
+  // The pre-rename route (plan 154) must keep working for old bookmarks.
   await page.goto('/#/vindsplanen')
+  await expect(page).toHaveURL(/#\/husplanen$/)
 
   await expect(page.getByRole('heading', { name: 'No plan yet' })).toBeVisible()
   await page.getByRole('button', { name: 'Start with the example' }).click()
@@ -1091,11 +1093,11 @@ test('Vindsplanen: an example plan edit autosaves and survives reload', async ({
   expect(errors).toEqual([])
 })
 
-test('Vindsplanen: a v41 export imported on the Save tab is saved and shown after reload', async ({ page }) => {
+test('Husplanen: a v41 export imported on the Save tab is saved and shown after reload', async ({ page }) => {
   test.setTimeout(90_000) // a debounced save + a reload, each slowed by the 3D scene on CI
   const errors = trackPageErrors(page)
   const backend = await mockBackend(page)
-  await page.goto('/#/vindsplanen')
+  await page.goto('/#/husplanen')
   await page.getByRole('button', { name: 'Start with the example' }).click()
   await expect(page.locator('.vp-list')).toContainText('Roof window')
 
@@ -1117,7 +1119,7 @@ test('Vindsplanen: a v41 export imported on the Save tab is saved and shown afte
   expect(errors).toEqual([])
 })
 
-test('Vindsplanen: a revision conflict asks which version to keep, and both choices work', async ({ page }) => {
+test('Husplanen: a revision conflict asks which version to keep, and both choices work', async ({ page }) => {
   // Four debounced saves, two conflicts and TWO full page loads after the
   // first ("Ladda molnversionen" itself calls window.location.reload()). Each
   // load restarts the 3D scene, which on SwiftShader blocks the page's main
@@ -1126,7 +1128,7 @@ test('Vindsplanen: a revision conflict asks which version to keep, and both choi
   const errors = trackPageErrors(page)
   const backend = await mockBackend(page)
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/#/vindsplanen')
+  await page.goto('/#/husplanen')
   await page.getByRole('button', { name: 'Start with the example' }).click()
   await page.getByRole('button', { name: '+ Sofa' }).click()
   await expect.poll(() => atticItemTypes(backend), { timeout: VP_POLL }).toContain('sofa')
@@ -1164,11 +1166,11 @@ test('Vindsplanen: a revision conflict asks which version to keep, and both choi
   expect(errors).toEqual([])
 })
 
-test('Vindsplanen: a new copy of the plan survives reload, and so does deleting it', async ({ page }) => {
+test('Husplanen: a new copy of the plan survives reload, and so does deleting it', async ({ page }) => {
   test.setTimeout(120_000) // a debounced first save + two reloads, each slowed by the 3D scene on CI
   const errors = trackPageErrors(page)
   const backend = await mockBackend(page)
-  await page.goto('/#/vindsplanen')
+  await page.goto('/#/husplanen')
   await page.getByRole('button', { name: 'Start with the example' }).click()
   await expect(page.locator('.vp-list')).toBeVisible()
   await expect.poll(() => backend.atticPlans.length, { timeout: VP_POLL }).toBe(1)
@@ -1176,22 +1178,22 @@ test('Vindsplanen: a new copy of the plan survives reload, and so does deleting 
   const bar = page.getByRole('region', { name: 'Plan variants' })
   const picker = bar.getByLabel('Plan', { exact: true })
   await bar.getByRole('button', { name: 'New copy' }).click()
-  await expect(picker.locator('option:checked')).toHaveText('Vindsplanen (copy)')
+  await expect(picker.locator('option:checked')).toHaveText('Husplanen (copy)')
   await expect.poll(() => backend.atticPlans.map((r) => r.name), { timeout: VP_POLL })
-    .toEqual(['Vindsplanen', 'Vindsplanen (copy)'])
+    .toEqual(['Husplanen', 'Husplanen (copy)'])
 
   await page.reload()
-  await expect(picker.locator('option')).toHaveText(['Vindsplanen', 'Vindsplanen (copy)'])
+  await expect(picker.locator('option')).toHaveText(['Husplanen', 'Husplanen (copy)'])
   // the open variant is remembered on this device
-  await expect(picker.locator('option:checked')).toHaveText('Vindsplanen (copy)')
+  await expect(picker.locator('option:checked')).toHaveText('Husplanen (copy)')
 
   await bar.getByRole('button', { name: 'Delete', exact: true }).click()
   await page.getByRole('button', { name: 'Delete plan' }).click()
-  await expect(picker.locator('option')).toHaveText(['Vindsplanen'])
-  await expect.poll(() => backend.atticPlans.map((r) => r.name), { timeout: VP_POLL }).toEqual(['Vindsplanen'])
+  await expect(picker.locator('option')).toHaveText(['Husplanen'])
+  await expect.poll(() => backend.atticPlans.map((r) => r.name), { timeout: VP_POLL }).toEqual(['Husplanen'])
 
   await page.reload()
-  await expect(picker.locator('option')).toHaveText(['Vindsplanen'])
+  await expect(picker.locator('option')).toHaveText(['Husplanen'])
   await expect(page.locator('.vp-list')).toContainText('Roof window')
   // one variant left: delete is not offered
   await expect(bar.getByRole('button', { name: 'Delete', exact: true })).toHaveCount(0)
