@@ -173,4 +173,37 @@ describe('CV workspace', () => {
     expect(title).toHaveValue('Sparat från annan enhet')
     expect(persist).toHaveBeenCalledTimes(1)
   })
+
+  it('offers an undo toast after deleting an item and restores it', async () => {
+    const { user, initial, onSave } = renderWorkspace()
+    const experience = initial.sections.find((section) => section.kind === 'experience')
+    const employer = experience!.employers[0]
+    const outline = screen.getByRole('navigation', { name: 'CV-innehåll' })
+    await user.click(within(outline).getByRole('button', { name: employer.name }))
+    await user.click(screen.getByRole('button', { name: /^Ta bort/ }))
+    const toast = screen.getByText(/^Tog bort/).closest('.undo-toast') as HTMLElement
+    expect(toast).toHaveClass('open')
+    expect(toast).toHaveTextContent(/och \d+ underpost/)
+    expect(within(outline).queryByRole('button', { name: employer.name })).toBeNull()
+    await user.click(within(toast).getByRole('button', { name: 'Ångra' }))
+    expect(within(outline).getByRole('button', { name: employer.name })).toBeInTheDocument()
+    expect(toast).not.toHaveClass('open')
+    await waitFor(() => expect(onSave).toHaveBeenCalled())
+    const saved = onSave.mock.calls.at(-1)![0]
+    const savedExperience = saved.sections.find((section) => section.kind === 'experience')
+    expect(savedExperience?.employers.map((item) => item.name)).toContain(employer.name)
+  })
+
+  it('closes the undo toast once another edit happens', async () => {
+    const { user, initial } = renderWorkspace()
+    const experience = initial.sections.find((section) => section.kind === 'experience')
+    const outline = screen.getByRole('navigation', { name: 'CV-innehåll' })
+    await user.click(within(outline).getByRole('button', { name: experience!.employers[0].name }))
+    await user.click(screen.getByRole('button', { name: /^Ta bort/ }))
+    const toast = screen.getByText(/^Tog bort/).closest('.undo-toast') as HTMLElement
+    expect(toast).toHaveClass('open')
+    await user.type(screen.getByRole('textbox', { name: 'Namn' }), 'x')
+    expect(toast).not.toHaveClass('open')
+    expect(within(toast).queryByRole('button', { name: 'Ångra' })).toBeNull()
+  })
 })

@@ -132,6 +132,10 @@
   left: 50%;
   bottom: calc(1.25rem + env(safe-area-inset-bottom));
   transform: translate(-50%, 12px);
+  /* `left: 50%` would otherwise shrink-wrap the toast to half the viewport,
+     wrapping even short messages on phones. */
+  width: max-content;
+  max-width: calc(100vw - 2rem);
   z-index: 220;
   display: flex;
   align-items: center;
@@ -148,6 +152,8 @@
   pointer-events: none;
   transition: opacity 0.2s ease, transform 0.2s ease, visibility 0.2s;
 }
+
+.undo-toast .btn { flex-shrink: 0; }
 
 .undo-toast.open {
   opacity: 1;

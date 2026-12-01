@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { Link, useBlocker, useNavigate } from 'react-router-dom'
 import { Copy, FileText, Undo2 } from 'lucide-react'
 import DialogShell from '../../components/DialogShell'
+import UndoToast from '../../components/UndoToast'
 import { useConfirm } from '../../components/useConfirm'
 import { cloneCv, type CvDocument, type CvThemePreset } from '../../lib/cv'
 import type { CvPageData } from '../../lib/cv-pagination'
@@ -22,6 +23,7 @@ interface CvWorkspaceProps {
 
 type EditTab = 'content' | 'design'
 const tabs: { id: EditTab; label: string }[] = [{ id: 'content', label: 'Innehåll' }, { id: 'design', label: 'Design' }]
+const UNDO_TOAST_MS = 8000
 const headerSelection = { type: 'header', field: 'name' } as const
 
 function CopyDialog({ source, onClose, onCopy }: {
@@ -77,6 +79,9 @@ export default function CvWorkspace({ initial, presets, onSave, onReload, onSave
   const [copy, setCopy] = useState<'regular' | 'conflict' | null>(null)
   const [reloadError, setReloadError] = useState('')
   const [reloading, setReloading] = useState(false)
+  // `edits` is the draft's edit counter right after the delete (each update
+  // adds exactly 1). The toast stays open only while no later edit/undo bumped it.
+  const [deleted, setDeleted] = useState<{ message: string; edits: number } | null>(null)
   const editPanel = useRef<HTMLDivElement>(null)
   const navigate = useNavigate()
   const confirm = useConfirm()
@@ -98,6 +103,14 @@ export default function CvWorkspace({ initial, presets, onSave, onReload, onSave
   useEffect(() => {
     if (blocker.state === 'blocked' && !dirty) blocker.proceed()
   }, [blocker, dirty])
+
+  useEffect(() => {
+    if (!deleted) return
+    const timer = window.setTimeout(() => setDeleted(null), UNDO_TOAST_MS)
+    return () => window.clearTimeout(timer)
+  }, [deleted])
+
+  const toastOpen = deleted !== null && deleted.edits === draft.edits
 
   function revealPanel(focus?: string) {
     requestAnimationFrame(() => {
@@ -256,13 +269,16 @@ export default function CvWorkspace({ initial, presets, onSave, onReload, onSave
           </div>
           <div id="cv-tab-panel" className="cv-tab-content" role="tabpanel" aria-labelledby={`cv-tab-${tab}`}>
             {tab === 'content'
-              ? <CvContentPanel document={document} selection={selection} onEdit={draft.edit} onSelect={selectContent} onStyle={selectStyle} />
+              ? <CvContentPanel document={document} selection={selection} onEdit={draft.edit} onSelect={selectContent} onStyle={selectStyle}
+                onDeleted={(message) => setDeleted({ message, edits: draft.edits + 1 })} />
               : <CvDesignPanel document={document} presets={presets} selection={selection}
                 onChangeTheme={(theme) => draft.update((record) => ({ ...record, theme }))}
                 onSavePreset={onSavePreset} onUndo={draft.undo} canUndo={draft.canUndo} />}
           </div>
         </div>
       </div>
+      <UndoToast open={toastOpen} message={deleted?.message ?? ''} actionLabel="Ångra"
+        onUndo={() => { draft.undo(); setDeleted(null) }} />
       {copy && <CopyDialog source={document} onClose={() => setCopy(null)} onCopy={saveCopy} />}
     </div>
   )

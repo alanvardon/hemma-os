@@ -109,6 +109,7 @@ interface CvContentPanelProps {
   onSelect: (selection: CvPreviewSelection) => void
   onEdit: CvDraftEdit
   onStyle: (selection: CvPreviewSelection) => void
+  onDeleted: (message: string) => void
 }
 
 function ItemFields({ row, onEdit, onSelect, onStyle }: {
@@ -225,7 +226,17 @@ function ItemFields({ row, onEdit, onSelect, onStyle }: {
 const headers = { name: 'Namn', title: 'Yrkesrubrik' } as const
 const sectionKinds = Object.keys(sectionLabels) as CvSection['kind'][]
 
-export default function CvContentPanel({ document, selection, onSelect, onEdit, onStyle }: CvContentPanelProps) {
+// Descendants are counted from the flattened outline: the rows right after the
+// deleted one that are nested deeper. They can be bullets, roles, entries or
+// paragraphs, so the message uses the neutral word "underposter".
+function deleteMessage(rows: CvContentItem[], picked: CvContentItem, label: string) {
+  const start = rows.findIndex((row) => row.item.id === picked.item.id)
+  let count = 0
+  while (start >= 0 && (rows[start + 1 + count]?.depth ?? 0) > picked.depth) count++
+  return count ? `Tog bort ${label} och ${count} ${count === 1 ? 'underpost' : 'underposter'}` : `Tog bort ${label}`
+}
+
+export default function CvContentPanel({ document, selection, onSelect, onEdit, onStyle, onDeleted }: CvContentPanelProps) {
   const [kind, setKind] = useState<CvSection['kind']>('profile')
   const rows = cvContentItems(document)
   const selected = 'id' in selection ? rows.find((row) => row.item.id === selection.id) : undefined
@@ -259,8 +270,10 @@ export default function CvContentPanel({ document, selection, onSelect, onEdit, 
                 onClick={() => changeItem((row) => moveCvItem(row, 1))}>Flytta ned</button>
               <button type="button" className="btn btn-ghost cv-delete" aria-label={`Ta bort ${itemLabel}`}
                 onClick={() => {
+                  const message = deleteMessage(rows, selected, itemLabel)
                   changeItem((row) => { row.siblings.splice(row.siblings.findIndex((item) => item.id === row.item.id), 1) })
                   onSelect({ type: 'header', field: 'name' })
+                  onDeleted(message)
                 }}>Ta bort</button>
             </div>
           </>
