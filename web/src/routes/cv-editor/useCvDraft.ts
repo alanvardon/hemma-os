@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CvDocument } from '../../lib/cv'
-import { CvStoreError } from '../../lib/cv-store'
+import { CvStoreError, type CvStoreErrorKind } from '../../lib/cv-store'
 
 const AUTOSAVE_MS = 550
 const UNDO_LIMIT = 40
@@ -11,6 +11,7 @@ interface DraftState {
   document: CvDocument
   phase: DraftPhase
   error?: string
+  errorKind?: CvStoreErrorKind
 }
 
 interface UndoEntry {
@@ -20,10 +21,14 @@ interface UndoEntry {
 
 export type CvDraftEdit = (change: (draft: CvDocument) => void, group?: string) => void
 
+// Transient failures resume autosave on the next edit or when the browser comes
+// back online. Conflicts need a user decision; session/invalid failures would
+// fail identically on retry, so they stay sticky until the user acts.
+const RESUMABLE: ReadonlySet<CvStoreErrorKind | undefined> = new Set<CvStoreErrorKind>(['write', 'read'])
+
 function changed(previous: DraftState, document: CvDocument): DraftState {
-  if (previous.phase === 'failed' || previous.phase === 'conflict' || previous.phase === 'saving') {
-    return { ...previous, document }
-  }
+  if (previous.phase === 'conflict' || previous.phase === 'saving') return { ...previous, document }
+  if (previous.phase === 'failed' && !RESUMABLE.has(previous.errorKind)) return { ...previous, document }
   return { document, phase: 'pending' }
 }
 
@@ -90,6 +95,7 @@ export function useCvDraft(initial: CvDocument, persist: (snapshot: CvDocument) 
           document: current.current.document,
           phase: storeError.kind === 'conflict' ? 'conflict' : 'failed',
           error: storeError.message,
+          errorKind: storeError.kind,
         })
         return false
       })
@@ -103,6 +109,17 @@ export function useCvDraft(initial: CvDocument, persist: (snapshot: CvDocument) 
     const timer = window.setTimeout(() => void save(), AUTOSAVE_MS)
     return () => window.clearTimeout(timer)
   }, [save, state])
+
+  // No timer-based retry loop: edits and the browser's `online` event are the
+  // only triggers, so an unreachable backend is never hammered.
+  useEffect(() => {
+    function resume() {
+      const { phase, errorKind } = current.current
+      if (phase === 'failed' && RESUMABLE.has(errorKind)) void save()
+    }
+    window.addEventListener('online', resume)
+    return () => window.removeEventListener('online', resume)
+  }, [save])
 
   function replace(document: CvDocument, expected?: CvDocument) {
     if (expected && current.current.document !== expected) return false

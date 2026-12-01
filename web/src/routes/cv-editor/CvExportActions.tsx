@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { createPortal, flushSync } from 'react-dom'
-import { Download, Printer } from 'lucide-react'
-import type { CvDocument } from '../../lib/cv'
+import { Download, FileJson, Printer } from 'lucide-react'
+import { cvToJson, type CvDocument } from '../../lib/cv'
 import { cvExportName } from '../../lib/cv-docx'
 import type { CvPageData } from '../../lib/cv-pagination'
 import { CvPage } from './CvPage'
-import { downloadCvWord } from './cv-download'
+import { downloadBlob, downloadCvWord } from './cv-download'
 import './cv-print.css'
 
 interface CvExportActionsProps {
@@ -87,10 +87,23 @@ export default function CvExportActions({ document, pages }: CvExportActionsProp
     }
   }
 
+  function saveJson() {
+    setError('')
+    try {
+      const blob = new Blob([cvToJson(document)], { type: 'application/json' })
+      downloadBlob(window.document, blob, cvExportName(document.title) + '.json')
+    } catch {
+      setError('Kunde inte exportera CV:t. Försök igen.')
+    }
+  }
+
   return (
     <>
       <button type="button" className="btn btn-ghost" disabled={!ready || wordBusy} onClick={(event) => void saveWord(event)}>
         <Download size={16} aria-hidden />{wordBusy ? 'Skapar Word-fil…' : 'Ladda ner Word'}
+      </button>
+      <button type="button" className="btn btn-ghost" onClick={saveJson}>
+        <FileJson size={16} aria-hidden />Exportera JSON
       </button>
       <button type="button" className="btn btn-primary" disabled={!ready} onClick={printPdf}>
         <Printer size={16} aria-hidden />Skriv ut / spara PDF
