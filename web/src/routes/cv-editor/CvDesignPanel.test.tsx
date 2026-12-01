@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
+import { ConfirmProvider } from '../../components/useConfirm'
 import { describe, expect, it, vi } from 'vitest'
 import { NAVY_GOLD, WINE_GOLD, resolveCvIcon, type CvTheme, type CvThemePreset } from '../../lib/cv'
 import { createExampleCv } from '../../lib/cv-example'
@@ -16,11 +17,13 @@ function renderDesign({
   initial = createExampleCv(),
   selection = { type: 'header', field: 'name' } as CvPreviewSelection,
   persist = vi.fn(savePreset),
+  saved = [] as SavedCvTheme[],
+  remove = vi.fn(async (_preset: SavedCvTheme): Promise<void> => undefined),
 } = {}) {
   const onChange = vi.fn<(theme: CvTheme) => void>()
   function Harness() {
     const [themes, setThemes] = useState([initial.theme])
-    const [presets, setPresets] = useState<SavedCvTheme[]>([])
+    const [presets, setPresets] = useState<SavedCvTheme[]>(saved)
     const document = { ...initial, theme: themes.at(-1)! }
     return <CvDesignPanel
       document={document} selection={selection} presets={presets}
@@ -33,12 +36,16 @@ function renderDesign({
         setPresets((previous) => [saved, ...previous.filter((item) => item.id !== saved.id)])
         return saved
       }}
+      onDeletePreset={async (preset) => {
+        await remove(preset)
+        setPresets((previous) => previous.filter((item) => item.id !== preset.id))
+      }}
       onUndo={() => setThemes((previous) => previous.slice(0, -1))}
       canUndo={themes.length > 1}
     />
   }
-  render(<Harness />)
-  return { user: userEvent.setup(), onChange, persist }
+  render(<ConfirmProvider><Harness /></ConfirmProvider>)
+  return { user: userEvent.setup(), onChange, persist, remove }
 }
 
 describe('CV design controls', () => {
@@ -115,5 +122,51 @@ describe('CV design controls', () => {
     expect(persist.mock.calls[2][0]).toMatchObject({
       id: first.id, revision: 1, name: 'Ansökningstema', theme: { colors: { banner: '#556611' } },
     })
+  })
+
+  it('renames a saved theme without touching its stored design, and offers neither action for built-ins', async () => {
+    const stored: SavedCvTheme = { id: 'saved-1', name: 'Mitt tema', theme: structuredClone(WINE_GOLD), revision: 4 }
+    const { user, persist, onChange } = renderDesign({ saved: [stored] })
+    await user.selectOptions(screen.getByLabelText('Temamall'), 'wine-gold')
+    expect(screen.queryByRole('button', { name: 'Byt namn' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Ta bort tema' })).toBeNull()
+
+    await user.selectOptions(screen.getByLabelText('Temamall'), 'saved-1')
+    fireEvent.change(screen.getByRole('textbox', { name: /^Banner$/ }), { target: { value: '#556611' } })
+    expect(onChange).toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Byt namn' }))
+    const field = screen.getByLabelText('Nytt namn på temat')
+    expect(field).toHaveValue('Mitt tema')
+    await user.clear(field)
+    await user.type(field, '  Nytt namn  ')
+    await user.click(screen.getByRole('button', { name: 'Spara' }))
+    expect(persist).toHaveBeenCalledTimes(1)
+    expect(persist.mock.calls[0][0]).toEqual({ id: 'saved-1', name: 'Nytt namn', theme: WINE_GOLD, revision: 4 })
+    expect(await screen.findByRole('button', { name: 'Byt namn' })).toBeVisible()
+  })
+
+  it('deletes a saved theme after confirmation and clears the selection; cancel keeps it', async () => {
+    const stored: SavedCvTheme = { id: 'saved-1', name: 'Mitt tema', theme: structuredClone(WINE_GOLD), revision: 4 }
+    const { user, remove } = renderDesign({ saved: [stored] })
+    await user.selectOptions(screen.getByLabelText('Temamall'), 'saved-1')
+    await user.click(screen.getByRole('button', { name: 'Ta bort tema' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Avbryt' }))
+    expect(remove).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Ta bort tema' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Ta bort' }))
+    expect(remove).toHaveBeenCalledWith(stored)
+    expect(await screen.findByLabelText('Temamall')).toHaveValue('')
+    expect(screen.queryByRole('button', { name: 'Ta bort tema' })).toBeNull()
+  })
+
+  it('tells the user when deleting a theme fails and keeps it selected', async () => {
+    const stored: SavedCvTheme = { id: 'saved-1', name: 'Mitt tema', theme: structuredClone(WINE_GOLD), revision: 4 }
+    const remove = vi.fn(async (_preset: SavedCvTheme): Promise<void> => { throw new CvStoreError('write') })
+    const { user } = renderDesign({ saved: [stored], remove })
+    await user.selectOptions(screen.getByLabelText('Temamall'), 'saved-1')
+    await user.click(screen.getByRole('button', { name: 'Ta bort tema' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Ta bort' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Temat kunde inte tas bort')
+    expect(screen.getByLabelText('Temamall')).toHaveValue('saved-1')
   })
 })

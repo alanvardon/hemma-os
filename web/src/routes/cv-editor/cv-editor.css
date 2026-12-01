@@ -89,6 +89,20 @@
   text-decoration: none;
 }
 
+:where(.cv-editor) .cv-document-list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.4rem;
+  align-items: stretch;
+}
+
+:where(.cv-editor) .cv-document-delete {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  height: 100%;
+  padding-inline: 0.6rem;
+}
+
 :where(.cv-editor) .cv-document-link:hover {
   border-color: var(--accent);
 }

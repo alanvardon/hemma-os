@@ -20,7 +20,10 @@ vi.mock('./CvPreview', () => ({
 
 const initialDocument = () => ({ ...createExampleCv(), revision: 1 })
 
-function renderWorkspace(onSave = vi.fn(async (document: CvDocument) => ({ ...document, revision: document.revision + 1 }))) {
+function renderWorkspace(
+  onSave = vi.fn(async (document: CvDocument) => ({ ...document, revision: document.revision + 1 })),
+  onDelete = vi.fn(async (_document: CvDocument): Promise<void> => undefined),
+) {
   const initial = initialDocument()
   const onReload = vi.fn(async () => ({ ...initial, title: 'Sparat från annan enhet', revision: 9 }))
   const router = createMemoryRouter([
@@ -28,12 +31,12 @@ function renderWorkspace(onSave = vi.fn(async (document: CvDocument) => ({ ...do
       path: '/cv/:id',
       element: <CvWorkspace initial={initial} presets={[]} onSave={onSave}
         onReload={onReload}
-        onSavePreset={vi.fn()} />,
+        onSavePreset={vi.fn()} onDelete={onDelete} onDeletePreset={vi.fn()} />,
     },
     { path: '/cv', element: <h1>Mina CV:n</h1> },
   ], { initialEntries: [`/cv/${initial.id}`] })
   render(<ConfirmProvider><RouterProvider router={router} /></ConfirmProvider>)
-  return { initial, router, onSave, onReload, user: userEvent.setup() }
+  return { initial, router, onSave, onReload, onDelete, user: userEvent.setup() }
 }
 
 function selectedBullet(document: CvDocument) {
@@ -180,7 +183,7 @@ describe('CV workspace', () => {
     const employer = experience!.employers[0]
     const outline = screen.getByRole('navigation', { name: 'CV-innehåll' })
     await user.click(within(outline).getByRole('button', { name: employer.name }))
-    await user.click(screen.getByRole('button', { name: /^Ta bort/ }))
+    await user.click(screen.getByRole('button', { name: /^Ta bort(?! CV)/ }))
     const toast = screen.getByText(/^Tog bort/).closest('.undo-toast') as HTMLElement
     expect(toast).toHaveClass('open')
     expect(toast).toHaveTextContent(/och \d+ underpost/)
@@ -199,11 +202,77 @@ describe('CV workspace', () => {
     const experience = initial.sections.find((section) => section.kind === 'experience')
     const outline = screen.getByRole('navigation', { name: 'CV-innehåll' })
     await user.click(within(outline).getByRole('button', { name: experience!.employers[0].name }))
-    await user.click(screen.getByRole('button', { name: /^Ta bort/ }))
+    await user.click(screen.getByRole('button', { name: /^Ta bort(?! CV)/ }))
     const toast = screen.getByText(/^Tog bort/).closest('.undo-toast') as HTMLElement
     expect(toast).toHaveClass('open')
     await user.type(screen.getByRole('textbox', { name: 'Namn' }), 'x')
     expect(toast).not.toHaveClass('open')
     expect(within(toast).queryByRole('button', { name: 'Ångra' })).toBeNull()
+  })
+
+  it('deletes the CV after confirmation and leaves without the unsaved-changes prompt', async () => {
+    const { user, router, initial, onDelete } = renderWorkspace()
+    await user.type(screen.getByRole('textbox', { name: 'Namn' }), 'x')
+    await user.click(screen.getByRole('button', { name: 'Ta bort CV' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('Osparade ändringar försvinner också.')
+    await user.click(within(dialog).getByRole('button', { name: 'Ta bort' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/cv'))
+    expect(onDelete).toHaveBeenCalledTimes(1)
+    expect(onDelete.mock.calls[0][0]).toMatchObject({ id: initial.id, revision: initial.revision })
+    expect(screen.queryByText('Det finns ändringar som ännu inte är sparade.')).toBeNull()
+  })
+
+  it('does not delete when the confirmation is cancelled', async () => {
+    const { user, router, onDelete } = renderWorkspace()
+    await user.click(screen.getByRole('button', { name: 'Ta bort CV' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Avbryt' }))
+    expect(onDelete).not.toHaveBeenCalled()
+    expect(router.state.location.pathname).not.toBe('/cv')
+  })
+
+  it('shows the failure and stays in the editor when the delete is rejected', async () => {
+    const onDelete = vi.fn(async (_document: CvDocument): Promise<void> => { throw new CvStoreError('write') })
+    const { user, router } = renderWorkspace(undefined, onDelete)
+    await user.click(screen.getByRole('button', { name: 'Ta bort CV' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Ta bort' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Ändringen kunde inte sparas')
+    expect(router.state.location.pathname).not.toBe('/cv')
+    expect(screen.getByRole('button', { name: 'Ta bort CV' })).toBeEnabled()
+  })
+
+  it('waits for an in-flight save and deletes at the revision that save produced', async () => {
+    let resolveSave!: (value: CvDocument) => void
+    const onSave = vi.fn(async (document: CvDocument) => ({ ...document, revision: document.revision + 1 }))
+      .mockImplementationOnce(() => new Promise<CvDocument>((resolve) => { resolveSave = resolve }))
+    const { user, router, initial, onDelete } = renderWorkspace(onSave)
+    await user.type(screen.getByRole('textbox', { name: 'Namn' }), 'x')
+    await user.click(screen.getByRole('button', { name: 'Ta bort CV' }))
+    const dialog = await screen.findByRole('dialog')
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+    await user.click(within(dialog).getByRole('button', { name: 'Ta bort' }))
+    expect(onDelete).not.toHaveBeenCalled()
+    await act(async () => resolveSave({ ...onSave.mock.calls[0][0], revision: initial.revision + 1 }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/cv'))
+    expect(onDelete.mock.calls[0][0].revision).toBe(initial.revision + 1)
+  })
+
+  it('saves an edit whose autosave was held back by a delete that then failed', async () => {
+    let rejectDelete!: (error: unknown) => void
+    const onDelete = vi.fn((_document: CvDocument) => new Promise<void>((_resolve, reject) => { rejectDelete = reject }))
+    const { user, onSave } = renderWorkspace(undefined, onDelete)
+    const name = screen.getByRole('textbox', { name: 'Namn' })
+    await user.clear(name)
+    await user.type(name, 'Sam')
+    await user.click(screen.getByRole('button', { name: 'Ta bort CV' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Ta bort' }))
+    await waitFor(() => expect(onDelete).toHaveBeenCalledTimes(1))
+    // The 550 ms autosave fires while the delete is pending and must not write.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 800)) })
+    expect(onSave).not.toHaveBeenCalled()
+    await act(async () => rejectDelete(new CvStoreError('write')))
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+    expect(onSave.mock.calls[0][0].header.name).toBe('Sam')
+    await waitFor(() => expect(screen.getByText('Ändringar sparade')).toBeInTheDocument())
   })
 })

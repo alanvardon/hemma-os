@@ -134,5 +134,8 @@ export function useCvDraft(initial: CvDocument, persist: (snapshot: CvDocument) 
     return true
   }
 
-  return { ...state, edit, update, undo, canUndo: history.length > 0, edits, save, replace }
+  // `latest` reads the live draft (not the last render), for callers that must act on
+  // the revision a just-finished save produced.
+  const latest = useCallback(() => current.current, [])
+  return { ...state, edit, update, undo, canUndo: history.length > 0, edits, save, replace, latest }
 }

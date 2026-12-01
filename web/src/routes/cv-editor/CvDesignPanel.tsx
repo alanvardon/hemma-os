@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
-import { RotateCcw, Undo2 } from 'lucide-react'
+import { Pencil, RotateCcw, Trash2, Undo2 } from 'lucide-react'
 import {
   CV_BUILT_IN_PRESETS, CV_COLOR_KEYS, CV_FONTS, CV_ICON_SYMBOLS, CV_THEME_LIMITS, NAVY_GOLD,
   defaultCvIcon, resolveCvIcon,
@@ -7,6 +7,7 @@ import {
   type CvSection, type CvTheme, type CvThemeNumber, type CvThemePreset,
 } from '../../lib/cv'
 import { CvStoreError, type SavedCvTheme } from '../../lib/cv-store'
+import { useConfirm } from '../../components/useConfirm'
 import { CvIconMark, type CvPreviewSelection } from './CvPage'
 import { contactLabels, sectionLabels } from './cv-content'
 import './cv-design.css'
@@ -17,6 +18,7 @@ interface CvDesignPanelProps {
   selection: CvPreviewSelection
   onChangeTheme: (theme: CvTheme) => void
   onSavePreset: (preset: CvThemePreset & { revision?: number }) => Promise<SavedCvTheme>
+  onDeletePreset: (preset: SavedCvTheme) => Promise<void>
   onUndo: () => void
   canUndo: boolean
 }
@@ -266,12 +268,13 @@ function IconSettings({ document, selection, baseline, onChangeTheme }: {
 
 type PresetWrite = CvThemePreset & { revision?: number }
 
-function PresetControls({ theme, presets, activeId, onApply, onSavePreset, onSaved }: {
+function PresetControls({ theme, presets, activeId, onApply, onSavePreset, onDeletePreset, onSaved }: {
   theme: CvTheme
   presets: SavedCvTheme[]
   activeId: string
   onApply: (preset: CvThemePreset | undefined) => void
   onSavePreset: CvDesignPanelProps['onSavePreset']
+  onDeletePreset: CvDesignPanelProps['onDeletePreset']
   onSaved: (preset: SavedCvTheme) => void
 }) {
   const [name, setName] = useState('')
@@ -283,6 +286,53 @@ function PresetControls({ theme, presets, activeId, onApply, onSavePreset, onSav
   const all = [...CV_BUILT_IN_PRESETS, ...presets]
   const selectId = useId()
   const nameId = useId()
+  const renameId = useId()
+  const confirm = useConfirm()
+  const [renaming, setRenaming] = useState<{ id: string; name: string }>()
+  const [manageError, setManageError] = useState('')
+  const [managing, setManaging] = useState(false)
+  const renameOpen = selected !== undefined && renaming?.id === selected.id
+
+  async function rename(event: FormEvent) {
+    event.preventDefault()
+    const trimmed = (renaming?.name ?? '').trim()
+    if (!selected || !trimmed || managing) return
+    setManaging(true)
+    setManageError('')
+    try {
+      // Only the name changes: the stored theme and revision are sent back as-is.
+      await onSavePreset({ ...selected, name: trimmed, theme: selected.theme })
+      setRenaming(undefined)
+    } catch (error) {
+      setManageError(error instanceof CvStoreError && error.kind === 'conflict'
+        ? 'En nyare version av temat finns. Öppna om redigeraren och försök igen.'
+        : 'Temat kunde inte byta namn. Försök igen.')
+    } finally {
+      setManaging(false)
+    }
+  }
+
+  async function removePreset() {
+    if (!selected || managing) return
+    if (!await confirm({
+      title: `Ta bort temat "${selected.name}"?`,
+      message: 'Det går inte att ångra. CV:n som redan använder temat behåller sin design.',
+      confirmLabel: 'Ta bort',
+    })) return
+    setManaging(true)
+    setManageError('')
+    try {
+      await onDeletePreset(selected)
+      onApply(undefined)
+      setRenaming(undefined)
+    } catch (error) {
+      setManageError(error instanceof CvStoreError && error.kind === 'conflict'
+        ? 'Temat har ändrats i en annan flik eller enhet och togs inte bort. Öppna om redigeraren och försök igen.'
+        : 'Temat kunde inte tas bort. Försök igen.')
+    } finally {
+      setManaging(false)
+    }
+  }
 
   async function write(preset: PresetWrite) {
     if (saving.current) return
@@ -335,6 +385,30 @@ function PresetControls({ theme, presets, activeId, onApply, onSavePreset, onSav
             {presets.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
           </optgroup>}
         </select>
+        {selected && (
+          renameOpen ? (
+            <form className="cv-design-rename" onSubmit={(event) => void rename(event)}>
+              <div className="cv-field">
+                <label htmlFor={renameId}>Nytt namn på temat</label>
+                <input id={renameId} autoFocus value={renaming?.name ?? ''} required maxLength={120} disabled={managing}
+                  onChange={(event) => setRenaming({ id: selected.id, name: event.currentTarget.value })} />
+              </div>
+              <div className="cv-actions">
+                <button className="btn btn-primary" type="submit" disabled={managing || !renaming?.name.trim()}>Spara</button>
+                <button className="btn btn-ghost" type="button" disabled={managing}
+                  onClick={() => { setRenaming(undefined); setManageError('') }}>Avbryt</button>
+              </div>
+            </form>
+          ) : (
+            <div className="cv-actions">
+              <button className="btn btn-ghost" type="button" disabled={managing} onClick={() => setRenaming({ id: selected.id, name: selected.name })}>
+                <Pencil size={15} aria-hidden />Byt namn</button>
+              <button className="btn btn-ghost" type="button" disabled={managing} onClick={() => void removePreset()}>
+                <Trash2 size={15} aria-hidden />Ta bort tema</button>
+            </div>
+          )
+        )}
+        {manageError && <p role="alert" className="cv-error">{manageError}</p>}
       </div>
       <details className="cv-design-group">
         <summary>Spara tema</summary>
@@ -368,7 +442,7 @@ function PresetControls({ theme, presets, activeId, onApply, onSavePreset, onSav
   )
 }
 
-export default function CvDesignPanel({ document, presets, selection, onChangeTheme, onSavePreset, onUndo, canUndo }: CvDesignPanelProps) {
+export default function CvDesignPanel({ document, presets, selection, onChangeTheme, onSavePreset, onDeletePreset, onUndo, canUndo }: CvDesignPanelProps) {
   const { theme } = document
   const panel = useRef<HTMLDivElement>(null)
   const [activePresetId, setActivePresetId] = useState('')
@@ -400,7 +474,7 @@ export default function CvDesignPanel({ document, presets, selection, onChangeTh
         </button>
       </div>
       <PresetControls theme={theme} presets={presets} activeId={activePreset?.id ?? ''} onApply={apply}
-        onSavePreset={onSavePreset} onSaved={(preset) => setActivePresetId(preset.id)} />
+        onSavePreset={onSavePreset} onDeletePreset={onDeletePreset} onSaved={(preset) => setActivePresetId(preset.id)} />
       <details className="cv-design-group" open>
         <summary>Färger</summary>
         <div className="cv-design-group-body cv-design-color-fields">
