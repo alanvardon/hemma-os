@@ -125,5 +125,25 @@ export function createCvStore(userId: string) {
     return { ...checked, revision }
   }
 
-  return { load, saveDocument, saveTheme }
+  async function remove(rpc: 'delete_cv_document' | 'delete_cv_theme', id: string, expectedRevision: number) {
+    assertAccount()
+    if (!UUID.test(id) || !isRevision(expectedRevision, 1)) throw new CvStoreError('invalid')
+    const { error } = await supabase.rpc(rpc, {
+      p_owner_id: userId,
+      p_id: id,
+      p_expected_revision: expectedRevision,
+    })
+    assertAccount()
+    if (error) throw writeError(error)
+  }
+
+  async function deleteDocument(document: { id: string; revision: number }): Promise<void> {
+    await remove('delete_cv_document', document.id, document.revision)
+  }
+
+  async function deleteTheme(preset: { id: string; revision: number }): Promise<void> {
+    await remove('delete_cv_theme', preset.id, preset.revision)
+  }
+
+  return { load, saveDocument, saveTheme, deleteDocument, deleteTheme }
 }
