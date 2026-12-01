@@ -6,7 +6,6 @@ import ThemeToggle from '../components/ThemeToggle'
 import { CV_SCHEMA_VERSION, decodeCv, NAVY_GOLD, type CvDocument, type CvThemePreset } from '../lib/cv'
 import { createExampleCv } from '../lib/cv-example'
 import { createCvStore, CvStoreError } from '../lib/cv-store'
-import { supabase } from '../lib/supabase'
 import { syncCoordinator } from '../lib/sync'
 import { useToolPageActive } from '../lib/toolTransition'
 import CvWorkspace from './cv-editor/CvWorkspace'
@@ -209,20 +208,18 @@ function AccountCvEditor({ userId }: { userId: string }) {
 }
 
 export default function CvEditor() {
-  const [userId, setUserId] = useState<string | null>(null)
+  // AuthGate renders the app only after it has activated this identity, and it
+  // unmounts the app on sign-out or account switch, so a mount-time read is enough.
+  // cv-store re-checks the identity on every request (assertAccount).
+  const [userId] = useState(() => syncCoordinator.getActiveIdentity()?.userId ?? null)
   const active = useToolPageActive('/cv')
-  useEffect(() => {
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => setUserId(session?.user.id ?? null))
-    return () => listener.subscription.unsubscribe()
-  }, [])
-  const ready = userId && userId === syncCoordinator.getActiveIdentity()?.userId
   return (
     <div className={`cv-editor${active ? ' vt-tool-active' : ''}`}>
       <PageHeader backTo="/cv" title="CV-redigerare" tagline="Master-CV och anpassade kopior" actions={<ThemeToggle />} />
       <main className="cv-editor-main">
-        {ready
+        {userId
           ? <AccountCvEditor userId={userId} key={userId} />
-          : <p className="cv-state" role="status">Hämtar dina CV:n…</p>}
+          : <p className="cv-state" role="alert">Logga in igen för att se dina CV:n.</p>}
       </main>
     </div>
   )

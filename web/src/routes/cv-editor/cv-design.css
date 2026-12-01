@@ -1,19 +1,19 @@
-.cv-design-panel,
-.cv-design-presets,
-.cv-design-group-body,
-.cv-design-preset-form,
-.cv-design-field {
+:where(.cv-editor) .cv-design-panel,
+:where(.cv-editor) .cv-design-presets,
+:where(.cv-editor) .cv-design-group-body,
+:where(.cv-editor) .cv-design-preset-form,
+:where(.cv-editor) .cv-design-field {
   display: grid;
   min-width: 0;
   gap: 0.65rem;
 }
 
-.cv-design-panel {
+:where(.cv-editor) .cv-design-panel {
   gap: 0.8rem;
   container-type: inline-size;
 }
 
-.cv-design-heading {
+:where(.cv-editor) .cv-design-heading {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -21,18 +21,18 @@
   gap: 0.35rem 0.5rem;
 }
 
-.cv-design-heading h2 {
+:where(.cv-editor) .cv-design-heading h2 {
   font: 650 1rem / 1.35 var(--font-ui);
 }
 
-.cv-design-group {
+:where(.cv-editor) .cv-design-group {
   min-width: 0;
   border: 1px solid var(--rule);
   border-radius: var(--r-sm);
   background: var(--paper);
 }
 
-.cv-design-group summary {
+:where(.cv-editor) .cv-design-group summary {
   cursor: pointer;
   color: var(--ink);
   padding: 0.75rem 0.7rem;
@@ -40,30 +40,30 @@
   overflow-wrap: anywhere;
 }
 
-.cv-design-group summary:focus-visible {
+:where(.cv-editor) .cv-design-group summary:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
   border-radius: var(--r-sm);
 }
 
-.cv-design-group[open] > summary {
+:where(.cv-editor) .cv-design-group[open] > summary {
   border-bottom: 1px solid var(--rule);
 }
 
-.cv-design-group-body {
+:where(.cv-editor) .cv-design-group-body {
   padding: 0.65rem;
 }
 
-.cv-design-field {
+:where(.cv-editor) .cv-design-field {
   gap: 0.28rem;
 }
 
-.cv-design-label {
+:where(.cv-editor) .cv-design-label {
   font-size: 0.82rem;
   font-weight: 650;
 }
 
-.cv-design-color {
+:where(.cv-editor) .cv-design-color {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
@@ -71,25 +71,25 @@
   min-width: 0;
 }
 
-.cv-design-value {
+:where(.cv-editor) .cv-design-value {
   display: flex;
   align-items: center;
   gap: 0.3rem;
   min-width: 0;
 }
 
-.cv-design-value .cv-field {
+:where(.cv-editor) .cv-design-value .cv-field {
   flex: 1 1 auto;
 }
 
-.cv-design-toggle {
+:where(.cv-editor) .cv-design-toggle {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 0.5rem;
 }
 
-.cv-design-toggle label {
+:where(.cv-editor) .cv-design-toggle label {
   overflow-wrap: anywhere;
 }
 
@@ -100,8 +100,8 @@
   flex: none;
 }
 
-.cv-design-swatch,
-.cv-design-icon-preview {
+:where(.cv-editor) .cv-design-swatch,
+:where(.cv-editor) .cv-design-icon-preview {
   display: inline-grid;
   place-items: center;
   width: 2.25rem;
@@ -113,44 +113,44 @@
   padding: 0.25rem;
 }
 
-.cv-design-swatch {
+:where(.cv-editor) .cv-design-swatch {
   cursor: pointer;
 }
 
-.cv-design-swatch:disabled {
+:where(.cv-editor) .cv-design-swatch:disabled {
   cursor: default;
 }
 
-.cv-design-icon-preview svg {
+:where(.cv-editor) .cv-design-icon-preview svg {
   width: 1.15rem;
   height: 1.15rem;
 }
 
-.cv-design-hex {
+:where(.cv-editor) .cv-design-hex {
   font-variant-numeric: tabular-nums;
 }
 
-.cv-design-help,
-.cv-design-unit,
-.cv-design-field .cv-error,
-.cv-design-group-body > .cv-error {
+:where(.cv-editor) .cv-design-help,
+:where(.cv-editor) .cv-design-unit,
+:where(.cv-editor) .cv-design-field .cv-error,
+:where(.cv-editor) .cv-design-group-body > .cv-error {
   font-size: 0.76rem;
   overflow-wrap: anywhere;
 }
 
-.cv-design-help,
-.cv-design-unit {
+:where(.cv-editor) .cv-design-help,
+:where(.cv-editor) .cv-design-unit {
   color: var(--ink-mid);
 }
 
-.cv-design-numbers {
+:where(.cv-editor) .cv-design-numbers {
   display: grid;
   gap: 0.65rem;
 }
 
 @container (min-width: 28rem) {
-  .cv-design-color-fields,
-  .cv-design-numbers {
+  :where(.cv-editor) .cv-design-color-fields,
+  :where(.cv-editor) .cv-design-numbers {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.7rem 0.8rem;
     align-items: start;
@@ -158,13 +158,14 @@
 }
 
 @media (pointer: coarse) {
-  .cv-design-group summary {
+  :where(.cv-editor) .cv-design-group summary {
     min-height: 2.65rem;
   }
 
-  .cv-design-swatch,
-  .cv-design-icon-preview {
+  :where(.cv-editor) .cv-design-swatch,
+  :where(.cv-editor) .cv-design-icon-preview {
     width: 2.6rem;
     height: 2.6rem;
   }
 }
+

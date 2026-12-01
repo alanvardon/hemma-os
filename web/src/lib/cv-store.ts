@@ -1,4 +1,4 @@
-import { decodeCv, decodeCvThemePreset, type CvDocument, type CvThemePreset } from './cv'
+import { decodeCv, decodeCvThemePreset, isRecord, type CvDocument, type CvThemePreset } from './cv'
 import { supabase } from './supabase'
 import { syncCoordinator } from './sync'
 
@@ -25,20 +25,15 @@ export class CvStoreError extends Error {
 
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i
 
-function asObject(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null
-}
-
 function isRevision(value: unknown, min: number): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= min
 }
 
 function readRecord(value: unknown) {
-  const row = asObject(value)
-  const payload = asObject(row?.payload)
-  if (!payload || typeof row?.id !== 'string' || !UUID.test(row.id) || !isRevision(row.revision, 1)) return null
+  if (!isRecord(value)) return null
+  const row = value
+  const payload = row.payload
+  if (!isRecord(payload) || typeof row.id !== 'string' || !UUID.test(row.id) || !isRevision(row.revision, 1)) return null
   // Metadata comes from the table even if an old payload still includes it.
   return { ...payload, id: row.id, revision: row.revision }
 }

@@ -2,7 +2,7 @@
   min-height: 100dvh;
 }
 
-.cv-editor-main {
+:where(.cv-editor) .cv-editor-main {
   max-width: 97rem;
   margin-inline: auto;
   padding: clamp(0.8rem, 2vw, 2rem);
@@ -30,7 +30,7 @@
   margin: 0;
 }
 
-.cv-library {
+:where(.cv-editor) .cv-library {
   max-width: 64rem;
   margin-inline: auto;
   background: var(--paper-card);
@@ -42,7 +42,7 @@
   gap: 1.25rem;
 }
 
-.cv-library-header {
+:where(.cv-editor) .cv-library-header {
   display: flex;
   flex-wrap: wrap;
   align-items: start;
@@ -50,25 +50,25 @@
   gap: 0.9rem 1.15rem;
 }
 
-.cv-library h2 {
+:where(.cv-editor) .cv-library h2 {
   font: 400 clamp(1.9rem, 4vw, 2.65rem) / 1 var(--font-display);
 }
 
-.cv-library-header p {
+:where(.cv-editor) .cv-library-header p {
   margin-top: 0.55rem;
   color: var(--ink-mid);
   font-size: 0.93rem;
   max-width: 35ch;
 }
 
-.cv-actions {
+:where(.cv-editor) .cv-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.4rem 0.55rem;
 }
 
-.cv-document-list {
+:where(.cv-editor) .cv-document-list {
   display: grid;
   gap: 0.5rem;
   list-style: none;
@@ -76,7 +76,7 @@
   margin: 0;
 }
 
-.cv-document-link {
+:where(.cv-editor) .cv-document-link {
   background: var(--paper);
   border: 1px solid var(--rule);
   border-radius: var(--r-md);
@@ -89,11 +89,11 @@
   text-decoration: none;
 }
 
-.cv-document-link:hover {
+:where(.cv-editor) .cv-document-link:hover {
   border-color: var(--accent);
 }
 
-.cv-document-icon {
+:where(.cv-editor) .cv-document-icon {
   display: grid;
   place-items: center;
   width: 2.4rem;
@@ -103,27 +103,27 @@
   border-radius: var(--r-sm);
 }
 
-.cv-document-info {
+:where(.cv-editor) .cv-document-info {
   display: grid;
   gap: 0.1rem;
   overflow-wrap: anywhere;
 }
 
-.cv-document-info small,
-.cv-library-back,
-.cv-save-status,
-.cv-meta-line,
-.cv-page-count {
+:where(.cv-editor) .cv-document-info small,
+:where(.cv-editor) .cv-library-back,
+:where(.cv-editor) .cv-save-status,
+:where(.cv-editor) .cv-meta-line,
+:where(.cv-editor) .cv-page-count {
   color: var(--ink-mid);
   font-size: 0.8rem;
 }
 
-.cv-workspace {
+:where(.cv-editor) .cv-workspace {
   display: grid;
   gap: 0.85rem;
 }
 
-.cv-workspace-bar {
+:where(.cv-editor) .cv-workspace-bar {
   display: flex;
   justify-content: space-between;
   align-items: end;
@@ -132,7 +132,7 @@
   padding: 0 0.15rem;
 }
 
-.cv-workspace-meta {
+:where(.cv-editor) .cv-workspace-meta {
   display: grid;
   gap: 0.45rem;
   flex: 1 1 14rem;
@@ -140,12 +140,12 @@
   min-width: 0;
 }
 
-.cv-library-back {
+:where(.cv-editor) .cv-library-back {
   width: fit-content;
   color: var(--accent);
 }
 
-.cv-meta-line {
+:where(.cv-editor) .cv-meta-line {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
@@ -153,15 +153,15 @@
   row-gap: 0.2rem;
 }
 
-.cv-meta-line > :first-child {
+:where(.cv-editor) .cv-meta-line > :first-child {
   font-weight: 600;
 }
 
-.cv-save-status[data-save-phase="saved"] {
+:where(.cv-editor) .cv-save-status[data-save-phase="saved"] {
   color: var(--accent);
 }
 
-.cv-workspace-grid {
+:where(.cv-editor) .cv-workspace-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
@@ -169,8 +169,8 @@
   min-width: 0;
 }
 
-.cv-preview-card,
-.cv-edit-panel {
+:where(.cv-editor) .cv-preview-card,
+:where(.cv-editor) .cv-edit-panel {
   min-width: 0;
   border-radius: var(--r-lg);
   border: 1px solid var(--rule);
@@ -178,7 +178,7 @@
   box-shadow: var(--shadow-sm);
 }
 
-.cv-preview-toolbar {
+:where(.cv-editor) .cv-preview-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -188,7 +188,7 @@
   min-height: 3.5rem;
 }
 
-.cv-preview-toolbar h2 {
+:where(.cv-editor) .cv-preview-toolbar h2 {
   font-size: 0.88rem;
   font-weight: 650;
   display: flex;
@@ -196,11 +196,11 @@
   align-items: center;
 }
 
-.cv-preview-toolbar h2 svg {
+:where(.cv-editor) .cv-preview-toolbar h2 svg {
   color: var(--accent);
 }
 
-.cv-preview-scroll {
+:where(.cv-editor) .cv-preview-scroll {
   max-height: min(65svh, 42rem);
   padding: 0.6rem;
   background: var(--paper-warm);
@@ -209,7 +209,7 @@
   border-radius: 0 0 var(--r-lg) var(--r-lg);
 }
 
-.cv-zoom-control select {
+:where(.cv-editor) .cv-zoom-control select {
   max-width: 5.1rem;
 }
 
@@ -218,11 +218,11 @@
   font-size: 0.78rem;
 }
 
-.cv-edit-panel {
+:where(.cv-editor) .cv-edit-panel {
   scroll-margin-top: 5rem;
 }
 
-.cv-tabs {
+:where(.cv-editor) .cv-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 0.25rem;
@@ -232,7 +232,7 @@
   padding: 0.4rem;
 }
 
-.cv-tabs button {
+:where(.cv-editor) .cv-tabs button {
   padding: 0.6rem;
   border-radius: var(--r-sm);
   border: 1px solid transparent;
@@ -242,33 +242,33 @@
   cursor: pointer;
 }
 
-.cv-tabs button[aria-selected="true"] {
+:where(.cv-editor) .cv-tabs button[aria-selected="true"] {
   color: var(--accent);
   background: var(--paper-card);
   border-color: var(--rule);
 }
 
-.cv-tab-content {
+:where(.cv-editor) .cv-tab-content {
   padding: clamp(0.65rem, 1.4vw, 1.1rem);
   min-width: 0;
 }
 
-.cv-content-panel,
-.cv-inspector,
-.cv-rich-fields,
-.cv-rich-run {
+:where(.cv-editor) .cv-content-panel,
+:where(.cv-editor) .cv-inspector,
+:where(.cv-editor) .cv-rich-fields,
+:where(.cv-editor) .cv-rich-run {
   display: grid;
   gap: 0.75rem;
 }
 
-.cv-inspector h2 {
+:where(.cv-editor) .cv-inspector h2 {
   font: 550 1rem / 1.35 var(--font-ui);
   overflow-wrap: anywhere;
   max-height: 7em;
   overflow: auto;
 }
 
-.cv-field {
+:where(.cv-editor) .cv-field {
   display: grid;
   gap: 0.3rem;
   min-width: 0;
@@ -276,8 +276,8 @@
   font-weight: 650;
 }
 
-.cv-field :where(input:not([type="file"]), select, textarea),
-.cv-zoom-control select {
+:where(.cv-editor) .cv-field :where(input:not([type="file"]), select, textarea),
+:where(.cv-editor) .cv-zoom-control select {
   width: 100%;
   min-height: 2.25rem;
   min-width: 0;
@@ -289,27 +289,27 @@
   font: 400 1rem / 1.35 var(--font-ui);
 }
 
-.cv-field textarea {
+:where(.cv-editor) .cv-field textarea {
   resize: vertical;
   min-height: 3.2rem;
 }
 
-.cv-field input[aria-invalid="true"] {
+:where(.cv-editor) .cv-field input[aria-invalid="true"] {
   border-color: var(--warn);
 }
 
-.cv-field small,
-.cv-error {
+:where(.cv-editor) .cv-field small,
+:where(.cv-editor) .cv-error {
   color: var(--warn);
   overflow-wrap: anywhere;
 }
 
-.cv-zoom-control select {
+:where(.cv-editor) .cv-zoom-control select {
   font-size: 0.82rem;
   min-height: 2rem;
 }
 
-.cv-check {
+:where(.cv-editor) .cv-check {
   display: flex;
   width: fit-content;
   gap: 0.45rem;
@@ -318,19 +318,19 @@
   font-size: 0.85rem;
 }
 
-.cv-check input {
+:where(.cv-editor) .cv-check input {
   accent-color: var(--accent);
 }
 
-.cv-rich-run,
-.cv-add-section {
+:where(.cv-editor) .cv-rich-run,
+:where(.cv-editor) .cv-add-section {
   padding: 0.65rem;
   background: var(--paper);
   border: 1px solid var(--rule);
   border-radius: var(--r-sm);
 }
 
-.cv-order-actions {
+:where(.cv-editor) .cv-order-actions {
   border-top: 1px solid var(--rule);
   padding: 0.55rem 0 0;
 }
@@ -339,7 +339,7 @@
   color: var(--warn);
 }
 
-.cv-content-nav {
+:where(.cv-editor) .cv-content-nav {
   display: grid;
   gap: 0.23rem;
   min-width: 0;
@@ -351,12 +351,12 @@
   overscroll-behavior: contain;
 }
 
-.cv-content-nav h3 {
+:where(.cv-editor) .cv-content-nav h3 {
   padding: 0.3rem 0.4rem;
   font: 650 0.82rem var(--font-ui);
 }
 
-.cv-outline-button {
+:where(.cv-editor) .cv-outline-button {
   min-height: 2rem;
   display: flex;
   gap: 0.35rem;
@@ -372,7 +372,7 @@
   cursor: pointer;
 }
 
-.cv-outline-button span {
+:where(.cv-editor) .cv-outline-button span {
   overflow: hidden;
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -380,36 +380,36 @@
   overflow-wrap: anywhere;
 }
 
-.cv-outline-button[aria-current="true"],
-.cv-outline-button:hover {
+:where(.cv-editor) .cv-outline-button[aria-current="true"],
+:where(.cv-editor) .cv-outline-button:hover {
   background: var(--accent-faint);
   color: var(--accent);
 }
 
-.cv-outline-button small {
+:where(.cv-editor) .cv-outline-button small {
   font-size: 0.7rem;
   font-weight: 650;
   margin-inline-start: auto;
 }
 
-.cv-add-section {
+:where(.cv-editor) .cv-add-section {
   display: grid;
   gap: 0.55rem;
   grid-template-columns: minmax(0, 1fr);
 }
 
-.cv-add-section .btn {
+:where(.cv-editor) .cv-add-section .btn {
   justify-self: start;
 }
 
-.cv-notice,
-.cv-state {
+:where(.cv-editor) .cv-notice,
+:where(.cv-editor) .cv-state {
   display: grid;
   justify-items: start;
   gap: 0.62rem;
 }
 
-.cv-notice {
+:where(.cv-editor) .cv-notice {
   border: 1px solid var(--rule);
   background: var(--warn-faint);
   border-radius: var(--r-md);
@@ -417,12 +417,12 @@
   padding: 0.75rem 0.9rem;
 }
 
-.cv-state {
+:where(.cv-editor) .cv-state {
   padding: 1.25rem;
   color: var(--ink-mid);
 }
 
-.cv-dialog {
+:where(.cv-editor) .cv-dialog {
   color: var(--ink);
   background: var(--paper-card);
   border: 1px solid var(--rule);
@@ -434,25 +434,25 @@
   overflow: auto;
 }
 
-.cv-dialog::backdrop {
+:where(.cv-editor) .cv-dialog::backdrop {
   background: var(--modal-backdrop);
 }
 
-.cv-dialog-body {
+:where(.cv-editor) .cv-dialog-body {
   padding: 1.15rem;
   display: grid;
   gap: 0.9rem;
 }
 
-.cv-dialog-body h2 {
+:where(.cv-editor) .cv-dialog-body h2 {
   font-size: 1.4rem;
 }
 
-.cv-file-input {
+:where(.cv-editor) .cv-file-input {
   display: none;
 }
 
-.cv-visually-hidden {
+:where(.cv-editor) .cv-visually-hidden {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -462,11 +462,11 @@
 }
 
 @media (min-width: 861px) {
-  .cv-workspace-grid {
+  :where(.cv-editor) .cv-workspace-grid {
     grid-template-columns: minmax(0, 1.55fr) minmax(19rem, 1fr);
   }
 
-  .cv-preview-scroll {
+  :where(.cv-editor) .cv-preview-scroll {
     max-height: min(78svh, 65rem);
     padding: clamp(0.65rem, 1.25vw, 1.25rem);
   }
@@ -477,10 +477,96 @@
 }
 
 @media (pointer: coarse) {
-  .cv-outline-button,
-  .cv-tabs button,
-  .cv-editor .btn,
-  .cv-editor .cv-mobile-edit {
+  :where(.cv-editor) .cv-outline-button,
+  :where(.cv-editor) .cv-tabs button,
+.cv-editor .btn,
+.cv-editor .cv-mobile-edit {
     min-height: 2.65rem;
   }
 }
+
+:where(.cv-editor) .cv-preview {
+  position: relative;
+  min-width: 0;
+  width: 100%;
+  overflow-x: auto;
+}
+
+:where(.cv-editor) .cv-preview-pages {
+  display: grid;
+  justify-content: safe center;
+  gap: 18px;
+  width: max-content;
+  min-width: 100%;
+  padding-block: 2px;
+}
+
+:where(.cv-editor) .cv-preview-sheet {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  width: calc(210mm * var(--cv-preview-scale));
+  height: calc(297mm * var(--cv-preview-scale));
+  background: #fff;
+  box-shadow: 0 0 0 1px #11182719, 0 6px 16px #11182718;
+}
+
+:where(.cv-editor) .cv-preview-sheet > .cv-document-page {
+  transform: scale(var(--cv-preview-scale));
+  transform-origin: top left;
+}
+
+:where(.cv-editor) .cv-layout-probes {
+  position: absolute;
+  inset: 0 auto auto 0;
+  visibility: hidden;
+  pointer-events: none;
+  width: 210mm;
+  height: 0;
+  overflow: hidden;
+}
+
+:where(.cv-editor) .cv-preview [data-cv-selectable] {
+  cursor: pointer;
+  outline-offset: 1px;
+}
+
+:where(.cv-editor) .cv-preview [data-cv-selected],
+:where(.cv-editor) .cv-preview [data-cv-selectable]:focus-visible {
+  outline: 1px solid currentColor;
+}
+
+@media (hover: hover) {
+  :where(.cv-editor) .cv-preview [data-cv-selectable]:hover {
+    outline: 1px dashed currentColor;
+  }
+}
+
+@media print {
+  :where(.cv-editor) .cv-preview,
+  :where(.cv-editor) .cv-preview-pages {
+    display: block;
+    padding: 0;
+    overflow: visible;
+  }
+
+  :where(.cv-editor) .cv-layout-probes {
+    display: none;
+  }
+
+  :where(.cv-editor) .cv-preview-sheet {
+    width: auto;
+    height: auto;
+    box-shadow: none;
+  }
+
+  :where(.cv-editor) .cv-preview-sheet > .cv-document-page {
+    transform: none;
+  }
+}
+
+:where(.cv-editor) .cv-export-error {
+  flex-basis: 100%;
+  color: var(--warn);
+}
+

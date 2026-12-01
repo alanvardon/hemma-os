@@ -140,6 +140,11 @@ export interface CvThemePreset {
   theme: CvTheme
 }
 
+export const CV_BUILT_IN_PRESETS: readonly CvThemePreset[] = [
+  { id: 'navy-gold', name: 'Navy & Gold', theme: NAVY_GOLD },
+  { id: 'wine-gold', name: 'Wine & Gold', theme: WINE_GOLD },
+]
+
 export interface CvDocument {
   schemaVersion: typeof CV_SCHEMA_VERSION
   revision: number
@@ -220,7 +225,7 @@ export function safeCvHref(value: unknown): string | undefined {
   return undefined
 }
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const isId = (value: unknown): value is string =>

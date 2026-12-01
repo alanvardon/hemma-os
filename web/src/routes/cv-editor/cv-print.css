@@ -2,11 +2,6 @@
   display: none;
 }
 
-.cv-export-error {
-  flex-basis: 100%;
-  color: var(--warn);
-}
-
 @media print {
   body:has(> .cv-print-document) > :not(.cv-print-document) {
     display: none !important;
