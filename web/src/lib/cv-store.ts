@@ -3,7 +3,7 @@ import { supabase } from './supabase'
 import { syncCoordinator } from './sync'
 
 export type SavedCvTheme = CvThemePreset & { revision: number }
-type CvStoreErrorKind = 'conflict' | 'session' | 'invalid' | 'write' | 'read'
+export type CvStoreErrorKind = 'conflict' | 'session' | 'invalid' | 'write' | 'read'
 
 const messages: Record<CvStoreErrorKind, string> = {
   conflict: 'En nyare version finns. Dina ändringar finns kvar i redigeraren.',
