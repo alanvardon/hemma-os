@@ -381,6 +381,17 @@ function decodeSections(value: unknown): CvSection[] | null {
   })
 }
 
+/**
+ * Portable JSON backup of a CV. Lossless (hidden bullets are kept); the
+ * revision is omitted because it is a per-database save counter.
+ */
+export function cvToJson(document: CvDocument): string {
+  const decoded = decodeCv(document)
+  if (!decoded) throw new Error('Cannot export an invalid CV')
+  const { revision: _revision, ...portable } = decoded
+  return JSON.stringify(portable, null, 2)
+}
+
 /** Strict for user content and identity. Defaults are safe for optional display settings. */
 export function decodeCv(value: unknown): CvDocument | null {
   if (!isRecord(value) || !isId(value.id) || typeof value.title !== 'string') return null

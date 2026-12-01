@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cloneCv, decodeCv, decodeCvTheme, NAVY_GOLD, resolveCvIcon, safeCvHref, visibleCv, WINE_GOLD } from './cv'
+import { cloneCv, cvToJson, decodeCv, decodeCvTheme, NAVY_GOLD, resolveCvIcon, safeCvHref, visibleCv, WINE_GOLD } from './cv'
 import { createExampleCv } from './cv-example'
 
 describe('CV document model', () => {
@@ -116,5 +116,31 @@ describe('CV document model', () => {
     for (const href of ['JavaScript:alert(1)', 'java\tscript:alert(1)', 'data:text/html,test', '/relative', 'mailto:', 'https://']) {
       expect(safeCvHref(href)).toBeUndefined()
     }
+  })
+})
+
+describe('CV JSON export', () => {
+  function withHiddenBullet() {
+    const doc = { ...createExampleCv(), revision: 7 }
+    const section = doc.sections.find(s => s.kind === 'experience')!
+    section.employers[0].roles[0].bullets[0].hidden = true
+    return doc
+  }
+
+  it('round-trips losslessly, keeps hidden bullets and drops the revision', () => {
+    const doc = withHiddenBullet()
+    const json = cvToJson(doc)
+    expect(JSON.parse(json)).not.toHaveProperty('revision')
+    const decoded = decodeCv(JSON.parse(json))
+    expect(decoded).toEqual({ ...doc, revision: 0 })
+    const section = decoded!.sections.find(s => s.kind === 'experience')!
+    expect(section.employers[0].roles[0].bullets[0].hidden).toBe(true)
+  })
+
+  it('refuses to export a document that fails decoding', () => {
+    const doc = createExampleCv()
+    doc.sections[1].id = doc.sections[0].id
+    expect(decodeCv(JSON.parse(JSON.stringify(doc)))).toBeNull()
+    expect(() => cvToJson(doc)).toThrow('Cannot export an invalid CV')
   })
 })

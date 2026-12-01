@@ -43,11 +43,15 @@ export async function downloadCvWord(document: CvDocument, pages: CvPageData[], 
   }
   const rendered = await Promise.all([...captures].map(async ([slot, pixels]) => [slot, await pixels] as const))
   const bytes = makeCvDocx(document, pages, new Map(rendered))
-  const url = URL.createObjectURL(new Blob([bytes], { type: CV_DOCX_MIME }))
-  const anchor = workspace.ownerDocument.createElement('a')
+  downloadBlob(workspace.ownerDocument, new Blob([bytes], { type: CV_DOCX_MIME }), cvExportName(document.title) + '.docx')
+}
+
+export function downloadBlob(owner: Document, blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const anchor = owner.createElement('a')
   anchor.href = url
-  anchor.download = cvExportName(document.title) + '.docx'
-  workspace.ownerDocument.body.append(anchor)
+  anchor.download = filename
+  owner.body.append(anchor)
   try {
     anchor.click()
   } finally {
