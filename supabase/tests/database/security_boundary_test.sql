@@ -237,7 +237,9 @@ select ok(
       ('public.sync_unsettle_payment(text,text,jsonb)'),
       ('public.sync_delete_mortgage_loan_part(text,text,jsonb)'),
       ('public.save_cv_document(uuid,uuid,bigint,jsonb)'),
-      ('public.save_cv_theme(uuid,uuid,bigint,jsonb)')
+      ('public.save_cv_theme(uuid,uuid,bigint,jsonb)'),
+      ('public.delete_cv_document(uuid,uuid,bigint)'),
+      ('public.delete_cv_theme(uuid,uuid,bigint)')
     ) functions(signature)
     where has_function_privilege('public', signature, 'execute')
        or has_function_privilege('anon', signature, 'execute')

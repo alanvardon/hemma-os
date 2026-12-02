@@ -128,4 +128,54 @@ describe('private CV storage', () => {
     await expect(store.load()).rejects.toMatchObject({ kind: 'session' })
     expect(outgoing).toHaveBeenCalledTimes(1)
   })
+
+  it('deletes a document and a theme through revision-checked RPCs', async () => {
+    const store = createCvStore(OWNER)
+    const removeDocument = vi.fn(() => null)
+    const removeTheme = vi.fn(() => null)
+    state.mock.control.rpcHandlers.delete_cv_document = removeDocument
+    state.mock.control.rpcHandlers.delete_cv_theme = removeTheme
+
+    await expect(store.deleteDocument({ id: DOCUMENT, revision: 3 })).resolves.toBeUndefined()
+    await expect(store.deleteTheme({ id: THEME, revision: 2 })).resolves.toBeUndefined()
+    expect(removeDocument).toHaveBeenCalledWith({ p_owner_id: OWNER, p_id: DOCUMENT, p_expected_revision: 3 })
+    expect(removeTheme).toHaveBeenCalledWith({ p_owner_id: OWNER, p_id: THEME, p_expected_revision: 2 })
+  })
+
+  it('maps delete failures to conflict, session and generic write errors', async () => {
+    const store = createCvStore(OWNER)
+    const { control } = state.mock
+    control.failing.add('delete_cv_document')
+    control.errors.delete_cv_document = { code: 'CV409', message: 'stale' }
+    await expect(store.deleteDocument({ id: DOCUMENT, revision: 3 })).rejects.toMatchObject({ kind: 'conflict' })
+    control.errors.delete_cv_document = { code: '42501', message: 'denied' }
+    await expect(store.deleteDocument({ id: DOCUMENT, revision: 3 })).rejects.toMatchObject({ kind: 'session' })
+    control.errors.delete_cv_document = { code: '08006', message: 'down' }
+    await expect(store.deleteDocument({ id: DOCUMENT, revision: 3 })).rejects.toMatchObject({ kind: 'write' })
+    control.failing.add('delete_cv_theme')
+    control.errors.delete_cv_theme = { code: 'CV409', message: 'stale' }
+    await expect(store.deleteTheme({ id: THEME, revision: 2 })).rejects.toMatchObject({ kind: 'conflict' })
+  })
+
+  it('rejects a malformed delete target before calling the database', async () => {
+    const store = createCvStore(OWNER)
+    const removeDocument = vi.fn(() => null)
+    state.mock.control.rpcHandlers.delete_cv_document = removeDocument
+    await expect(store.deleteDocument({ id: 'not-a-uuid', revision: 1 })).rejects.toMatchObject({ kind: 'invalid' })
+    await expect(store.deleteDocument({ id: DOCUMENT, revision: 0 })).rejects.toMatchObject({ kind: 'invalid' })
+    await expect(store.deleteDocument({ id: DOCUMENT, revision: 1.5 })).rejects.toMatchObject({ kind: 'invalid' })
+    expect(removeDocument).not.toHaveBeenCalled()
+  })
+
+  it('suppresses a delete completion after the account switches mid-call', async () => {
+    const outgoing = vi.fn(() => {
+      state.userId = OTHER
+      return null
+    })
+    state.mock.control.rpcHandlers.delete_cv_theme = outgoing
+    const store = createCvStore(OWNER)
+    await expect(store.deleteTheme({ id: THEME, revision: 2 })).rejects.toMatchObject({ kind: 'session' })
+    await expect(store.deleteTheme({ id: THEME, revision: 2 })).rejects.toMatchObject({ kind: 'session' })
+    expect(outgoing).toHaveBeenCalledTimes(1)
+  })
 })

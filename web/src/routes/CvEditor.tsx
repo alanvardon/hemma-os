@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ChevronRight, FilePlus2, FileText, Upload } from 'lucide-react'
+import { ChevronRight, FilePlus2, FileText, Trash2, Upload } from 'lucide-react'
 import PageHeader from '../components/PageHeader'
 import ThemeToggle from '../components/ThemeToggle'
+import { useConfirm } from '../components/useConfirm'
 import { CV_SCHEMA_VERSION, decodeCv, NAVY_GOLD, type CvDocument, type CvThemePreset } from '../lib/cv'
 import { createExampleCv } from '../lib/cv-example'
-import { createCvStore, CvStoreError } from '../lib/cv-store'
+import { createCvStore, CvStoreError, type SavedCvTheme } from '../lib/cv-store'
 import { syncCoordinator } from '../lib/sync'
 import { useToolPageActive } from '../lib/toolTransition'
 import CvWorkspace from './cv-editor/CvWorkspace'
@@ -28,11 +29,20 @@ function upsert<Item extends { id: string }>(items: Item[], record: Item) {
   return [record, ...items.filter((item) => item.id !== record.id)]
 }
 
-function LibraryScreen({ documents, onSave }: {
+function copiesMessage(count: number) {
+  if (count === 0) return ''
+  return count === 1 ? '\nDess anpassade kopia finns kvar.' : `\nDess ${count} anpassade kopior finns kvar.`
+}
+
+export function LibraryScreen({ documents, onSave, onDelete }: {
   documents: CvDocument[]
   onSave: (draft: CvDocument) => Promise<CvDocument>
+  onDelete: (document: CvDocument) => Promise<void>
 }) {
   const navigate = useNavigate()
+  const confirm = useConfirm()
+  const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [deleteError, setDeleteError] = useState('')
   const importField = useRef<HTMLInputElement>(null)
   const [candidate, setCandidate] = useState<CvDocument | null>(null)
   const [busy, setBusy] = useState(false)
@@ -86,6 +96,32 @@ function LibraryScreen({ documents, onSave }: {
     await start({ ...imported, kind: 'master', id: crypto.randomUUID(), revision: 0, title: imported.title.trim() || 'Importerat CV' })
   }
 
+  async function remove(document: CvDocument) {
+    if (running.current || deletingId) return
+    const title = document.title.trim() || 'Namnlöst CV'
+    const copies = document.kind === 'master'
+      ? documents.filter((item) => item.sourceId === document.id).length : 0
+    const ok = await confirm({
+      title: `Ta bort CV:t "${title}"?`,
+      message: `Det går inte att ångra. Exportera CV:t som JSON först om du vill spara en kopia.${copiesMessage(copies)}`,
+      confirmLabel: 'Ta bort',
+    })
+    if (!ok) return
+    setDeletingId(document.id)
+    setDeleteError('')
+    try {
+      await onDelete(document)
+    } catch (error) {
+      setDeleteError(error instanceof CvStoreError
+        ? error.kind === 'conflict'
+          ? `"${title}" har ändrats i en annan flik eller enhet och togs inte bort. Öppna CV:t igen och försök på nytt.`
+          : error.message
+        : 'CV:t kunde inte tas bort. Försök igen.')
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
   useEffect(() => {
     if (!candidate && !busy) return
     function warn(event: BeforeUnloadEvent) {
@@ -124,6 +160,7 @@ function LibraryScreen({ documents, onSave }: {
             onClick={() => void start(candidate)}>Försök spara igen</button>}
         </div>
       )}
+      {deleteError && <div className="cv-notice"><p role="alert">{deleteError}</p></div>}
       {documents.length > 0 && <ul className="cv-document-list">
         {documents.map((document) => (
           <li key={document.id}>
@@ -135,6 +172,11 @@ function LibraryScreen({ documents, onSave }: {
               </div>
               <ChevronRight size={18} aria-hidden />
             </Link>
+            <button type="button" className="btn btn-ghost cv-document-delete" disabled={deletingId !== null}
+              aria-label={`Ta bort ${document.title.trim() || 'Namnlöst CV'}`}
+              onClick={() => void remove(document)}>
+              <Trash2 size={18} aria-hidden />
+            </button>
           </li>
         ))}
       </ul>}
@@ -166,6 +208,37 @@ function AccountCvEditor({ userId }: { userId: string }) {
     return saved
   }, [store])
 
+  // Documents deleted from an open workspace stay resolvable until the workspace
+  // has navigated away, so the route never flashes "CV:t kunde inte hittas".
+  const deleted = useRef(new Map<string, CvDocument>())
+
+  useEffect(() => {
+    if (!id) deleted.current.clear()
+  }, [id])
+
+  async function deleteDocument(document: CvDocument) {
+    try {
+      await store.deleteDocument(document)
+    } catch (error) {
+      if (error instanceof CvStoreError && error.kind === 'conflict') {
+        // Pull the newer revision so the next attempt (or the list) is current.
+        await store.load().then((records) => setLibrary({ status: 'ready', records }), () => undefined)
+      }
+      throw error
+    }
+    deleted.current.set(document.id, document)
+    setLibrary((current) => current.status === 'ready' ? {
+      ...current, records: { ...current.records, documents: current.records.documents.filter((item) => item.id !== document.id) },
+    } : current)
+  }
+
+  async function deletePreset(preset: SavedCvTheme) {
+    await store.deleteTheme(preset)
+    setLibrary((current) => current.status === 'ready' ? {
+      ...current, records: { ...current.records, themes: current.records.themes.filter((item) => item.id !== preset.id) },
+    } : current)
+  }
+
   async function reload(id: string) {
     const records = await store.load()
     const saved = records.documents.find((document) => document.id === id)
@@ -194,15 +267,16 @@ function AccountCvEditor({ userId }: { userId: string }) {
   )
 
   const { documents, themes, invalidCount } = library.records
-  const initial = id && documents.find((document) => document.id === id)
+  const initial = id && (documents.find((document) => document.id === id) ?? deleted.current.get(id))
   return (
     <>
       {invalidCount > 0 && <p className="cv-notice" role="status">Vissa sparade CV:n eller teman kunde inte öppnas.</p>}
       {initial
-        ? <CvWorkspace key={initial.id} initial={initial} presets={themes} onSave={saveDocument} onReload={reload} onSavePreset={savePreset} />
+        ? <CvWorkspace key={initial.id} initial={initial} presets={themes} onSave={saveDocument} onReload={reload} onSavePreset={savePreset}
+          onDelete={deleteDocument} onDeletePreset={deletePreset} />
         : id
           ? <div className="cv-state"><p>CV:t kunde inte hittas.</p><Link to="/cv">Till mina CV:n</Link></div>
-          : <LibraryScreen documents={documents} onSave={saveDocument} />}
+          : <LibraryScreen documents={documents} onSave={saveDocument} onDelete={deleteDocument} />}
     </>
   )
 }

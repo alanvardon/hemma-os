@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Link, useBlocker, useNavigate } from 'react-router-dom'
-import { Copy, FileText, Undo2 } from 'lucide-react'
+import { Copy, FileText, Trash2, Undo2 } from 'lucide-react'
 import DialogShell from '../../components/DialogShell'
 import UndoToast from '../../components/UndoToast'
 import { useConfirm } from '../../components/useConfirm'
@@ -19,6 +19,8 @@ interface CvWorkspaceProps {
   onSave: (document: CvDocument) => Promise<CvDocument>
   onReload: (id: string) => Promise<CvDocument>
   onSavePreset: (preset: CvThemePreset & { revision?: number }) => Promise<SavedCvTheme>
+  onDelete: (document: CvDocument) => Promise<void>
+  onDeletePreset: (preset: SavedCvTheme) => Promise<void>
 }
 
 type EditTab = 'content' | 'design'
@@ -71,8 +73,19 @@ function CopyDialog({ source, onClose, onCopy }: {
   )
 }
 
-export default function CvWorkspace({ initial, presets, onSave, onReload, onSavePreset }: CvWorkspaceProps) {
-  const draft = useCvDraft(initial, onSave)
+export default function CvWorkspace({ initial, presets, onSave, onReload, onSavePreset, onDelete, onDeletePreset }: CvWorkspaceProps) {
+  // While a delete is in flight a pending autosave must not write the document back.
+  const deleting = useRef(false)
+  const persist = useCallback((snapshot: CvDocument) => {
+    if (deleting.current) return Promise.reject(new CvStoreError('write'))
+    return onSave(snapshot)
+  }, [onSave])
+  const draft = useCvDraft(initial, persist)
+  const [removing, setRemoving] = useState(false)
+  const [removeError, setRemoveError] = useState('')
+  // Set only after the server confirmed the delete, so the unsaved-changes
+  // blocker does not stop the navigation away from a document that no longer exists.
+  const removed = useRef(false)
   const [tab, setTab] = useState<EditTab>('content')
   const [selection, setSelection] = useState<CvPreviewSelection>(headerSelection)
   const [pages, setPages] = useState<CvPageData[] | null>(null)
@@ -86,7 +99,7 @@ export default function CvWorkspace({ initial, presets, onSave, onReload, onSave
   const navigate = useNavigate()
   const confirm = useConfirm()
   const dirty = draft.phase !== 'saved'
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty &&
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && !removed.current &&
     currentLocation.pathname !== nextLocation.pathname)
   const document = draft.document
 
@@ -169,6 +182,39 @@ export default function CvWorkspace({ initial, presets, onSave, onReload, onSave
     }
   }
 
+  async function remove() {
+    if (removing) return
+    const title = draft.latest().document.title.trim() || 'Namnlöst CV'
+    if (!await confirm({
+      title: `Ta bort CV:t "${title}"?`,
+      message: `Det går inte att ångra. Exportera CV:t som JSON först om du vill spara en kopia.${dirty ? '\nOsparade ändringar försvinner också.' : ''}`,
+      confirmLabel: 'Ta bort',
+    })) return
+    setRemoving(true)
+    setRemoveError('')
+    try {
+      // A save that started while the dialog was open bumps the revision; wait
+      // for it so the delete carries the revision the server now holds.
+      if (draft.latest().phase === 'saving') await draft.save()
+      deleting.current = true
+      await onDelete(draft.latest().document)
+      removed.current = true
+      void navigate('/cv')
+    } catch (error) {
+      deleting.current = false
+      // An autosave suppressed during the delete left the draft "failed" with a
+      // misleading save error; the document still exists, so save it now.
+      if (draft.latest().phase === 'failed') void draft.save()
+      setRemoveError(error instanceof CvStoreError
+        ? error.kind === 'conflict'
+          ? 'CV:t har ändrats i en annan flik eller enhet och togs inte bort. Öppna den sparade versionen och försök igen.'
+          : error.message
+        : 'CV:t kunde inte tas bort. Försök igen.')
+    } finally {
+      setRemoving(false)
+    }
+  }
+
   async function saveCopy(newDocument: CvDocument) {
     await onSave(newDocument)
     if (copy === 'conflict') {
@@ -210,8 +256,11 @@ export default function CvWorkspace({ initial, presets, onSave, onReload, onSave
           <button className="btn btn-ghost" type="button" disabled={!draft.canUndo} onClick={draft.undo}><Undo2 size={16} aria-hidden />Ångra</button>
           <button className="btn btn-ghost" type="button" onClick={() => setCopy('regular')}><Copy size={16} aria-hidden />Skapa anpassad kopia</button>
           <CvExportActions document={document} pages={pages} />
+          <button className="btn btn-ghost cv-delete-action" type="button" disabled={removing || draft.phase === 'saving'}
+            onClick={() => void remove()}><Trash2 size={16} aria-hidden />Ta bort CV</button>
         </div>
       </header>
+      {removeError && <div className="cv-notice"><p role="alert">{removeError}</p></div>}
       {draft.error && (
         <div className="cv-notice">
           <p role="alert">{draft.error}</p>
@@ -273,7 +322,7 @@ export default function CvWorkspace({ initial, presets, onSave, onReload, onSave
                 onDeleted={(message) => setDeleted({ message, edits: draft.edits + 1 })} />
               : <CvDesignPanel document={document} presets={presets} selection={selection}
                 onChangeTheme={(theme) => draft.update((record) => ({ ...record, theme }))}
-                onSavePreset={onSavePreset} onUndo={draft.undo} canUndo={draft.canUndo} />}
+                onSavePreset={onSavePreset} onDeletePreset={onDeletePreset} onUndo={draft.undo} canUndo={draft.canUndo} />}
           </div>
         </div>
       </div>

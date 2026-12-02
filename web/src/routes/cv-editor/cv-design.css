@@ -169,3 +169,9 @@
   }
 }
 
+
+:where(.cv-editor) .cv-design-rename {
+  display: grid;
+  min-width: 0;
+  gap: 0.65rem;
+}
