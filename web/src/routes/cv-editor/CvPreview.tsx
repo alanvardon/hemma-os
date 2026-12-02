@@ -65,8 +65,8 @@ export default function CvPreview({
     <div className="cv-preview" ref={viewport} aria-busy={needsMeasurement || undefined}>
       {needsMeasurement && (
         <div className="cv-layout-probes" ref={probes} aria-hidden="true" inert>
-          <CvPage document={document} page={{ number: 1, ...columns }} />
-          <CvPage document={document} page={{ number: 2, ...columns }} />
+          <CvPage document={document} page={{ number: 1, ...columns, fill: { sidebar: 0, main: 0 } }} />
+          <CvPage document={document} page={{ number: 2, ...columns, fill: { sidebar: 0, main: 0 } }} />
         </div>
       )}
       <div className="cv-preview-pages" style={{ '--cv-preview-scale': scale } as CSSProperties}>

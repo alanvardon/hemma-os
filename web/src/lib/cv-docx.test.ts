@@ -60,11 +60,11 @@ describe('CV export', () => {
     const bullet = rows.find(row => row.kind === 'bullet')
     if (!bullet || bullet.kind !== 'bullet') throw new Error('Missing bullet fixture')
     const body = unzipText(makeCvDocx(document, [
-      { number: 1, sidebar: [], main: [
+      { number: 1, sidebar: [], fill: { sidebar: 0, main: 0 }, main: [
         { ...bullet, text: [{ text: 'Visible part.' }] },
         { ...bullet, bullet: { ...bullet.bullet, hidden: true }, text: [{ text: 'Hidden placeholder.' }] },
       ] },
-      { number: 2, sidebar: [], main: [
+      { number: 2, sidebar: [], fill: { sidebar: 0, main: 0 }, main: [
         { ...bullet, continued: true, text: [{ text: ' Continued part.', href: 'https://example.test/?a=1&b=2' }] },
         { ...bullet, continued: true, text: [{ text: 'Plain text only.', href: 'javascript:example' }] },
       ] },

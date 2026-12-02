@@ -89,6 +89,20 @@
   text-decoration: none;
 }
 
+:where(.cv-editor) .cv-document-list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.4rem;
+  align-items: stretch;
+}
+
+:where(.cv-editor) .cv-document-delete {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  height: 100%;
+  padding-inline: 0.6rem;
+}
+
 :where(.cv-editor) .cv-document-link:hover {
   border-color: var(--accent);
 }
@@ -224,7 +238,7 @@
 
 :where(.cv-editor) .cv-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 0.25rem;
   border-bottom: 1px solid var(--rule);
   background: var(--paper-warm);
@@ -568,5 +582,136 @@
 :where(.cv-editor) .cv-export-error {
   flex-basis: 100%;
   color: var(--warn);
+}
+
+:where(.cv-editor) .cv-tailor-panel {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+:where(.cv-editor) .cv-tailor-summary {
+  display: grid;
+  gap: 0.35rem;
+  align-content: start;
+  /* Reserve room for the spill warning so it appearing does not shift the checklist. */
+  min-height: 5.5rem;
+}
+
+:where(.cv-editor) .cv-tailor-pages {
+  margin: 0;
+  font: 650 0.95rem var(--font-ui);
+}
+
+:where(.cv-editor) .cv-tailor-spill {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin: 0;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+:where(.cv-editor) .cv-tailor-spill svg {
+  flex: none;
+  margin-top: 0.15rem;
+  color: var(--warn);
+}
+
+:where(.cv-editor) .cv-tailor-tip,
+:where(.cv-editor) .cv-tailor-empty,
+:where(.cv-editor) .cv-tailor-dates,
+:where(.cv-editor) .cv-tailor-count {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--ink-mid);
+}
+
+:where(.cv-editor) .cv-tailor-section {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+:where(.cv-editor) .cv-tailor-section h3,
+:where(.cv-editor) .cv-tailor-employer {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+:where(.cv-editor) .cv-tailor-employer {
+  font-size: 0.95rem;
+}
+
+:where(.cv-editor) .cv-tailor-role {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-sm);
+}
+
+:where(.cv-editor) .cv-tailor-role legend {
+  padding: 0 0.3rem;
+  font: 650 0.88rem var(--font-ui);
+  overflow-wrap: anywhere;
+}
+
+:where(.cv-editor) .cv-tailor-role-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+:where(.cv-editor) .cv-tailor-bullets {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+:where(.cv-editor) .cv-tailor-bullet {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  min-height: 44px;
+  padding: 0.4rem 0.2rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+:where(.cv-editor) .cv-tailor-bullet input {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin-top: 0.1rem;
+  accent-color: var(--accent);
+}
+
+:where(.cv-editor) .cv-tailor-bullet-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+:where(.cv-editor) .cv-tailor-bullet[data-hidden="true"] .cv-tailor-bullet-text {
+  opacity: 0.55;
+}
+
+:where(.cv-editor) .cv-tailor-bullet small {
+  flex: none;
+  padding: 0 0.35rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-sm);
+  color: var(--ink-mid);
 }
 

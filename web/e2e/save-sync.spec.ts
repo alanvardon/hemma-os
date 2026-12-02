@@ -374,6 +374,24 @@ async function mockBackend(page: Page): Promise<Backend> {
       else collection.push({ id, owner_id, payload, revision: 1 })
       return route.fulfill({ json: expected + 1 })
     }
+    // Revision-checked hard delete; a missing row is a successful no-op.
+    if ((path === '/rest/v1/rpc/delete_cv_document' || path === '/rest/v1/rpc/delete_cv_theme') && req.method() === 'POST') {
+      if (backend.failCvWrites) return route.fulfill({ status: 503, json: { message: 'CV storage unavailable' } })
+      const { p_id: id, p_expected_revision: expected, p_owner_id: owner_id } = req.postDataJSON() as {
+        p_id: string
+        p_expected_revision: number
+        p_owner_id: string
+      }
+      const collection = path.endsWith('document') ? cvDocuments : cvThemes
+      const index = collection.findIndex((item) => item.id === id && item.owner_id === owner_id)
+      if (index >= 0) {
+        if (collection[index].revision !== expected) {
+          return route.fulfill({ status: 400, json: { code: 'CV409', message: 'CV revision conflict' } })
+        }
+        collection.splice(index, 1)
+      }
+      return route.fulfill({ status: 204, body: '' })
+    }
     if (path === '/rest/v1/rpc/save_salary_half' && req.method() === 'POST') {
       const b = req.postDataJSON() as {
         p_month: string; p_slot: 'a' | 'b'; p_items: { label: string; amount: number }[]
@@ -1291,4 +1309,28 @@ test('CV editor tailors a copy, syncs it, and exports the active draft in both f
   const saved = backend.cvDocuments.find((row) => row.id === activeId)
   expect(saved).toBeDefined()
   writeFileSync(testInfo.outputPath('active-cv.json'), JSON.stringify(saved?.payload))
+})
+
+test('CV editor deletes a tailored copy from the library and keeps the master after reload', async ({ page }) => {
+  const backend = await mockBackend(page)
+  await page.goto('/#/')
+  await page.getByRole('link', { name: /CV-redigerare/ }).click()
+  await page.getByRole('button', { name: 'Skapa exempel-CV' }).click()
+  await page.getByRole('button', { name: 'Skapa anpassad kopia' }).click()
+  await page.getByLabel('Kopians namn').fill('Lovable')
+  await page.getByRole('button', { name: 'Skapa kopia', exact: true }).click()
+  await expect.poll(() => backend.cvDocuments.length).toBe(2)
+  await expect(page.getByText('Ändringar sparade', { exact: true })).toBeVisible()
+
+  await page.getByRole('link', { name: /Mina CV:n/ }).click()
+  await expect(page.getByRole('link', { name: /Lovable/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Ta bort Lovable' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Ta bort', exact: true }).click()
+  await expect(page.getByRole('link', { name: /Lovable/ })).toHaveCount(0)
+  await expect.poll(() => backend.cvDocuments.length).toBe(1)
+
+  await page.reload()
+  await expect(page.getByRole('link', { name: /Master-CV/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Lovable/ })).toHaveCount(0)
+  expect(backend.cvDocuments).toHaveLength(1)
 })
