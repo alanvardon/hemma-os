@@ -241,6 +241,33 @@ describe('CV workspace', () => {
     expect(screen.getByRole('button', { name: 'Ta bort CV' })).toBeEnabled()
   })
 
+  it('moves between the three tabs with the arrow, Home and End keys', async () => {
+    const { user } = renderWorkspace()
+    const tab = (name: string) => screen.getByRole('tab', { name })
+    tab('Innehåll').focus()
+    await user.keyboard('{ArrowRight}')
+    expect(tab('Anpassa')).toHaveAttribute('aria-selected', 'true')
+    expect(tab('Anpassa')).toHaveFocus()
+    await user.keyboard('{ArrowRight}')
+    expect(tab('Design')).toHaveAttribute('aria-selected', 'true')
+    await user.keyboard('{ArrowRight}')
+    expect(tab('Innehåll')).toHaveAttribute('aria-selected', 'true')
+    await user.keyboard('{ArrowLeft}')
+    expect(tab('Design')).toHaveAttribute('aria-selected', 'true')
+    await user.keyboard('{Home}')
+    expect(tab('Innehåll')).toHaveFocus()
+    await user.keyboard('{End}')
+    expect(tab('Design')).toHaveFocus()
+  })
+
+  it('opens the tailor checklist and hides a bullet from it', async () => {
+    const { user } = renderWorkspace()
+    await user.click(screen.getByRole('tab', { name: 'Anpassa' }))
+    const role = screen.getByRole('group', { name: /Staff Software Engineer/ })
+    await user.click(within(role).getAllByRole('checkbox')[0])
+    expect(within(role).getByText('6 av 7 visas')).toBeInTheDocument()
+  })
+
   it('waits for an in-flight save and deletes at the revision that save produced', async () => {
     let resolveSave!: (value: CvDocument) => void
     const onSave = vi.fn(async (document: CvDocument) => ({ ...document, revision: document.revision + 1 }))

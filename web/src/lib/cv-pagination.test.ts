@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CvPageData, CvPageItem, CvPageMeasurements } from './cv-pagination'
 import {
-  CV_SPILL_THRESHOLD, cvPageItems, cvSpill, isRichPageItem, paginateCv, sliceCvRichText,
+  CV_SPILL_THRESHOLD, cvPageItems, cvSpill, cvSpillHasVisibleBullets, isRichPageItem, paginateCv, sliceCvRichText,
 } from './cv-pagination'
 import { createExampleCv } from './cv-example'
 
@@ -136,7 +136,7 @@ describe('A4 CV page fill and spill hint', () => {
     expect(pages[0].fill.main).toBeCloseTo(1, 10)
     expect(pages[1].fill.main).toBeCloseTo(0.1, 10)
     expect(fills(pages).map(fill => fill.sidebar)).toEqual([0, 0])
-    expect(cvSpill(pages)).toEqual({ page: 2, fill: expect.closeTo(0.1, 10) })
+    expect(cvSpill(pages)).toEqual({ page: 2, fill: expect.closeTo(0.1, 10), columns: ['main'] })
   })
 
   it('counts a whole keep-with-next group on the page it moves to', () => {
@@ -170,7 +170,7 @@ describe('A4 CV page fill and spill hint', () => {
     expect(pages[1].fill.sidebar).toBeCloseTo(0.1, 10)
     expect(pages[1].fill.main).toBe(0)
     // max(0.1, 0) = 0.1 < 0.2.
-    expect(cvSpill(pages)).toEqual({ page: 2, fill: expect.closeTo(0.1, 10) })
+    expect(cvSpill(pages)).toEqual({ page: 2, fill: expect.closeTo(0.1, 10), columns: ['sidebar'] })
   })
 
   it('uses the fuller column on the last page for the spill hint', () => {
@@ -236,13 +236,56 @@ describe('A4 CV page fill and spill hint', () => {
     expect(pages.map(page => page.fill.main)).toEqual([
       expect.closeTo(1.2, 10), expect.closeTo(1.2, 10), expect.closeTo(0.1, 10),
     ])
-    expect(cvSpill(pages)).toEqual({ page: 3, fill: expect.closeTo(0.1, 10) })
+    expect(cvSpill(pages)).toEqual({ page: 3, fill: expect.closeTo(0.1, 10), columns: ['main'] })
     // An over-full last page is never a spill.
     expect(cvSpill(pages.slice(0, 2))).toBeNull()
   })
 
   it('treats a non-finite fill as no spill', () => {
-    const page = (number: number, main: number): CvPageData => ({ number, sidebar: [], main: [], fill: { sidebar: 0, main } })
+    // The last page holds an overflowed bullet, so only the NaN keeps it from counting.
+    const page = (number: number, main: number): CvPageData => ({ number, sidebar: [], main: bullets('x'), fill: { sidebar: 0, main } })
+    expect(cvSpill([page(1, 1), page(2, 0.1)])).toEqual({ page: 2, fill: 0.1, columns: ['main'] })
     expect(cvSpill([page(1, 1), page(2, Number.NaN)])).toBeNull()
+  })
+
+  it('does not flag a last page that a deliberate page break started', () => {
+    // The example CV starts page 2 with "Börja på ny sida" in both columns. At
+    // capacity 100 and height 1 per row, page 2 is nearly empty, but hiding
+    // content cannot remove a page the owner asked for.
+    const pages = paginateCv(cvPageItems(createExampleCv()), { ...measurements, capacity: () => 100, height: () => 1 })
+    expect(pages).toHaveLength(2)
+    expect(pages[1].main[0]?.key).toBe('analytics-experience')
+    expect(pages[1].sidebar[0]?.key).toBe('earlier-experience')
+    expect(Math.max(pages[1].fill.main, pages[1].fill.sidebar)).toBeLessThan(CV_SPILL_THRESHOLD)
+    expect(cvSpill(pages)).toBeNull()
+  })
+
+  it('treats a last page started on purpose in either column as no spill, and ignores empty columns', () => {
+    const example = createExampleCv()
+    const forced = cvPageItems(example).sidebar.find(row => row.key === 'earlier-experience')!
+    expect(forced.kind === 'section' && forced.section.pageBreakBefore).toBe(true)
+    const full: CvPageData = { number: 1, sidebar: bullets('x'), main: bullets('x'), fill: { sidebar: 1, main: 1 } }
+    // Sidebar was forced onto page 2 and main has nothing there: no column spilled.
+    expect(cvSpill([full, { number: 2, sidebar: [forced], main: [], fill: { sidebar: 0.05, main: 0 } }])).toBeNull()
+    // Main overflowed by one short row, but page 2 exists anyway for the forced
+    // sidebar section, so hiding main content cannot save a page.
+    expect(cvSpill([full, { number: 2, sidebar: [forced], main: bullets('x'), fill: { sidebar: 0.5, main: 0.1 } }])).toBeNull()
+    // Main overflowed and the sidebar has nothing on page 2: the empty column does not count.
+    expect(cvSpill([full, { number: 2, sidebar: [], main: bullets('x'), fill: { sidebar: 0, main: 0.1 } }]))
+      .toEqual({ page: 2, fill: 0.1, columns: ['main'] })
+  })
+
+  it('says hiding bullets can help only when a spilled column still shows a bullet', () => {
+    const example = createExampleCv()
+    // The example CV keeps every experience section, and so every bullet, in the main column.
+    expect(cvSpillHasVisibleBullets(example.sections, { columns: ['main'] })).toBe(true)
+    expect(cvSpillHasVisibleBullets(example.sections, { columns: ['sidebar'] })).toBe(false)
+    for (const section of example.sections) {
+      if (section.kind !== 'experience') continue
+      for (const role of section.employers.flatMap(employer => employer.roles)) {
+        for (const bullet of role.bullets) bullet.hidden = true
+      }
+    }
+    expect(cvSpillHasVisibleBullets(example.sections, { columns: ['main', 'sidebar'] })).toBe(false)
   })
 })

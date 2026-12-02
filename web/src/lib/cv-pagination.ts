@@ -191,14 +191,42 @@ export const CV_SPILL_THRESHOLD = 0.2
 
 /**
  * Last page is mostly empty: the CV probably spilled by a few lines.
- * Uses the fuller column on the last page; an over-full (> 1) or non-finite
- * fill never counts as a spill.
+ * When either column starts its last-page content with a deliberate "Börja på
+ * ny sida" break, that page exists on purpose and hiding content cannot remove
+ * it, so there is no spill. Otherwise only columns with content on the last
+ * page count, and the fuller one decides; an over-full (> 1) or non-finite fill
+ * never counts. `columns` lists the columns that overflowed onto the last page.
  */
-export function cvSpill(pages: CvPageData[]): { page: number; fill: number } | null {
+export interface CvSpill {
+  page: number
+  fill: number
+  columns: CvColumn[]
+}
+
+export function cvSpill(pages: CvPageData[]): CvSpill | null {
   if (pages.length < 2) return null
   const last = pages[pages.length - 1]
-  const fill = Math.max(last.fill.main, last.fill.sidebar)
-  return fill < CV_SPILL_THRESHOLD ? { page: last.number, fill } : null
+  const columns = ['main', 'sidebar'] as const
+  const forced = columns.some((column) => {
+    const [first] = last[column]
+    return first?.kind === 'section' && first.section.pageBreakBefore === true
+  })
+  if (forced) return null
+  const spilled = columns.filter((column) => last[column].length > 0)
+  if (!spilled.length) return null
+  const fill = Math.max(...spilled.map((column) => last.fill[column]))
+  return fill < CV_SPILL_THRESHOLD ? { page: last.number, fill, columns: spilled } : null
+}
+
+/**
+ * Whether hiding bullets can help a spill: some spilled column holds an
+ * experience section with a bullet that is still visible. When it cannot (for
+ * example a long sidebar), the fix is shortening or moving other content.
+ */
+export function cvSpillHasVisibleBullets(sections: CvSection[], spill: Pick<CvSpill, 'columns'>): boolean {
+  return sections.some((section) => section.kind === 'experience'
+    && spill.columns.includes(section.column)
+    && section.employers.some((employer) => employer.roles.some((role) => role.bullets.some((bullet) => !bullet.hidden))))
 }
 
 export function paginateCv(
