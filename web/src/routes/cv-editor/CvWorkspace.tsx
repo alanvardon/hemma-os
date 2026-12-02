@@ -10,6 +10,7 @@ import { CvStoreError, type SavedCvTheme } from '../../lib/cv-store'
 import CvContentPanel from './CvContentPanel'
 import CvDesignPanel from './CvDesignPanel'
 import CvExportActions from './CvExportActions'
+import CvTailorPanel from './CvTailorPanel'
 import CvPreview, { type CvPreviewSelection } from './CvPreview'
 import { useCvDraft } from './useCvDraft'
 
@@ -23,8 +24,12 @@ interface CvWorkspaceProps {
   onDeletePreset: (preset: SavedCvTheme) => Promise<void>
 }
 
-type EditTab = 'content' | 'design'
-const tabs: { id: EditTab; label: string }[] = [{ id: 'content', label: 'Innehåll' }, { id: 'design', label: 'Design' }]
+type EditTab = 'content' | 'tailor' | 'design'
+const tabs: { id: EditTab; label: string }[] = [
+  { id: 'content', label: 'Innehåll' },
+  { id: 'tailor', label: 'Anpassa' },
+  { id: 'design', label: 'Design' },
+]
 const UNDO_TOAST_MS = 8000
 const headerSelection = { type: 'header', field: 'name' } as const
 
@@ -145,6 +150,8 @@ export default function CvWorkspace({ initial, presets, onSave, onReload, onSave
     revealPanel(item.type === 'header' ? `[data-cv-field="${item.field}"]` : '#cv-content-heading')
   }
 
+  // On the Anpassa tab a preview click falls through to selectContent: the
+  // checklist has no per-item selection, so the click opens the item in Innehåll.
   function selectPreview(item: CvPreviewSelection) {
     if (item.type === 'icon' || (item.type === 'employer' && tab === 'design')) selectStyle(item)
     else selectContent(item)
@@ -159,7 +166,10 @@ export default function CvWorkspace({ initial, presets, onSave, onReload, onSave
     const { key } = event
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)) return
     event.preventDefault()
-    const next = key === 'Home' ? 'content' : key === 'End' ? 'design' : tab === 'content' ? 'design' : 'content'
+    const index = tabs.findIndex(({ id }) => id === tab)
+    const target = key === 'Home' ? 0 : key === 'End' ? tabs.length - 1
+      : (index + (key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length
+    const next = tabs[target].id
     selectTab(next)
     editPanel.current?.querySelector<HTMLElement>(`#cv-tab-${next}`)?.focus()
   }
@@ -317,7 +327,9 @@ export default function CvWorkspace({ initial, presets, onSave, onReload, onSave
             ))}
           </div>
           <div id="cv-tab-panel" className="cv-tab-content" role="tabpanel" aria-labelledby={`cv-tab-${tab}`}>
-            {tab === 'content'
+            {tab === 'tailor'
+              ? <CvTailorPanel document={document} pages={pages} onEdit={draft.edit} />
+              : tab === 'content'
               ? <CvContentPanel document={document} selection={selection} onEdit={draft.edit} onSelect={selectContent} onStyle={selectStyle}
                 onDeleted={(message) => setDeleted({ message, edits: draft.edits + 1 })} />
               : <CvDesignPanel document={document} presets={presets} selection={selection}
