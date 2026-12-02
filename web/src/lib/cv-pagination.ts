@@ -27,6 +27,12 @@ export interface CvPageData {
   number: number
   sidebar: CvPageItem[]
   main: CvPageItem[]
+  /**
+   * Share of each column's capacity used on this page (derived, for hints
+   * only). Normally 0..1; it can exceed 1 when a heading run taller than an
+   * empty page is placed anyway, and is 0 for a column with no page here.
+   */
+  fill: { sidebar: number; main: number }
 }
 
 export interface CvPageMeasurements {
@@ -91,12 +97,23 @@ export function sliceCvRichText(text: CvRichText, start: number, end = Infinity)
   return result
 }
 
-function paginateColumn(items: CvPageItem[], column: CvColumn, measurements: CvPageMeasurements): CvPageItem[][] {
+interface CvColumnPages {
+  items: CvPageItem[][]
+  /** used / capacity per page, same index as `items`. Not clamped: see `CvPageData.fill`. */
+  fill: number[]
+}
+
+function paginateColumn(items: CvPageItem[], column: CvColumn, measurements: CvPageMeasurements): CvColumnPages {
   const pages: CvPageItem[][] = [[]]
+  const fill: number[] = []
   let offset = 0
   let used = 0
   let continuation: CvRichPageItem | undefined
+  const closePage = () => {
+    fill.push(used / measurements.capacity(column, pages.length))
+  }
   const nextPage = () => {
+    closePage()
     pages.push([])
     used = 0
   }
@@ -142,6 +159,10 @@ function paginateColumn(items: CvPageItem[], column: CvColumn, measurements: CvP
       const fragments = roomForLast > 0 ? measurements.split(last, page, roomForLast) : null
       if (fragments) {
         destination.push(...group.slice(0, -1), fragments[0])
+        // The split fragment fits the room it was offered by contract. Browser
+        // measurements report a non-continued fragment at its full row height,
+        // so cap it at that room rather than trust the measurement blindly.
+        used += total - heights[group.length - 1] + Math.min(measurements.height(fragments[0], page), roomForLast)
         if (!continuation) offset += group.length
         continuation = fragments[1]
         nextPage()
@@ -161,7 +182,23 @@ function paginateColumn(items: CvPageItem[], column: CvColumn, measurements: CvP
     if (continuation) continuation = undefined
     else offset++
   }
-  return pages
+  closePage()
+  return { items: pages, fill }
+}
+
+/** Show the spill hint when the last page uses less than this share of a column. */
+export const CV_SPILL_THRESHOLD = 0.2
+
+/**
+ * Last page is mostly empty: the CV probably spilled by a few lines.
+ * Uses the fuller column on the last page; an over-full (> 1) or non-finite
+ * fill never counts as a spill.
+ */
+export function cvSpill(pages: CvPageData[]): { page: number; fill: number } | null {
+  if (pages.length < 2) return null
+  const last = pages[pages.length - 1]
+  const fill = Math.max(last.fill.main, last.fill.sidebar)
+  return fill < CV_SPILL_THRESHOLD ? { page: last.number, fill } : null
 }
 
 export function paginateCv(
@@ -170,9 +207,10 @@ export function paginateCv(
 ): CvPageData[] {
   const sidebar = paginateColumn(columns.sidebar, 'sidebar', measurements)
   const main = paginateColumn(columns.main, 'main', measurements)
-  return Array.from({ length: Math.max(sidebar.length, main.length) }, (_, index) => ({
+  return Array.from({ length: Math.max(sidebar.items.length, main.items.length) }, (_, index) => ({
     number: index + 1,
-    sidebar: sidebar[index] ?? [],
-    main: main[index] ?? [],
+    sidebar: sidebar.items[index] ?? [],
+    main: main.items[index] ?? [],
+    fill: { sidebar: sidebar.fill[index] ?? 0, main: main.fill[index] ?? 0 },
   }))
 }

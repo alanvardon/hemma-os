@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import type { CvPageItem, CvPageMeasurements } from './cv-pagination'
-import { cvPageItems, isRichPageItem, paginateCv, sliceCvRichText } from './cv-pagination'
+import type { CvPageData, CvPageItem, CvPageMeasurements } from './cv-pagination'
+import {
+  CV_SPILL_THRESHOLD, cvPageItems, cvSpill, isRichPageItem, paginateCv, sliceCvRichText,
+} from './cv-pagination'
 import { createExampleCv } from './cv-example'
 
 function textLength(row: CvPageItem) {
@@ -97,5 +99,150 @@ describe('A4 CV pagination', () => {
     expect(paginateCv(cvPageItems(example), heights)).toHaveLength(3)
     bullet.text = text
     expect(paginateCv(cvPageItems(example), heights)).toHaveLength(2)
+  })
+})
+
+// Golden fill values. The stub gives every page a capacity of 10, measures a
+// rich row (paragraph/entry/bullet) by its character count and every heading
+// row (section/employer/role/contact) as 2. Bullets have no keepWithNext, so
+// each bullet is its own group; a role with bullets keeps with the next row.
+describe('A4 CV page fill and spill hint', () => {
+  function bullets(...texts: string[]): CvPageItem[] {
+    const { bullet } = getExampleRows()
+    return texts.map((text, index) => ({ ...bullet, key: `b${index}`, text: [{ text }] }))
+  }
+  const fills = (pages: CvPageData[]) => pages.map(page => page.fill)
+
+  it('uses 0.2 as the spill threshold', () => {
+    expect(CV_SPILL_THRESHOLD).toBe(0.2)
+  })
+
+  it('reports the share of a single page used and no spill', () => {
+    // Bullets of height 3 and 4 share page 1: used 3 + 4 = 7 of 10 -> 0.7.
+    // The empty sidebar still has one empty page: 0 / 10 -> 0.
+    const pages = paginateCv({ main: bullets('123', '1234'), sidebar: [] }, measurements)
+    expect(pages).toHaveLength(1)
+    expect(pages[0].fill.main).toBeCloseTo(0.7, 10)
+    expect(pages[0].fill.sidebar).toBe(0)
+    // Single-page CV: nothing can have spilled.
+    expect(cvSpill(pages)).toBeNull()
+  })
+
+  it('flags a single height-1 row spilled onto page 2', () => {
+    // 5 + 5 = 10 fills page 1 exactly (10 / 10 -> 1). The height-1 bullet has
+    // 0 room left, so it moves intact to page 2: 1 / 10 -> 0.1 < 0.2.
+    const pages = paginateCv({ main: bullets('12345', '12345', '1'), sidebar: [] }, measurements)
+    expect(pages.map(page => page.main.map(row => row.key))).toEqual([['b0', 'b1'], ['b2']])
+    expect(pages[0].fill.main).toBeCloseTo(1, 10)
+    expect(pages[1].fill.main).toBeCloseTo(0.1, 10)
+    expect(fills(pages).map(fill => fill.sidebar)).toEqual([0, 0])
+    expect(cvSpill(pages)).toEqual({ page: 2, fill: expect.closeTo(0.1, 10) })
+  })
+
+  it('counts a whole keep-with-next group on the page it moves to', () => {
+    // Bullet of 8 leaves 2 on page 1; role (2) + bullet (1) = 3 > 2, so the
+    // group moves together. Page 1: 8 / 10 -> 0.8. Page 2: (2 + 1) / 10 -> 0.3.
+    const { role } = getExampleRows()
+    const [long, short] = bullets('12345678', '1')
+    const pages = paginateCv({ main: [long, role, short], sidebar: [] }, measurements)
+    expect(pages.map(page => page.main.map(row => row.key))).toEqual([['b0'], [role.key, 'b1']])
+    expect(pages[0].fill.main).toBeCloseTo(0.8, 10)
+    expect(pages[1].fill.main).toBeCloseTo(0.3, 10)
+    expect(cvSpill(pages)).toBeNull()
+  })
+
+  it('does not flag a last page exactly at the threshold', () => {
+    // 5 + 5 = 10 fills page 1; the height-2 bullet moves intact to page 2:
+    // 2 / 10 -> 0.2, which is not strictly below 0.2.
+    const pages = paginateCv({ main: bullets('12345', '12345', '12'), sidebar: [] }, measurements)
+    expect(pages).toHaveLength(2)
+    expect(pages[1].fill.main).toBe(0.2)
+    expect(cvSpill(pages)).toBeNull()
+  })
+
+  it('takes the page count from the longer sidebar and zips a missing main page as 0', () => {
+    // Sidebar: 5 + 5 = 10 on page 1 (1), height-1 bullet on page 2 (0.1).
+    // Main: one height-4 bullet on page 1 (4 / 10 -> 0.4); no page 2 -> 0.
+    const pages = paginateCv({ main: bullets('1234'), sidebar: bullets('12345', '12345', '1') }, measurements)
+    expect(pages).toHaveLength(2)
+    expect(pages[0].fill.sidebar).toBeCloseTo(1, 10)
+    expect(pages[0].fill.main).toBeCloseTo(0.4, 10)
+    expect(pages[1].fill.sidebar).toBeCloseTo(0.1, 10)
+    expect(pages[1].fill.main).toBe(0)
+    // max(0.1, 0) = 0.1 < 0.2.
+    expect(cvSpill(pages)).toEqual({ page: 2, fill: expect.closeTo(0.1, 10) })
+  })
+
+  it('uses the fuller column on the last page for the spill hint', () => {
+    // Both columns fill page 1 (5 + 5 = 10). Page 2: sidebar 1 / 10 -> 0.1,
+    // main 3 / 10 -> 0.3. max(0.1, 0.3) = 0.3 >= 0.2, so no spill hint.
+    const pages = paginateCv({
+      main: bullets('12345', '12345', '123'), sidebar: bullets('12345', '12345', '1'),
+    }, measurements)
+    expect(pages[1].fill.sidebar).toBeCloseTo(0.1, 10)
+    expect(pages[1].fill.main).toBeCloseTo(0.3, 10)
+    expect(cvSpill(pages)).toBeNull()
+  })
+
+  it('records fills that match the measured rows across a split bullet', () => {
+    // Role (2) + 23-character bullet. Page 1: 10 - 2 = 8 room, the stub splits
+    // 8 characters -> (2 + 8) / 10 = 1. Page 2: the 15-character continuation
+    // splits at 10 -> 10 / 10 = 1. Page 3: the last 5 characters -> 0.5.
+    const { role, bullet } = getExampleRows()
+    const text = [{ text: 'abcdefghijklmnopqrstuvw' }]
+    const pages = paginateCv({ main: [role, { ...bullet, text }], sidebar: [] }, measurements)
+    expect(pages.map(page => page.main.map(textLength))).toEqual([[0, 8], [10], [5]])
+    expect(pages.map(page => page.fill.main)).toEqual([
+      expect.closeTo(1, 10), expect.closeTo(1, 10), expect.closeTo(0.5, 10),
+    ])
+    for (const page of pages) {
+      const used = page.main.reduce((sum, row) => sum + measurements.height(row, page.number), 0)
+      expect(page.fill.main).toBeCloseTo(used / 10, 10)
+    }
+  })
+
+  it('records a split page by the measured fragment, not the room offered', () => {
+    // A stub that splits one character short of the room it is offered.
+    // Page 1: room 10 - 2 = 8, split at 7 -> (2 + 7) / 10 = 0.9; 16 left.
+    // Page 2: room 10, split at 9 -> 9 / 10 = 0.9; 7 left.
+    // Page 3: 7 fits -> 7 / 10 = 0.7.
+    const short: CvPageMeasurements = {
+      ...measurements,
+      split: (item, page, available) => measurements.split(item, page, available - 1),
+    }
+    const { role, bullet } = getExampleRows()
+    const text = [{ text: 'abcdefghijklmnopqrstuvw' }]
+    const pages = paginateCv({ main: [role, { ...bullet, text }], sidebar: [] }, short)
+    expect(pages.map(page => page.main.map(textLength))).toEqual([[0, 7], [9], [7]])
+    expect(pages.map(page => page.fill.main)).toEqual([
+      expect.closeTo(0.9, 10), expect.closeTo(0.9, 10), expect.closeTo(0.7, 10),
+    ])
+  })
+
+  it('lets an oversized heading run exceed a full page without a spill hint', () => {
+    // Every heading row measures 12 (> capacity 10), so the exceptional branch
+    // places the section heading alone on page 1: 12 / 10 -> 1.2 (not clamped).
+    // The role heading (12) + bullet (1) group then follows the same path on
+    // page 2: role alone -> 1.2; page 3 holds the bullet: 1 / 10 -> 0.1.
+    const { role } = getExampleRows()
+    const section = cvPageItems(createExampleCv()).main.find(row => row.kind === 'section')!
+    const [last] = bullets('1')
+    const tall: CvPageMeasurements = {
+      ...measurements,
+      height: item => (isRichPageItem(item) ? textLength(item) : 12),
+    }
+    const pages = paginateCv({ main: [{ ...section, keepWithNext: false }, role, last], sidebar: [] }, tall)
+    expect(pages.map(page => page.main.map(row => row.kind))).toEqual([['section'], ['role'], ['bullet']])
+    expect(pages.map(page => page.fill.main)).toEqual([
+      expect.closeTo(1.2, 10), expect.closeTo(1.2, 10), expect.closeTo(0.1, 10),
+    ])
+    expect(cvSpill(pages)).toEqual({ page: 3, fill: expect.closeTo(0.1, 10) })
+    // An over-full last page is never a spill.
+    expect(cvSpill(pages.slice(0, 2))).toBeNull()
+  })
+
+  it('treats a non-finite fill as no spill', () => {
+    const page = (number: number, main: number): CvPageData => ({ number, sidebar: [], main: [], fill: { sidebar: 0, main } })
+    expect(cvSpill([page(1, 1), page(2, Number.NaN)])).toBeNull()
   })
 })
