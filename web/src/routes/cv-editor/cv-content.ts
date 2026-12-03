@@ -1,6 +1,7 @@
 import type {
   CvBullet, CvContact, CvDocument, CvEmployer, CvEntry, CvParagraph, CvRole, CvSection,
 } from '../../lib/cv'
+import { contactLabels, cvItemLabel, sectionLabels } from '../../lib/cv-labels'
 
 interface ContentItem<Type, Item> {
   type: Type
@@ -49,33 +50,10 @@ export function cvContentItems({ sections }: CvDocument): CvContentItem[] {
   return rows
 }
 
-export const sectionLabels: Record<CvSection['kind'], string> = {
-  profile: 'Profil',
-  contacts: 'Kontaktuppgifter',
-  skills: 'Kompetenser',
-  education: 'Utbildning',
-  earlier: 'Tidigare erfarenhet',
-  experience: 'Arbetslivserfarenhet',
-}
-
-export const contactLabels: Record<CvContact['kind'], string> = {
-  email: 'E-post',
-  phone: 'Telefon',
-  linkedin: 'LinkedIn',
-  location: 'Ort',
-  link: 'Länk',
-}
+export { sectionLabels, contactLabels }
 
 export function cvContentLabel(row: CvContentItem) {
-  switch (row.type) {
-    case 'section': return row.item.heading || sectionLabels[row.item.kind]
-    case 'employer': return row.item.name || 'Arbetsgivare'
-    case 'role': return row.item.title || 'Roll'
-    case 'entry': return row.item.heading || row.item.text.map((run) => run.text).join('') || 'Post'
-    case 'contact': return row.item.text || contactLabels[row.item.kind]
-    case 'paragraph': return row.item.text.map((run) => run.text).join('') || 'Stycke'
-    case 'bullet': return row.item.text.map((run) => run.text).join('') || 'Punkt'
-  }
+  return cvItemLabel(row)
 }
 
 export function makeCvSection(kind: CvSection['kind']): CvSection {

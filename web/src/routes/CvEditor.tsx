@@ -6,7 +6,7 @@ import ThemeToggle from '../components/ThemeToggle'
 import { useConfirm } from '../components/useConfirm'
 import { CV_SCHEMA_VERSION, decodeCv, NAVY_GOLD, type CvDocument, type CvThemePreset } from '../lib/cv'
 import { createExampleCv } from '../lib/cv-example'
-import { createCvStore, CvStoreError, type SavedCvTheme } from '../lib/cv-store'
+import { createCvStore, CvStoreError, type SavedCvDocument, type SavedCvTheme } from '../lib/cv-store'
 import { syncCoordinator } from '../lib/sync'
 import { useToolPageActive } from '../lib/toolTransition'
 import CvWorkspace from './cv-editor/CvWorkspace'
@@ -35,7 +35,7 @@ function copiesMessage(count: number) {
 }
 
 export function LibraryScreen({ documents, onSave, onDelete }: {
-  documents: CvDocument[]
+  documents: SavedCvDocument[]
   onSave: (draft: CvDocument) => Promise<CvDocument>
   onDelete: (document: CvDocument) => Promise<void>
 }) {

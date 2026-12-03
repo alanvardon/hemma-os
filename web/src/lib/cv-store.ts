@@ -2,6 +2,8 @@ import { decodeCv, decodeCvThemePreset, isRecord, type CvDocument, type CvThemeP
 import { supabase } from './supabase'
 import { syncCoordinator } from './sync'
 
+/** A stored CV plus display-only metadata. `updatedAt` is never part of the payload. */
+export type SavedCvDocument = CvDocument & { updatedAt?: string }
 export type SavedCvTheme = CvThemePreset & { revision: number }
 export type CvStoreErrorKind = 'conflict' | 'session' | 'invalid' | 'write' | 'read'
 
@@ -38,9 +40,12 @@ function readRecord(value: unknown) {
   return { ...payload, id: row.id, revision: row.revision }
 }
 
-function readDocument(value: unknown): CvDocument | null {
+function readDocument(value: unknown): SavedCvDocument | null {
   const record = readRecord(value)
-  return record ? decodeCv(record) : null
+  const document = record ? decodeCv(record) : null
+  if (!document) return null
+  const updatedAt = isRecord(value) ? value.updated_at : undefined
+  return typeof updatedAt === 'string' && !Number.isNaN(Date.parse(updatedAt)) ? { ...document, updatedAt } : document
 }
 
 function readTheme(value: unknown): SavedCvTheme | null {
@@ -70,7 +75,7 @@ export function createCvStore(userId: string) {
   async function load() {
     assertAccount()
     const [documentsResult, themesResult] = await Promise.all([
-      supabase.from('cv_documents').select('id,revision,payload').eq('owner_id', userId).order('updated_at', { ascending: false }),
+      supabase.from('cv_documents').select('id,revision,updated_at,payload').eq('owner_id', userId).order('updated_at', { ascending: false }),
       supabase.from('cv_themes').select('id,revision,payload').eq('owner_id', userId).order('updated_at', { ascending: false }),
     ])
     assertAccount()
@@ -109,12 +114,13 @@ export function createCvStore(userId: string) {
     return expectedRevision + 1
   }
 
-  async function saveDocument(document: CvDocument): Promise<CvDocument> {
+  async function saveDocument(document: CvDocument): Promise<SavedCvDocument> {
     const checked = decodeCv(document)
     if (!checked) throw new CvStoreError('invalid')
     const { id, revision: _revision, ...payload } = checked
     const nextRevision = await write('save_cv_document', id, document.revision, payload)
-    return { ...checked, revision: nextRevision }
+    // decodeCv rebuilds the document from known keys, so `updatedAt` cannot leak into the payload.
+    return { ...checked, revision: nextRevision, updatedAt: new Date().toISOString() }
   }
 
   async function saveTheme(preset: CvThemePreset & { revision?: number }): Promise<SavedCvTheme> {
