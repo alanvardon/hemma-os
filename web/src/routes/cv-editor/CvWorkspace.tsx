@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Link, useBlocker, useNavigate } from 'react-router-dom'
-import { Copy, FileText, Trash2, Undo2 } from 'lucide-react'
+import { Copy, FileText, GitCompare, Trash2, Undo2 } from 'lucide-react'
 import DialogShell from '../../components/DialogShell'
 import UndoToast from '../../components/UndoToast'
 import { useConfirm } from '../../components/useConfirm'
 import { cloneCv, type CvDocument, type CvThemePreset } from '../../lib/cv'
 import type { CvPageData } from '../../lib/cv-pagination'
 import { CvStoreError, type SavedCvTheme } from '../../lib/cv-store'
+import CvDiffDialog from './CvDiffDialog'
 import CvContentPanel from './CvContentPanel'
 import CvDesignPanel from './CvDesignPanel'
 import CvExportActions from './CvExportActions'
@@ -16,6 +17,8 @@ import { useCvDraft } from './useCvDraft'
 
 interface CvWorkspaceProps {
   initial: CvDocument
+  /** The master this copy was made from; null when it no longer exists. */
+  master?: CvDocument | null
   presets: SavedCvTheme[]
   onSave: (document: CvDocument) => Promise<CvDocument>
   onReload: (id: string) => Promise<CvDocument>
@@ -78,7 +81,7 @@ function CopyDialog({ source, onClose, onCopy }: {
   )
 }
 
-export default function CvWorkspace({ initial, presets, onSave, onReload, onSavePreset, onDelete, onDeletePreset }: CvWorkspaceProps) {
+export default function CvWorkspace({ initial, master = null, presets, onSave, onReload, onSavePreset, onDelete, onDeletePreset }: CvWorkspaceProps) {
   // While a delete is in flight a pending autosave must not write the document back.
   const deleting = useRef(false)
   const persist = useCallback((snapshot: CvDocument) => {
@@ -95,6 +98,7 @@ export default function CvWorkspace({ initial, presets, onSave, onReload, onSave
   const [selection, setSelection] = useState<CvPreviewSelection>(headerSelection)
   const [pages, setPages] = useState<CvPageData[] | null>(null)
   const [copy, setCopy] = useState<'regular' | 'conflict' | null>(null)
+  const [comparing, setComparing] = useState(false)
   const [reloadError, setReloadError] = useState('')
   const [reloading, setReloading] = useState(false)
   // `edits` is the draft's edit counter right after the delete (each update
@@ -265,6 +269,12 @@ export default function CvWorkspace({ initial, presets, onSave, onReload, onSave
         <div className="cv-actions cv-workspace-actions">
           <button className="btn btn-ghost" type="button" disabled={!draft.canUndo} onClick={draft.undo}><Undo2 size={16} aria-hidden />Ångra</button>
           <button className="btn btn-ghost" type="button" onClick={() => setCopy('regular')}><Copy size={16} aria-hidden />Skapa anpassad kopia</button>
+          {document.kind === 'tailored' && (master
+            ? <button className="btn btn-ghost" type="button" onClick={() => setComparing(true)}><GitCompare size={16} aria-hidden />Jämför med master</button>
+            : <>
+              <button className="btn btn-ghost" type="button" disabled aria-describedby="cv-compare-missing"><GitCompare size={16} aria-hidden />Jämför med master</button>
+              <span id="cv-compare-missing" className="cv-compare-missing">Mastern finns inte längre</span>
+            </>)}
           <CvExportActions document={document} pages={pages} />
           <button className="btn btn-ghost cv-delete-action" type="button" disabled={removing || draft.phase === 'saving'}
             onClick={() => void remove()}><Trash2 size={16} aria-hidden />Ta bort CV</button>
@@ -340,6 +350,7 @@ export default function CvWorkspace({ initial, presets, onSave, onReload, onSave
       </div>
       <UndoToast open={toastOpen} message={deleted?.message ?? ''} actionLabel="Ångra"
         onUndo={() => { draft.undo(); setDeleted(null) }} />
+      {comparing && master && <CvDiffDialog master={master} copy={document} onClose={() => setComparing(false)} onSelect={selectContent} />}
       {copy && <CopyDialog source={document} onClose={() => setCopy(null)} onCopy={saveCopy} />}
     </div>
   )

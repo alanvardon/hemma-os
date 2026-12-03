@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { ConfirmProvider } from '../../components/useConfirm'
-import type { CvDocument } from '../../lib/cv'
+import { cloneCv, type CvDocument } from '../../lib/cv'
 import { createExampleCv } from '../../lib/cv-example'
 import { CvStoreError } from '../../lib/cv-store'
 import type { CvPreviewSelection } from './CvPreview'
@@ -376,5 +376,61 @@ describe('CV workspace', () => {
       await user.click(screen.getByRole('button', { name: 'Ångra' }))
       expect(screen.getByRole('textbox', { name: 'Text' })).toHaveValue(original)
     })
+  })
+})
+
+describe('CV workspace master comparison', () => {
+  function renderCopy(options: { master: CvDocument | null; kind?: 'master' | 'tailored' }) {
+    const base = createExampleCv('33333333-3333-4333-8333-333333333333')
+    const initial: CvDocument = options.kind === 'master'
+      ? { ...base, revision: 1 }
+      : { ...cloneCv(options.master ?? base, base.id, 'Kopia till Acme'), revision: 1 }
+    const router = createMemoryRouter([{
+      path: '/cv/:id',
+      element: <CvWorkspace initial={initial} master={options.master} presets={[]} onSave={vi.fn(async (document: CvDocument) => document)}
+        onReload={vi.fn()} onSavePreset={vi.fn()} onDelete={vi.fn()} onDeletePreset={vi.fn()} />,
+    }], { initialEntries: [`/cv/${initial.id}`] })
+    render(<ConfirmProvider><RouterProvider router={router} /></ConfirmProvider>)
+    return userEvent.setup()
+  }
+  const master = (): CvDocument => ({ ...createExampleCv('44444444-4444-4444-8444-444444444444'), title: 'Huvud-CV' })
+
+  it('lists changes against the master and opens a changed item in the content panel', async () => {
+    const user = renderCopy({ master: master() })
+    await user.click(screen.getByRole('button', { name: 'Jämför med master' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Jämför med master' })
+    expect(dialog).toHaveTextContent('Inga skillnader mot Huvud-CV.')
+    await user.click(within(dialog).getByRole('button', { name: 'Stäng' }))
+
+    // Hide a bullet in the copy through the content panel.
+    await user.click(screen.getByRole('button', { name: 'Välj punkt i förhandsvisningen' }))
+    const label = document.getElementById('cv-content-heading')?.textContent ?? ''
+    await user.click(screen.getByRole('checkbox', { name: 'Dölj punkt' }))
+
+    await user.click(screen.getByRole('button', { name: 'Sidtopp' }))
+    expect(document.getElementById('cv-content-heading')).toHaveTextContent('Sidtopp')
+    await user.click(screen.getByRole('button', { name: 'Jämför med master' }))
+    const reopened = await screen.findByRole('dialog', { name: 'Jämför med master' })
+    expect(reopened).toHaveTextContent('1 ändring jämfört med Huvud-CV')
+    expect(within(reopened).getByText('Dold')).toBeInTheDocument()
+    expect(reopened.textContent).toContain(' › ')
+
+    // Jump from the dialog to the changed bullet in the content panel.
+    await user.click(within(reopened).getByRole('button', { name: /Dold/ }))
+    expect(screen.queryByRole('dialog', { name: 'Jämför med master' })).toBeNull()
+    expect(label).not.toBe('')
+    expect(document.getElementById('cv-content-heading')).toHaveTextContent(label)
+  })
+
+  it('shows a disabled button with an explanation when the master is gone', () => {
+    renderCopy({ master: null })
+    expect(screen.getByRole('button', { name: 'Jämför med master' })).toBeDisabled()
+    expect(screen.getByText('Mastern finns inte längre')).toBeVisible()
+  })
+
+  it('offers no comparison on a master', () => {
+    renderCopy({ master: null, kind: 'master' })
+    expect(screen.queryByRole('button', { name: 'Jämför med master' })).toBeNull()
+    expect(screen.queryByText('Mastern finns inte längre')).toBeNull()
   })
 })
