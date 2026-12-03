@@ -167,7 +167,8 @@ select is(
     'Fiktiv Bank', 'SE', now() + interval '180 days', 'a',
     '[{"eb_account_uid":"fict-uid-1","display_name":"Fiktivt kort","masked_identifier":"•••• 4821","currency":"SEK"},
       {"eb_account_uid":"fict-uid-2","display_name":"Fiktivt kort 2","masked_identifier":null,"currency":"SEK"}]'::jsonb),
-  2, 'create_session inserts the session and both accounts');
+  '{"linked_new":2,"renewed":0,"stale_eb_session_ids":[]}'::jsonb,
+  'create_session inserts the session and both accounts');
 select throws_ok(
   $$select public.bank_feed_create_session('69110000-0000-4000-8000-000000000001', 'fictional-rpc-session-nok',
     'Fiktiv Bank', 'NO', now() + interval '180 days', 'a',

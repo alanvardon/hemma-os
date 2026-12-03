@@ -128,6 +128,13 @@ export interface EbAccount {
   /** Bank product name or PSU description; never the holder's name. */
   label: string | null
   identification: string | null
+  /**
+   * Enable Banking's primary `identification_hash`: an opaque hash of the
+   * account number that stays the same across sessions, so a consent renewal
+   * (new session, new uid) can be matched to the account already linked.
+   * Null when absent or malformed.
+   */
+  identificationHash: string | null
 }
 
 export interface EbSession { sessionId: string; validUntil: string; accounts: EbAccount[] }
@@ -150,6 +157,13 @@ function parseAspsps(json: unknown): Aspsp[] {
   return out
 }
 
+export const MAX_IDENTIFICATION_HASH_CHARS = 256
+
+/** A usable identification_hash: a non-empty string of at most 256 chars. */
+export function parseIdentificationHash(v: unknown): string | null {
+  return typeof v === 'string' && v.length > 0 && v.length <= MAX_IDENTIFICATION_HASH_CHARS ? v : null
+}
+
 function parseAccount(a: unknown): EbAccount | null {
   if (!isObject(a)) return null
   const accountId = isObject(a.account_id) ? a.account_id : {}
@@ -163,6 +177,7 @@ function parseAccount(a: unknown): EbAccount | null {
     currency: typeof a.currency === 'string' ? a.currency : null,
     label: nonEmpty(a.product) ?? nonEmpty(a.details),
     identification,
+    identificationHash: parseIdentificationHash(a.identification_hash),
   }
 }
 
@@ -188,10 +203,20 @@ export interface AccountToLink {
   display_name: string
   masked_identifier: string | null
   currency: 'SEK'
+  /**
+   * Renewal match key (see EbAccount.identificationHash). Null → the account
+   * is linked as a new row, exactly as before renewal matching existed.
+   */
+  identification_hash: string | null
 }
 export interface SkippedAccount { name: string; currency: string | null; reason: 'currency' | 'unavailable' }
 
-/** Split a new session's accounts into SEK accounts to store and the rest. */
+/**
+ * Split a new session's accounts into SEK accounts to store and the rest.
+ * A hash shared by two accounts of the same session cannot identify either,
+ * so it is dropped for both (they link as new rows instead of failing the
+ * whole session on the per-user unique index).
+ */
 export function partitionAccounts(accounts: EbAccount[], aspspName: string): { link: AccountToLink[]; skipped: SkippedAccount[] } {
   const link: AccountToLink[] = []
   const skipped: SkippedAccount[] = []
@@ -200,8 +225,17 @@ export function partitionAccounts(accounts: EbAccount[], aspspName: string): { l
     const name = a.label ?? fallback
     if (a.currency !== 'SEK') skipped.push({ name, currency: a.currency, reason: 'currency' })
     else if (!a.uid) skipped.push({ name, currency: a.currency, reason: 'unavailable' })
-    else link.push({ eb_account_uid: a.uid, display_name: name, masked_identifier: maskIdentifier(a.identification), currency: 'SEK' })
+    else link.push({
+      eb_account_uid: a.uid,
+      display_name: name,
+      masked_identifier: maskIdentifier(a.identification),
+      currency: 'SEK',
+      identification_hash: a.identificationHash,
+    })
   }
+  const seen = new Map<string, number>()
+  for (const l of link) if (l.identification_hash) seen.set(l.identification_hash, (seen.get(l.identification_hash) ?? 0) + 1)
+  for (const l of link) if (l.identification_hash && seen.get(l.identification_hash)! > 1) l.identification_hash = null
   return { link, skipped }
 }
 

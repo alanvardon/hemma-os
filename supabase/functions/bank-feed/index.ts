@@ -9,9 +9,15 @@
 //   POST {action:'start', aspsp_name, country:'SE'|'NO', fronted_by:'a'|'b'}
 //     → {url}            (browser goes there for BankID; returns to APP_ORIGIN/)
 //   POST {action:'complete', code, state}
-//     → {linked:n, skipped:[{name, currency, reason:'currency'|'unavailable'}]}
+//     → {linked:n, renewed:n, skipped:[{name, currency, reason:'currency'|'unavailable'}]}
 //        Only SEK accounts are stored (D5). Zero SEK accounts → nothing stored
 //        and the Enable Banking session is deleted again.
+//        Consent renewal: an account whose identification_hash matches one the
+//        caller already linked in their current household is re-pointed to the
+//        new session (counted in `renewed`; same id, cursor, fronted_by, name
+//        and inbox history). `linked` counts only NEW account rows. Previous
+//        sessions left without accounts are revoked and deleted at Enable
+//        Banking (best effort).
 //   POST {action:'sync', account_id?}
 //     → {accounts:[{id, inserted, pending, skipped, error?}]}
 //        One account's failure never stops the others. The cursor moves only
@@ -224,11 +230,14 @@ async function complete(ctx: Ctx, p: Record<string, unknown>) {
   if (link.length === 0) {
     // Nothing usable (e.g. only NOK accounts): keep no consent around.
     await bestEffortDeleteSession(ctx, 'complete', session.sessionId)
-    console.log(`bank-feed: complete → linked 0 skipped ${skipped.length}`)
-    return { linked: 0, skipped }
+    console.log(`bank-feed: complete → linked 0 renewed 0 skipped ${skipped.length}`)
+    return { linked: 0, renewed: 0, skipped }
   }
 
-  const { data: linked, error: insertError } = await ctx.db.rpc('bank_feed_create_session', {
+  // Accounts without an identification_hash always become new rows. That is
+  // not a double-charge path: the re-offered transactions go through triage,
+  // where flagDuplicates pre-excludes rows matching already-imported items.
+  const { data: created, error: insertError } = await ctx.db.rpc('bank_feed_create_session', {
     p_user_id: ctx.userId,
     p_eb_session_id: session.sessionId,
     p_aspsp_name: row.aspsp_name,
@@ -242,8 +251,30 @@ async function complete(ctx: Ctx, p: Record<string, unknown>) {
     await bestEffortDeleteSession(ctx, 'complete', session.sessionId)
     dbFail('complete', 'create_session', insertError)
   }
-  console.log(`bank-feed: complete → linked ${Number(linked)} skipped ${skipped.length}`)
-  return { linked: Number(linked), skipped }
+  const result = parseCreateSession(created)
+  if (!result) {
+    console.error('bank-feed: complete create_session returned an unexpected shape')
+    throw SERVER_ERROR()
+  }
+  // The stale sessions are already revoked locally; the remote revoke is best
+  // effort, as in disconnect.
+  for (const staleId of result.stale_eb_session_ids) await bestEffortDeleteSession(ctx, 'complete', staleId)
+  console.log(
+    `bank-feed: complete → linked ${result.linked_new} renewed ${result.renewed} ` +
+      `stale ${result.stale_eb_session_ids.length} skipped ${skipped.length}`,
+  )
+  return { linked: result.linked_new, renewed: result.renewed, skipped }
+}
+
+interface CreateSessionResult { linked_new: number; renewed: number; stale_eb_session_ids: string[] }
+
+function parseCreateSession(v: unknown): CreateSessionResult | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+  const o = v as Record<string, unknown>
+  const ids = o.stale_eb_session_ids
+  if (!Number.isInteger(o.linked_new) || !Number.isInteger(o.renewed) || !Array.isArray(ids)) return null
+  if (!ids.every((id) => typeof id === 'string' && id.length > 0)) return null
+  return { linked_new: o.linked_new as number, renewed: o.renewed as number, stale_eb_session_ids: ids as string[] }
 }
 
 interface SyncRow extends SyncableAccount { eb_session_id: string }

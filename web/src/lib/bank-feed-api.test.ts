@@ -11,6 +11,7 @@ import {
   mapHttpError,
   maskIdentifier,
   partitionAccounts,
+  parseIdentificationHash,
   signJwt,
   importPrivateKey,
   syncAccount,
@@ -222,14 +223,55 @@ describe('createSession + partitionAccounts', () => {
 
     const { link, skipped } = partitionAccounts(session.accounts, 'Fiktiv Bank')
     expect(link).toEqual([
-      { eb_account_uid: 'u-1', display_name: 'Fiktivt Kreditkort', masked_identifier: '•••• 7466', currency: 'SEK' },
+      { eb_account_uid: 'u-1', display_name: 'Fiktivt Kreditkort', masked_identifier: '•••• 7466', currency: 'SEK', identification_hash: null },
       // The holder's name is never used as a display name.
-      { eb_account_uid: 'u-4', display_name: 'Fiktiv Bank', masked_identifier: null, currency: 'SEK' },
+      { eb_account_uid: 'u-4', display_name: 'Fiktiv Bank', masked_identifier: null, currency: 'SEK', identification_hash: null },
     ])
     expect(skipped).toEqual([
       { name: 'Fiktiv NOK-konto', currency: 'NOK', reason: 'currency' },
       { name: 'Sparkonto', currency: 'SEK', reason: 'unavailable' },
     ])
+  })
+
+  it('passes a valid identification_hash through to the account to link', async () => {
+    const hash = 'WwpbCiJhY2NvdW50IiwKImFjY291bnRfaWQiLAoiaWJhbiIKXQpd.E8GzhnnsFC7K+4e3YMYYKpyM83Zx6toXrjgcvPP/Lqc='
+    const { fn } = stubFetch([json({
+      session_id: 'fict-session',
+      access: { valid_until: '2027-06-01T12:00:00Z' },
+      accounts: [
+        { uid: 'u-1', currency: 'SEK', product: 'Kort A', identification_hash: hash },
+        { uid: 'u-2', currency: 'SEK', product: 'Kort B' },
+        { uid: 'u-3', currency: 'SEK', product: 'Kort C', identification_hash: '' },
+        { uid: 'u-4', currency: 'SEK', product: 'Kort D', identification_hash: 'x'.repeat(257) },
+        { uid: 'u-5', currency: 'SEK', product: 'Kort E', identification_hash: 42 },
+      ],
+    })])
+    const session = await client(fn).createSession('fict-code')
+    const { link } = partitionAccounts(session.accounts, 'Fiktiv Bank')
+    expect(link.map((l) => [l.eb_account_uid, l.identification_hash])).toEqual([
+      ['u-1', hash],
+      ['u-2', null],
+      ['u-3', null],
+      ['u-4', null],
+      ['u-5', null],
+    ])
+  })
+
+  it('parseIdentificationHash: present, absent, empty, too long', () => {
+    expect(parseIdentificationHash('fict-hash')).toBe('fict-hash')
+    expect(parseIdentificationHash('x'.repeat(256))).toBe('x'.repeat(256))
+    expect(parseIdentificationHash('x'.repeat(257))).toBeNull()
+    expect(parseIdentificationHash('')).toBeNull()
+    expect(parseIdentificationHash(undefined)).toBeNull()
+    expect(parseIdentificationHash(null)).toBeNull()
+    expect(parseIdentificationHash(['fict-hash'])).toBeNull()
+  })
+
+  it('a hash shared by two accounts of one session is dropped for both', () => {
+    const acc = (uid: string, identificationHash: string | null) =>
+      ({ uid, currency: 'SEK', label: 'Kort', identification: null, identificationHash })
+    const { link } = partitionAccounts([acc('u-1', 'dup'), acc('u-2', 'dup'), acc('u-3', 'own')], 'Fiktiv Bank')
+    expect(link.map((l) => l.identification_hash)).toEqual([null, null, 'own'])
   })
 
   it('a session without session_id or valid_until is server_error', async () => {
