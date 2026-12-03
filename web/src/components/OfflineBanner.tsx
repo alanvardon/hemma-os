@@ -1,8 +1,11 @@
 import { useEffect, useRef } from 'react'
 import { useOnline } from '../lib/useOnline'
+import { useMessages } from './LanguageProvider'
+import { m } from './messages'
 
 export default function OfflineBanner() {
   const online = useOnline()
+  const t = useMessages(m).offlineBanner
   const ref = useRef<HTMLDivElement>(null)
 
   // The banner is fixed at the top, so it would otherwise overlay the sticky
@@ -28,7 +31,7 @@ export default function OfflineBanner() {
   if (online) return null
   return (
     <div ref={ref} className="offline-banner" role="status">
-      Offline — ändringar sparas lokalt och synkas när du är online igen.
+      {t.text}
     </div>
   )
 }

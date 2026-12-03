@@ -3,6 +3,8 @@ import type { RatePoint } from '../../lib/riksbank'
 import { useChartTheme } from './useChartTheme'
 import LineAreaChart, { type SeriesDef } from './LineAreaChart'
 import ChartParentSize from './ChartParentSize'
+import { useMessages } from '../LanguageProvider'
+import { m } from '../messages'
 
 const DAY_MS = 86400000
 const YEAR_MS = 365.25 * DAY_MS
@@ -65,6 +67,7 @@ export default function RiksbankChart({
   compact?: boolean
 }) {
   const theme = useChartTheme()
+  const t = useMessages(m).charts
 
   const { xValues, values, nowTs } = useMemo(() => {
     const xs = changes.map((c) => new Date(c.date + 'T00:00:00').getTime())
@@ -91,7 +94,7 @@ export default function RiksbankChart({
   const win = useAnimatedWindow(target, reduceMotion)
 
   const series: SeriesDef[] = [
-    { key: 'rate', label: 'Styrränta', color: theme.accent, values, strokeWidth: 2 },
+    { key: 'rate', label: t.policyRate, color: theme.accent, values, strokeWidth: 2 },
   ]
 
   // 1 jan ticks inside the current window, thinned to the available width.
@@ -126,7 +129,7 @@ export default function RiksbankChart({
           formatYAxis={(y) => fmtPctSv(y, 1)}
           formatXTooltip={fmtDateSv}
           formatYTooltip={(y) => fmtPctSv(y)}
-          ariaLabel="Styrränta över tid: policy rate changes since 2010"
+          ariaLabel={t.policyRateAria}
         />
       )}
     </ChartParentSize>

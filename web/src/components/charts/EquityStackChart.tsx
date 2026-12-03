@@ -9,6 +9,8 @@ import { useTooltip } from '@visx/tooltip'
 import { localPoint } from '@visx/event'
 import { ParentSize } from '@visx/responsive'
 import { useChartTokens } from './useChartTheme'
+import { useMessages } from '../LanguageProvider'
+import { m as msgs } from '../messages'
 
 // Stacked-area equivalent of the old Chart.js "ownership vs bank over time"
 // chart: my equity (bottom) → partner's equity → the bank (top), so the upper
@@ -91,6 +93,7 @@ function StackSvg({
   theme: BkChartTheme
   formatMoney: (n: number) => string
 }) {
+  const t = useMessages(msgs).charts
   const m = { top: 12, right: 18, bottom: 34, left: 56 }
   const innerW = Math.max(0, width - m.left - m.right)
   const innerH = Math.max(0, height - m.top - m.bottom)
@@ -140,7 +143,7 @@ function StackSvg({
 
   return (
     <div style={{ position: 'relative', width, height }}>
-      <svg width={width} height={height} role="img" aria-label="Equity vs bank over time">
+      <svg width={width} height={height} role="img" aria-label={t.equityStackAria}>
         <Group left={m.left} top={m.top}>
           <GridRows scale={yScale} width={innerW} height={innerH} stroke={theme.grid} strokeWidth={0.5} numTicks={5} />
 
@@ -247,7 +250,7 @@ function StackSvg({
           ))}
           <div className="chart-tooltip-row chart-tooltip-total">
             <span className="chart-tooltip-swatch" style={{ background: 'transparent' }} />
-            <span className="chart-tooltip-label">Totalt · värde</span>
+            <span className="chart-tooltip-label">{t.equityStackTotal}</span>
             <span className="chart-tooltip-val">{formatMoney(cum[tooltipData].total)}</span>
           </div>
         </div>

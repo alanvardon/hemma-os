@@ -4,14 +4,17 @@ import type { Inputs } from '../../lib/calc'
 import { equitySeries } from './chartData'
 import { useChartTheme } from './useChartTheme'
 import LineAreaChart, { type SeriesDef } from './LineAreaChart'
+import { useMessages } from '../LanguageProvider'
+import { m } from '../messages'
 
 /** Equity (kr) accumulating as the new mortgage amortises, capped at price. */
 export default function EquityChart({ inputs, compact }: { inputs: Inputs; compact?: boolean }) {
   const theme = useChartTheme()
   const data = useMemo(() => equitySeries(inputs), [inputs])
+  const t = useMessages(m).charts
 
   const series: SeriesDef[] = [
-    { key: 'equity', label: 'Equity', color: theme.accent, values: data.map((p) => p.equity), area: true, strokeWidth: 2.5 },
+    { key: 'equity', label: t.equity, color: theme.accent, values: data.map((p) => p.equity), area: true, strokeWidth: 2.5 },
   ]
 
   return (
@@ -27,8 +30,8 @@ export default function EquityChart({ inputs, compact }: { inputs: Inputs; compa
           series={series}
           formatXAxis={(x) => String(x)}
           formatYAxis={(y) => (y / 1e6).toFixed(1) + ' Mkr'}
-          formatXTooltip={(x) => `Year ${x}`}
-          ariaLabel="Equity growth: equity in kronor building up year by year"
+          formatXTooltip={t.year}
+          ariaLabel={t.equityAria}
         />
       )}
     </ParentSize>

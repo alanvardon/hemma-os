@@ -32,6 +32,8 @@ import { useTheme } from '../App'
 import auroraMp4 from '../assets/auth/aurora.mp4'
 import auroraPosterAvif from '../assets/auth/aurora-poster.avif'
 import auroraPosterJpg from '../assets/auth/aurora-poster.jpg'
+import { useMessages } from './LanguageProvider'
+import { m } from './messages'
 
 // undefined = still restoring the persisted session (brief); null = signed out.
 type SessionState = Session | null | undefined
@@ -48,6 +50,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const [retryCount, setRetryCount] = useState(0)
   const [legacyPrompt, setLegacyPrompt] = useState(false)
   const claimedFor = useRef<string | null>(null)
+  const t = useMessages(m).authGate
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -100,12 +103,12 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         if (!alive) return
         quarantineSyncIdentity()
         setProvisioningError(error instanceof Error && error.message === 'legacy-quarantine-failed'
-          ? 'Äldre lokal data kunde inte säkras. Kontrollera enhetens lagring och försök igen.'
+          ? t.legacyQuarantineFailed
           : persistenceErrorMessage(error))
         setProvisioning('error')
       })
     return () => { alive = false }
-  }, [session, retryCount])
+  }, [session, retryCount]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (session === undefined) {
     // Restoring session — keep it blank rather than flashing the login screen.
@@ -135,6 +138,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
 
 function PendingDeviceRemovalScreen() {
   const { theme } = useTheme()
+  const t = useMessages(m).authGate
   const [error, setError] = useState('')
   const [done, setDone] = useState(false)
 
@@ -144,7 +148,7 @@ function PendingDeviceRemovalScreen() {
       retryPendingDeviceRemoval()
       setDone(true)
     } catch {
-      setError('Lokal data kunde inte tas bort. Kontrollera enhetens lagring och försök igen.')
+      setError(t.pendingRemovalError)
     }
   }
 
@@ -154,9 +158,9 @@ function PendingDeviceRemovalScreen() {
       {theme === 'dark' && <AuroraBackdrop />}
       <div className="auth-card">
         <p className="auth-kicker">Hemma·OS</p>
-        <h1 className="auth-title">Slutför lokal datarensning</h1>
-        <p className="auth-lead">Du är utloggad, men hushållets lokala data kunde inte tas bort från enheten.</p>
-        <button type="button" className="btn btn-primary" onClick={retry}>Försök ta bort igen</button>
+        <h1 className="auth-title">{t.pendingRemovalTitle}</h1>
+        <p className="auth-lead">{t.pendingRemovalLead}</p>
+        <button type="button" className="btn btn-primary" onClick={retry}>{t.pendingRemovalRetry}</button>
         {error && <p className="auth-error" role="alert">{error}</p>}
       </div>
     </div>
@@ -165,6 +169,7 @@ function PendingDeviceRemovalScreen() {
 
 function LegacyDataScreen({ onDone }: { onDone: () => void }) {
   const { theme } = useTheme()
+  const t = useMessages(m).authGate
   const [busy, setBusy] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
   const [error, setError] = useState('')
@@ -176,7 +181,7 @@ function LegacyDataScreen({ onDone }: { onDone: () => void }) {
       await importLegacyToActiveNamespace()
       onDone()
     } catch {
-      setError('Importen avbröts. Ingen äldre data har tagits bort. Försök igen.')
+      setError(t.legacyImportFailed)
       setBusy(false)
     }
   }
@@ -197,24 +202,21 @@ function LegacyDataScreen({ onDone }: { onDone: () => void }) {
       {theme === 'dark' && <AuroraBackdrop />}
       <div className="auth-card">
         <p className="auth-kicker">Hemma·OS</p>
-        <h1 className="auth-title">Äldre data på den här enheten</h1>
-        <p className="auth-lead">
-          Datan saknar konto- och hushållskoppling. Importera den bara om den
-          tillhör hushållet du är inloggad i nu.
-        </p>
+        <h1 className="auth-title">{t.legacyTitle}</h1>
+        <p className="auth-lead">{t.legacyLead}</p>
         <div className="auth-recovery-actions">
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void handleImport()}>
-            {busy ? 'Importerar…' : 'Importera till detta hushåll'}
+            {busy ? t.importing : t.import}
           </button>
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={handleLeave}>
-            Lämna kvar på enheten
+            {t.leaveOnDevice}
           </button>
         </div>
         <button type="button" className="btn btn-ghost auth-reset" disabled={busy} onClick={handleRemove}>
-          {confirmRemove ? 'Bekräfta: ta bort äldre data' : 'Ta bort äldre data'}
+          {confirmRemove ? t.confirmRemoveLegacy : t.removeLegacy}
         </button>
         {confirmRemove && (
-          <p className="auth-error">Detta tar permanent bort den äldre lokala datan från enheten.</p>
+          <p className="auth-error">{t.removeLegacyWarning}</p>
         )}
         {error && <p className="auth-error" role="alert">{error}</p>}
       </div>
@@ -224,6 +226,8 @@ function LegacyDataScreen({ onDone }: { onDone: () => void }) {
 
 function ProvisioningErrorScreen({ message, onRetry }: { message: string; onRetry: () => void }) {
   const { theme } = useTheme()
+  const tm = useMessages(m)
+  const t = tm.authGate
   const [signOutError, setSignOutError] = useState('')
 
   async function handleSignOut() {
@@ -240,11 +244,11 @@ function ProvisioningErrorScreen({ message, onRetry }: { message: string; onRetr
       {theme === 'dark' && <AuroraBackdrop />}
       <div className="auth-card" role="alert">
         <p className="auth-kicker">Hemma·OS</p>
-        <h1 className="auth-title">Hushållet kunde inte öppnas</h1>
-        <p className="auth-lead">{message || 'Försök igen om en stund.'}</p>
+        <h1 className="auth-title">{t.provisioningTitle}</h1>
+        <p className="auth-lead">{message || t.provisioningFallback}</p>
         <div className="auth-recovery-actions">
-          <button type="button" className="btn btn-primary" onClick={onRetry}>Försök igen</button>
-          <button type="button" className="btn btn-ghost" onClick={() => void handleSignOut()}>Logga ut</button>
+          <button type="button" className="btn btn-primary" onClick={onRetry}>{tm.common.retry}</button>
+          <button type="button" className="btn btn-ghost" onClick={() => void handleSignOut()}>{t.signOut}</button>
         </div>
         {signOutError && <p className="auth-error">{signOutError}</p>}
       </div>
@@ -308,6 +312,7 @@ function requestEmailOtp(email: string) {
 
 function MagicLinkScreen() {
   const { theme } = useTheme()
+  const t = useMessages(m).authGate
   const [email, setEmail] = useState('')
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle')
   const [error, setError] = useState('')
@@ -354,7 +359,7 @@ function MagicLinkScreen() {
     const { error } = await requestEmailOtp(email.trim())
     if (error) {
       setStatus('error')
-      setError('Kunde inte skicka inloggningslänken. Försök igen.')
+      setError(t.sendLinkFailed)
     } else {
       startCooldown()
       setStatus('sent')
@@ -402,13 +407,13 @@ function MagicLinkScreen() {
     }
     setResending(false)
     if (failed) {
-      setCodeError('Kunde inte skicka en ny kod. Försök igen om en stund.')
+      setCodeError(t.resendFailed)
       return
     }
     // The server invalidates the previous code, so drop the stale one.
     setCode('')
     startCooldown()
-    setNotice('En ny kod har skickats. Den gamla slutar gälla.')
+    setNotice(t.resent)
   }
 
   function resetToEmailForm() {
@@ -427,10 +432,9 @@ function MagicLinkScreen() {
         <p className="auth-kicker">Hemma·OS</p>
         {status === 'sent' ? (
           <>
-            <h1 className="auth-title">Kolla din inkorg</h1>
+            <h1 className="auth-title">{t.checkInbox}</h1>
             <p className="auth-lead">
-              Vi har skickat ett mejl till <strong>{email}</strong>. Skriv in koden
-              från mejlet, eller öppna länken på den här enheten.
+              {t.sentLeadBefore}<strong>{email}</strong>{t.sentLeadAfter}
             </p>
             <form
               className="auth-form"
@@ -439,7 +443,7 @@ function MagicLinkScreen() {
                 void verify(code)
               }}
             >
-              <label className="auth-label" htmlFor="auth-code">Kod från mejlet</label>
+              <label className="auth-label" htmlFor="auth-code">{t.codeLabel}</label>
               {/* No maxLength: it would cut a pasted "123 456" to "123 45" before
                   onChange runs. sanitizeOtpInput caps the value at 6 digits. */}
               <input
@@ -462,7 +466,7 @@ function MagicLinkScreen() {
                 className="btn btn-primary auth-submit"
                 disabled={verifying || code.length !== OTP_LENGTH}
               >
-                {verifying ? 'Loggar in…' : 'Logga in'}
+                {verifying ? t.signingIn : t.signIn}
               </button>
             </form>
             {/* Reserved height so the error/notice line doesn't shift the buttons. */}
@@ -480,25 +484,22 @@ function MagicLinkScreen() {
                 onClick={() => void resend()}
                 disabled={secondsLeft > 0 || resending}
               >
-                {secondsLeft > 0 ? `Skicka ny kod (${secondsLeft} s)` : 'Skicka ny kod'}
+                {secondsLeft > 0 ? t.resendIn(secondsLeft) : t.resend}
               </button>
               <button type="button" className="btn btn-ghost" onClick={resetToEmailForm}>
-                Använd en annan e-post
+                {t.otherEmail}
               </button>
             </div>
           </>
         ) : (
           <>
-            <h1 className="auth-title">Logga in</h1>
-            <p className="auth-lead">
-              Ange din e-post så skickar vi en inloggningslänk — inget lösenord
-              behövs.
-            </p>
+            <h1 className="auth-title">{t.signIn}</h1>
+            <p className="auth-lead">{t.signInLead}</p>
             <form className="auth-form" onSubmit={sendLink}>
               <input
                 type="email"
                 className="auth-input"
-                placeholder="din@epost.se"
+                placeholder={t.emailPlaceholder}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 autoComplete="email"
@@ -510,7 +511,7 @@ function MagicLinkScreen() {
                 className="btn btn-primary auth-submit"
                 disabled={status === 'sending'}
               >
-                {status === 'sending' ? 'Skickar…' : 'Skicka länk'}
+                {status === 'sending' ? t.sending : t.sendLink}
               </button>
             </form>
             {status === 'error' && <p className="auth-error">{error}</p>}

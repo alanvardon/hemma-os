@@ -15,10 +15,12 @@ import {
   type CanonicalSlot,
 } from '../lib/person-identity'
 import { usePersonIdentity } from './usePersonIdentity'
+import { useMessages } from './LanguageProvider'
+import { m } from './messages'
 
 type EditorPhase = 'closed' | 'open'
 
-interface Option { email: string; label: string }
+interface Option { email: string; label: string; name: string }
 
 interface Props {
   members: Member[]
@@ -32,6 +34,8 @@ export default function HouseholdPeopleSection({ members, invites, myEmail, onSa
   const identityView = usePersonIdentity()
   const { identity, configured } = identityView
   const idPrefix = useId()
+  const tm = useMessages(m)
+  const t = tm.householdPeople
 
   const [editor, setEditor] = useState<EditorPhase>('closed')
   const [emailA, setEmailA] = useState('')
@@ -52,11 +56,11 @@ export default function HouseholdPeopleSection({ members, invites, myEmail, onSa
       .map((m) => {
         const email = (m.email as string).toLowerCase()
         const name = m.display_name && m.display_name.trim() !== '' ? m.display_name : email
-        return { email, label: email === callerEmail ? `${name} (du)` : name }
+        return { email, name, label: email === callerEmail ? t.self(name) : name }
       }),
     ...invites
       .filter((i) => !memberEmails.has(i.email.toLowerCase()))
-      .map((i) => ({ email: i.email.toLowerCase(), label: `${i.email} (inbjuden)` })),
+      .map((i) => ({ email: i.email.toLowerCase(), name: i.email, label: t.invited(i.email) })),
   ]
 
   const emailOfSlot = (slot: CanonicalSlot) =>
@@ -79,7 +83,7 @@ export default function HouseholdPeopleSection({ members, invites, myEmail, onSa
 
   // The name shown for whichever slot the caller's email is in (their "Du").
   const labelFor = (email: string) =>
-    options.find((o) => o.email === email)?.label.replace(/ \(du\)$/, '') ?? email
+    options.find((o) => o.email === email)?.name ?? email
   const mySlot: CanonicalSlot | null =
     callerEmail !== '' && emailA === callerEmail ? 'a'
       : callerEmail !== '' && emailB === callerEmail ? 'b'
@@ -105,14 +109,14 @@ export default function HouseholdPeopleSection({ members, invites, myEmail, onSa
 
   const slotSelect = (slot: CanonicalSlot, value: string, setValue: (v: string) => void) => (
     <div className="hh-people-field">
-      <label htmlFor={`${idPrefix}-slot-${slot}`}>Person {slot.toUpperCase()}</label>
+      <label htmlFor={`${idPrefix}-slot-${slot}`}>{t.person(slot.toUpperCase())}</label>
       <select
         id={`${idPrefix}-slot-${slot}`}
         className="hh-invite-input hh-people-select"
         value={value}
         onChange={(e) => setValue(e.target.value)}
       >
-        <option value="">Ingen än</option>
+        <option value="">{t.noneYet}</option>
         {options.map((o) => (
           <option key={o.email} value={o.email}>{o.label}</option>
         ))}
@@ -122,16 +126,16 @@ export default function HouseholdPeopleSection({ members, invites, myEmail, onSa
 
   return (
     <section className="hh-section">
-      <p className="const-group-title">Personer i hushållet</p>
+      <p className="const-group-title">{t.title}</p>
 
       {(identityView.status === 'loading' || identityView.status === 'idle') && !identity && editor === 'closed' && (
-        <p className="modal-note">Hämtar personer …</p>
+        <p className="modal-note">{t.loading}</p>
       )}
       {identityView.status === 'error' && !identity && editor === 'closed' && (
         <>
-          <p className="auth-error hh-error">Kunde inte hämta hushållets personer.</p>
+          <p className="auth-error hh-error">{t.loadFailed}</p>
           <button type="button" className="btn btn-ghost hh-people-retry" onClick={() => void identityView.refresh()}>
-            Försök igen
+            {tm.common.retry}
           </button>
         </>
       )}
@@ -144,7 +148,7 @@ export default function HouseholdPeopleSection({ members, invites, myEmail, onSa
                 <span className="hh-person-slot" aria-hidden="true">{person.slot.toUpperCase()}</span>
                 <span className="hh-member-email">
                   {person.display_name}
-                  {person.id === identity.myPersonId && <span className="hh-you"> (du)</span>}
+                  {person.id === identity.myPersonId && <span className="hh-you">{t.selfMarker}</span>}
                   {person.assigned_email && person.assigned_email !== person.display_name && (
                     <span className="hh-member-addr"> · {person.assigned_email}</span>
                   )}
@@ -153,45 +157,40 @@ export default function HouseholdPeopleSection({ members, invites, myEmail, onSa
             ))}
           </ul>
           <button type="button" className="btn btn-ghost hh-people-manage" onClick={openEditor}>
-            Hantera personer
+            {t.manage}
           </button>
         </>
       )}
 
       {editor === 'closed' && identity && !configured && (
         <>
-          <p className="modal-note hh-people-note">
-            Koppla hushållets två personer till konton, så vet appen vem som är du.
-          </p>
+          <p className="modal-note hh-people-note">{t.setupNote}</p>
           <button type="button" className="btn btn-primary" onClick={openEditor}>
-            Kom igång
+            {t.getStarted}
           </button>
         </>
       )}
 
       {editor === 'open' && (
         <form className="hh-people-form" onSubmit={(e) => { e.preventDefault(); if (canSave) void onSave() }}>
-          <p className="modal-note hh-people-note">
-            Välj vilket konto som är varje person. En inbjuden partner visas med sin
-            e-post tills de loggar in och anger sitt namn.
-          </p>
+          <p className="modal-note hh-people-note">{t.editorNote}</p>
           {slotSelect('a', emailA, setEmailA)}
           {slotSelect('b', emailB, setEmailB)}
           {duplicate && (
-            <p className="auth-error hh-error">Person A och Person B kan inte vara samma konto.</p>
+            <p className="auth-error hh-error">{t.duplicate}</p>
           )}
           {mySlot && (
             <p className="modal-note hh-people-addr">
-              Du: {labelFor(mySlot === 'a' ? emailA : emailB)} — Person {mySlot.toUpperCase()}
+              {t.youAre(labelFor(mySlot === 'a' ? emailA : emailB), mySlot.toUpperCase())}
             </p>
           )}
           {saveError && <p className="auth-error hh-error">{saveError}</p>}
           <div className="hh-people-actions">
             <button type="submit" className="btn btn-primary" disabled={!canSave}>
-              {saving ? 'Sparar …' : 'Spara personer'}
+              {saving ? tm.common.saving : t.savePeople}
             </button>
             <button type="button" className="btn btn-ghost" disabled={saving} onClick={closeEditor}>
-              Avbryt
+              {tm.common.cancel}
             </button>
           </div>
         </form>

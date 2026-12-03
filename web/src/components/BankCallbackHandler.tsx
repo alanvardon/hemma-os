@@ -1,5 +1,7 @@
 import { useEffect } from 'react'
 import { completeLink, BankFeedClientError } from '../lib/bank-feed-store'
+import { useMessages } from './LanguageProvider'
+import { m } from './messages'
 import { linkResultMessage, parseBankCallback, postBankNotice, stripBankCallbackParams } from '../lib/bank-callback'
 
 // Handles Enable Banking's redirect back to the app root (plan 169). Rendered
@@ -8,6 +10,8 @@ import { linkResultMessage, parseBankCallback, postBankNotice, stripBankCallback
 // StrictMode double-effect guard (the second run sees a clean URL), and it
 // keeps the single-use code/state out of history and the address bar.
 export default function BankCallbackHandler() {
+  // Read once at mount: the effect runs once per redirect.
+  const t = useMessages(m).bankCallback
   useEffect(() => {
     const cb = parseBankCallback(window.location.search)
     if (cb.kind === 'none') return
@@ -17,13 +21,13 @@ export default function BankCallbackHandler() {
       window.location.hash = '#/manadsavslut'
       postBankNotice(msg)
     }
-    if (cb.kind === 'cancelled') { finish('Bankkopplingen avbröts'); return }
+    if (cb.kind === 'cancelled') { finish(t.cancelled); return }
     completeLink(cb.code, cb.state).then(
       result => finish(linkResultMessage(result)),
       err => finish(err instanceof BankFeedClientError && err.code === 'invalid_state'
-        ? 'Kopplingen kunde inte slutföras — försök igen'
-        : 'Kopplingen kunde inte slutföras'),
+        ? t.failedRetry
+        : t.failed),
     )
-  }, [])
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   return null
 }

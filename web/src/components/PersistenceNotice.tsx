@@ -3,17 +3,17 @@ import { PERSISTENCE_ERROR_EVENT } from '../lib/persistence-error'
 import { SYNC_STATUS_EVENT, syncCoordinator } from '../lib/sync'
 import type { SyncSaveState, SyncStatus } from '../lib/sync-coordinator'
 import type { SyncOperation } from '../lib/sync-coordinator'
+import { useMessages } from './LanguageProvider'
+import { m } from './messages'
 
-const LABELS: Record<Exclude<SyncSaveState, 'idle'>, string> = {
-  saving: 'Sparar',
-  // Routine saves render no global completion (routes own their own success
-  // toasts); `saved` is only kept visible after a waiting/failed recovery.
-  saved: 'Väntande ändringar sparade',
-  waiting: 'Väntar på anslutning',
-  failed: 'Kunde inte spara',
-}
+// State labels come from messages.persistence (saving / saved / waiting /
+// failed). Routine saves render no global completion (routes own their own
+// success toasts); `saved` is only kept visible after a waiting/failed recovery.
+type VisibleState = Exclude<SyncSaveState, 'idle'>
 
 export default function PersistenceNotice() {
+  const t = useMessages(m)
+  const labels: Record<VisibleState, string> = t.persistence
   const [message, setMessage] = useState('')
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(() => {
     const outbox = syncCoordinator.getOutbox()
@@ -81,7 +81,7 @@ export default function PersistenceNotice() {
     }
   }, [conflict])
 
-  const stateMessage = conflict ? '' : syncStatus.state === 'idle' ? '' : LABELS[syncStatus.state]
+  const stateMessage = conflict ? '' : syncStatus.state === 'idle' ? '' : labels[syncStatus.state]
   const visible = !!message || !!stateMessage
   const canRetry = !conflict && syncStatus.pending > 0 && (syncStatus.state === 'waiting' || syncStatus.state === 'failed')
 
@@ -89,14 +89,14 @@ export default function PersistenceNotice() {
     <>
       <div className={'persistence-notice' + (visible ? ' show' : '')} role="status" aria-live="polite" data-state={syncStatus.state}>
         {stateMessage && <span>{stateMessage}</span>}
-        {canRetry && <button type="button" className="btn btn-ghost persistence-retry" onClick={() => void syncCoordinator.retryFailed()}>Försök igen</button>}
+        {canRetry && <button type="button" className="btn btn-ghost persistence-retry" onClick={() => void syncCoordinator.retryFailed()}>{t.common.retry}</button>}
         {syncStatus.state === 'failed' && !conflict && (
           <button type="button" className="btn btn-ghost persistence-retry" onClick={() => {
             if (!confirmDiscard) { setConfirmDiscard(true); return }
             syncCoordinator.discardFailed()
             window.location.reload()
           }}>
-            {confirmDiscard ? 'Bekräfta: kasta lokala ändringar' : 'Kasta lokala ändringar'}
+            {confirmDiscard ? t.persistence.confirmDiscard : t.persistence.discard}
           </button>
         )}
         {message && <span className="persistence-error" role="alert">{message}</span>}
@@ -104,25 +104,25 @@ export default function PersistenceNotice() {
       <dialog
         ref={conflictDialog}
         className="persistence-conflict-dialog"
-        aria-label="Sparningskonflikt"
+        aria-label={t.persistence.conflictLabel}
         onCancel={(event) => event.preventDefault()}
       >
         {conflict && (
         <div className="persistence-conflict" role="alert">
-          <span>Det här ändrades på en annan enhet.</span>
-          <span className="persistence-conflict-help">Välj vilken version som ska användas.</span>
+          <span>{t.persistence.conflictLead}</span>
+          <span className="persistence-conflict-help">{t.persistence.conflictHelp}</span>
           <div className="persistence-conflict-actions">
             <button type="button" className="btn btn-secondary" disabled={resolvingConflict} onClick={() => {
               syncCoordinator.reloadConflict(conflict.id)
               window.location.reload()
-            }}>Ladda molnversionen</button>
+            }}>{t.persistence.loadCloud}</button>
             <button type="button" className="btn btn-primary" disabled={resolvingConflict} onClick={() => {
               setResolvingConflict(true)
               void syncCoordinator.keepConflict(conflict.id).finally(() => {
                 setResolvingConflict(false)
                 setConflict(syncCoordinator.getConflicts()[0] ?? null)
               })
-            }}>Behåll min version</button>
+            }}>{t.persistence.keepMine}</button>
           </div>
         </div>
         )}

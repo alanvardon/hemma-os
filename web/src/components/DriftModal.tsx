@@ -4,6 +4,8 @@ import { fmt } from '../lib/format'
 import type { LineItem } from '../lib/storage'
 import AnimatedDialog from './AnimatedDialog'
 import LineItemRow from './LineItemRow'
+import { useMessages } from './LanguageProvider'
+import { m } from './messages'
 
 // Default categories shown the first time the breakdown is opened (all 0, so
 // opening never clobbers a set driftkostnad — only amount edits / removes do).
@@ -24,6 +26,8 @@ export default function DriftModal({ open, onOpenChange }: { open: boolean; onOp
   const setDriftItems = useStore((s) => s.setDriftItems)
   const applyDriftItems = useStore((s) => s.applyDriftItems)
   const setDriftYearly = useStore((s) => s.setDriftYearly)
+  const tm = useMessages(m)
+  const t = tm.drift
 
   const items = stored.length ? stored : DEFAULT_DRIFT
   const monthlyTotal = sum(items)
@@ -40,26 +44,26 @@ export default function DriftModal({ open, onOpenChange }: { open: boolean; onOp
   return (
     <AnimatedDialog open={open} onOpenChange={onOpenChange} contentClassName="modal modal-narrow">
       <div className="modal-header">
-        <Dialog.Title className="modal-title">Driftkostnad breakdown</Dialog.Title>
-        <Dialog.Close className="modal-close" aria-label="Close">
+        <Dialog.Title className="modal-title">{t.title}</Dialog.Title>
+        <Dialog.Close className="modal-close" aria-label={tm.common.close}>
           ×
         </Dialog.Close>
       </div>
       <div className="modal-body">
         <div className="modal-note-row">
-          <p className="modal-note">Enter costs per category — the total updates the driftkostnad field automatically.</p>
+          <p className="modal-note">{t.note}</p>
           <div className="mode-switch">
-            <span className="mode-switch-label">Monthly</span>
+            <span className="mode-switch-label">{t.monthly}</span>
             <label className="toggle">
               <input
                 type="checkbox"
                 checked={yearly}
                 onChange={(e) => setDriftYearly(e.target.checked)}
-                aria-label="Show amounts as yearly"
+                aria-label={t.yearlyAria}
               />
               <span className="toggle-slider" />
             </label>
-            <span className="mode-switch-label">Yearly</span>
+            <span className="mode-switch-label">{t.yearly}</span>
           </div>
         </div>
 
@@ -72,20 +76,20 @@ export default function DriftModal({ open, onOpenChange }: { open: boolean; onOp
               onLabel={(v) => editLabel(it.id, v)}
               onAmount={(v) => editAmount(it.id, v)}
               onRemove={() => remove(it.id)}
-              suffix={yearly ? 'kr/yr' : 'kr/mo'}
-              labelAriaLabel={`Cost category ${n + 1} name`}
-              amountAriaLabel={`Cost category ${n + 1} amount`}
-              removeAriaLabel={`Remove ${it.label || 'category'}`}
+              suffix={yearly ? t.perYear : t.perMonth}
+              labelAriaLabel={t.categoryName(n + 1)}
+              amountAriaLabel={t.categoryAmount(n + 1)}
+              removeAriaLabel={t.removeItem(it.label || t.fallbackItem)}
             />
           ))}
         </div>
 
         <button className="btn btn-ghost modal-add-btn" onClick={add}>
-          + Add item
+          {t.addItem}
         </button>
 
         <div className="drift-total-row">
-          <span className="modal-total-label">Total monthly driftkostnad</span>
+          <span className="modal-total-label">{t.total}</span>
           <span className="modal-total-val">{fmt(monthlyTotal)}</span>
         </div>
       </div>

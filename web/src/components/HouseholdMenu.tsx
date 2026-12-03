@@ -37,6 +37,8 @@ import HouseholdPeopleSection from './HouseholdPeopleSetup'
 import { usePersonIdentity } from './usePersonIdentity'
 import { setMyProfileName, identityErrorMessage } from '../lib/person-identity'
 import { PersonAvatar, PersonLabel, personInitials } from './PersonBadge'
+import { useMessages } from './LanguageProvider'
+import { m } from './messages'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -54,6 +56,7 @@ export default function HouseholdMenu() {
   // becomes that person's initial avatar (plan 111); it keeps the same
   // accessible label and still opens the household dialog.
   const { myPerson } = usePersonIdentity()
+  const t = useMessages(m).household
 
   useEffect(() => {
     const openIt = () => setOpen(true)
@@ -66,8 +69,8 @@ export default function HouseholdMenu() {
       <button
         type="button"
         className="household-btn"
-        title="Hushåll"
-        aria-label="Hushåll"
+        title={t.title}
+        aria-label={t.title}
         onClick={() => setOpen(true)}
       >
         {myPerson ? (
@@ -88,12 +91,12 @@ export default function HouseholdMenu() {
   )
 }
 
-function roleLabel(role: string): string {
-  return role === 'owner' ? 'Ägare' : 'Medlem'
-}
 
 function HouseholdPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { myPerson, identity, refresh: refreshIdentity } = usePersonIdentity()
+  const tm = useMessages(m)
+  const t = tm.household
+  const roleLabel = (role: string) => (role === 'owner' ? t.roleOwner : t.roleMember)
   const [email, setEmail] = useState<string | null>(null)
   const [members, setMembers] = useState<Member[]>([])
   const [invites, setInvites] = useState<Invite[]>([])
@@ -186,7 +189,7 @@ function HouseholdPanel({ open, onClose }: { open: boolean; onClose: () => void 
       if (snapshot) restoreSyncAfterFailedHouseholdTransition(snapshot)
       setBusy(false)
       setConfirmLeave(false)
-      setActionError('Kunde inte lämna hushållet — försök igen.')
+      setActionError(t.leaveFailed)
     }
   }
 
@@ -202,16 +205,16 @@ function HouseholdPanel({ open, onClose }: { open: boolean; onClose: () => void 
     e.preventDefault()
     const addr = invite.trim().toLowerCase()
     setError('')
-    if (!EMAIL_RE.test(addr)) { setError('Ogiltig e-postadress.'); return }
-    if (addr === email?.toLowerCase()) { setError('Det är du.'); return }
-    if (invites.some((i) => i.email === addr)) { setError('Redan inbjuden.'); return }
+    if (!EMAIL_RE.test(addr)) { setError(t.invalidEmail); return }
+    if (addr === email?.toLowerCase()) { setError(t.isYou); return }
+    if (invites.some((i) => i.email === addr)) { setError(t.alreadyInvited); return }
     setBusy(true)
     try {
       await createInvite(addr)
       setInvite('')
       await refreshInvites()
     } catch {
-      setError('Kunde inte bjuda in — försök igen.')
+      setError(t.inviteFailed)
     } finally {
       setBusy(false)
     }
@@ -247,7 +250,7 @@ function HouseholdPanel({ open, onClose }: { open: boolean; onClose: () => void 
       if (snapshot && !serverSignedOut) restoreSyncAfterFailedSignOut(snapshot)
       setBusy(false)
       setActionError(serverSignedOut
-        ? 'Du är utloggad, men lokal data kunde inte tas bort. Försök igen från inloggningssidan.'
+        ? t.signedOutLocalFailed
         : persistenceErrorMessage(error))
     }
   }
@@ -261,28 +264,22 @@ function HouseholdPanel({ open, onClose }: { open: boolean; onClose: () => void 
   return (
     <>
       <div className="modal-header">
-        <h2 className="modal-title">Hushåll</h2>
-        <button type="button" className="modal-close" aria-label="Stäng" onClick={onClose}>×</button>
+        <h2 className="modal-title">{t.title}</h2>
+        <button type="button" className="modal-close" aria-label={tm.common.close} onClick={onClose}>×</button>
       </div>
       <div className="modal-body">
         {inviteStatus !== 'none' && (
           <section className="hh-section hh-invite-banner">
             <p className="hh-banner-title">
-              {inviteStatus === 'ambiguous' ? 'Flera hushåll har bjudit in dig' : 'Du är inbjuden till ett annat hushåll'}
+              {inviteStatus === 'ambiguous' ? t.inviteAmbiguousTitle : t.inviteTitle}
             </p>
             {inviteStatus === 'ambiguous' ? (
-              <p className="modal-note hh-banner-note">
-                Du kan gå med när bara en aktiv inbjudan återstår. Be hushållen du
-                inte vill gå med i att ta bort sina inbjudningar.
-              </p>
+              <p className="modal-note hh-banner-note">{t.inviteAmbiguousNote}</p>
             ) : (
               <>
-                <p className="modal-note hh-banner-note">
-                  Gå med för att dela data med hushållet som bjöd in dig. Om du är
-                  ensam i ditt nuvarande hushåll måste det vara tomt på sparad data.
-                </p>
+                <p className="modal-note hh-banner-note">{t.inviteNote}</p>
                 <button type="button" className="btn btn-primary" onClick={onAccept} disabled={busy}>
-                  Gå med i hushållet
+                  {t.join}
                 </button>
               </>
             )}
@@ -290,7 +287,7 @@ function HouseholdPanel({ open, onClose }: { open: boolean; onClose: () => void 
           </section>
         )}
         <section className="hh-section">
-          <p className="const-group-title">Inloggad</p>
+          <p className="const-group-title">{t.signedIn}</p>
           <div className="hh-account-row">
             {myPerson && (
               <PersonAvatar name={myPerson.display_name} self size="md" decorative={false} />
@@ -301,10 +298,10 @@ function HouseholdPanel({ open, onClose }: { open: boolean; onClose: () => void 
               )}
               <span className="hh-email">{email ?? '…'}</span>
             </div>
-            <button type="button" className="btn btn-ghost hh-signout" onClick={() => setSignOutChoice('choose')}>Logga ut</button>
+            <button type="button" className="btn btn-ghost hh-signout" onClick={() => setSignOutChoice('choose')}>{t.signOut}</button>
           </div>
           <div className="hh-profile-name">
-            <label htmlFor="hh-profile-name-input">Ditt namn</label>
+            <label htmlFor="hh-profile-name-input">{t.yourName}</label>
             <div className="hh-profile-name-row">
               <input
                 id="hh-profile-name-input"
@@ -312,45 +309,45 @@ function HouseholdPanel({ open, onClose }: { open: boolean; onClose: () => void 
                 type="text"
                 maxLength={60}
                 value={nameInput}
-                placeholder={email ?? 'Ditt namn'}
+                placeholder={email ?? t.yourName}
                 autoComplete="off"
                 onChange={(e) => { setNameInput(e.target.value); setNameDirty(true); setNameError('') }}
               />
               <button type="button" className="btn btn-ghost" disabled={nameSaving || !nameDirty} onClick={() => void onSaveName()}>
-                {nameSaving ? 'Sparar …' : 'Spara'}
+                {nameSaving ? tm.common.saving : tm.common.save}
               </button>
             </div>
-            <p className="modal-note hh-profile-name-hint">Visas i verktygen. Utan namn används din e-post.</p>
+            <p className="modal-note hh-profile-name-hint">{t.nameHint}</p>
             {nameError && <p className="auth-error hh-error">{nameError}</p>}
           </div>
           {signOutChoice !== 'closed' && (
-            <div className="hh-signout-choice" role="group" aria-label="Välj hur lokal data ska hanteras">
+            <div className="hh-signout-choice" role="group" aria-label={t.signOutChoiceLabel}>
               <p className="modal-note">
                 {syncCoordinator.getOutbox().length > 0
-                  ? 'Det finns ändringar som väntar på att synkas. Behåll dem på enheten om du vill försöka igen senare.'
-                  : 'Välj om hushållets lokala data ska finnas kvar på den här enheten.'}
+                  ? t.signOutPending
+                  : t.signOutChoose}
               </p>
               {signOutChoice === 'confirm-remove' ? (
                 <>
-                  <p className="auth-error">All lokal hushållsdata och väntande ändringar för ditt konto tas bort från enheten efter att utloggningen lyckats.</p>
-                  <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void onSignOut(true)}>Bekräfta och logga ut</button>
+                  <p className="auth-error">{t.signOutRemoveWarning}</p>
+                  <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void onSignOut(true)}>{t.confirmSignOut}</button>
                 </>
               ) : (
                 <>
-                  <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void onSignOut(false)}>Behåll på enheten och logga ut</button>
-                  <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setSignOutChoice('confirm-remove')}>Ta bort från enheten och logga ut</button>
+                  <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void onSignOut(false)}>{t.keepAndSignOut}</button>
+                  <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setSignOutChoice('confirm-remove')}>{t.removeAndSignOut}</button>
                 </>
               )}
-              <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setSignOutChoice('closed')}>Avbryt</button>
-              <p className="modal-note">Äldre data i karantän hanteras separat.</p>
+              <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setSignOutChoice('closed')}>{tm.common.cancel}</button>
+              <p className="modal-note">{t.legacySeparate}</p>
             </div>
           )}
           {hasLegacyQuarantine() && (
             <div className="hh-legacy-data">
               <button type="button" className="btn btn-ghost" onClick={onRemoveLegacy}>
-                {confirmLegacyRemove ? 'Bekräfta: ta bort äldre lokal data' : 'Ta bort äldre lokal data'}
+                {confirmLegacyRemove ? t.confirmRemoveLegacy : t.removeLegacy}
               </button>
-              {confirmLegacyRemove && <p className="auth-error">Detta går inte att ångra.</p>}
+              {confirmLegacyRemove && <p className="auth-error">{t.cannotUndo}</p>}
             </div>
           )}
         </section>
@@ -358,14 +355,14 @@ function HouseholdPanel({ open, onClose }: { open: boolean; onClose: () => void 
         <HouseholdPeopleSection members={members} invites={invites} myEmail={email} onSaved={() => void refreshMembers()} />
 
         <section className="hh-section">
-          <p className="const-group-title">Medlemmar</p>
+          <p className="const-group-title">{t.members}</p>
           {members.length === 0 ? (
-            <p className="modal-note">Bara du än så länge.</p>
+            <p className="modal-note">{t.onlyYou}</p>
           ) : (
             <ul className="hh-list">
               {members.map((m) => {
                 const isYou = !!m.email && m.email.toLowerCase() === email?.toLowerCase()
-                const name = m.display_name && m.display_name.trim() !== '' ? m.display_name : (m.email ?? 'Okänd medlem')
+                const name = m.display_name && m.display_name.trim() !== '' ? m.display_name : (m.email ?? t.unknownMember)
                 const showEmail = !!m.email && m.email !== name
                 return (
                   <li key={m.user_id} className="hh-list-row">
@@ -384,21 +381,19 @@ function HouseholdPanel({ open, onClose }: { open: boolean; onClose: () => void 
         </section>
 
         <section className="hh-section">
-          <p className="const-group-title">Bjud in en partner</p>
-          <p className="modal-note hh-invite-note">
-            De går med automatiskt när de loggar in med sin länk första gången.
-          </p>
+          <p className="const-group-title">{t.invitePartner}</p>
+          <p className="modal-note hh-invite-note">{t.inviteHelp}</p>
           <form className="hh-invite-form" onSubmit={onInvite}>
             <input
               type="email"
               className="hh-invite-input"
-              placeholder="partner@epost.se"
+              placeholder={t.invitePlaceholder}
               value={invite}
               onChange={(e) => { setInvite(e.target.value); setError('') }}
               autoComplete="off"
             />
             <button type="submit" className="btn btn-primary" disabled={busy || !invite.trim()}>
-              Bjud in
+              {t.invite}
             </button>
           </form>
           {error && <p className="auth-error hh-error">{error}</p>}
@@ -408,11 +403,11 @@ function HouseholdPanel({ open, onClose }: { open: boolean; onClose: () => void 
               {invites.map((i) => (
                 <li key={i.email} className="hh-list-row hh-invite-row">
                   <span className="hh-invite-email">{i.email}</span>
-                  <span className="hh-pending">Väntar</span>
+                  <span className="hh-pending">{t.pending}</span>
                   <button
                     type="button"
                     className="drift-delete"
-                    aria-label={`Ta bort inbjudan till ${i.email}`}
+                    aria-label={t.removeInvite(i.email)}
                     disabled={busy}
                     onClick={() => onRemove(i.email)}
                   >
@@ -427,11 +422,8 @@ function HouseholdPanel({ open, onClose }: { open: boolean; onClose: () => void 
         <section className="hh-section hh-leave-section">
           <div className="hh-leave-row">
             <div className="hh-leave-copy">
-              <p className="hh-leave-title">Lämna hushåll</p>
-              <p className="modal-note hh-leave-note">
-                Du tas bort från hushållet. Ett nytt, tomt hushåll skapas åt dig
-                nästa gång du loggar in.
-              </p>
+              <p className="hh-leave-title">{t.leaveTitle}</p>
+              <p className="modal-note hh-leave-note">{t.leaveNote}</p>
             </div>
             <button
               type="button"
@@ -440,7 +432,7 @@ function HouseholdPanel({ open, onClose }: { open: boolean; onClose: () => void 
               onClick={onLeave}
               disabled={busy}
             >
-              {confirmLeave ? 'Bekräfta' : 'Lämna'}
+              {confirmLeave ? t.confirm : t.leave}
             </button>
           </div>
           {inviteStatus === 'none' && actionError && (

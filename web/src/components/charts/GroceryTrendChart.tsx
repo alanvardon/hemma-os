@@ -1,6 +1,8 @@
 import { ParentSize } from '@visx/responsive'
 import LineAreaChart, { type SeriesDef } from './LineAreaChart'
 import { useChartTheme } from './useChartTheme'
+import { useMessages } from '../LanguageProvider'
+import { m } from '../messages'
 
 // Grocery spend per month as an editorial area chart — the same visx workhorse
 // the Bostadskalkyl charts use (real axes + crosshair tooltip), reading the
@@ -17,8 +19,9 @@ export default function GroceryTrendChart({
   formatMoney: (n: number) => string
 }) {
   const theme = useChartTheme()
+  const t = useMessages(m).charts
   const series: SeriesDef[] = [
-    { key: 'groceries', label: 'Groceries', color: theme.accent, values: data.map((d) => d.total), area: true, strokeWidth: 2.5 },
+    { key: 'groceries', label: t.groceries, color: theme.accent, values: data.map((d) => d.total), area: true, strokeWidth: 2.5 },
   ]
   const labelAt = (x: number) => data[Math.round(x)]?.label ?? ''
   return (
@@ -36,7 +39,7 @@ export default function GroceryTrendChart({
             formatYAxis={(y) => (Math.round(y / 100) / 10) + 'k'}
             formatXTooltip={labelAt}
             formatYTooltip={formatMoney}
-            ariaLabel="Groceries spending by month"
+            ariaLabel={t.groceriesAria}
           />
         )}
       </ParentSize>

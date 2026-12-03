@@ -3,6 +3,8 @@ import { Pie } from '@visx/shape'
 import { Group } from '@visx/group'
 import { ParentSize } from '@visx/responsive'
 import { useChartTokens } from './useChartTheme'
+import { useMessages } from '../LanguageProvider'
+import { m } from '../messages'
 
 // Editorial donut for "where the pot goes" — the visx replacement for the old
 // Chart.js doughnut. Segment colours come from the budget's own palette
@@ -33,6 +35,7 @@ export default function BudgetDonutChart({
    *  fullscreen overlay, where the donut fills the stage and shows the total. */
   variant?: 'inline' | 'full'
 }) {
+  const t = useMessages(m).charts
   const [active, setActive] = useState<number | null>(null)
   const showStaticCenter = variant === 'full'
 
@@ -75,7 +78,7 @@ export default function BudgetDonutChart({
             const labelFont = Math.max(9, Math.min(15, radius * 0.1))
             const subFont = Math.max(9, Math.min(13, radius * 0.09))
             return (
-              <svg width={width} height={height} role="img" aria-label="Where the pot goes">
+              <svg width={width} height={height} role="img" aria-label={t.donutAria}>
                 <Group top={height / 2} left={width / 2}>
                   <Pie
                     data={segments}
@@ -131,7 +134,7 @@ export default function BudgetDonutChart({
                           style={{ fontSize: subFont }}
                           y={valueFont * 0.42 + subFont * 1.5}
                         >
-                          {shownPct}% of the pot
+                          {t.ofPot(shownPct)}
                         </text>
                       )}
                     </>

@@ -1,4 +1,6 @@
 import DialogShell from './DialogShell'
+import { useMessages } from './LanguageProvider'
+import { m } from './messages'
 
 export interface ConfirmOptions {
   title: string
@@ -6,8 +8,8 @@ export interface ConfirmOptions {
   message?: string
   /** Optional pre-formatted lines shown as a list (rate-drift import case). */
   lines?: string[]
-  confirmLabel?: string // default 'Ta bort'
-  cancelLabel?: string // default 'Avbryt'
+  confirmLabel?: string // default messages.confirmDialog.confirm ('Ta bort' / 'Remove')
+  cancelLabel?: string // default messages.common.cancel ('Avbryt' / 'Cancel')
   /** Danger styling on the confirm button. Default true (most calls are deletes). */
   danger?: boolean
 }
@@ -26,6 +28,7 @@ export default function ConfirmDialog({
   onResolve: (ok: boolean) => void
 }) {
   const o = options
+  const t = useMessages(m)
   return (
     <DialogShell
       open={open}
@@ -51,7 +54,7 @@ export default function ConfirmDialog({
           )}
           <div className="confirm-actions">
             <button type="button" className="btn btn-ghost" onClick={() => onResolve(false)}>
-              {o.cancelLabel ?? 'Avbryt'}
+              {o.cancelLabel ?? t.common.cancel}
             </button>
             <button
               type="button"
@@ -59,7 +62,7 @@ export default function ConfirmDialog({
               autoFocus
               onClick={() => onResolve(true)}
             >
-              {o.confirmLabel ?? 'Ta bort'}
+              {o.confirmLabel ?? t.confirmDialog.confirm}
             </button>
           </div>
         </div>

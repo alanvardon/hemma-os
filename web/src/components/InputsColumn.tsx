@@ -10,6 +10,8 @@ import { Money } from './AnimatedNumber'
 import ExpandableChartCard from './charts/ExpandableChartCard'
 import ChartLegend from './charts/ChartLegend'
 import StressChart from './charts/StressChart'
+import { useMessages } from './LanguageProvider'
+import { m } from './messages'
 
 export type PullStatus = 'idle' | 'loading' | 'error' | 'empty'
 
@@ -50,6 +52,7 @@ interface Props {
 
 export default function InputsColumn({ inputs: i, setField, figures: f, constants: c, onOpenDrift, onPullMortgage, pullStatus, pullPreview, onApplyPull, onDismissPull, currentComparator, onRefreshCurrentComparator, currentSharedCosts }: Props) {
   const [listingUrl, setListingUrl] = useState('')
+  const t = useMessages(m).inputs
 
   const bankAName = i.bankAName.trim() || 'Bank A'
   const bankBName = i.bankBName.trim() || 'Bank B'
@@ -74,14 +77,14 @@ export default function InputsColumn({ inputs: i, setField, figures: f, constant
       <div className="section">
         <div className="section-label">
           <span className="section-num">1</span>
-          <span className="section-title">Selling your current property</span>
+          <span className="section-title">{t.sellTitle}</span>
         </div>
         <div className="field-grid">
-          <Field label="Sale price (prospective)">
-            <CurrencyInput value={i.salePrice} onChange={(v) => setField('salePrice', v)} id="salePrice" ariaLabel="Sale price" />
+          <Field label={t.salePrice}>
+            <CurrencyInput value={i.salePrice} onChange={(v) => setField('salePrice', v)} id="salePrice" ariaLabel={t.salePriceAria} />
           </Field>
-          <Field label="Current mortgage balance">
-            <CurrencyInput value={i.currentMortgage} onChange={(v) => setField('currentMortgage', v)} id="currentMortgage" ariaLabel="Current mortgage balance" />
+          <Field label={t.currentMortgage}>
+            <CurrencyInput value={i.currentMortgage} onChange={(v) => setField('currentMortgage', v)} id="currentMortgage" ariaLabel={t.currentMortgage} />
             <MortgagePull
               status={pullStatus}
               preview={pullPreview}
@@ -90,22 +93,22 @@ export default function InputsColumn({ inputs: i, setField, figures: f, constant
               onDismiss={onDismissPull}
             />
           </Field>
-          <Field label="Agent / selling cost">
-            <CurrencyInput value={i.agentCost} onChange={(v) => setField('agentCost', v)} id="agentCost" ariaLabel="Agent cost" />
+          <Field label={t.agentCost}>
+            <CurrencyInput value={i.agentCost} onChange={(v) => setField('agentCost', v)} id="agentCost" ariaLabel={t.agentCostAria} />
           </Field>
-          <Field label="Moving cost">
-            <CurrencyInput value={i.movingCost} onChange={(v) => setField('movingCost', v)} id="movingCost" ariaLabel="Moving cost" />
+          <Field label={t.movingCost}>
+            <CurrencyInput value={i.movingCost} onChange={(v) => setField('movingCost', v)} id="movingCost" ariaLabel={t.movingCost} />
           </Field>
-          <Field label="Current mortgage remaining term">
-            <NumberInput value={i.currentTerm} onChange={(v) => setField('currentTerm', v)} suffix="yrs" min={1} max={100} step={1} id="currentTerm" ariaLabel="Current term" />
+          <Field label={t.currentTerm}>
+            <NumberInput value={i.currentTerm} onChange={(v) => setField('currentTerm', v)} suffix={t.years} min={1} max={100} step={1} id="currentTerm" ariaLabel={t.currentTermAria} />
           </Field>
-          <Field label="Current amortisation rate">
-            <NumberInput value={i.currentAmortRate} onChange={(v) => setField('currentAmortRate', v)} suffix="%" min={0} max={10} step={0.1} id="currentAmortRate" ariaLabel="Current amortisation rate" />
+          <Field label={t.currentAmortRate}>
+            <NumberInput value={i.currentAmortRate} onChange={(v) => setField('currentAmortRate', v)} suffix="%" min={0} max={10} step={0.1} id="currentAmortRate" ariaLabel={t.currentAmortRate} />
           </Field>
         </div>
         <div className="derived-box">
-          <DerivedRow label="Total takeaway (sale − mortgage)" value={<Money value={f.totalTakeaway} />} cls={f.totalTakeaway >= 0 ? 'positive' : 'negative'} />
-          <DerivedRow label="Net proceeds (after agent & moving)" value={<Money value={f.netProceeds} />} cls={f.netProceeds >= 0 ? 'positive' : 'negative'} />
+          <DerivedRow label={t.totalTakeaway} value={<Money value={f.totalTakeaway} />} cls={f.totalTakeaway >= 0 ? 'positive' : 'negative'} />
+          <DerivedRow label={t.netProceeds} value={<Money value={f.netProceeds} />} cls={f.netProceeds >= 0 ? 'positive' : 'negative'} />
         </div>
       </div>
 
@@ -113,33 +116,33 @@ export default function InputsColumn({ inputs: i, setField, figures: f, constant
       <div className="section">
         <div className="section-label">
           <span className="section-num">2</span>
-          <span className="section-title">Buying your new property</span>
+          <span className="section-title">{t.buyTitle}</span>
         </div>
         <div className="field-grid">
-          <Field label="New property price">
-            <CurrencyInput value={i.newPrice} onChange={(v) => setField('newPrice', v)} id="newPrice" ariaLabel="New property price" />
+          <Field label={t.newPrice}>
+            <CurrencyInput value={i.newPrice} onChange={(v) => setField('newPrice', v)} id="newPrice" ariaLabel={t.newPrice} />
           </Field>
-          <Field label="Deposit" hint={`${f.depositPct.toFixed(1)}% of purchase price`}>
-            <CurrencyInput value={i.deposit} onChange={(v) => setField('deposit', v)} id="deposit" ariaLabel="Deposit" />
+          <Field label={t.deposit} hint={t.depositHint(f.depositPct.toFixed(1))}>
+            <CurrencyInput value={i.deposit} onChange={(v) => setField('deposit', v)} id="deposit" ariaLabel={t.deposit} />
           </Field>
-          <Field label="Current total pantbrev held" hint="Pantbrev already registered on property">
-            <CurrencyInput value={i.existingPantbrev} onChange={(v) => setField('existingPantbrev', v)} id="existingPantbrev" ariaLabel="Existing pantbrev" />
+          <Field label={t.existingPantbrev} hint={t.existingPantbrevHint}>
+            <CurrencyInput value={i.existingPantbrev} onChange={(v) => setField('existingPantbrev', v)} id="existingPantbrev" ariaLabel={t.existingPantbrevAria} />
           </Field>
-          <Field label="Property listing URL" spanAll>
+          <Field label={t.listingUrl} spanAll>
             <div className="listing-row">
-              <input type="text" value={listingUrl} onChange={(e) => setListingUrl(e.target.value)} placeholder="https://www.hemnet.se/bostad/…" aria-label="Listing URL" />
-              <button className="btn btn-ghost" onClick={openListing}>Open ›</button>
+              <input type="text" value={listingUrl} onChange={(e) => setListingUrl(e.target.value)} placeholder="https://www.hemnet.se/bostad/…" aria-label={t.listingUrlAria} />
+              <button className="btn btn-ghost" onClick={openListing}>{t.open}</button>
             </div>
           </Field>
         </div>
         <div className="derived-box">
-          <DerivedRow label="Loan amount (price − deposit)" value={<Money value={f.loanAmount} />} />
-          <DerivedRow label={`Lagfart (${c.lagfartPct}% of purchase price)`} value={<Money value={f.lagfart} />} />
-          <DerivedRow label="New pantbrev needed (loan − existing)" value={<Money value={f.newPantbrevNeeded} />} />
-          <DerivedRow label={`New pantbrev cost (${c.pantbrevPct}% of new amount)`} value={<Money value={f.pantbrevCost} />} />
-          <DerivedRow rowClass="derived-total" label="Total upfront cash needed" value={<Money value={f.totalUpfront} />} />
+          <DerivedRow label={t.loanAmount} value={<Money value={f.loanAmount} />} />
+          <DerivedRow label={t.lagfartRow(c.lagfartPct)} value={<Money value={f.lagfart} />} />
+          <DerivedRow label={t.newPantbrevNeeded} value={<Money value={f.newPantbrevNeeded} />} />
+          <DerivedRow label={t.newPantbrevCost(c.pantbrevPct)} value={<Money value={f.pantbrevCost} />} />
+          <DerivedRow rowClass="derived-total" label={t.totalUpfront} value={<Money value={f.totalUpfront} />} />
           <DerivedRow
-            label={<span style={{ fontWeight: 550, color: 'var(--ink)' }}>Cash surplus / shortfall</span>}
+            label={<span style={{ fontWeight: 550, color: 'var(--ink)' }}>{t.cashBalance}</span>}
             value={<Money value={f.cashBalance} signed />}
             cls={f.cashBalance >= 0 ? 'positive' : 'negative'}
           />
@@ -150,35 +153,35 @@ export default function InputsColumn({ inputs: i, setField, figures: f, constant
       <div className="section">
         <div className="section-label">
           <span className="section-num">3</span>
-          <span className="section-title">Monthly costs</span>
+          <span className="section-title">{t.monthlyTitle}</span>
         </div>
         <div className="field-grid" style={{ marginBottom: '1.25rem' }}>
           <Field
-            label="Amortisation rate"
-            hint={belowMinAmort ? `Below the statutory minimum of ${f.requiredAmortRate}%` : `Statutory minimum: ${f.requiredAmortRate}%`}
+            label={t.amortRate}
+            hint={belowMinAmort ? t.belowMin(f.requiredAmortRate) : t.statutoryMin(f.requiredAmortRate)}
             hintWarn={belowMinAmort}
           >
-            <NumberInput value={i.amortRate} onChange={(v) => setField('amortRate', v)} suffix="%" min={0} max={10} step={0.1} id="amortRate" ariaLabel="Amortisation rate" />
+            <NumberInput value={i.amortRate} onChange={(v) => setField('amortRate', v)} suffix="%" min={0} max={10} step={0.1} id="amortRate" ariaLabel={t.amortRate} />
             {i.amortRate !== f.requiredAmortRate && (
               <button type="button" className="field-breakdown-btn" onClick={() => setField('amortRate', f.requiredAmortRate)}>
-                Use statutory minimum ({f.requiredAmortRate}%) ›
+                {t.useMin(f.requiredAmortRate)}
               </button>
             )}
           </Field>
-          <Field label="Household gross income" hint="Per year — drives the 4.5× amort surcharge">
-            <CurrencyInput value={i.grossAnnualIncome} onChange={(v) => setField('grossAnnualIncome', v)} suffix="kr/yr" id="grossAnnualIncome" ariaLabel="Household gross income" />
+          <Field label={t.income} hint={t.incomeHint}>
+            <CurrencyInput value={i.grossAnnualIncome} onChange={(v) => setField('grossAnnualIncome', v)} suffix={t.perYear} id="grossAnnualIncome" ariaLabel={t.income} />
           </Field>
           <Field
-            label="Property tax (fastighetsavgift)"
-            hint={overCap ? `Above the cap — houses pay max ${fmt(c.fastighetsavgiftCap)}/yr` : `Capped at ${fmt(c.fastighetsavgiftCap)}/yr`}
+            label={t.propertyTax}
+            hint={overCap ? t.overCap(fmt(c.fastighetsavgiftCap)) : t.capped(fmt(c.fastighetsavgiftCap))}
             hintWarn={overCap}
           >
-            <CurrencyInput value={i.propertyTax} onChange={(v) => setField('propertyTax', v)} suffix="kr/yr" id="propertyTax" ariaLabel="Property tax" />
+            <CurrencyInput value={i.propertyTax} onChange={(v) => setField('propertyTax', v)} suffix={t.perYear} id="propertyTax" ariaLabel={t.propertyTaxAria} />
           </Field>
-          <Field label="Driftkostnad (running costs)">
-            <CurrencyInput value={i.driftkostnad} onChange={(v) => setField('driftkostnad', v)} suffix="kr/mo" id="driftkostnad" ariaLabel="Driftkostnad" />
+          <Field label={t.drift}>
+            <CurrencyInput value={i.driftkostnad} onChange={(v) => setField('driftkostnad', v)} suffix={t.perMonth} id="driftkostnad" ariaLabel={t.driftAria} />
             <button type="button" className="field-breakdown-btn" onClick={onOpenDrift}>
-              Itemise breakdown ›
+              {t.itemise}
             </button>
           </Field>
         </div>
@@ -203,7 +206,7 @@ export default function InputsColumn({ inputs: i, setField, figures: f, constant
 // Plan 118 — inline control beside "Current mortgage balance" that pulls the
 // authoritative current debt from Bolånekoll. Two-step (fetch → preview →
 // "Använd") so the overwrite of a manual value is never a surprise, and never
-// auto-runs. Swedish UI copy per the plan. Kept narrow so it wraps cleanly at
+// auto-runs. Copy lives in messages.inputs (plan 155). Kept narrow so it wraps cleanly at
 // 320/390 px without page-level horizontal overflow.
 function MortgagePull({
   status,
@@ -218,22 +221,24 @@ function MortgagePull({
   onApply: () => void
   onDismiss: () => void
 }) {
+  const tm = useMessages(m)
+  const t = tm.inputs
   if (status === 'loading') {
-    return <span className="mortgage-pull-note" aria-live="polite">Hämtar…</span>
+    return <span className="mortgage-pull-note" aria-live="polite">{t.fetching}</span>
   }
   if (preview != null) {
     return (
       <div className="mortgage-pull-preview" aria-live="polite">
-        <span className="mortgage-pull-note">Bolånekoll: {fmt(preview)}</span>
-        <button type="button" className="field-breakdown-btn" onClick={onApply}>Använd ›</button>
-        <button type="button" className="field-breakdown-btn mortgage-pull-dismiss" onClick={onDismiss} aria-label="Avbryt">Avbryt</button>
+        <span className="mortgage-pull-note">{t.pulled(fmt(preview))}</span>
+        <button type="button" className="field-breakdown-btn" onClick={onApply}>{t.use}</button>
+        <button type="button" className="field-breakdown-btn mortgage-pull-dismiss" onClick={onDismiss} aria-label={tm.common.cancel}>{tm.common.cancel}</button>
       </div>
     )
   }
   if (status === 'empty') {
     return (
       <div className="mortgage-pull-preview" aria-live="polite">
-        <span className="mortgage-pull-note">Bolånekoll saknar aktuellt saldo</span>
+        <span className="mortgage-pull-note">{t.noBalance}</span>
         <button type="button" className="field-breakdown-btn" onClick={onPull}>Försök igen ›</button>
       </div>
     )
@@ -241,14 +246,14 @@ function MortgagePull({
   if (status === 'error') {
     return (
       <div className="mortgage-pull-preview" role="alert">
-        <span className="mortgage-pull-note mortgage-pull-error">Kunde inte hämta – försök igen</span>
+        <span className="mortgage-pull-note mortgage-pull-error">{t.fetchFailed}</span>
         <button type="button" className="field-breakdown-btn" onClick={onPull}>Försök igen ›</button>
       </div>
     )
   }
   return (
     <button type="button" className="field-breakdown-btn" onClick={onPull}>
-      Hämta från Bolånekoll ›
+      {t.pull}
     </button>
   )
 }
@@ -268,13 +273,14 @@ function BankCol({
   bank: BankFigures
   idSuffix: string
 }) {
+  const t = useMessages(m).inputs
   return (
     <div className="bank-col" data-testid={`proposed-bank-${idSuffix.toLowerCase()}`}>
       <div className="bank-header">
-        <input className="bank-name-input" value={name} onChange={(e) => onName(e.target.value)} placeholder="Bank name" aria-label={`Bank ${idSuffix} name`} />
+        <input className="bank-name-input" value={name} onChange={(e) => onName(e.target.value)} placeholder={t.bankName} aria-label={t.bankNameAria(idSuffix)} />
       </div>
-      <Field label="Räntesats">
-        <NumberInput value={rate} onChange={onRate} suffix="%" min={0} max={20} step={0.1} ariaLabel={`Interest rate ${idSuffix}`} />
+      <Field label={t.rate}>
+        <NumberInput value={rate} onChange={onRate} suffix="%" min={0} max={20} step={0.1} ariaLabel={t.rateAria(idSuffix)} />
       </Field>
       <MortgageComparisonRows leg={bank.mortgage} />
     </div>
@@ -290,14 +296,15 @@ function CurrentMortgageCol({
   leg: MortgageComparisonLeg | null
   onRefresh: () => void
 }) {
+  const t = useMessages(m).inputs
   return (
     <div className="bank-col current-mortgage-col" data-testid="current-mortgage-column">
       <div className="bank-header current-mortgage-header">
-        <span className="current-mortgage-title">Nuvarande bolån</span>
+        <span className="current-mortgage-title">{t.currentTitle}</span>
       </div>
       {state.status === 'ready' ? leg && (
         <>
-          <Field label="Räntesats">
+          <Field label={t.rate}>
             <output className="current-mortgage-rate" data-testid="current-mortgage-rate">
               {leg.rate.toLocaleString('sv-SE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} %
             </output>
@@ -305,7 +312,7 @@ function CurrentMortgageCol({
           <MortgageComparisonRows leg={leg} />
           <footer className="current-mortgage-footer">
             <CurrentMortgageInfo source={state.cost.amortizationSource} />
-            <button type="button" className="field-breakdown-btn current-mortgage-refresh" onClick={onRefresh}>Uppdatera ›</button>
+            <button type="button" className="field-breakdown-btn current-mortgage-refresh" onClick={onRefresh}>{t.refresh}</button>
           </footer>
         </>
       ) : <CurrentMortgageStatus state={state} onRefresh={onRefresh} />}
@@ -314,57 +321,60 @@ function CurrentMortgageCol({
 }
 
 function CurrentMortgageStatus({ state, onRefresh }: { state: Exclude<CurrentMortgageComparatorState, { status: 'ready' }>; onRefresh: () => void }) {
+  const t = useMessages(m).inputs
   if (state.status === 'loading') return (
     <div className="current-mortgage-state" aria-live="polite">
-      <p className="current-mortgage-note">Hämtar aktuella bolånekostnader från Bolånkoll…</p>
-      <button type="button" className="field-breakdown-btn" onClick={onRefresh}>Uppdatera igen ›</button>
+      <p className="current-mortgage-note">{t.loadingCurrent}</p>
+      <button type="button" className="field-breakdown-btn" onClick={onRefresh}>{t.refreshAgain}</button>
     </div>
   )
   if (state.status === 'empty') return (
     <div className="current-mortgage-state" aria-live="polite">
-      <p className="current-mortgage-note">Inget aktivt bolån med saldo hittades i Bolånkoll.</p>
-      <button type="button" className="field-breakdown-btn" onClick={onRefresh}>Uppdatera ›</button>
+      <p className="current-mortgage-note">{t.noActive}</p>
+      <button type="button" className="field-breakdown-btn" onClick={onRefresh}>{t.refresh}</button>
     </div>
   )
   if (state.status === 'missing-rate') return (
     <div className="current-mortgage-state" role="status">
-      <p className="current-mortgage-note">Aktuellt bolån saknar räntesats. Lägg till aktuella räntevillkor i Bolånkoll för att jämföra.</p>
-      <button type="button" className="field-breakdown-btn" onClick={onRefresh}>Försök igen ›</button>
+      <p className="current-mortgage-note">{t.missingRate}</p>
+      <button type="button" className="field-breakdown-btn" onClick={onRefresh}>{t.retryArrow}</button>
     </div>
   )
   return (
     <div className="current-mortgage-state" role="alert">
-      <p className="current-mortgage-note mortgage-pull-error">Bolånekoll är inte tillgängligt just nu. Ingen nuvarande kostnad visas.</p>
-      <button type="button" className="field-breakdown-btn" onClick={onRefresh}>Försök igen ›</button>
+      <p className="current-mortgage-note mortgage-pull-error">{t.unavailable}</p>
+      <button type="button" className="field-breakdown-btn" onClick={onRefresh}>{t.retryArrow}</button>
     </div>
   )
 }
 
 function MortgageComparisonRows({ leg }: { leg: MortgageComparisonLeg }) {
+  const t = useMessages(m).inputs
   return (
     <div className="bank-breakdown mortgage-comparison-rows">
-      <DerivedRow label="Bolåneskuld" value={<Money value={leg.balance} />} />
-      <DerivedRow label="Ränta per månad" value={<Money value={leg.interest} />} />
-      <DerivedRow label="Amortering per månad" value={<Money value={leg.amortization} />} />
-      <DerivedRow rowClass="bank-total-row" label="Bolånebetalning" value={<Money value={leg.gross} />} />
-      <DerivedRow rowClass="derived-relief" label="Uppskattat ränteavdrag" value={<Money value={leg.relief} prefix="−" />} cls="positive" />
-      <DerivedRow rowClass="derived-effective" label="Bolånekostnad efter avdrag" value={<Money value={leg.effective} />} cls="positive" />
+      <DerivedRow label={t.balance} value={<Money value={leg.balance} />} />
+      <DerivedRow label={t.interestPerMonth} value={<Money value={leg.interest} />} />
+      <DerivedRow label={t.amortPerMonth} value={<Money value={leg.amortization} />} />
+      <DerivedRow rowClass="bank-total-row" label={t.payment} value={<Money value={leg.gross} />} />
+      <DerivedRow rowClass="derived-relief" label={t.estRelief} value={<Money value={leg.relief} prefix="−" />} cls="positive" />
+      <DerivedRow rowClass="derived-effective" label={t.afterDeduction} value={<Money value={leg.effective} />} cls="positive" />
     </div>
   )
 }
 
-function amortizationSourceText(source: 'declared' | 'observed' | 'none'): string {
+function amortizationSourceText(source: 'declared' | 'observed' | 'none', t: { amortDeclared: string; amortObserved: string; amortNone: string }): string {
   return source === 'declared'
-    ? 'Löpande amortering enligt amorteringsplan.'
+    ? t.amortDeclared
     : source === 'observed'
-      ? 'Löpande amortering beräknad från betalningshistorik.'
-      : 'Ingen löpande amortering hittad.'
+      ? t.amortObserved
+      : t.amortNone
 }
 
 // Provenance for the live current-mortgage leg, tucked behind an info button so
 // it never clutters or lengthens the comparison column. Popover (not hover
 // Tooltip) so it opens on tap for mobile.
 function CurrentMortgageInfo({ source }: { source: 'declared' | 'observed' | 'none' }) {
+  const t = useMessages(m).inputs
   return (
     <Popover.Root>
       <Popover.Trigger asChild>
@@ -372,7 +382,7 @@ function CurrentMortgageInfo({ source }: { source: 'declared' | 'observed' | 'no
           type="button"
           className="current-mortgage-info-btn"
           data-testid="current-mortgage-info"
-          aria-label="Om nuvarande bolånedata"
+          aria-label={t.infoAria}
         >
           <Icon icon={Info} size={15} />
         </button>
@@ -386,9 +396,9 @@ function CurrentMortgageInfo({ source }: { source: 'declared' | 'observed' | 'no
           sideOffset={6}
           collisionPadding={12}
         >
-          <p className="current-mortgage-info-source">Bolånkoll · live</p>
-          <p>Uppdaterad nu</p>
-          <p>{amortizationSourceText(source)}</p>
+          <p className="current-mortgage-info-source">{t.infoSource}</p>
+          <p>{t.updatedNow}</p>
+          <p>{amortizationSourceText(source, t)}</p>
           <Popover.Arrow className="current-mortgage-info-arrow" />
         </Popover.Content>
       </Popover.Portal>
@@ -405,38 +415,40 @@ function ComparisonDeltas({
   bankAName: string
   bankBName: string
 }) {
+  const t = useMessages(m).inputs
   const difference = (label: string, delta: number, cheaper: string) => {
-    const text = delta === 0 ? 'Samma bolånebetalning' : `${cheaper} är ${fmt(Math.abs(delta))}/mån billigare`
+    const text = delta === 0 ? t.samePayment : t.cheaper(cheaper, fmt(Math.abs(delta)))
     return <div className="bank-diff-row" key={label}><span className="derived-label">{label}</span><span className={delta === 0 ? 'derived-value' : 'derived-value positive'}>{text}</span></div>
   }
   return (
-    <div className="bank-diff-list" aria-label="Skillnader i bolånebetalning">
-      {difference(`${bankAName} jämfört med nuvarande`, deltas.currentVsA.amount, deltas.currentVsA.cheaper === 'a' ? bankAName : 'Nuvarande bolån')}
-      {difference(`${bankBName} jämfört med nuvarande`, deltas.currentVsB.amount, deltas.currentVsB.cheaper === 'b' ? bankBName : 'Nuvarande bolån')}
-      {difference(`${bankAName} jämfört med ${bankBName}`, deltas.aVsB.amount, deltas.aVsB.cheaper === 'a' ? bankAName : bankBName)}
+    <div className="bank-diff-list" aria-label={t.diffsAria}>
+      {difference(t.vsCurrent(bankAName), deltas.currentVsA.amount, deltas.currentVsA.cheaper === 'a' ? bankAName : t.currentTitle)}
+      {difference(t.vsCurrent(bankBName), deltas.currentVsB.amount, deltas.currentVsB.cheaper === 'b' ? bankBName : t.currentTitle)}
+      {difference(t.vs(bankAName, bankBName), deltas.aVsB.amount, deltas.aVsB.cheaper === 'a' ? bankAName : bankBName)}
     </div>
   )
 }
 
 function ProposedHomeCosts({ bankA, bankB, bankAName, bankBName, currentSharedCosts }: { bankA: BankFigures; bankB: BankFigures; bankAName: string; bankBName: string; currentSharedCosts: CurrentSharedCostState }) {
+  const t = useMessages(m).inputs
   const column = (name: string, bank: BankFigures) => (
     <div className="proposed-home-cost-column" key={name}>
       <span className="proposed-home-cost-name">{name}</span>
-      <DerivedRow label="Fastighetsavgift" value={<Money value={bank.tax} />} />
-      <DerivedRow label="Driftkostnad" value={<Money value={bank.drift} />} />
-      <DerivedRow rowClass="bank-total-row" label="Total boendekostnad" value={<Money value={bank.total} />} />
-      <DerivedRow rowClass="derived-effective" label="Efter uppskattat ränteavdrag" value={<Money value={bank.effective} />} cls="positive" />
+      <DerivedRow label={t.propertyFee} value={<Money value={bank.tax} />} />
+      <DerivedRow label={t.driftLabel} value={<Money value={bank.drift} />} />
+      <DerivedRow rowClass="bank-total-row" label={t.totalHousing} value={<Money value={bank.total} />} />
+      <DerivedRow rowClass="derived-effective" label={t.afterEstRelief} value={<Money value={bank.effective} />} cls="positive" />
     </div>
   )
   return (
     <section
       className="proposed-home-costs"
-      aria-label="Föreslagen bostads övriga kostnader"
+      aria-label={t.proposedAria}
       data-current-shared-cost-status={currentSharedCosts.status}
       data-current-shared-cost={currentSharedCosts.status === 'ready' ? currentSharedCosts.costsJoint : undefined}
     >
-      <p className="proposed-home-costs-title">Föreslagen bostad · utöver bolånejämförelsen</p>
-      <p className="proposed-home-costs-note">Hushåll nu visar alla delade kostnader från Hushållsbudget. Bank A och Bank B visar bara kostnader för den föreslagna bostaden.</p>
+      <p className="proposed-home-costs-title">{t.proposedTitle}</p>
+      <p className="proposed-home-costs-note">{t.proposedNote}</p>
       <div className="proposed-home-cost-grid">
         <CurrentSharedCostsColumn state={currentSharedCosts} />
         {column(bankAName, bankA)}
@@ -447,15 +459,16 @@ function ProposedHomeCosts({ bankA, bankB, bankAName, bankBName, currentSharedCo
 }
 
 function CurrentSharedCostsColumn({ state }: { state: CurrentSharedCostState }) {
+  const t = useMessages(m).inputs
   return (
     <div className="proposed-home-cost-column current-shared-cost-column" data-testid="current-shared-cost-column">
-      <span className="proposed-home-cost-name">Hushåll nu</span>
+      <span className="proposed-home-cost-name">{t.householdNow}</span>
       {state.status === 'ready' ? (
         <>
-          <DerivedRow label="Fastighetsavgift" value="Ingår i Hushåll nu" />
-          <DerivedRow label="Driftkostnad" value="Ingår i Hushåll nu" />
-          <DerivedRow rowClass="bank-total-row" label="Alla delade kostnader" value={<Money value={state.costsJoint} />} />
-          <DerivedRow rowClass="derived-effective" label="Efter uppskattat ränteavdrag" value="Inte beräknad" />
+          <DerivedRow label={t.propertyFee} value={t.includedInHouseholdNow} />
+          <DerivedRow label={t.driftLabel} value={t.includedInHouseholdNow} />
+          <DerivedRow rowClass="bank-total-row" label={t.allShared} value={<Money value={state.costsJoint} />} />
+          <DerivedRow rowClass="derived-effective" label={t.afterEstRelief} value={t.notCalculated} />
         </>
       ) : <CurrentSharedCostsStatus status={state.status} />}
     </div>
@@ -463,16 +476,18 @@ function CurrentSharedCostsColumn({ state }: { state: CurrentSharedCostState }) 
 }
 
 function CurrentSharedCostsStatus({ status }: { status: Exclude<CurrentSharedCostState['status'], 'ready'> }) {
+  const t = useMessages(m).inputs
   const message = status === 'loading'
-    ? 'Hämtar delade kostnader från Hushållsbudget…'
+    ? t.sharedLoading
     : status === 'empty'
-      ? 'Ingen sparad Hushållsbudget hittades.'
-      : 'Hushållsbudget är inte tillgänglig just nu. Ingen nuvarande kostnad visas.'
+      ? t.sharedEmpty
+      : t.sharedUnavailable
   return <p className="current-shared-cost-status" role={status === 'unavailable' ? 'alert' : 'status'}>{message}</p>
 }
 
 function StressTest({ inputs, constants }: { inputs: Inputs; constants: Constants }) {
   const [rate, setRate] = useState(inputs.interestRateA)
+  const t = useMessages(m).inputs
   // Re-sync the slider to Bank A's rate whenever it changes (mirrors the
   // vanilla dataset.syncedRate behaviour in app.js).
   useEffect(() => {
@@ -486,11 +501,11 @@ function StressTest({ inputs, constants }: { inputs: Inputs; constants: Constant
     <div className="section">
       <div className="section-label">
         <span className="section-num">4</span>
-        <span className="section-title">Interest rate stress test</span>
+        <span className="section-title">{t.stressTitle}</span>
       </div>
       <div className="stress-slider-wrap">
         <div className="stress-slider-header">
-          <span className="stress-slider-label">Interest rate</span>
+          <span className="stress-slider-label">{t.interestRate}</span>
           <span className="stress-slider-rate">{rate.toFixed(2)}%</span>
         </div>
         <input
@@ -502,7 +517,7 @@ function StressTest({ inputs, constants }: { inputs: Inputs; constants: Constant
           value={rate}
           style={{ '--fill': fill } as CSSProperties}
           onChange={(e) => setRate(parseFloat(e.target.value))}
-          aria-label="Stress test interest rate"
+          aria-label={t.stressAria}
         />
         <div className="stress-slider-bounds">
           <span>0.5%</span>
@@ -510,19 +525,19 @@ function StressTest({ inputs, constants }: { inputs: Inputs; constants: Constant
         </div>
         <div className="stress-results">
           <div className="stress-result-row">
-            <span className="stress-result-label">Monthly interest</span>
+            <span className="stress-result-label">{t.monthlyInterest}</span>
             <span className="stress-result-value">
               <Money value={s.monthlyInterest} />
             </span>
           </div>
           <div className="stress-result-row">
-            <span className="stress-result-label">Total monthly</span>
+            <span className="stress-result-label">{t.totalMonthly}</span>
             <span className="stress-result-value" style={{ color: rate > 6 ? 'var(--warn)' : undefined }}>
               <Money value={s.total} />
             </span>
           </div>
           <div className="stress-result-row">
-            <span className="stress-result-label">After ränteavdrag</span>
+            <span className="stress-result-label">{t.afterRelief}</span>
             <span className="stress-result-value stress-result-relief">
               <Money value={s.afterRelief} />
             </span>
@@ -532,8 +547,8 @@ function StressTest({ inputs, constants }: { inputs: Inputs; constants: Constant
 
       {/* Stress curve — total monthly cost across the rate range */}
       <ExpandableChartCard
-        title="Stress curve"
-        subtitle="Total monthly cost across interest rates · marker = slider"
+        title={t.stressCurve}
+        subtitle={t.stressCurveSub}
         preview={<StressChart inputs={inputs} rate={rate} constants={constants} compact />}
       >
         <div className="chart-overlay-chart">
@@ -541,8 +556,8 @@ function StressTest({ inputs, constants }: { inputs: Inputs; constants: Constant
         </div>
         <ChartLegend
           items={[
-            { label: 'Total monthly', token: 'accent' },
-            { label: 'After ränteavdrag', token: 'accentLight', dashed: true },
+            { label: t.totalMonthly, token: 'accent' },
+            { label: t.afterRelief, token: 'accentLight', dashed: true },
           ]}
         />
       </ExpandableChartCard>

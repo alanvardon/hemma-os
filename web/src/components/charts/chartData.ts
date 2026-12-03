@@ -85,10 +85,17 @@ export function stressSeries(i: Inputs, c: Constants = DEFAULT_CONSTANTS, lo = 0
   return points
 }
 
+// Structured outcome; AmortPlanner turns `reason` (+ the years) into copy via
+// messages.amortPlanner so this module stays text-free (plan 155).
 export interface TargetSolution {
   kind: 'has-result' | 'already' | 'no-solution'
   amount: number | null // required lump sum (rounded up to nearest 1000); 0 if already paid off in time
-  message: string
+  reason: 'no-target' | 'already' | 'unreachable' | 'not-found' | 'found'
+  /** Natural payoff year ('already'). */
+  payoffYear?: number
+  /** Year the lump is paid and the year it reaches zero ('found'). */
+  paymentYear?: number
+  targetYear?: number
 }
 
 /** Binary-search the smallest lump sum (paid in `paymentYear`) that makes the
@@ -99,7 +106,7 @@ export function solveTargetLumpSum(i: Inputs, targetYear: number, paymentYear = 
   const rate = Math.max(i.amortRate, 0.01)
 
   if (!targetYear || targetYear <= 0) {
-    return { kind: 'no-solution', amount: null, message: 'Enter a target payoff year.' }
+    return { kind: 'no-solution', amount: null, reason: 'no-target' }
   }
 
   const payoffOf = (lumps: LumpPayment[]) => {
@@ -110,13 +117,13 @@ export function solveTargetLumpSum(i: Inputs, targetYear: number, paymentYear = 
   // Already paid off in time without any extra payment?
   const noLumpPayoff = payoffOf([])
   if (noLumpPayoff != null && noLumpPayoff <= targetYear) {
-    return { kind: 'already', amount: 0, message: `Already mortgage-free by year ${noLumpPayoff} — no lump sum needed.` }
+    return { kind: 'already', amount: 0, reason: 'already', payoffYear: noLumpPayoff }
   }
 
   // Even paying the whole balance can't hit the target → unreachable.
   const fullPayoff = payoffOf([{ year: paymentYear, amount: newBalance }])
   if (fullPayoff == null || fullPayoff > targetYear) {
-    return { kind: 'no-solution', amount: null, message: 'Not achievable — try a later target year.' }
+    return { kind: 'no-solution', amount: null, reason: 'unreachable' }
   }
 
   let lo = 0
@@ -133,13 +140,15 @@ export function solveTargetLumpSum(i: Inputs, targetYear: number, paymentYear = 
     }
   }
   if (found == null) {
-    return { kind: 'no-solution', amount: null, message: 'Could not find a solution. Try a later target year.' }
+    return { kind: 'no-solution', amount: null, reason: 'not-found' }
   }
 
   const amount = Math.ceil(found / 1000) * 1000
   return {
     kind: 'has-result',
     amount,
-    message: `Pay this in year ${paymentYear} → mortgage-free by year ${targetYear}.`,
+    reason: 'found',
+    paymentYear,
+    targetYear,
   }
 }

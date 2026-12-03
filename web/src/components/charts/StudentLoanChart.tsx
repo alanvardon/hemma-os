@@ -3,6 +3,8 @@ import { ParentSize } from '@visx/responsive'
 import { simulateStrategy, type BalancePoint, type StudentLoanInputs, type StudentLoanResult } from '../../lib/studentloan'
 import { useChartTheme } from './useChartTheme'
 import LineAreaChart, { type SeriesDef } from './LineAreaChart'
+import { useMessages } from '../LanguageProvider'
+import { m } from '../messages'
 
 // Sample a (possibly sparse, possibly multi-point-per-year) balance series
 // onto a shared annual x-axis: for each target year, take the LAST point at
@@ -53,14 +55,15 @@ export default function StudentLoanChart({
     }
   }, [inputs, result])
 
+  const t = useMessages(m).charts
   const series: SeriesDef[] = [
-    { key: 'ride', label: 'Ride it out', color: theme.accent, values: rideValues, area: true, strokeWidth: 2.5 },
-    { key: 'now', label: 'Pay off now', color: theme.warn, values: nowValues, dashed: true, strokeWidth: 2 },
+    { key: 'ride', label: t.studentRide, color: theme.accent, values: rideValues, area: true, strokeWidth: 2.5 },
+    { key: 'now', label: t.studentNow, color: theme.warn, values: nowValues, dashed: true, strokeWidth: 2 },
   ]
   if (optimalValues) {
     series.push({
       key: 'optimal',
-      label: 'Pay off at optimal date',
+      label: t.studentOptimal,
       color: theme.accentLight,
       values: optimalValues,
       dashed: true,
@@ -82,9 +85,9 @@ export default function StudentLoanChart({
           marker={{ x: result.writeoff_year }}
           formatXAxis={(x) => String(x)}
           formatYAxis={(y) => '£' + Math.round(y / 1000) + 'k'}
-          formatXTooltip={(x) => `Year ${x}`}
+          formatXTooltip={t.year}
           formatYTooltip={(y) => '£' + Math.round(y).toLocaleString('en-GB')}
-          ariaLabel="Loan balance over time: ride it out vs pay off now vs pay off at the optimal date, write-off year marked"
+          ariaLabel={t.studentAria}
         />
       )}
     </ParentSize>
