@@ -1,0 +1,79 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import PageHeader from './PageHeader'
+import { LanguageProvider } from './LanguageProvider'
+
+const SV_LABEL = 'Språk: svenska. Byt till engelska'
+const EN_LABEL = 'Language: English. Switch to Swedish'
+
+function header() {
+  return (
+    <MemoryRouter>
+      <PageHeader backTo="/bolanekoll" title="Titel" tagline="Rad" saveVisible />
+    </MemoryRouter>
+  )
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  document.documentElement.lang = 'sv'
+})
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+describe('LanguageToggle in PageHeader', () => {
+  it('switches the visible copy, the html lang and the stored choice', async () => {
+    localStorage.setItem('hemma_lang', 'sv')
+    render(<LanguageProvider>{header()}</LanguageProvider>)
+
+    expect(screen.getByText('Sparat ✓')).toBeTruthy()
+    const toggle = screen.getByRole('button', { name: SV_LABEL })
+    expect(toggle.textContent).toBe('SV')
+    expect(document.documentElement.lang).toBe('sv')
+
+    await userEvent.click(toggle)
+    expect(screen.getByText('Saved ✓')).toBeTruthy()
+    expect(screen.queryByText('Sparat ✓')).toBeNull()
+    expect(screen.getByRole('button', { name: EN_LABEL }).textContent).toBe('EN')
+    expect(document.documentElement.lang).toBe('en')
+    expect(localStorage.getItem('hemma_lang')).toBe('en')
+
+    await userEvent.click(screen.getByRole('button', { name: EN_LABEL }))
+    expect(screen.getByText('Sparat ✓')).toBeTruthy()
+    expect(document.documentElement.lang).toBe('sv')
+    expect(localStorage.getItem('hemma_lang')).toBe('sv')
+  })
+
+  it('follows the browser language on a first visit (jsdom is en-US)', () => {
+    render(<LanguageProvider>{header()}</LanguageProvider>)
+    expect(screen.getByRole('button', { name: EN_LABEL })).toBeTruthy()
+    expect(document.documentElement.lang).toBe('en')
+  })
+
+  it('survives a throwing localStorage and falls back to Swedish', async () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['de-DE'])
+
+    render(<LanguageProvider>{header()}</LanguageProvider>)
+    expect(screen.getByRole('button', { name: SV_LABEL })).toBeTruthy()
+    expect(screen.getByText('Sparat ✓')).toBeTruthy()
+    expect(document.documentElement.lang).toBe('sv')
+
+    // Switching still works in memory even though nothing can be stored.
+    await userEvent.click(screen.getByRole('button', { name: SV_LABEL }))
+    expect(screen.getByText('Saved ✓')).toBeTruthy()
+  })
+
+  it('renders Swedish without a provider (the context default)', () => {
+    render(header())
+    expect(screen.getByText('Sparat ✓')).toBeTruthy()
+    expect(screen.getByRole('button', { name: SV_LABEL })).toBeTruthy()
+  })
+})

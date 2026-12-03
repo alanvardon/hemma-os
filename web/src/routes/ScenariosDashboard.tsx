@@ -5,6 +5,7 @@ import { Moon, Settings2, Sun } from 'lucide-react'
 import { useStore, type DeletedInfo } from '../store/useStore'
 import { useTheme } from '../App'
 import Icon from '../components/Icon'
+import LanguageToggle from '../components/LanguageToggle'
 import { derive } from '../lib/calc'
 import { filterScenarios, sortScenarios, SORT_OPTIONS, type SortKey } from '../lib/scenarioList'
 import ScenarioCard from '../components/ScenarioCard'
@@ -141,6 +142,7 @@ export default function ScenariosDashboard() {
             >
               <Icon icon={theme === 'dark' ? Moon : Sun} size={18} />
             </button>
+            <LanguageToggle />
             {!isEmpty && (
               <button className="btn btn-primary" onClick={() => navigate('/bostadskalkyl/new')}>
                 + New<span className="hide-sm"> scenario</span>

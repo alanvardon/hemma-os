@@ -771,7 +771,7 @@ input::placeholder { color: var(--ink-faint); }
 
 @media (max-width: 480px) {
   .field-grid, .field-grid.three { grid-template-columns: 1fr; }
-  .header-actions .btn:not(.theme-toggle-btn) { padding: 7px 12px; font-size: 12px; }
+  .header-actions .btn:not(.theme-toggle-btn):not(.lang-toggle-btn) { padding: 7px 12px; font-size: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

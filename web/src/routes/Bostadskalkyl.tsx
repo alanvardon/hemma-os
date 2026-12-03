@@ -5,6 +5,7 @@ import { derive } from '../lib/calc'
 import { useStore } from '../store/useStore'
 import { useTheme } from '../App'
 import Icon from '../components/Icon'
+import LanguageToggle from '../components/LanguageToggle'
 import InputsColumn, { type CurrentMortgageComparatorState, type CurrentSharedCostState } from '../components/InputsColumn'
 import SummaryColumn from '../components/SummaryColumn'
 import SavePrompt from '../components/SavePrompt'
@@ -241,6 +242,7 @@ export default function Bostadskalkyl() {
           >
             <Icon icon={theme === 'dark' ? Moon : Sun} size={18} />
           </button>
+          <LanguageToggle />
           {isBound ? (
             <button
               className="btn btn-ghost"
