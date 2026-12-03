@@ -239,7 +239,7 @@ function MortgagePull({
     return (
       <div className="mortgage-pull-preview" aria-live="polite">
         <span className="mortgage-pull-note">{t.noBalance}</span>
-        <button type="button" className="field-breakdown-btn" onClick={onPull}>Försök igen ›</button>
+        <button type="button" className="field-breakdown-btn" onClick={onPull}>{t.retryArrow}</button>
       </div>
     )
   }
@@ -247,7 +247,7 @@ function MortgagePull({
     return (
       <div className="mortgage-pull-preview" role="alert">
         <span className="mortgage-pull-note mortgage-pull-error">{t.fetchFailed}</span>
-        <button type="button" className="field-breakdown-btn" onClick={onPull}>Försök igen ›</button>
+        <button type="button" className="field-breakdown-btn" onClick={onPull}>{t.retryArrow}</button>
       </div>
     )
   }
