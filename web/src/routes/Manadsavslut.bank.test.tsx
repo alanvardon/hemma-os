@@ -10,8 +10,10 @@ import { defaultSettings, makeItem, type Item } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
 import * as Bank from '../lib/bank-feed-store'
 import Manadsavslut from './Manadsavslut'
+import { redirectTo } from './manadsavslut/redirect'
 
 vi.mock('../lib/manadsavslut-store')
+vi.mock('./manadsavslut/redirect', () => ({ redirectTo: vi.fn() }))
 vi.mock('../lib/bank-feed-store', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/bank-feed-store')>()
   return {
@@ -28,8 +30,10 @@ const cloudResult = (rows: Item[] = []): Store.MonthEndItemReadResult => ({
 })
 const account = (id: string, name: string, fronted_by: 'a' | 'b', extra: Partial<Bank.BankAccount> = {}): Bank.BankAccount => ({
   id, user_id: ME, household_id: 'h', display_name: name, masked_identifier: '•••• 1234', currency: 'SEK', fronted_by,
-  synced_through: null, last_sync_at: null, last_sync_error: null, ...extra,
+  synced_through: null, last_sync_at: null, last_sync_error: null,
+  aspsp_name: null, aspsp_country: null, consent_valid_until: null, ...extra,
 })
+const inDays = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString()
 const inboxRow = (id: string, accountId: string, frontedBy: 'a' | 'b', description: string, charge: number, date = '2026-11-28'): Bank.InboxRow =>
   ({ id, account_id: accountId, date_purchased: date, description, charge, frontedBy, accountName: 'Kort' })
 
@@ -168,5 +172,78 @@ describe('Månadsavslut bank feed', () => {
     await fetchNew()
     expect(await screen.findByText(/Banken svarar inte just nu/)).toBeInTheDocument()
     expect(triageTable()).toBeNull()
+  })
+
+  it('Förnya on a consent_expired sync notice goes straight to the account’s bank', async () => {
+    vi.mocked(Bank.listBankAccounts).mockResolvedValue([
+      account('acc1', 'Kort 1', 'a'),
+      account('acc2', 'Kort 2', 'b', { aspsp_name: 'Fiktiv Bank', aspsp_country: 'SE' }),
+    ])
+    vi.mocked(Bank.syncBanks).mockResolvedValue([
+      { id: 'acc1', inserted: 0, pending: 0, skipped: 0 },
+      { id: 'acc2', inserted: 0, pending: 0, skipped: 0, error: 'consent_expired' },
+    ])
+    vi.mocked(Bank.listNewInbox).mockResolvedValue([])
+    vi.mocked(Bank.startLink).mockResolvedValue('https://bank.example/auth')
+    renderRoute()
+    await fetchNew()
+    await screen.findByText('Kopplingen till Kort 2 har gått ut')
+    await userEvent.click(screen.getByRole('button', { name: 'Förnya' }))
+    await waitFor(() => expect(redirectTo).toHaveBeenCalledWith('https://bank.example/auth'))
+    expect(Bank.startLink).toHaveBeenCalledWith({ aspsp_name: 'Fiktiv Bank', country: 'SE', fronted_by: 'b' })
+  })
+
+  describe('consent expiry notice', () => {
+    it('shows a notice for the user’s account expiring in 10 days', async () => {
+      vi.mocked(Bank.listBankAccounts).mockResolvedValue([
+        account('acc1', 'Kort 1', 'a', { aspsp_name: 'Fiktiv Bank', aspsp_country: 'SE', consent_valid_until: inDays(10) }),
+      ])
+      renderRoute()
+      expect(await screen.findByText(/^Bankkopplingen till Kort 1 går ut \d{1,2} [a-zé]+ \d{4}$/)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Förnya kopplingen till Kort 1' })).toBeInTheDocument()
+    })
+
+    it('shows nothing at 20 days or for the partner’s expiring account', async () => {
+      vi.mocked(Bank.listBankAccounts).mockResolvedValue([
+        account('acc1', 'Kort 1', 'a', { consent_valid_until: inDays(20) }),
+        account('acc2', 'Partnerns kort', 'b', { user_id: 'someone-else', consent_valid_until: inDays(3) }),
+      ])
+      renderRoute()
+      await screen.findByRole('button', { name: 'Hämta nya transaktioner' })
+      expect(screen.queryByText(/Bankkopplingen till/)).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Förnya/ })).not.toBeInTheDocument()
+    })
+
+    it('Förnya calls startLink with the account’s bank, country and person', async () => {
+      vi.mocked(Bank.listBankAccounts).mockResolvedValue([
+        account('acc1', 'Kort 1', 'b', { aspsp_name: 'Fiktiv Bank Norge', aspsp_country: 'NO', consent_valid_until: inDays(10) }),
+      ])
+      vi.mocked(Bank.startLink).mockResolvedValue('https://bank.example/auth')
+      renderRoute()
+      await userEvent.click(await screen.findByRole('button', { name: 'Förnya kopplingen till Kort 1' }))
+      await waitFor(() => expect(redirectTo).toHaveBeenCalledWith('https://bank.example/auth'))
+      expect(Bank.startLink).toHaveBeenCalledWith({ aspsp_name: 'Fiktiv Bank Norge', country: 'NO', fronted_by: 'b' })
+    })
+
+    it('toasts when startLink fails and keeps the notice', async () => {
+      vi.mocked(Bank.listBankAccounts).mockResolvedValue([
+        account('acc1', 'Kort 1', 'a', { aspsp_name: 'Fiktiv Bank', aspsp_country: 'SE', consent_valid_until: inDays(10) }),
+      ])
+      vi.mocked(Bank.startLink).mockRejectedValue(new Bank.BankFeedClientError('network'))
+      renderRoute()
+      await userEvent.click(await screen.findByRole('button', { name: 'Förnya kopplingen till Kort 1' }))
+      expect(await screen.findByText('Ingen anslutning. Försök igen.')).toBeInTheDocument()
+      expect(redirectTo).not.toHaveBeenCalled()
+      expect(screen.getByRole('button', { name: 'Förnya kopplingen till Kort 1' })).toBeEnabled()
+    })
+
+    it('opens the bank picker for the person when the bank is unknown', async () => {
+      vi.mocked(Bank.listBankAccounts).mockResolvedValue([account('acc1', 'Kort 1', 'b', { consent_valid_until: inDays(2) })])
+      vi.mocked(Bank.listBanks).mockResolvedValue([{ name: 'Fiktiv Bank', country: 'SE', max_validity_days: 180 }])
+      renderRoute()
+      await userEvent.click(await screen.findByRole('button', { name: 'Förnya kopplingen till Kort 1' }))
+      expect(await screen.findByRole('button', { name: 'Fiktiv Bank' })).toBeInTheDocument()
+      expect(Bank.startLink).not.toHaveBeenCalled()
+    })
   })
 })

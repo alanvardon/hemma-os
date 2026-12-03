@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { ChevronRight, EllipsisVertical, Pencil, Settings2, X } from 'lucide-react'
+import { ChevronRight, EllipsisVertical, Pencil, Settings2, TriangleAlert, X } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 import { useToolPageActive } from '../lib/toolTransition'
 import {
@@ -36,6 +36,8 @@ import BankConnectionsDialog from './manadsavslut/BankConnectionsDialog'
 import { bankErrorMessage } from './manadsavslut/bankCopy'
 import * as Bank from '../lib/bank-feed-store'
 import { subscribeBankNotice, takeBankNotice } from '../lib/bank-callback'
+import { consentStatus, formatConsentDate } from '../lib/bank-consent'
+import { renewBankLink } from './manadsavslut/renewBank'
 import { fmtMoney, M, clean, cellAt, deriveTriage, deriveBankTriage, currencyState, type TriageRow, type ImportCfg, type BankImportCfg, type BankTriageRow } from './manadsavslut/shared'
 
 function canonicalImportDate(row: string[], mapping: ColMapping): string | null {
@@ -109,6 +111,28 @@ export default function Manadsavslut() {
     } catch { setBankAccounts([]) }
   }, [])
   useEffect(() => { void loadBankAccounts() }, [loadBankAccounts])
+  // The caller's own accounts whose consent expires within 14 days (or has
+  // expired), unless a sync notice already covers the account.
+  const expiringBankAccounts = useMemo(() => {
+    const now = Date.now()
+    return ownBankAccounts.filter(a => consentStatus(a.consent_valid_until, now).warn && !bankNotices.some(n => n.accountId === a.id))
+  }, [ownBankAccounts, bankNotices])
+  const [renewingBank, setRenewingBank] = useState<string | null>(null)
+  // One click to BankID with the account's bank; the manual picker only when
+  // the bank is unknown.
+  async function renewBank(accountId: string) {
+    const account = bankAccounts.find(a => a.id === accountId)
+    if (renewingBank) return
+    if (!account) { setBankDlg({ open: true, renewFor: null }); return }
+    setRenewingBank(accountId)
+    try {
+      if (await renewBankLink(account)) return
+      setBankDlg({ open: true, renewFor: account.fronted_by })
+    } catch (err) {
+      showToast(bankErrorMessage(err))
+    }
+    setRenewingBank(null)
+  }
 
   currencyState.current = settings.currency || 'SEK'
   // Plan 111: when Månadsavslut's A/B slots are bound to the household's canonical
@@ -500,6 +524,26 @@ export default function Manadsavslut() {
               </div>
             )}
           </div>
+          {!importCfg && expiringBankAccounts.length > 0 && (
+            <ul className="ma-bank-notices" aria-label="Bankkopplingar som går ut">
+              {expiringBankAccounts.map(a => {
+                const date = formatConsentDate(a.consent_valid_until)
+                const expired = consentStatus(a.consent_valid_until, Date.now()).state === 'expired'
+                return (
+                  <li key={a.id} className="ma-bank-notice">
+                    <span className="ma-bank-notice-text">
+                      <Icon icon={TriangleAlert} size={15} />
+                      {`Bankkopplingen till ${a.display_name} ${expired ? 'gick ut' : 'går ut'} ${date}`}
+                    </span>
+                    <button type="button" className="btn btn-ghost" disabled={renewingBank !== null} aria-busy={renewingBank === a.id}
+                      aria-label={'Förnya kopplingen till ' + a.display_name} onClick={() => void renewBank(a.id)}>
+                      {renewingBank === a.id ? 'Öppnar banken…' : 'Förnya'}
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
           {bankNotices.length > 0 && (
             <ul className="ma-bank-notices" role="alert">
               {bankNotices.map(n => (
@@ -508,7 +552,7 @@ export default function Manadsavslut() {
                     : n.error === 'bank_unavailable' ? 'Banken svarar inte just nu — försök igen senare eller ladda upp en CSV'
                     : `Något gick fel vid hämtningen från ${n.name}`}</span>
                   {n.error === 'consent_expired' && (
-                    <button type="button" className="btn btn-ghost" onClick={() => setBankDlg({ open: true, renewFor: bankAccounts.find(a => a.id === n.accountId)?.fronted_by ?? null })}>Förnya</button>
+                    <button type="button" className="btn btn-ghost" disabled={renewingBank !== null} aria-busy={renewingBank === n.accountId} onClick={() => void renewBank(n.accountId)}>{renewingBank === n.accountId ? 'Öppnar banken…' : 'Förnya'}</button>
                   )}
                 </li>
               ))}

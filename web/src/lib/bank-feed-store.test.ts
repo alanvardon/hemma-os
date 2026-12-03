@@ -116,6 +116,16 @@ describe('bank accounts and inbox', () => {
     await expect(listBankAccounts()).rejects.toMatchObject({ code: 'db_error' })
   })
 
+  it('maps the consent fields and nulls missing or unexpected values', async () => {
+    state.mock.tables.bank_accounts = [
+      account(ACC_A, 'a', { aspsp_name: 'Fiktiv Bank', aspsp_country: 'NO', consent_valid_until: '2027-05-30T10:00:00+00:00' }),
+      account(ACC_B, 'b', { aspsp_name: '', aspsp_country: 'DK' }),
+    ]
+    const [a, b] = await listBankAccounts()
+    expect([a.aspsp_name, a.aspsp_country, a.consent_valid_until]).toEqual(['Fiktiv Bank', 'NO', '2027-05-30T10:00:00+00:00'])
+    expect([b.aspsp_name, b.aspsp_country, b.consent_valid_until]).toEqual([null, null, null])
+  })
+
   it('reads the current user id', async () => {
     expect(await currentUserId()).toBe(ME)
     state.mock.control.user = null

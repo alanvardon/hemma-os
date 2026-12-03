@@ -21,6 +21,11 @@ export interface BankAccount {
   synced_through: string | null
   last_sync_at: string | null
   last_sync_error: string | null
+  /** Bank and consent expiry of the linking session (non-secret copies, written
+      server-side). Null when unknown; renewal then falls back to picking a bank. */
+  aspsp_name: string | null
+  aspsp_country: BankCountry | null
+  consent_valid_until: string | null
 }
 
 export interface InboxRow {
@@ -142,6 +147,9 @@ function toAccount(r: Record<string, unknown>): BankAccount {
     synced_through: typeof r.synced_through === 'string' ? r.synced_through : null,
     last_sync_at: typeof r.last_sync_at === 'string' ? r.last_sync_at : null,
     last_sync_error: typeof r.last_sync_error === 'string' ? r.last_sync_error : null,
+    aspsp_name: typeof r.aspsp_name === 'string' && r.aspsp_name ? r.aspsp_name : null,
+    aspsp_country: r.aspsp_country === 'SE' || r.aspsp_country === 'NO' ? r.aspsp_country : null,
+    consent_valid_until: typeof r.consent_valid_until === 'string' ? r.consent_valid_until : null,
   }
 }
 

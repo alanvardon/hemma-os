@@ -11,3 +11,9 @@ export function bankErrorMessage(err: unknown): string {
     default: return 'Något gick fel. Försök igen.'
   }
 }
+
+/** Warning copy for an account inside the 14-day window or past expiry. */
+export function consentWarning(daysLeft: number | null, expired: boolean): string {
+  if (expired) return 'Kopplingen har gått ut'
+  return daysLeft === 1 ? 'Går ut om 1 dag' : 'Går ut om ' + daysLeft + ' dagar'
+}

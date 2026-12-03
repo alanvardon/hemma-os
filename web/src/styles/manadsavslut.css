@@ -349,6 +349,15 @@ dialog.ma-dialog {
   padding: 0.6rem 0.8rem; border: 1px solid var(--copper); border-radius: var(--r-sm);
   background: var(--warn-faint); color: var(--ink); font-size: 13.5px; overflow-wrap: anywhere;
 }
+.ma-root .ma-bank-notice-text,
+.ma-root .ma-bank-consent-text { display: inline-flex; align-items: center; gap: 0.4rem; min-width: 0; }
+.ma-root .ma-bank-notice-text svg,
+.ma-root .ma-bank-consent-text svg { flex: none; color: var(--copper); }
+.ma-root .ma-bank-consent-warn {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap;
+  padding: 0.45rem 0.7rem; border: 1px solid var(--copper); border-radius: var(--r-sm);
+  background: var(--warn-faint); color: var(--ink); font-size: 13.5px; overflow-wrap: anywhere;
+}
 .ma-root .ma-person-pill { margin-left: 0.4rem; }
 .ma-root .ma-bank-dialog { min-width: 0; }
 .ma-root .ma-bank-accounts { list-style: none; margin: 0 0 1rem; padding: 0; display: flex; flex-direction: column; gap: 0.75rem; }

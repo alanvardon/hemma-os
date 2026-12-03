@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
+import { TriangleAlert } from 'lucide-react'
 import DialogShell from '../../components/DialogShell'
+import Icon from '../../components/Icon'
 import Segmented from '../../components/Segmented'
 import { useConfirm } from '../../components/useConfirm'
 import * as Bank from '../../lib/bank-feed-store'
+import { consentStatus, formatConsentDate } from '../../lib/bank-consent'
 import type { Person } from '../../lib/manadsavslut'
-import { bankErrorMessage } from './bankCopy'
+import { bankErrorMessage, consentWarning } from './bankCopy'
+import { renewBankLink } from './renewBank'
 
 interface Props {
   open: boolean
@@ -42,6 +46,7 @@ export default function BankConnectionsDialog({ open, presetPerson, selfSlot, ac
   const [bank, setBank] = useState<string | null>(null)
   const [person, setPerson] = useState<Person>('a')
   const [busy, setBusy] = useState(false)
+  const [renewing, setRenewing] = useState<string | null>(null)
   // Optimistic edits; dropped on failure (value reverts) and when fresh data arrives.
   const [overrides, setOverrides] = useState<Record<string, Override>>({})
   useEffect(() => { setOverrides({}) }, [accounts])
@@ -98,6 +103,20 @@ export default function BankConnectionsDialog({ open, presetPerson, selfSlot, ac
     } catch (err) { onToast(bankErrorMessage(err)) }
   }
 
+  async function renew(a: Bank.BankAccount) {
+    if (renewing) return
+    setRenewing(a.id)
+    try {
+      // Leaves the page on success; without a known bank, pick one manually.
+      if (await renewBankLink(a)) return
+      setPerson(a.fronted_by); setBank(null); setQuery('')
+      setAdding(true)
+    } catch (err) {
+      onToast(bankErrorMessage(err))
+    }
+    setRenewing(null)
+  }
+
   async function connect() {
     if (!bank || busy) return
     setBusy(true)
@@ -125,6 +144,10 @@ export default function BankConnectionsDialog({ open, presetPerson, selfSlot, ac
                   const mine = a.user_id === myUserId
                   const v = { ...a, ...overrides[a.id] }
                   const err = a.last_sync_error
+                  const consent = consentStatus(a.consent_valid_until, Date.now())
+                  const validUntil = formatConsentDate(a.consent_valid_until)
+                  const expiredErr = err === 'consent_expired'
+                  const warn = consent.warn || expiredErr
                   return (
                     <li key={a.id} className="ma-bank-account">
                       <div className="ma-bank-account-head">
@@ -137,8 +160,23 @@ export default function BankConnectionsDialog({ open, presetPerson, selfSlot, ac
                       </div>
                       <p className="config-note">
                         {a.masked_identifier ? a.masked_identifier + ' · ' : ''}Ägs av {ownerLabel(a)} · {fmtSync(a.last_sync_at)}
+                        {validUntil && <> · Giltig till {validUntil}</>}
                       </p>
-                      {err && <span className="row-flag row-flag-pending">{ERROR_LABEL[err] ?? 'Fel vid senaste hämtningen'}</span>}
+                      {err && !expiredErr && <span className="row-flag row-flag-pending">{ERROR_LABEL[err] ?? 'Fel vid senaste hämtningen'}</span>}
+                      {warn && (
+                        <div className="ma-bank-consent-warn">
+                          <span className="ma-bank-consent-text">
+                            <Icon icon={TriangleAlert} size={15} />
+                            {consentWarning(consent.daysLeft, expiredErr || consent.state === 'expired')}
+                          </span>
+                          {mine && (
+                            <button type="button" className="btn btn-ghost" disabled={renewing !== null} aria-busy={renewing === a.id}
+                              aria-label={'Förnya kopplingen till ' + v.display_name} onClick={() => void renew(a)}>
+                              {renewing === a.id ? 'Öppnar banken…' : 'Förnya'}
+                            </button>
+                          )}
+                        </div>
+                      )}
                       {mine && (
                         <div className="ma-bank-account-actions">
                           <Segmented small value={v.fronted_by} ariaLabel={'Vems kort är ' + a.display_name} onChange={p => void patch(a, { fronted_by: p })}
