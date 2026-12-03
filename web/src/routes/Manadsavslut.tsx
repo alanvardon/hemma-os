@@ -223,7 +223,7 @@ export default function Manadsavslut() {
     if (excl) parts.push(excl + ' excluded')
     if (invalidAmount) parts.push(invalidAmount + ' without an amount')
     if (invalidDate) parts.push(invalidDate + ' with an invalid date')
-    if (importCfg.origin === 'bank' && importCfg.skipped) parts.push(importCfg.skipped + ' transaktioner kunde inte läsas')
+    if (importCfg.origin === 'bank' && importCfg.skipped) parts.push(importCfg.skipped === 1 ? '1 transaktion kunde inte läsas' : importCfg.skipped + ' transaktioner kunde inte läsas')
     return parts.join(' · ')
   }, [importCfg])
   const addCount = importCfg ? importCfg.triage.filter((t, index) =>
@@ -309,7 +309,7 @@ export default function Manadsavslut() {
       setBankNotices(results.filter(r => r.error).map(r => ({ accountId: r.id, name: nameOf(r.id), error: r.error! })))
       const skipped = results.reduce((s, r) => s + (r.skipped || 0), 0)
       const inbox = await Bank.listNewInbox()
-      const skippedNote = skipped ? ' · ' + skipped + ' transaktioner kunde inte läsas' : ''
+      const skippedNote = skipped ? ' · ' + (skipped === 1 ? '1 transaktion' : skipped + ' transaktioner') + ' kunde inte läsas' : ''
       if (!inbox.length) {
         showToast('Inga nya transaktioner' + (prevSync ? ' sedan ' + prevSync.slice(0, 10) : '') + skippedNote)
         return

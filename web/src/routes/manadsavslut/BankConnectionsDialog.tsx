@@ -92,7 +92,7 @@ export default function BankConnectionsDialog({ open, presetPerson, selfSlot, ac
   async function disconnect(a: Bank.BankAccount) {
     const ok = await confirm({
       title: 'Koppla bort ' + a.display_name + '?',
-      message: 'Alla konton från samma bankinloggning kopplas bort. Transaktioner du redan har importerat ligger kvar.',
+      message: 'Alla konton från samma bankinloggning kopplas bort och hämtade transaktioner som du inte hunnit hantera tas bort. Poster du redan har importerat ligger kvar.',
       confirmLabel: 'Koppla bort',
     })
     if (!ok) return
