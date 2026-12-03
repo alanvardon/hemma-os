@@ -4,6 +4,8 @@ import { motion, type Variants } from 'motion/react'
 import type { Inputs, Figures } from '../lib/calc'
 import { fmt } from '../lib/format'
 import { Money, MoneyCompact } from './AnimatedNumber'
+import { useMessages } from './LanguageProvider'
+import { m } from './messages'
 
 // One scenario as a full-width labelled row. The whole row is the open target;
 // the kebab (saved rows) or the Continue/Discard footer (the draft) carry the
@@ -39,11 +41,6 @@ function ltvTone(ltv: number): 'good' | 'warn' | 'bad' {
   return 'good'
 }
 
-const LTV_TITLE: Record<'good' | 'warn' | 'bad', string> = {
-  good: 'LTV ≤ 70% — 1% amorteringskrav',
-  warn: 'LTV 70–85% — 2% amorteringskrav',
-  bad: 'LTV > 85% — over bolånetakets 85%-gräns',
-}
 
 function Stat({
   label,
@@ -87,6 +84,8 @@ export default function ScenarioCard({
   onRename,
 }: Props) {
   const open = draft ? onContinue ?? onOpen : onOpen
+  const t = useMessages(m).scenarioCard
+  const ltvTitle = { good: t.ltvGood, warn: t.ltvWarn, bad: t.ltvBad }
 
   // Monthly count-up: start at 0 and roll to the real value once mounted. Skipped
   // under reduced motion or when `countUp` is off (the page whoosh is the
@@ -131,7 +130,7 @@ export default function ScenarioCard({
       exit={exit}
       role="button"
       tabIndex={editing ? -1 : 0}
-      aria-label={draft ? 'Continue unsaved draft' : `Open ${name || 'Untitled'}`}
+      aria-label={draft ? t.continueDraft : t.open(name || t.untitled)}
       onClick={() => {
         if (!editing) open?.()
       }}
@@ -149,7 +148,7 @@ export default function ScenarioCard({
             ref={inputRef}
             className="scenario-title-input scenario-row-rename"
             value={draftName}
-            aria-label="Scenario name"
+            aria-label={t.scenarioName}
             onClick={(e) => e.stopPropagation()}
             onChange={(e) => setDraftName(e.target.value)}
             onBlur={commitRename}
@@ -160,8 +159,8 @@ export default function ScenarioCard({
             }}
           />
         ) : (
-          <h3 className="row-name" title={name || 'Untitled'}>
-            {name || 'Untitled'}
+          <h3 className="row-name" title={name || t.untitled}>
+            {name || t.untitled}
           </h3>
         )}
         <span className="row-date">{dateLabel}</span>
@@ -169,24 +168,24 @@ export default function ScenarioCard({
 
       <div className="row-stats">
         <div className="row-stats-lead">
-          <Stat label="Pris" k="price" lead>
+          <Stat label={t.price} k="price" lead>
             <MoneyCompact value={inputs.newPrice || 0} rollIn={countUp && !reduce} />
           </Stat>
-          <Stat label="Månadskostnad" k="monthly" lead>
-            <Money value={monthlyVal} suffix=" / mån" />
-            <span className="row-stat-sub">eff. {fmt(figures.effectiveMonthly)}</span>
+          <Stat label={t.monthly} k="monthly" lead>
+            <Money value={monthlyVal} suffix={t.perMonthSuffix} />
+            <span className="row-stat-sub">{t.effective(fmt(figures.effectiveMonthly))}</span>
           </Stat>
         </div>
         <div className="row-stats-detail">
-          <Stat label="Kontant" k="cash" tone={figures.cashBalance >= 0 ? 'good' : 'bad'}>
+          <Stat label={t.cash} k="cash" tone={figures.cashBalance >= 0 ? 'good' : 'bad'}>
             <MoneyCompact value={figures.cashBalance} signed rollIn={countUp && !reduce} />
           </Stat>
-          <Stat label="LTV" k="ltv" tone={ltvTone(figures.ltv)} title={LTV_TITLE[ltvTone(figures.ltv)]}>
+          <Stat label={t.ltv} k="ltv" tone={ltvTone(figures.ltv)} title={ltvTitle[ltvTone(figures.ltv)]}>
             {Math.round(figures.ltv)}%
           </Stat>
-          <Stat label="Lön krävs" k="salary">
+          <Stat label={t.salary} k="salary">
             <MoneyCompact value={figures.reqSalaryMonthly} rollIn={countUp && !reduce} />
-            <span className="row-stat-sub">/ mån</span>
+            <span className="row-stat-sub">{t.perMonth}</span>
           </Stat>
         </div>
       </div>
@@ -195,7 +194,7 @@ export default function ScenarioCard({
         <DropdownMenu.Root>
           <DropdownMenu.Trigger
             className="scenario-kebab"
-            aria-label="Scenario actions"
+            aria-label={t.actions}
             onClick={(e) => e.stopPropagation()}
           >
             ⋯
@@ -215,7 +214,7 @@ export default function ScenarioCard({
               }}
             >
               <DropdownMenu.Item className="kebab-item" onSelect={() => onDuplicate?.()}>
-                Duplicate
+                {t.duplicate}
               </DropdownMenu.Item>
               <DropdownMenu.Item
                 className="kebab-item"
@@ -224,10 +223,10 @@ export default function ScenarioCard({
                   startRename()
                 }}
               >
-                Rename
+                {t.rename}
               </DropdownMenu.Item>
               <DropdownMenu.Item className="kebab-item kebab-danger" onSelect={() => onDelete?.()}>
-                Delete
+                {t.delete}
               </DropdownMenu.Item>
             </DropdownMenu.Content>
           </DropdownMenu.Portal>
@@ -243,7 +242,7 @@ export default function ScenarioCard({
               onContinue?.()
             }}
           >
-            Continue
+            {t.continue}
           </button>
           <button
             className="btn btn-ghost"
@@ -252,7 +251,7 @@ export default function ScenarioCard({
               onDiscard?.()
             }}
           >
-            Discard
+            {t.discard}
           </button>
         </div>
       )}

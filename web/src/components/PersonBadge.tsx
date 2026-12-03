@@ -12,6 +12,8 @@
 // paired with text ("Du"), so the distinction is never colour-only. A person
 // that is neither self nor other (joint/unknown) uses the neutral treatment.
 import type { ReactNode } from 'react'
+import { useMessages } from './LanguageProvider'
+import { m } from './messages'
 
 /** Initials for an avatar: first letters of the first and last word, else the
     first two characters of a single word. Locale-aware upper-casing (sv-SE). */
@@ -49,13 +51,14 @@ interface PersonAvatarProps {
 export function PersonAvatar({
   name, self, other, size = 'md', decorative = true, className,
 }: PersonAvatarProps) {
+  const t = useMessages(m).personBadge
   const tone = toneOf(self, other)
   const cls = ['person-avatar', `person-avatar-${size}`, `is-${tone}`, className]
     .filter(Boolean)
     .join(' ')
   const ariaProps = decorative
     ? { 'aria-hidden': true as const }
-    : { role: 'img', 'aria-label': self ? `${name}, du` : name }
+    : { role: 'img', 'aria-label': self ? t.selfAria(name) : name }
   return (
     <span className={cls} {...ariaProps}>
       {personInitials(name)}
@@ -81,16 +84,17 @@ interface PersonLabelProps {
 export function PersonLabel({
   name, self, other, variant = 'compact', className, suffix,
 }: PersonLabelProps) {
+  const t = useMessages(m).personBadge
   const tone = toneOf(self, other)
   const cls = ['person-label', `is-${tone}`, className].filter(Boolean).join(' ')
   return (
     <span className={cls}>
       {variant === 'audit'
-        ? <span className="person-name">{self ? `${name} (du)` : name}</span>
+        ? <span className="person-name">{self ? t.selfName(name) : name}</span>
         : (
           <>
             <span className="person-name">{name}</span>
-            {self && <span className="person-du-chip">Du</span>}
+            {self && <span className="person-du-chip">{t.selfChip}</span>}
           </>
         )}
       {suffix}
@@ -113,10 +117,11 @@ interface PersonColumnHeaderProps {
 export function PersonColumnHeader({
   name, self, other, sub, className,
 }: PersonColumnHeaderProps) {
+  const t = useMessages(m).personBadge
   const tone = toneOf(self, other)
   const cls = ['person-col-header', `is-${tone}`, className].filter(Boolean).join(' ')
   return (
-    <div className={cls} aria-label={self ? `${name}, du` : undefined}>
+    <div className={cls} aria-label={self ? t.selfAria(name) : undefined}>
       <span className="person-col-head-main">
         <PersonLabel name={name} self={self} other={other} />
       </span>

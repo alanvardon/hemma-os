@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Moon, Sun } from 'lucide-react'
 import HeroCanvas from '../components/HeroCanvas'
 import Icon from '../components/Icon'
+import LanguageToggle from '../components/LanguageToggle'
 import FlipClock from '../components/FlipClock'
 import HouseholdMenu from '../components/HouseholdMenu'
 import { usePersonIdentity } from '../components/usePersonIdentity'
@@ -616,6 +617,7 @@ export default function Home() {
         >
           <Icon icon={theme === 'dark' ? Moon : Sun} size={18} />
         </button>
+        <LanguageToggle />
       </div>
     </header>
 

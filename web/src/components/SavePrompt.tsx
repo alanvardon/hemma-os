@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Dialog } from 'radix-ui'
 import AnimatedDialog from './AnimatedDialog'
+import { useMessages } from './LanguageProvider'
+import { m } from './messages'
 
 interface Props {
   open: boolean
@@ -13,6 +15,7 @@ interface Props {
 
 export default function SavePrompt({ open, mode, activeName, onOpenChange, onSaveNew, onUpdate }: Props) {
   const [name, setName] = useState('')
+  const t = useMessages(m)
 
   // Clear the field each time the prompt opens.
   useEffect(() => {
@@ -30,10 +33,10 @@ export default function SavePrompt({ open, mode, activeName, onOpenChange, onSav
       <Dialog.Title className="save-prompt-title">
         {mode === 'update' ? (
           <>
-            Update <em>{activeName}</em> or save as new?
+            {t.savePrompt.updateBefore}<em>{activeName}</em>{t.savePrompt.updateAfter}
           </>
         ) : (
-          'Save scenario'
+          t.savePrompt.saveTitle
         )}
       </Dialog.Title>
       <input
@@ -46,15 +49,15 @@ export default function SavePrompt({ open, mode, activeName, onOpenChange, onSav
         }}
         placeholder={
           mode === 'update'
-            ? 'Leave blank to update, or enter a new name…'
-            : 'e.g. Lidingö house, Scenario A…'
+            ? t.savePrompt.placeholderUpdate
+            : t.savePrompt.placeholderNew
         }
-        aria-label="Scenario name"
+        aria-label={t.savePrompt.nameLabel}
       />
       <div className="save-prompt-actions">
-        <Dialog.Close className="btn btn-ghost">Cancel</Dialog.Close>
+        <Dialog.Close className="btn btn-ghost">{t.common.cancel}</Dialog.Close>
         <button className="btn btn-primary" onClick={confirm}>
-          Save
+          {t.common.save}
         </button>
       </div>
     </AnimatedDialog>

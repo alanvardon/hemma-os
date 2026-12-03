@@ -4,6 +4,8 @@ import { fmt } from '../lib/format'
 import type { LineItem } from '../lib/storage'
 import AnimatedDialog from './AnimatedDialog'
 import LineItemRow from './LineItemRow'
+import { useMessages } from './LanguageProvider'
+import { m } from './messages'
 
 const sum = (items: LineItem[]) => items.reduce((s, i) => s + (i.amount || 0), 0)
 const newId = () => `savings_${Date.now()}`
@@ -12,6 +14,8 @@ const newId = () => `savings_${Date.now()}`
 export default function SavingsModal({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const items = useStore((s) => s.savingsItems)
   const setSavingsItems = useStore((s) => s.setSavingsItems)
+  const tm = useMessages(m)
+  const t = tm.savings
 
   const total = sum(items)
 
@@ -23,14 +27,14 @@ export default function SavingsModal({ open, onOpenChange }: { open: boolean; on
   return (
     <AnimatedDialog open={open} onOpenChange={onOpenChange} contentClassName="modal modal-narrow">
       <div className="modal-header">
-        <Dialog.Title className="modal-title">Savings</Dialog.Title>
-        <Dialog.Close className="modal-close" aria-label="Close">
+        <Dialog.Title className="modal-title">{t.title}</Dialog.Title>
+        <Dialog.Close className="modal-close" aria-label={tm.common.close}>
           ×
         </Dialog.Close>
       </div>
       <div className="modal-body">
         <p className="modal-note" style={{ marginBottom: '1.25rem' }}>
-          Add savings entries to include them in your cash surplus / shortfall.
+          {t.note}
         </p>
 
         <div>
@@ -42,19 +46,19 @@ export default function SavingsModal({ open, onOpenChange }: { open: boolean; on
               onLabel={(v) => editLabel(it.id, v)}
               onAmount={(v) => editAmount(it.id, v)}
               onRemove={() => remove(it.id)}
-              labelAriaLabel={`Savings entry ${n + 1} name`}
-              amountAriaLabel={`Savings entry ${n + 1} amount`}
-              removeAriaLabel={`Remove ${it.label || 'savings entry'}`}
+              labelAriaLabel={t.entryName(n + 1)}
+              amountAriaLabel={t.entryAmount(n + 1)}
+              removeAriaLabel={t.removeEntry(it.label || t.fallbackEntry)}
             />
           ))}
         </div>
 
         <button className="btn btn-ghost modal-add-btn" onClick={add}>
-          + Add entry
+          {t.addEntry}
         </button>
 
         <div className="drift-total-row">
-          <span className="modal-total-label">Total savings</span>
+          <span className="modal-total-label">{t.total}</span>
           <span className="modal-total-val accent">{fmt(total)}</span>
         </div>
       </div>

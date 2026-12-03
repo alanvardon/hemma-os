@@ -297,6 +297,29 @@ html.calc-layout #root {
   justify-content: center;
 }
 
+/* SV / EN switch (plan 155): same 36px chrome as .theme-toggle-btn, a fixed
+   width so SV ⇄ EN never shifts the header, and an invisible ::after that
+   grows the hit area to 44×44 without enlarging the visual control. */
+.lang-toggle-btn {
+  position: relative;
+  width: 40px;
+  height: 36px;
+  padding: 0;
+  border-radius: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  flex-shrink: 0;
+}
+.lang-toggle-btn::after {
+  content: '';
+  position: absolute;
+  inset: -4px -2px;
+}
+
 /* ── First-run empty states ─────────────────────────────────────
    Shared primitives (like .btn) so every tool's first-run hero reads the
    same. `.empty-hero` is the full-card invitation shown until the

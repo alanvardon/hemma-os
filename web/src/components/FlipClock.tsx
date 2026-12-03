@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { forwardSteps, getDigits } from '../lib/flipClock'
+import { useMessages } from './LanguageProvider'
+import { m as msgs } from './messages'
 
 // ── FlipDigit ──────────────────────────────────────────────────────────────
 // One split-flap digit cell. Manages its own riffle queue.
@@ -152,9 +154,10 @@ export default function FlipClock({ reduce, instant = false }: FlipClockProps) {
   }, [])
 
   const [h1, h2, m1, m2, s1, s2] = digits
+  const t = useMessages(msgs).flipClock
 
   return (
-    <div className="flip-clock" role="timer" aria-label="Current time">
+    <div className="flip-clock" role="timer" aria-label={t.ariaLabel}>
       <div className="flap-group">
         <FlipDigit value={h1} reduce={reduce} />
         <FlipDigit value={h2} reduce={reduce} />

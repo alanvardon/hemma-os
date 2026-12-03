@@ -78,7 +78,7 @@ The application contains real household data. Production data and administration
 ## UX
 
 - Design mobile-first and prevent page-level horizontal overflow. Preserve the existing typography, green/copper palette, tokens, and visual language unless the task changes them.
-- Use concise Swedish UI copy. Keep code, comments, tests, commits, and technical documentation in English.
+- All UI copy goes through a typed `sv`/`en` messages module (`lib/i18n/lang.ts`); write both languages, Swedish first. Swedish financial/legal terms come from `lib/i18n/terms.ts`. Keep code, comments, tests, commits, and technical documentation in English.
 - Use semantic, keyboard-operable controls with visible focus, labels, adequate contrast, and no colour-only meaning.
 - Avoid layout jumps, misleading loading values, and interaction-blocking animation. Use progressive disclosure and give empty states one clear primary action.
 - Destructive actions require confirmation or reliable undo appropriate to the consequence.

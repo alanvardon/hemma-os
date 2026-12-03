@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { Maximize2 } from 'lucide-react'
 import Icon from '../Icon'
+import { useMessages } from '../LanguageProvider'
+import { m } from '../messages'
 
 // A compact chart preview that morphs into a fullscreen panel via Motion's
 // shared-layout (`layoutId`) animation — the card and the open panel carry the
@@ -26,6 +28,7 @@ interface Props {
 
 export default function ExpandableChartCard({ title, subtitle, preview, children }: Props) {
   const [open, setOpen] = useState(false)
+  const t = useMessages(m).charts
   // Gates the heavy chart so it never renders while the box is mid-morph.
   const [chartReady, setChartReady] = useState(false)
   const reduce = useReducedMotion()
@@ -67,7 +70,7 @@ export default function ExpandableChartCard({ title, subtitle, preview, children
         className="chart-card"
         role="button"
         tabIndex={0}
-        aria-label={`${title} — expand chart`}
+        aria-label={t.expand(title)}
         onClick={() => setOpen(true)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
@@ -117,7 +120,7 @@ export default function ExpandableChartCard({ title, subtitle, preview, children
                   <div className="chart-overlay-title">{title}</div>
                   {subtitle && <div className="chart-overlay-sub">{subtitle}</div>}
                 </div>
-                <button className="modal-close" aria-label="Close chart" autoFocus onClick={close}>
+                <button className="modal-close" aria-label={t.closeChart} autoFocus onClick={close}>
                   ×
                 </button>
               </div>

@@ -4,6 +4,8 @@ import type { Inputs, Constants } from '../../lib/calc'
 import { stressSeries } from './chartData'
 import { useChartTheme } from './useChartTheme'
 import LineAreaChart, { type SeriesDef } from './LineAreaChart'
+import { useMessages } from '../LanguageProvider'
+import { m } from '../messages'
 
 /** Total monthly cost across the interest-rate range, with a marker at `rate`. */
 export default function StressChart({
@@ -19,10 +21,11 @@ export default function StressChart({
 }) {
   const theme = useChartTheme()
   const data = useMemo(() => stressSeries(inputs, constants), [inputs, constants])
+  const t = useMessages(m).charts
 
   const series: SeriesDef[] = [
-    { key: 'total', label: 'Total monthly', color: theme.accent, values: data.map((p) => p.total), area: true, strokeWidth: 2.5 },
-    { key: 'afterRelief', label: 'After ränteavdrag', color: theme.accentLight, values: data.map((p) => p.afterRelief), dashed: true, strokeWidth: 2 },
+    { key: 'total', label: t.stressTotal, color: theme.accent, values: data.map((p) => p.total), area: true, strokeWidth: 2.5 },
+    { key: 'afterRelief', label: t.stressAfterRelief, color: theme.accentLight, values: data.map((p) => p.afterRelief), dashed: true, strokeWidth: 2 },
   ]
 
   return (
@@ -39,8 +42,8 @@ export default function StressChart({
           marker={rate != null ? { x: rate } : undefined}
           formatXAxis={(x) => x + '%'}
           formatYAxis={(y) => Math.round(y / 1000) + 'k'}
-          formatXTooltip={(x) => x.toFixed(2) + '% interest'}
-          ariaLabel="Interest-rate stress test: total monthly cost across rates"
+          formatXTooltip={(x) => t.stressTooltip(x.toFixed(2))}
+          ariaLabel={t.stressAria}
         />
       )}
     </ParentSize>

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { useMessages } from './LanguageProvider'
+import { m } from './messages'
 
 // ── Editable name — locked as plain text until you click the pen ─────────────
 // Names (line-item labels, category names) read as text with a pen button; the
@@ -12,6 +14,7 @@ export default function EditableName({ value, placeholder, ariaLabel, inputClass
   autoEdit?: boolean; onCommit: (v: string) => void
 }) {
   const [editing, setEditing] = useState(!!autoEdit)
+  const t = useMessages(m).editableName
   const [buf, setBuf] = useState(value)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -40,7 +43,7 @@ export default function EditableName({ value, placeholder, ariaLabel, inputClass
   return (
     <span className="name-display">
       <span className={'name-text' + (value ? '' : ' is-placeholder')}>{value || placeholder}</span>
-      <button type="button" className="name-edit-btn" aria-label={`Rename ${value || placeholder}`}
+      <button type="button" className="name-edit-btn" aria-label={t.rename(value || placeholder)}
         onClick={() => setEditing(true)}>
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.8"
           strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

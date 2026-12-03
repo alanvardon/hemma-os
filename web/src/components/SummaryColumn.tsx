@@ -4,6 +4,8 @@ import ExpandableChartCard from './charts/ExpandableChartCard'
 import ChartLegend from './charts/ChartLegend'
 import AmortChartCard from './charts/AmortChartCard'
 import EquityChart from './charts/EquityChart'
+import { useMessages } from './LanguageProvider'
+import { m } from './messages'
 
 interface Props {
   inputs: Inputs
@@ -17,6 +19,7 @@ interface Props {
 export default function SummaryColumn({ inputs: i, setField, figures: f, constants: c, savingsTotal, onOpenSavings }: Props) {
   // Phase 7: savings entries augment the cash surplus / shortfall.
   const totalBalance = f.cashBalance + savingsTotal
+  const t = useMessages(m).summary
   const pnlClass =
     totalBalance > 0
       ? 'sum-card sum-card-clickable pnl-positive'
@@ -33,14 +36,14 @@ export default function SummaryColumn({ inputs: i, setField, figures: f, constan
 
   return (
     <div className="summary-col">
-      <p className="summary-title">Summary</p>
+      <p className="summary-title">{t.title}</p>
 
       {/* Cash surplus / shortfall (P&L) — click to edit savings */}
       <div
         className={pnlClass}
         role="button"
         tabIndex={0}
-        aria-label="Edit savings entries"
+        aria-label={t.editSavingsAria}
         onClick={onOpenSavings}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
@@ -50,28 +53,28 @@ export default function SummaryColumn({ inputs: i, setField, figures: f, constan
         }}
       >
         <div className="sum-card-title-row">
-          <div className="sum-card-title">Cash surplus / shortfall</div>
-          <span className="sum-card-hint">Edit savings ›</span>
+          <div className="sum-card-title">{t.cashBalance}</div>
+          <span className="sum-card-hint">{t.editSavings}</span>
         </div>
         <div className={`sum-big ${totalBalance >= 0 ? 'positive' : 'negative'}`}>
           <Money value={totalBalance} signed rollIn />
         </div>
         <div className="sum-rows">
           <div className="sum-row">
-            <span className="sum-row-label">Net from sale</span>
+            <span className="sum-row-label">{t.netFromSale}</span>
             <span className="sum-row-val">
               <Money value={f.netProceeds} />
             </span>
           </div>
           <div className="sum-row">
-            <span className="sum-row-label">Less upfront costs</span>
+            <span className="sum-row-label">{t.lessUpfront}</span>
             <span className="sum-row-val">
               <Money value={f.totalUpfront} prefix="−" />
             </span>
           </div>
           {savingsTotal > 0 && (
             <div className="sum-row">
-              <span className="sum-row-label">Savings</span>
+              <span className="sum-row-label">{t.savings}</span>
               <span className="sum-row-val positive">
                 <Money value={savingsTotal} signed />
               </span>
@@ -82,19 +85,19 @@ export default function SummaryColumn({ inputs: i, setField, figures: f, constan
 
       {/* Net from sale */}
       <div className="sum-card">
-        <div className="sum-card-title">Net from sale</div>
+        <div className="sum-card-title">{t.netFromSale}</div>
         <div className="sum-big positive">
           <Money value={f.netProceeds} />
         </div>
         <div className="sum-rows">
           <div className="sum-row">
-            <span className="sum-row-label">Total takeaway</span>
+            <span className="sum-row-label">{t.totalTakeaway}</span>
             <span className="sum-row-val">
               <Money value={f.totalTakeaway} />
             </span>
           </div>
           <div className="sum-row">
-            <span className="sum-row-label">Less agent &amp; moving</span>
+            <span className="sum-row-label">{t.lessAgentMoving}</span>
             <span className="sum-row-val">
               <Money value={i.agentCost + i.movingCost} prefix="−" />
             </span>
@@ -104,25 +107,25 @@ export default function SummaryColumn({ inputs: i, setField, figures: f, constan
 
       {/* Total upfront needed */}
       <div className="sum-card">
-        <div className="sum-card-title">Total upfront needed</div>
+        <div className="sum-card-title">{t.totalUpfront}</div>
         <div className="sum-big">
           <Money value={f.totalUpfront} />
         </div>
         <div className="sum-rows">
           <div className="sum-row">
-            <span className="sum-row-label">Deposit</span>
+            <span className="sum-row-label">{t.deposit}</span>
             <span className="sum-row-val">
               <Money value={i.deposit} />
             </span>
           </div>
           <div className="sum-row">
-            <span className="sum-row-label">Lagfart</span>
+            <span className="sum-row-label">{t.lagfart}</span>
             <span className="sum-row-val">
               <Money value={f.lagfart} />
             </span>
           </div>
           <div className="sum-row">
-            <span className="sum-row-label">Pantbrev cost</span>
+            <span className="sum-row-label">{t.pantbrevCost}</span>
             <span className="sum-row-val">
               <Money value={f.pantbrevCost} />
             </span>
@@ -132,7 +135,7 @@ export default function SummaryColumn({ inputs: i, setField, figures: f, constan
 
       {/* New mortgage + equity bar */}
       <div className="sum-card">
-        <div className="sum-card-title">New mortgage</div>
+        <div className="sum-card-title">{t.newMortgage}</div>
         <div className="sum-big">
           <Money value={f.loanAmount} />
         </div>
@@ -142,12 +145,12 @@ export default function SummaryColumn({ inputs: i, setField, figures: f, constan
           </div>
           <div className="ltv-labels">
             <span>
-              Equity:{' '}
+              {t.equity}{' '}
               <strong>
                 <Percent value={f.equityShare} />
               </strong>
             </span>
-            <span>{c.minDownPaymentPct}% min</span>
+            <span>{t.min(c.minDownPaymentPct)}</span>
           </div>
         </div>
       </div>
@@ -159,31 +162,31 @@ export default function SummaryColumn({ inputs: i, setField, figures: f, constan
 
       {/* Total monthly cost */}
       <div className="sum-card">
-        <div className="sum-card-title">Total monthly cost</div>
+        <div className="sum-card-title">{t.totalMonthly}</div>
         <div className="sum-big">
           <Money value={f.totalMonthly} />
         </div>
         <div className="sum-rows">
           <div className="sum-row">
-            <span className="sum-row-label">Interest</span>
+            <span className="sum-row-label">{t.interest}</span>
             <span className="sum-row-val">
               <Money value={f.bankA.interest} />
             </span>
           </div>
           <div className="sum-row">
-            <span className="sum-row-label">Amortisation</span>
+            <span className="sum-row-label">{t.amortisation}</span>
             <span className="sum-row-val">
               <Money value={f.monthlyAmort} />
             </span>
           </div>
           <div className="sum-row">
-            <span className="sum-row-label">Property tax</span>
+            <span className="sum-row-label">{t.propertyTax}</span>
             <span className="sum-row-val">
               <Money value={f.taxMonthly} />
             </span>
           </div>
           <div className="sum-row">
-            <span className="sum-row-label">Driftkostnad</span>
+            <span className="sum-row-label">{t.drift}</span>
             <span className="sum-row-val">
               <Money value={i.driftkostnad} />
             </span>
@@ -193,25 +196,25 @@ export default function SummaryColumn({ inputs: i, setField, figures: f, constan
 
       {/* Ränteavdrag */}
       <div className="sum-card">
-        <div className="sum-card-title">Ränteavdrag (tax relief)</div>
+        <div className="sum-card-title">{t.reliefTitle}</div>
         <div className="sum-big positive">
-          <Money value={f.relief / 12} suffix="/mo" />
+          <Money value={f.relief / 12} suffix={t.perMonth} />
         </div>
         <div className="sum-rows">
           <div className="sum-row">
-            <span className="sum-row-label">Annual interest</span>
+            <span className="sum-row-label">{t.annualInterest}</span>
             <span className="sum-row-val">
-              <Money value={f.bankA.annualInterest} suffix="/yr" />
+              <Money value={f.bankA.annualInterest} suffix={t.perYear} />
             </span>
           </div>
           <div className="sum-row">
-            <span className="sum-row-label">Back from Skatteverket</span>
+            <span className="sum-row-label">{t.backFromSkatteverket}</span>
             <span className="sum-row-val positive">
-              <Money value={f.relief} suffix="/yr" />
+              <Money value={f.relief} suffix={t.perYear} />
             </span>
           </div>
           <div className="sum-row">
-            <span className="sum-row-label">Effective monthly</span>
+            <span className="sum-row-label">{t.effectiveMonthly}</span>
             <span className="sum-row-val">
               <Money value={f.effectiveMonthly} />
             </span>
@@ -223,14 +226,14 @@ export default function SummaryColumn({ inputs: i, setField, figures: f, constan
 
       {/* Affordability */}
       <div className="sum-card">
-        <div className="sum-card-title">Affordability</div>
+        <div className="sum-card-title">{t.affordability}</div>
         <div className="sum-big">
-          <Money value={f.reqSalaryMonthly} suffix="/mo" />
+          <Money value={f.reqSalaryMonthly} suffix={t.perMonth} />
         </div>
-        <div className="sum-card-subtitle">gross monthly salary needed</div>
+        <div className="sum-card-subtitle">{t.salaryNeeded}</div>
         <div className="sum-rows" style={{ marginTop: '0.5rem' }}>
           <div className="sum-row afford-row" style={{ borderTop: 'none', paddingTop: 6 }}>
-            <span className="sum-row-label">Threshold</span>
+            <span className="sum-row-label">{t.threshold}</span>
             <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
               <input
                 type="number"
@@ -240,19 +243,19 @@ export default function SummaryColumn({ inputs: i, setField, figures: f, constan
                 max={100}
                 step={1}
                 onChange={(e) => setField('affordThreshold', parseInt(e.target.value, 10) || 0)}
-                aria-label="Affordability threshold"
+                aria-label={t.thresholdAria}
               />
-              <span className="afford-unit">% of gross salary</span>
+              <span className="afford-unit">{t.ofGross}</span>
             </span>
           </div>
           <div className="sum-row afford-row" style={{ paddingTop: 6 }}>
-            <span className="sum-row-label">Include ränteavdrag</span>
+            <span className="sum-row-label">{t.includeRelief}</span>
             <label className="toggle" style={{ marginLeft: 'auto' }}>
               <input
                 type="checkbox"
                 checked={i.ranteavdrag}
                 onChange={(e) => setField('ranteavdrag', e.target.checked)}
-                aria-label="Include ränteavdrag in affordability"
+                aria-label={t.includeReliefAria}
               />
               <span className="toggle-slider" />
             </label>
@@ -262,19 +265,19 @@ export default function SummaryColumn({ inputs: i, setField, figures: f, constan
 
       {/* Equity projection */}
       <div className="sum-card">
-        <div className="sum-card-title">Equity after 10 years</div>
+        <div className="sum-card-title">{t.equity10}</div>
         <div className="sum-big positive">
           <Money value={f.equity.y10} />
         </div>
         <div className="sum-rows">
           <div className="sum-row">
-            <span className="sum-row-label">Equity at year 5</span>
+            <span className="sum-row-label">{t.equityAt(5)}</span>
             <span className="sum-row-val">
               <Money value={f.equity.y5} />
             </span>
           </div>
           <div className="sum-row">
-            <span className="sum-row-label">Equity at year 20</span>
+            <span className="sum-row-label">{t.equityAt(20)}</span>
             <span className="sum-row-val">
               <Money value={f.equity.y20} />
             </span>
@@ -284,14 +287,14 @@ export default function SummaryColumn({ inputs: i, setField, figures: f, constan
 
       {/* Equity growth chart */}
       <ExpandableChartCard
-        title="Equity growth"
-        subtitle="Equity building as the mortgage amortises"
+        title={t.equityGrowth}
+        subtitle={t.equityGrowthSub}
         preview={<EquityChart inputs={i} compact />}
       >
         <div className="chart-overlay-chart">
           <EquityChart inputs={i} />
         </div>
-        <ChartLegend items={[{ label: 'Equity (deposit + amortised principal)', token: 'accent' }]} />
+        <ChartLegend items={[{ label: t.equityLegend, token: 'accent' }]} />
       </ExpandableChartCard>
     </div>
   )
