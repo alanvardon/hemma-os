@@ -80,6 +80,24 @@ interface Backend {
   failCvWrites: boolean
   /** Simulate the partner saving a newer attic plan (bumps the revision). */
   remoteUpdateAtticPlan(mutate: (plan: { items: Record<string, unknown>[] }) => void): void
+  /** The household's monthend_items rows as the cloud holds them. */
+  monthendItems: Record<string, unknown>[]
+  /** Plan 169: the bank feed as the cloud holds it. */
+  bank: BankState
+}
+
+// Plan 169 bank feed, mocked at the network boundary: the bank_accounts /
+// bank_inbox REST tables plus the bank-feed Edge Function (no Enable Banking).
+interface BankState {
+  accounts: Record<string, unknown>[]
+  inbox: Record<string, unknown>[]
+  /** Transactions the next successful sync "fetches" into the inbox. */
+  feed: Record<string, unknown>[]
+  /** When set, sync answers every account with this error instead. */
+  syncError: 'consent_expired' | 'bank_unavailable' | null
+  /** Every PATCH the client made to bank_inbox. */
+  inboxPatches: { ids: string[]; state: string }[]
+  syncCalls: number
 }
 
 // Seed the auth session and mock the whole Supabase origin. Inserted loan
@@ -107,6 +125,7 @@ async function mockBackend(page: Page): Promise<Backend> {
   const atticPlans: Record<string, unknown>[] = []
   const cvDocuments: Record<string, unknown>[] = []
   const cvThemes: Record<string, unknown>[] = []
+  const bank: BankState = { accounts: [], inbox: [], feed: [], syncError: null, inboxPatches: [], syncCalls: 0 }
   const resources: Record<string, Record<string, unknown>[]> = {
     salary_submissions: salaryRows,
     salary_submission_drafts: salaryDrafts,
@@ -119,6 +138,7 @@ async function mockBackend(page: Page): Promise<Backend> {
     attic_plans: atticPlans,
     cv_documents: cvDocuments,
     cv_themes: cvThemes,
+    bank_accounts: bank.accounts,
   }
   const receipts = new Map<string, unknown>()
   const PERSON_A = '11111111-1111-4111-8111-111111111111'
@@ -158,6 +178,8 @@ async function mockBackend(page: Page): Promise<Backend> {
     atticPlans,
     cvDocuments,
     cvThemes,
+    monthendItems,
+    bank,
     failCvWrites: false,
     remoteUpdateAtticPlan(mutate) {
       const row = atticPlans[0]
@@ -184,12 +206,46 @@ async function mockBackend(page: Page): Promise<Backend> {
   await page.route(`${SUPABASE}/**`, async (route) => {
     const req = route.request()
     const path = new URL(req.url()).pathname
+    // Plan 169: the bank-feed Edge Function. Only `sync` is exercised here.
+    if (path === '/functions/v1/bank-feed' && req.method() === 'POST') {
+      const body = req.postDataJSON() as { action?: string }
+      if (body.action !== 'sync') return route.fulfill({ status: 400, json: { error: 'bad_request' } })
+      bank.syncCalls++
+      const results = bank.accounts.map((a) => ({
+        id: a.id, inserted: 0, pending: 0, skipped: 0,
+        ...(bank.syncError ? { error: bank.syncError } : {}),
+      }))
+      if (!bank.syncError && bank.accounts[0]) {
+        for (const tx of bank.feed) {
+          bank.inbox.push({ account_id: bank.accounts[0].id, state: 'new', ...tx })
+        }
+        results[0].inserted = bank.feed.length
+        bank.feed = []
+        bank.accounts[0].last_sync_at = new Date().toISOString()
+      }
+      return route.fulfill({ json: { accounts: results } })
+    }
     // Riksbank proxy is best-effort in the app — a 503 quietly drops the card.
     if (path.startsWith('/functions/')) return route.fulfill({ status: 503, body: '' })
     if (path === '/rest/v1/rpc/claim_household') return route.fulfill({ json: 'hh-e2e' })
     // Defensive: the seeded session shouldn't trigger auth traffic, but if a
     // future supabase-js version phones home, don't let it hang the test.
+    if (path === '/auth/v1/user') return route.fulfill({ json: JSON.parse(fakeSession()).user })
     if (path.startsWith('/auth/')) return route.fulfill({ json: {} })
+    if (path === '/rest/v1/bank_inbox') {
+      if (req.method() === 'GET') {
+        const wanted = new URL(req.url()).searchParams.get('state')
+        return route.fulfill({ json: bank.inbox.filter((r) => !wanted || wanted === `eq.${String(r.state)}`) })
+      }
+      if (req.method() === 'PATCH') {
+        const raw = new URL(req.url()).searchParams.get('id') ?? ''
+        const ids = raw.replace(/^in\.\(|\)$/g, '').split(',').map((v) => v.replace(/"/g, ''))
+        const { state } = req.postDataJSON() as { state: string }
+        bank.inboxPatches.push({ ids, state })
+        for (const row of bank.inbox) if (ids.includes(String(row.id)) && row.state === 'new') row.state = state
+        return route.fulfill({ status: 204, body: '' })
+      }
+    }
     if (path === '/rest/v1/rpc/sync_apply_rows' && req.method() === 'POST') {
       if (backend.failInserts) return route.abort('failed')
       const body = req.postDataJSON() as {
@@ -1333,4 +1389,83 @@ test('CV editor deletes a tailored copy from the library and keeps the master af
   await expect(page.getByRole('link', { name: /Master-CV/ })).toBeVisible()
   await expect(page.getByRole('link', { name: /Lovable/ })).toHaveCount(0)
   expect(backend.cvDocuments).toHaveLength(1)
+})
+
+// ── Plan 169 — bank feed → Månadsavslut triage ───────────────────────────────
+
+const BANK_ACCOUNT_ID = 'bbbbbbbb-0000-4000-8000-000000000001'
+function seedBank(backend: Backend) {
+  backend.bank.accounts.push({
+    id: BANK_ACCOUNT_ID, user_id: 'user-e2e', household_id: HH_UUID, display_name: 'Testbanken kort',
+    masked_identifier: '•••• 4821', currency: 'SEK', fronted_by: 'a', synced_through: null,
+    last_sync_at: null, last_sync_error: null, aspsp_name: 'Testbanken', aspsp_country: 'SE',
+    consent_valid_until: new Date(Date.now() + 120 * 86_400_000).toISOString(),
+    created_at: '2026-11-01T00:00:00Z',
+  })
+}
+
+test('bank feed: fetch → triage (duplicate pre-excluded) → import → reload keeps items → second fetch is empty', async ({ page }) => {
+  const errors = trackPageErrors(page)
+  const backend = await mockBackend(page)
+  seedBank(backend)
+  // One bank row duplicates an item that is already saved (e.g. a CSV import).
+  backend.monthendItems.push({
+    id: 'dddddddd-0000-4000-8000-000000000001', created_at: '2026-11-25T10:00:00Z', revision: 1,
+    date_purchased: '2026-11-20', description: 'ICA Testbutik', enter_amount: 249, split: true, amount: 124.5,
+    fronted_by: 'a', owed_by: 'b', paid: false, pending: false, payment_id: null, note: '',
+    personal_items: [], personal_a: 0, personal_b: 0,
+  })
+  backend.bank.feed.push(
+    { id: 'cccccccc-0000-4000-8000-000000000001', date_purchased: '2026-11-20', description: 'ICA Testbutik', charge: 249, created_at: '2026-12-01T10:00:00Z' },
+    { id: 'cccccccc-0000-4000-8000-000000000002', date_purchased: '2026-11-21', description: 'Testbageriet', charge: 1183.4, created_at: '2026-12-01T10:00:01Z' },
+    { id: 'cccccccc-0000-4000-8000-000000000003', date_purchased: '2026-11-22', description: 'Retur Testkläder', charge: -120.5, created_at: '2026-12-01T10:00:02Z' },
+  )
+  await page.goto('/#/manadsavslut')
+  await expect(page.getByRole('heading', { name: /Importera kontoutdrag/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Hämta nya transaktioner' }).click()
+
+  await expect(page.locator('.file-pill')).toHaveText('Bank · 3 transaktioner')
+  const triageRows = page.locator('table.triage-table tbody tr')
+  await expect(triageRows).toHaveCount(3)
+  await expect(page.locator('.triage-summary')).toContainText('2 items to add')
+  await expect(page.locator('.triage-summary')).toContainText('1 excluded')
+  await expect(triageRows.filter({ hasText: 'ICA Testbutik' })).toContainText('possible duplicate')
+  await expect(triageRows.filter({ hasText: 'Retur Testkläder' })).toContainText('refund')
+
+  await page.getByRole('button', { name: /^Add 2 items$/ }).click()
+  const itemRow = (description: string) => page.locator('table.items-table td.col-desc', { hasText: description })
+  await expect(itemRow('Testbageriet')).toBeVisible()
+  await expect(itemRow('Retur Testkläder')).toBeVisible()
+
+  await page.reload()
+  await expect(itemRow('Testbageriet')).toBeVisible()
+  await expect(itemRow('Retur Testkläder')).toBeVisible()
+  // The duplicate stays a single row: it was dismissed, never re-added.
+  await expect(itemRow('ICA Testbutik')).toHaveCount(1)
+
+  // Inbox decisions: two imported, the duplicate dismissed.
+  const idsFor = (state: string) => backend.bank.inboxPatches.filter((p) => p.state === state).flatMap((p) => p.ids).sort()
+  expect(idsFor('imported')).toEqual(['cccccccc-0000-4000-8000-000000000002', 'cccccccc-0000-4000-8000-000000000003'])
+  expect(idsFor('dismissed')).toEqual(['cccccccc-0000-4000-8000-000000000001'])
+
+  // Fetch again: nothing new.
+  await page.getByRole('button', { name: 'Hämta nya transaktioner' }).click()
+  await expect(page.getByText(/Inga nya transaktioner/)).toBeVisible()
+  await expect(page.locator('table.triage-table')).toHaveCount(0)
+  expect(backend.bank.syncCalls).toBe(2)
+  expect(errors).toEqual([])
+})
+
+test('bank feed: an expired consent shows a renewal notice on the account', async ({ page }) => {
+  const errors = trackPageErrors(page)
+  const backend = await mockBackend(page)
+  seedBank(backend)
+  backend.bank.syncError = 'consent_expired'
+  await page.goto('/#/manadsavslut')
+  await page.getByRole('button', { name: 'Hämta nya transaktioner' }).click()
+  const notice = page.getByRole('alert').filter({ hasText: 'Kopplingen till Testbanken kort har gått ut' })
+  await expect(notice).toBeVisible()
+  await expect(notice.getByRole('button', { name: 'Förnya' })).toBeVisible()
+  await expect(page.locator('table.triage-table')).toHaveCount(0)
+  expect(errors).toEqual([])
 })
