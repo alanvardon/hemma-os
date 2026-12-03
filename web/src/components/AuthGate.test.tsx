@@ -4,6 +4,7 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AuthGate from './AuthGate'
+import { LanguageProvider } from './LanguageProvider'
 import { claimHousehold, signOut } from '../lib/household'
 import { supabase } from '../lib/supabase'
 
@@ -328,6 +329,36 @@ describe('AuthGate email code sign-in', () => {
     expect(fresh.value).toBe('')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.queryByText(RESENT)).not.toBeInTheDocument()
+  })
+})
+
+describe('AuthGate sign-in screen language (plan 157)', () => {
+  beforeEach(() => {
+    vi.mocked(supabase.auth.getSession).mockImplementation(
+      async () => ({ data: { session: null } }) as never,
+    )
+    vi.mocked(supabase.auth.verifyOtp).mockReset()
+  })
+
+  it('offers the language toggle and switches the screen to English', async () => {
+    const user = userEvent.setup()
+    render(<LanguageProvider initial="sv"><AuthGate><div>Skyddad route</div></AuthGate></LanguageProvider>)
+    await screen.findByRole('heading', { name: 'Logga in' })
+    await user.click(screen.getByRole('button', { name: /Språk/ }))
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
+  })
+
+  it('shows the invalid-code error in English', async () => {
+    const user = userEvent.setup()
+    vi.mocked(supabase.auth.signInWithOtp).mockReset().mockResolvedValue({ data: {}, error: null } as never)
+    vi.mocked(supabase.auth.verifyOtp).mockResolvedValue(
+      { data: { user: null, session: null }, error: { name: 'AuthApiError', status: 400, message: 'x' } } as never,
+    )
+    render(<LanguageProvider initial="en"><AuthGate><div>Skyddad route</div></AuthGate></LanguageProvider>)
+    await user.type(await screen.findByRole('textbox'), 'a@b.se')
+    await user.click(screen.getByRole('button', { name: /link/i }))
+    await user.type(await screen.findByLabelText(/code/i), '123456')
+    expect(await screen.findByRole('alert')).toHaveTextContent('The code is wrong or has expired')
   })
 })
 

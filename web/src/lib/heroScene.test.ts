@@ -212,3 +212,12 @@ describe('paletteFor', () => {
     }
   })
 })
+
+describe('greetingFor (en)', () => {
+  it('has English greetings for every bucket', () => {
+    expect(greetingFor(timeBucket(3), 'en')).toBe('Good night')
+    expect(greetingFor(timeBucket(7), 'en')).toBe('Good morning')
+    expect(greetingFor(timeBucket(12), 'en')).toBe('Good day')
+    expect(greetingFor(timeBucket(21), 'en')).toBe('Good evening')
+  })
+})
