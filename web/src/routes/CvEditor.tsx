@@ -6,7 +6,8 @@ import ThemeToggle from '../components/ThemeToggle'
 import { useConfirm } from '../components/useConfirm'
 import { CV_SCHEMA_VERSION, decodeCv, NAVY_GOLD, type CvDocument, type CvThemePreset } from '../lib/cv'
 import { createExampleCv } from '../lib/cv-example'
-import { createCvStore, CvStoreError, type SavedCvTheme } from '../lib/cv-store'
+import { formatCvChangedDate, groupCvLibrary } from '../lib/cv-library'
+import { createCvStore, CvStoreError, type SavedCvDocument, type SavedCvTheme } from '../lib/cv-store'
 import { syncCoordinator } from '../lib/sync'
 import { useToolPageActive } from '../lib/toolTransition'
 import CvWorkspace from './cv-editor/CvWorkspace'
@@ -35,7 +36,7 @@ function copiesMessage(count: number) {
 }
 
 export function LibraryScreen({ documents, onSave, onDelete }: {
-  documents: CvDocument[]
+  documents: SavedCvDocument[]
   onSave: (draft: CvDocument) => Promise<CvDocument>
   onDelete: (document: CvDocument) => Promise<void>
 }) {
@@ -132,6 +133,28 @@ export function LibraryScreen({ documents, onSave, onDelete }: {
     return () => window.removeEventListener('beforeunload', warn)
   }, [busy, candidate])
 
+  const groups = groupCvLibrary(documents)
+  function documentRow(document: SavedCvDocument) {
+    const changed = formatCvChangedDate(document.updatedAt)
+    return (
+      <div className="cv-document-row">
+        <Link className="cv-document-link" to={`/cv/${document.id}`}>
+          <span className="cv-document-icon"><FileText size={21} aria-hidden /></span>
+          <div className="cv-document-info">
+            <strong>{document.title.trim() || 'Namnlöst CV'}</strong>
+            <small>{document.kind === 'master' ? 'Master-CV' : 'Anpassad kopia'}{changed && ` · ändrad ${changed}`}</small>
+          </div>
+          <ChevronRight size={18} aria-hidden />
+        </Link>
+        <button type="button" className="btn btn-ghost cv-document-delete" disabled={deletingId !== null}
+          aria-label={`Ta bort ${document.title.trim() || 'Namnlöst CV'}`}
+          onClick={() => void remove(document)}>
+          <Trash2 size={18} aria-hidden />
+        </button>
+      </div>
+    )
+  }
+
   return (
     <section className="cv-library" aria-labelledby="cv-library-title">
       <div className="cv-library-header">
@@ -162,23 +185,22 @@ export function LibraryScreen({ documents, onSave, onDelete }: {
       )}
       {deleteError && <div className="cv-notice"><p role="alert">{deleteError}</p></div>}
       {documents.length > 0 && <ul className="cv-document-list">
-        {documents.map((document) => (
-          <li key={document.id}>
-            <Link className="cv-document-link" to={`/cv/${document.id}`}>
-              <span className="cv-document-icon"><FileText size={21} aria-hidden /></span>
-              <div className="cv-document-info">
-                <strong>{document.title.trim() || 'Namnlöst CV'}</strong>
-                <small>{document.kind === 'master' ? 'Master-CV' : 'Anpassad kopia'}</small>
-              </div>
-              <ChevronRight size={18} aria-hidden />
-            </Link>
-            <button type="button" className="btn btn-ghost cv-document-delete" disabled={deletingId !== null}
-              aria-label={`Ta bort ${document.title.trim() || 'Namnlöst CV'}`}
-              onClick={() => void remove(document)}>
-              <Trash2 size={18} aria-hidden />
-            </button>
+        {groups.masters.map(({ master, copies }) => (
+          <li key={master.id}>
+            {documentRow(master)}
+            {copies.length > 0 && <ul className="cv-document-copies" aria-label={`Anpassade kopior av ${master.title.trim() || 'Namnlöst CV'}`}>
+              {copies.map((copy) => <li key={copy.id}>{documentRow(copy)}</li>)}
+            </ul>}
           </li>
         ))}
+        {groups.orphans.length > 0 && (
+          <li key="orphans" className="cv-document-orphans">
+            <h3>Kopior utan master</h3>
+            <ul className="cv-document-copies">
+              {groups.orphans.map((copy) => <li key={copy.id}>{documentRow(copy)}</li>)}
+            </ul>
+          </li>
+        )}
       </ul>}
     </section>
   )
@@ -268,11 +290,13 @@ function AccountCvEditor({ userId }: { userId: string }) {
 
   const { documents, themes, invalidCount } = library.records
   const initial = id && (documents.find((document) => document.id === id) ?? deleted.current.get(id))
+  const master = initial && initial.kind === 'tailored' && initial.sourceId
+    ? documents.find((document) => document.id === initial.sourceId) ?? null : null
   return (
     <>
       {invalidCount > 0 && <p className="cv-notice" role="status">Vissa sparade CV:n eller teman kunde inte öppnas.</p>}
       {initial
-        ? <CvWorkspace key={initial.id} initial={initial} presets={themes} onSave={saveDocument} onReload={reload} onSavePreset={savePreset}
+        ? <CvWorkspace key={initial.id} initial={initial} master={master} presets={themes} onSave={saveDocument} onReload={reload} onSavePreset={savePreset}
           onDelete={deleteDocument} onDeletePreset={deletePreset} />
         : id
           ? <div className="cv-state"><p>CV:t kunde inte hittas.</p><Link to="/cv">Till mina CV:n</Link></div>

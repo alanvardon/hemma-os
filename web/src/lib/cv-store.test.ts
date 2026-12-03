@@ -68,7 +68,7 @@ describe('private CV storage', () => {
     state.mock.control.rpcHandlers.save_cv_theme = saveTheme
     const store = createCvStore(OWNER)
 
-    await expect(store.saveDocument(doc)).resolves.toEqual({ ...doc, revision: 1 })
+    await expect(store.saveDocument(doc)).resolves.toMatchObject({ ...doc, revision: 1 })
     await expect(store.saveTheme({ ...preset, revision: 3 })).resolves.toEqual({ ...preset, revision: 4 })
     expect(saveDocument).toHaveBeenCalledWith({
       p_owner_id: OWNER, p_id: DOCUMENT, p_expected_revision: 0, p_payload: payload,
@@ -89,7 +89,7 @@ describe('private CV storage', () => {
     state.mock.control.failing.clear()
     const save = vi.fn(() => 5)
     state.mock.control.rpcHandlers.save_cv_document = save
-    await expect(store.saveDocument(doc)).resolves.toEqual({ ...doc, revision: 5 })
+    await expect(store.saveDocument(doc)).resolves.toMatchObject({ ...doc, revision: 5 })
     expect(save).toHaveBeenCalledWith(expect.objectContaining({ p_expected_revision: 4 }))
   })
 
@@ -177,5 +177,30 @@ describe('private CV storage', () => {
     await expect(store.deleteTheme({ id: THEME, revision: 2 })).rejects.toMatchObject({ kind: 'session' })
     await expect(store.deleteTheme({ id: THEME, revision: 2 })).rejects.toMatchObject({ kind: 'session' })
     expect(outgoing).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('document updatedAt metadata', () => {
+  it('exposes a valid updated_at from the row and omits an invalid one', async () => {
+    const { payload } = documentPayload()
+    const other = '72000000-0000-4000-8000-000000000002'
+    state.mock.tables.cv_documents = [
+      { id: DOCUMENT, owner_id: OWNER, revision: 1, updated_at: '2026-11-30T10:00:00.000Z', payload },
+      { id: other, owner_id: OWNER, revision: 1, updated_at: 'not a date', payload: { ...payload, id: other } },
+    ]
+    const { documents } = await createCvStore(OWNER).load()
+    expect(documents.find((item) => item.id === DOCUMENT)?.updatedAt).toBe('2026-11-30T10:00:00.000Z')
+    expect(documents.find((item) => item.id === other)).not.toHaveProperty('updatedAt')
+  })
+
+  it('returns a client updatedAt after saving but never writes it into the payload', async () => {
+    const save = vi.fn(() => 1)
+    state.mock.control.rpcHandlers.save_cv_document = save
+    const doc = { ...createExampleCv(DOCUMENT), updatedAt: '2020-01-01T00:00:00.000Z' }
+    const saved = await createCvStore(OWNER).saveDocument(doc)
+    expect(Date.parse(saved.updatedAt ?? '')).toBeGreaterThan(Date.parse('2026-01-01'))
+    const args = (save.mock.calls[0] as unknown[])[0] as { p_payload: Record<string, unknown> }
+    expect(args.p_payload).not.toHaveProperty('updatedAt')
+    expect(JSON.stringify(args.p_payload)).not.toContain('updatedAt')
   })
 })

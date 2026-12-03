@@ -89,11 +89,57 @@
   text-decoration: none;
 }
 
-:where(.cv-editor) .cv-document-list > li {
+:where(.cv-editor) .cv-document-list li {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+:where(.cv-editor) .cv-document-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.4rem;
   align-items: stretch;
+}
+
+:where(.cv-editor) .cv-document-copies {
+  display: grid;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 1.1rem;
+  border-left: 2px solid var(--rule);
+  margin-left: 0.6rem;
+}
+
+/* On phones the nesting indent, icon and delete button leave too little room
+   for a copy's title, so long words broke mid-word. Indent less and drop the
+   icon on nested rows; the indent and "Anpassad kopia" already mark them. */
+@media (max-width: 480px) {
+  :where(.cv-editor) .cv-document-copies {
+    padding-left: 0.55rem;
+    margin-left: 0.25rem;
+  }
+
+  :where(.cv-editor) .cv-document-copies .cv-document-link {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  :where(.cv-editor) .cv-document-copies .cv-document-icon {
+    display: none;
+  }
+}
+
+:where(.cv-editor) .cv-document-orphans h3 {
+  font-size: 0.9rem;
+  color: var(--ink-mid);
+  margin: 0.5rem 0 0;
+}
+
+:where(.cv-editor) .cv-document-orphans .cv-document-copies {
+  border-left: 0;
+  margin-left: 0;
+  padding-left: 0;
 }
 
 :where(.cv-editor) .cv-document-delete {
@@ -121,6 +167,10 @@
   display: grid;
   gap: 0.1rem;
   overflow-wrap: anywhere;
+}
+
+:where(.cv-editor) .cv-document-info strong {
+  hyphens: auto;
 }
 
 :where(.cv-editor) .cv-document-info small,
@@ -733,3 +783,89 @@
   color: var(--ink-mid);
 }
 
+
+:where(.cv-editor) .cv-diff-dialog {
+  width: min(34rem, calc(100% - 1.5rem));
+}
+
+:where(.cv-editor) .cv-diff-summary {
+  margin: 0;
+  color: var(--ink-mid);
+  overflow-wrap: anywhere;
+}
+
+:where(.cv-editor) .cv-diff-groups {
+  display: grid;
+  gap: 0.9rem;
+}
+
+:where(.cv-editor) .cv-diff-group h3 {
+  font-size: 0.82rem;
+  color: var(--ink-mid);
+  margin: 0 0 0.3rem;
+  overflow-wrap: anywhere;
+}
+
+:where(.cv-editor) .cv-diff-group ul {
+  display: grid;
+  gap: 0.3rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+:where(.cv-editor) .cv-diff-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.5rem;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.6rem;
+  text-align: left;
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-sm);
+  box-sizing: border-box;
+}
+
+:where(.cv-editor) button.cv-diff-item {
+  cursor: pointer;
+}
+
+:where(.cv-editor) button.cv-diff-item:hover {
+  border-color: var(--accent);
+}
+
+:where(.cv-editor) .cv-diff-badge {
+  flex: none;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.1rem 0.45rem;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: var(--accent-faint);
+  color: var(--ink);
+}
+
+:where(.cv-editor) .cv-diff-label {
+  flex: 1 1 8rem;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+:where(.cv-editor) .cv-diff-fields {
+  flex-basis: 100%;
+  color: var(--ink-mid);
+}
+
+:where(.cv-editor) .cv-compare-missing {
+  color: var(--ink-mid);
+  font-size: 0.8rem;
+}

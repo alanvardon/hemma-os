@@ -66,3 +66,40 @@ describe('CV library delete', () => {
     expect(screen.getByRole('link', { name: /Kopia A/ })).toBeVisible()
   })
 })
+
+describe('CV library grouping', () => {
+  const thisYear = new Date().getFullYear()
+  const stamp = (month: number, day: number, year = thisYear) => new Date(Date.UTC(year, month - 1, day, 12)).toISOString()
+  const base = { ...createExampleCv('55555555-5555-4555-8555-555555555555'), title: 'Huvud', updatedAt: stamp(11, 28) }
+  const older = { ...createExampleCv('66666666-6666-4666-8666-666666666666'), title: 'Äldre kopia', kind: 'tailored' as const, sourceId: base.id, updatedAt: stamp(3, 2, thisYear - 1) }
+  const newer = { ...createExampleCv('77777777-7777-4777-8777-777777777777'), title: 'Nyare kopia', kind: 'tailored' as const, sourceId: base.id, updatedAt: stamp(11, 1) }
+  const orphan = { ...createExampleCv('88888888-8888-4888-8888-888888888888'), title: 'Hemlös kopia', kind: 'tailored' as const, sourceId: 'finns-inte' }
+
+  it('nests copies under their master, newest first, with a changed date', () => {
+    render(<MemoryRouter><ConfirmProvider>
+      <LibraryScreen documents={[older, base, orphan, newer]} onSave={async (draft) => draft} onDelete={async () => undefined} />
+    </ConfirmProvider></MemoryRouter>)
+    const masterItem = screen.getByRole('link', { name: /Huvud/ }).closest('li')!
+    const nested = within(masterItem).getByRole('list', { name: 'Anpassade kopior av Huvud' })
+    const links = within(nested).getAllByRole('link')
+    expect(links.map((link) => link.textContent)).toEqual([
+      expect.stringContaining('Nyare kopia'), expect.stringContaining('Äldre kopia'),
+    ])
+    expect(within(masterItem).getByRole('link', { name: /Huvud/ })).toHaveTextContent('Master-CV · ändrad 28 nov')
+    expect(links[0]).toHaveTextContent('Anpassad kopia · ändrad 1 nov')
+    expect(links[1]).toHaveTextContent(`ändrad 2 mars ${thisYear - 1}`)
+    expect(screen.getAllByRole('button', { name: /^Ta bort / })).toHaveLength(4)
+  })
+
+  it('puts copies without a master in a final group and omits the date when unknown', () => {
+    render(<MemoryRouter><ConfirmProvider>
+      <LibraryScreen documents={[base, orphan]} onSave={async (draft) => draft} onDelete={async () => undefined} />
+    </ConfirmProvider></MemoryRouter>)
+    const heading = screen.getByRole('heading', { name: 'Kopior utan master' })
+    const group = heading.closest('li')!
+    const link = within(group).getByRole('link', { name: /Hemlös kopia/ })
+    expect(link.textContent).toContain('Anpassad kopia')
+    expect(link.textContent).not.toContain('ändrad')
+    expect(within(group).getByRole('button', { name: 'Ta bort Hemlös kopia' })).toBeEnabled()
+  })
+})
