@@ -1,0 +1,187 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { createSupabaseMock } from './testSupabaseMock'
+import {
+  BankFeedClientError, completeLink, currentUserId, disconnectBank, listBankAccounts, listBanks, listNewInbox,
+  markInbox, startLink, syncBanks, updateBankAccount,
+} from './bank-feed-store'
+
+const state = vi.hoisted(() => ({
+  mock: undefined as unknown as ReturnType<typeof createSupabaseMock>,
+  invoke: undefined as unknown as ReturnType<typeof vi.fn>,
+}))
+vi.mock('./supabase', async () => {
+  const { createSupabaseMock: createMock } = await import('./testSupabaseMock')
+  state.mock = createMock()
+  state.invoke = vi.fn()
+  return { supabase: { ...state.mock.supabase, functions: { invoke: state.invoke } } }
+})
+
+const ME = '91000000-0000-4000-8000-000000000001'
+const ACC_A = '92000000-0000-4000-8000-000000000001'
+const ACC_B = '92000000-0000-4000-8000-000000000002'
+
+const account = (id: string, fronted_by: 'a' | 'b', extra: Record<string, unknown> = {}) => ({
+  id, user_id: ME, household_id: 'h', eb_account_uid: 'uid-' + id, display_name: 'Kort ' + id.slice(-1),
+  masked_identifier: '•••• 1234', currency: 'SEK', fronted_by, synced_through: null, last_sync_at: null,
+  last_sync_error: null, created_at: '2026-12-01T10:00:00Z', ...extra,
+})
+const inbox = (id: string, account_id: string, date_purchased: string, charge: number, created_at: string, state = 'new') => ({
+  id, user_id: ME, account_id, ext_id: 'e' + id, date_purchased, description: 'Rad ' + id, charge, state, created_at,
+  decided_at: state === 'new' ? null : '2026-12-02T00:00:00Z',
+})
+
+function httpError(status: number, body: unknown) {
+  return { name: 'FunctionsHttpError', message: 'Edge Function returned a non-2xx status code', context: new Response(JSON.stringify(body), { status }) }
+}
+
+beforeEach(() => {
+  const { tables, control } = state.mock
+  tables.bank_accounts = [account(ACC_A, 'a'), account(ACC_B, 'b')]
+  tables.bank_inbox = []
+  control.fail = false
+  control.failing.clear()
+  control.errors = {}
+  control.user = { id: ME }
+  state.invoke.mockReset()
+})
+
+describe('bank feed function wrappers', () => {
+  it('listBanks sends the action and returns the banks', async () => {
+    state.invoke.mockResolvedValue({ data: { banks: [{ name: 'Swedbank', country: 'SE', max_validity_days: 180 }] }, error: null })
+    expect(await listBanks('SE')).toEqual([{ name: 'Swedbank', country: 'SE', max_validity_days: 180 }])
+    expect(state.invoke).toHaveBeenCalledWith('bank-feed', { body: { action: 'list_banks', country: 'SE' } })
+  })
+
+  it('startLink returns the redirect url', async () => {
+    state.invoke.mockResolvedValue({ data: { url: 'https://bank.example/auth' }, error: null })
+    expect(await startLink({ aspsp_name: 'Swedbank', country: 'SE', fronted_by: 'b' })).toBe('https://bank.example/auth')
+    expect(state.invoke).toHaveBeenCalledWith('bank-feed', { body: { action: 'start', aspsp_name: 'Swedbank', country: 'SE', fronted_by: 'b' } })
+  })
+
+  it('completeLink normalises the result', async () => {
+    state.invoke.mockResolvedValue({ data: { linked: 1, renewed: 1, skipped: [{ name: 'NOK', currency: 'NOK', reason: 'currency' }] }, error: null })
+    const r = await completeLink('c', 's')
+    expect(r.linked + r.renewed).toBe(2)
+    expect(r.skipped).toHaveLength(1)
+  })
+
+  it('syncBanks passes an optional account id and returns per-account results', async () => {
+    state.invoke.mockResolvedValue({ data: { accounts: [{ id: ACC_A, inserted: 3, pending: 0, skipped: 1 }, { id: ACC_B, inserted: 0, pending: 0, skipped: 0, error: 'consent_expired' }] }, error: null })
+    const res = await syncBanks()
+    expect(res[1].error).toBe('consent_expired')
+    expect(state.invoke).toHaveBeenLastCalledWith('bank-feed', { body: { action: 'sync' } })
+    await syncBanks(ACC_A)
+    expect(state.invoke).toHaveBeenLastCalledWith('bank-feed', { body: { action: 'sync', account_id: ACC_A } })
+  })
+
+  it('disconnectBank returns the number of removed accounts', async () => {
+    state.invoke.mockResolvedValue({ data: { removed_accounts: 2 }, error: null })
+    expect(await disconnectBank(ACC_A)).toBe(2)
+  })
+
+  it.each([
+    ['listBanks', () => listBanks('NO')],
+    ['startLink', () => startLink({ aspsp_name: 'X', country: 'SE', fronted_by: 'a' })],
+    ['completeLink', () => completeLink('c', 's')],
+    ['syncBanks', () => syncBanks()],
+    ['disconnectBank', () => disconnectBank(ACC_A)],
+  ])('%s surfaces the server error code from the HTTP error body', async (_name, call) => {
+    state.invoke.mockResolvedValue({ data: null, error: httpError(502, { error: 'bank_unavailable' }) })
+    await expect(call()).rejects.toMatchObject({ name: 'BankFeedClientError', code: 'bank_unavailable' })
+  })
+
+  it('maps invalid_state, an unreadable body and a relay/fetch failure', async () => {
+    state.invoke.mockResolvedValueOnce({ data: null, error: httpError(400, { error: 'invalid_state' }) })
+    await expect(completeLink('c', 's')).rejects.toMatchObject({ code: 'invalid_state' })
+
+    state.invoke.mockResolvedValueOnce({ data: null, error: { name: 'FunctionsHttpError', message: 'x', context: new Response('<html>', { status: 500 }) } })
+    await expect(syncBanks()).rejects.toMatchObject({ code: 'unknown' })
+
+    state.invoke.mockResolvedValueOnce({ data: null, error: { name: 'FunctionsFetchError', message: 'Failed to fetch', context: new TypeError('x') } })
+    await expect(syncBanks()).rejects.toMatchObject({ code: 'network' })
+  })
+
+  it('treats an empty success body as a failure instead of inventing data', async () => {
+    state.invoke.mockResolvedValue({ data: null, error: null })
+    await expect(syncBanks()).rejects.toBeInstanceOf(BankFeedClientError)
+    state.invoke.mockResolvedValue({ data: {}, error: null })
+    await expect(startLink({ aspsp_name: 'X', country: 'SE', fronted_by: 'a' })).rejects.toMatchObject({ code: 'unknown' })
+  })
+})
+
+describe('bank accounts and inbox', () => {
+  it('lists accounts and throws a db_error on failure', async () => {
+    expect((await listBankAccounts()).map(a => a.id)).toEqual([ACC_A, ACC_B])
+    state.mock.control.failing.add('bank_accounts')
+    await expect(listBankAccounts()).rejects.toMatchObject({ code: 'db_error' })
+  })
+
+  it('maps the consent fields and nulls missing or unexpected values', async () => {
+    state.mock.tables.bank_accounts = [
+      account(ACC_A, 'a', { aspsp_name: 'Fiktiv Bank', aspsp_country: 'NO', consent_valid_until: '2027-05-30T10:00:00+00:00' }),
+      account(ACC_B, 'b', { aspsp_name: '', aspsp_country: 'DK' }),
+    ]
+    const [a, b] = await listBankAccounts()
+    expect([a.aspsp_name, a.aspsp_country, a.consent_valid_until]).toEqual(['Fiktiv Bank', 'NO', '2027-05-30T10:00:00+00:00'])
+    expect([b.aspsp_name, b.aspsp_country, b.consent_valid_until]).toEqual([null, null, null])
+  })
+
+  it('reads the current user id', async () => {
+    expect(await currentUserId()).toBe(ME)
+    state.mock.control.user = null
+    expect(await currentUserId()).toBeNull()
+  })
+
+  it('listNewInbox returns only new rows, ordered by purchase date then created_at, with the account person', async () => {
+    state.mock.tables.bank_inbox = [
+      inbox('3', ACC_B, '2026-11-30', 120.5, '2026-12-01T10:00:03Z'),
+      inbox('1', ACC_A, '2026-11-28', 249, '2026-12-01T10:00:02Z'),
+      inbox('2', ACC_A, '2026-11-28', -50, '2026-12-01T10:00:01Z'),
+      inbox('4', ACC_A, '2026-11-01', 10, '2026-12-01T10:00:00Z', 'imported'),
+    ]
+    const rows = await listNewInbox()
+    expect(rows.map(r => r.id)).toEqual(['2', '1', '3'])
+    expect(rows.map(r => r.frontedBy)).toEqual(['a', 'a', 'b'])
+    expect(rows[0].charge).toBe(-50)
+  })
+
+  it('listNewInbox skips rows whose account is unknown rather than guessing a person', async () => {
+    state.mock.tables.bank_inbox = [inbox('1', 'ffffffff-0000-4000-8000-000000000000', '2026-11-28', 5, '2026-12-01T10:00:00Z')]
+    expect(await listNewInbox()).toEqual([])
+  })
+
+  it('listNewInbox throws on a failed inbox read', async () => {
+    state.mock.control.failing.add('bank_inbox')
+    await expect(listNewInbox()).rejects.toMatchObject({ code: 'db_error' })
+  })
+
+  it('markInbox stamps decided_at together with the state', async () => {
+    state.mock.tables.bank_inbox = [
+      inbox('1', ACC_A, '2026-11-28', 249, '2026-12-01T10:00:00Z'),
+      inbox('2', ACC_A, '2026-11-29', 10, '2026-12-01T10:00:01Z'),
+      inbox('3', ACC_A, '2026-11-30', 10, '2026-12-01T10:00:02Z'),
+    ]
+    await markInbox(['1', '2'], 'imported')
+    const t = state.mock.tables.bank_inbox
+    expect(t.filter(r => r.state === 'imported').map(r => r.id)).toEqual(['1', '2'])
+    expect(t.filter(r => r.state === 'imported').every(r => typeof r.decided_at === 'string')).toBe(true)
+    expect(t.find(r => r.id === '3')).toMatchObject({ state: 'new', decided_at: null })
+  })
+
+  it('markInbox with no ids is a no-op and a failure throws', async () => {
+    await expect(markInbox([], 'dismissed')).resolves.toBeUndefined()
+    state.mock.control.failing.add('bank_inbox')
+    await expect(markInbox(['1'], 'dismissed')).rejects.toMatchObject({ code: 'db_error' })
+  })
+
+  it('updateBankAccount writes the patch', async () => {
+    await updateBankAccount(ACC_A, { display_name: 'Mitt kort', fronted_by: 'b' })
+    expect(state.mock.tables.bank_accounts[0]).toMatchObject({ display_name: 'Mitt kort', fronted_by: 'b' })
+  })
+
+  it('updateBankAccount throws on a DB error and when no row was updated (RLS filtered it)', async () => {
+    await expect(updateBankAccount('00000000-0000-4000-8000-00000000dead', { display_name: 'x' })).rejects.toMatchObject({ code: 'not_found' })
+    state.mock.control.failing.add('bank_accounts')
+    await expect(updateBankAccount(ACC_A, { display_name: 'x' })).rejects.toMatchObject({ code: 'db_error' })
+  })
+})

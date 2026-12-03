@@ -1,0 +1,205 @@
+// bank-feed-store.ts — client side of plan 169 (bank feed → Månadsavslut).
+//
+// Reads go straight to the RLS-guarded tables (bank_accounts is household-
+// readable, bank_inbox is user-private); everything that talks to the bank
+// goes through the `bank-feed` Edge Function. Nothing here swallows an error:
+// every failure throws a BankFeedClientError carrying the server's fixed error
+// code, so callers can show the user what actually went wrong.
+import { supabase } from './supabase'
+
+export type BankCountry = 'SE' | 'NO'
+export type BankPerson = 'a' | 'b'
+
+export interface BankAccount {
+  id: string
+  user_id: string
+  household_id: string
+  display_name: string
+  masked_identifier: string | null
+  currency: string
+  fronted_by: BankPerson
+  synced_through: string | null
+  last_sync_at: string | null
+  last_sync_error: string | null
+  /** Bank and consent expiry of the linking session (non-secret copies, written
+      server-side). Null when unknown; renewal then falls back to picking a bank. */
+  aspsp_name: string | null
+  aspsp_country: BankCountry | null
+  consent_valid_until: string | null
+}
+
+export interface InboxRow {
+  id: string
+  account_id: string
+  date_purchased: string
+  description: string
+  /** Positive = spend, negative = refund (same sign as TriageRow.charge). */
+  charge: number
+  frontedBy: BankPerson
+  accountName: string
+}
+
+export interface BankInfo { name: string; country: BankCountry; max_validity_days: number }
+export interface SkippedAccount { name: string; currency: string; reason: 'currency' | 'unavailable' }
+export interface CompleteResult { linked: number; renewed: number; skipped: SkippedAccount[] }
+export type SyncAccountError = 'consent_expired' | 'bank_unavailable' | 'server_error'
+export interface SyncAccountResult { id: string; inserted: number; pending: number; skipped: number; error?: SyncAccountError }
+
+export type BankFeedErrorCode =
+  | 'bad_request' | 'invalid_state' | 'unauthorized' | 'not_found' | 'too_large'
+  | 'bank_unavailable' | 'server_error'
+  | 'network'   // the request never reached the function (offline, relay failure)
+  | 'db_error'  // a direct table read/write failed
+  | 'unknown'
+
+const FUNCTION_CODES: ReadonlySet<string> = new Set([
+  'bad_request', 'invalid_state', 'unauthorized', 'not_found', 'too_large', 'bank_unavailable', 'server_error',
+])
+
+export class BankFeedClientError extends Error {
+  readonly code: BankFeedErrorCode
+  constructor(code: BankFeedErrorCode, message?: string) {
+    super(message ?? code)
+    this.name = 'BankFeedClientError'
+    this.code = code
+  }
+}
+
+interface InvokeErrorLike { name?: string; message?: string; context?: unknown }
+
+// supabase-js reports a non-2xx function response as FunctionsHttpError whose
+// `context` is the raw Response; the server's fixed code is in the JSON body.
+async function toFunctionError(error: InvokeErrorLike): Promise<BankFeedClientError> {
+  const ctx = error.context as { json?: () => Promise<unknown>; status?: number } | undefined
+  if (ctx && typeof ctx.json === 'function') {
+    try {
+      const body = await ctx.json() as { error?: unknown } | null
+      const code = body && typeof body.error === 'string' ? body.error : ''
+      if (FUNCTION_CODES.has(code)) return new BankFeedClientError(code as BankFeedErrorCode)
+    } catch { /* unreadable body: fall through */ }
+    return new BankFeedClientError('unknown', `bank-feed http ${ctx.status ?? '?'}`)
+  }
+  // FunctionsFetchError / FunctionsRelayError: the function was never reached.
+  return new BankFeedClientError('network', error.message)
+}
+
+async function invoke<T>(body: Record<string, unknown>): Promise<T> {
+  const { data, error } = await supabase.functions.invoke<T>('bank-feed', { body })
+  if (error) throw await toFunctionError(error as InvokeErrorLike)
+  if (data == null) throw new BankFeedClientError('unknown', 'bank-feed: empty response')
+  return data
+}
+
+export async function listBanks(country: BankCountry): Promise<BankInfo[]> {
+  const res = await invoke<{ banks: BankInfo[] }>({ action: 'list_banks', country })
+  return Array.isArray(res.banks) ? res.banks : []
+}
+
+export async function startLink(args: { aspsp_name: string; country: BankCountry; fronted_by: BankPerson }): Promise<string> {
+  const res = await invoke<{ url: string }>({ action: 'start', ...args })
+  if (typeof res.url !== 'string' || !res.url) throw new BankFeedClientError('unknown', 'bank-feed: missing url')
+  return res.url
+}
+
+export async function completeLink(code: string, state: string): Promise<CompleteResult> {
+  const res = await invoke<Partial<CompleteResult>>({ action: 'complete', code, state })
+  return {
+    linked: Number(res.linked) || 0,
+    renewed: Number(res.renewed) || 0,
+    skipped: Array.isArray(res.skipped) ? res.skipped : [],
+  }
+}
+
+export async function syncBanks(accountId?: string): Promise<SyncAccountResult[]> {
+  const res = await invoke<{ accounts: SyncAccountResult[] }>({ action: 'sync', ...(accountId ? { account_id: accountId } : {}) })
+  return Array.isArray(res.accounts) ? res.accounts : []
+}
+
+/** Disconnects the whole bank login the account belongs to. */
+export async function disconnectBank(accountId: string): Promise<number> {
+  const res = await invoke<{ removed_accounts: number }>({ action: 'disconnect', account_id: accountId })
+  return Number(res.removed_accounts) || 0
+}
+
+// ── Direct table access (RLS-guarded) ────────────────────────────────────────
+
+function dbError(message: string | undefined): BankFeedClientError {
+  return new BankFeedClientError('db_error', message)
+}
+
+export async function currentUserId(): Promise<string | null> {
+  const { data, error } = await supabase.auth.getUser()
+  if (error) throw dbError(error.message)
+  return data.user?.id ?? null
+}
+
+const asPerson = (v: unknown): BankPerson => (v === 'b' ? 'b' : 'a')
+
+function toAccount(r: Record<string, unknown>): BankAccount {
+  return {
+    id: String(r.id),
+    user_id: String(r.user_id),
+    household_id: String(r.household_id),
+    display_name: typeof r.display_name === 'string' ? r.display_name : '',
+    masked_identifier: typeof r.masked_identifier === 'string' ? r.masked_identifier : null,
+    currency: typeof r.currency === 'string' ? r.currency : 'SEK',
+    fronted_by: asPerson(r.fronted_by),
+    synced_through: typeof r.synced_through === 'string' ? r.synced_through : null,
+    last_sync_at: typeof r.last_sync_at === 'string' ? r.last_sync_at : null,
+    last_sync_error: typeof r.last_sync_error === 'string' ? r.last_sync_error : null,
+    aspsp_name: typeof r.aspsp_name === 'string' && r.aspsp_name ? r.aspsp_name : null,
+    aspsp_country: r.aspsp_country === 'SE' || r.aspsp_country === 'NO' ? r.aspsp_country : null,
+    consent_valid_until: typeof r.consent_valid_until === 'string' ? r.consent_valid_until : null,
+  }
+}
+
+export async function listBankAccounts(): Promise<BankAccount[]> {
+  const { data, error } = await supabase.from('bank_accounts').select('*').order('created_at', { ascending: true })
+  if (error) throw dbError(error.message)
+  return ((data ?? []) as Record<string, unknown>[]).map(toAccount)
+}
+
+/** The caller's undecided inbox rows, oldest purchase first, each carrying the
+    owning account's person (`frontedBy`) so triage needs no second lookup. */
+export async function listNewInbox(): Promise<InboxRow[]> {
+  const [accounts, res] = await Promise.all([
+    listBankAccounts(),
+    supabase.from('bank_inbox').select('*').eq('state', 'new')
+      .order('date_purchased', { ascending: true }).order('created_at', { ascending: true }),
+  ])
+  if (res.error) throw dbError(res.error.message)
+  const byId = new Map(accounts.map(a => [a.id, a]))
+  const rows: (InboxRow & { created: string })[] = []
+  for (const r of (res.data ?? []) as Record<string, unknown>[]) {
+    const account = byId.get(String(r.account_id))
+    const charge = Number(r.charge)
+    // The FK, the NOT NULL columns and the charge <> 0 CHECK make these
+    // unreachable; skipping (never guessing a person/amount) is the safe fallback.
+    if (!account || !Number.isFinite(charge) || charge === 0 || typeof r.date_purchased !== 'string') continue
+    rows.push({
+      id: String(r.id), account_id: account.id, date_purchased: r.date_purchased,
+      description: typeof r.description === 'string' ? r.description : '',
+      charge, frontedBy: account.fronted_by, accountName: account.display_name,
+      created: typeof r.created_at === 'string' ? r.created_at : '',
+    })
+  }
+  rows.sort((x, y) => x.date_purchased.localeCompare(y.date_purchased) || x.created.localeCompare(y.created))
+  return rows.map(({ created: _created, ...row }) => row)
+}
+
+export async function markInbox(ids: string[], state: 'imported' | 'dismissed'): Promise<void> {
+  if (!ids.length) return
+  // The table CHECK ties decided_at to state, so a decision always stamps it.
+  const { error } = await supabase.from('bank_inbox')
+    .update({ state, decided_at: new Date().toISOString() })
+    .in('id', ids).eq('state', 'new')
+  if (error) throw dbError(error.message)
+}
+
+export async function updateBankAccount(id: string, patch: { display_name?: string; fronted_by?: BankPerson }): Promise<void> {
+  // RLS silently filters a row the caller does not own, so ask for the row back
+  // and treat "nothing updated" as a failure instead of a phantom success.
+  const { data, error } = await supabase.from('bank_accounts').update(patch).eq('id', id).select('id')
+  if (error) throw dbError(error.message)
+  if (!Array.isArray(data) || data.length === 0) throw new BankFeedClientError('not_found', 'bank account not updated')
+}

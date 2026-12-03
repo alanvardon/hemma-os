@@ -32,7 +32,24 @@ export interface TriageRow { classification: Treatment; kind: 'charge' | 'refund
 // `parsed` is the reader's TabularResult (plan 129) — structurally a CsvResult,
 // so deriveTriage keeps its CsvResult parameter; the extra fields drive the
 // file pill and the sheet picker.
-export interface ImportCfg { file: File; parsed: TabularResult; mapping: ColMapping; frontedBy: Person; triage: TriageRow[] }
+export interface FileImportCfg { origin: 'file'; file: File; parsed: TabularResult; mapping: ColMapping; frontedBy: Person; triage: TriageRow[] }
+
+// Plan 169: a transaction from the bank feed (a `bank_inbox` row). Unlike a
+// statement file, each row carries its own person (the account's `fronted_by`).
+export interface BankTriageRow { inboxId: string; accountId: string; date_purchased: string; description: string; charge: number; frontedBy: Person }
+export interface BankImportCfg {
+  origin: 'bank'; rows: BankTriageRow[]; triage: TriageRow[]
+  /** Transactions the sync could not read (summed over accounts); shown in the summary. */
+  skipped?: number
+}
+export type ImportCfg = FileImportCfg | BankImportCfg
+
+/** Triage fields for bank rows: charge < 0 is a refund, and a row matching an
+    existing item (e.g. the same statement also imported by CSV) is a duplicate. */
+export function deriveBankTriage(rows: BankTriageRow[], existing: Item[]): Omit<TriageRow, 'classification'>[] {
+  const dups = flagDuplicates(existing, rows.map(r => ({ date_purchased: r.date_purchased, description: clean(r.description), enter_amount: r.charge, fronted_by: r.frontedBy })))
+  return rows.map((r, i) => ({ kind: (r.charge < 0 ? 'refund' : 'charge') as 'charge' | 'refund', charge: r.charge, duplicate: !!dups[i] }))
+}
 
 export function cellAt(row: string[], idx: number | null): string { return idx == null ? '' : (row[idx] == null ? '' : row[idx]) }
 

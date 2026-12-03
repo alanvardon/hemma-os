@@ -11,7 +11,7 @@ select is(
     join pg_catalog.pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'public' and c.relkind in ('r', 'p')
   ),
-  27::bigint,
+  29::bigint,
   'the audited public-table inventory is complete'
 );
 
@@ -40,6 +40,9 @@ select ok(
     where n.nspname = 'public'
       and c.relkind in ('r', 'p')
       and c.relname not in (
+        -- bank_accounts: user-owned, household-readable, owner-only update/delete,
+        -- no client insert; asserted in bank_feed_test.sql.
+        'bank_accounts',
         'household_invites',
         'household_members',
         'household_people',

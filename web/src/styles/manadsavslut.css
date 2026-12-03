@@ -340,3 +340,38 @@ dialog.ma-dialog {
   .ma-root .bar-row { grid-template-columns: 84px 1fr auto; gap: 0.5rem; }
   .ma-root .bar-label { font-size: 12px; }
 }
+
+/* ── Bank feed (plan 169) ───────────────────────────────────────────────── */
+.ma-root .ma-bank-fetch { white-space: nowrap; min-width: 11.5rem; }
+.ma-root .ma-bank-notices { list-style: none; margin: 0 0 1rem; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.ma-root .ma-bank-notice {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;
+  padding: 0.6rem 0.8rem; border: 1px solid var(--copper); border-radius: var(--r-sm);
+  background: var(--warn-faint); color: var(--ink); font-size: 13.5px; overflow-wrap: anywhere;
+}
+.ma-root .ma-bank-notice-text,
+.ma-root .ma-bank-consent-text { display: inline-flex; align-items: center; gap: 0.4rem; min-width: 0; }
+.ma-root .ma-bank-notice-text svg,
+.ma-root .ma-bank-consent-text svg { flex: none; color: var(--copper); }
+.ma-root .ma-bank-consent-warn {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap;
+  padding: 0.45rem 0.7rem; border: 1px solid var(--copper); border-radius: var(--r-sm);
+  background: var(--warn-faint); color: var(--ink); font-size: 13.5px; overflow-wrap: anywhere;
+}
+.ma-root .ma-person-pill { margin-left: 0.4rem; }
+.ma-root .ma-bank-dialog { min-width: 0; }
+.ma-root .ma-bank-accounts { list-style: none; margin: 0 0 1rem; padding: 0; display: flex; flex-direction: column; gap: 0.75rem; }
+.ma-root .ma-bank-account { padding: 0.8rem 0.9rem; border: 1px solid var(--rule); border-radius: var(--r-sm); display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.ma-root .ma-bank-account-head { display: flex; align-items: center; flex-wrap: wrap; gap: 0.35rem 0.5rem; min-width: 0; }
+.ma-root .ma-bank-name { flex: 1 1 10rem; min-width: 0; font: inherit; font-weight: 600; color: var(--ink); background: transparent; border: 1px solid transparent; border-radius: var(--r-sm); padding: 0.25rem 0.4rem; }
+.ma-root .ma-bank-name:hover { border-color: var(--rule); }
+.ma-root .ma-bank-name:focus { outline: none; border-color: var(--accent-light); box-shadow: var(--ring); background: var(--input-focus-bg); }
+.ma-root .ma-bank-name-ro { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ma-root .ma-bank-account-actions { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.2rem; }
+.ma-root .ma-bank-picker { min-width: 0; }
+.ma-root .ma-bank-list { list-style: none; margin: 0.4rem 0 0; padding: 0; max-height: 14rem; overflow-y: auto; border: 1px solid var(--rule); border-radius: var(--r-sm); }
+.ma-root .ma-bank-option { display: block; width: 100%; text-align: left; font: inherit; color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--rule); padding: 0.6rem 0.8rem; min-height: 44px; cursor: pointer; overflow-wrap: anywhere; }
+.ma-root .ma-bank-option:hover { background: var(--accent-faint); }
+.ma-root .ma-bank-option.is-selected { background: var(--accent-faint); box-shadow: inset 3px 0 0 var(--accent); font-weight: 600; }
+.ma-root .ma-bank-option:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ma-root .ma-bank-dialog .form-field { margin-bottom: 0.9rem; }
