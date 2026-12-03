@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
@@ -301,5 +301,80 @@ describe('CV workspace', () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
     expect(onSave.mock.calls[0][0].header.name).toBe('Sam')
     await waitFor(() => expect(screen.getByText('Ändringar sparade')).toBeInTheDocument())
+  })
+
+  describe('rich text field', () => {
+    async function openBullet() {
+      const ctx = renderWorkspace()
+      await ctx.user.click(screen.getByRole('button', { name: 'Välj punkt i förhandsvisningen' }))
+      return { ...ctx, field: screen.getByRole('textbox', { name: 'Text' }) as HTMLTextAreaElement }
+    }
+    const lastBullet = (onSave: ReturnType<typeof renderWorkspace>['onSave']) => selectedBullet(onSave.mock.calls.at(-1)![0])
+
+    it('parses typed markup into bold and link runs', async () => {
+      const { field, onSave } = await openBullet()
+      fireEvent.change(field, { target: { value: 'Ledde **X** för [Y](https://y.se)' } })
+      await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+      expect(lastBullet(onSave)?.text).toEqual([
+        { text: 'Ledde ' }, { text: 'X', bold: true }, { text: ' för ' }, { text: 'Y', href: 'https://y.se' },
+      ])
+      expect(field).toHaveValue('Ledde **X** för [Y](https://y.se)')
+    })
+
+    it('shows an error for an unsafe link and keeps the last valid runs', async () => {
+      const { field, onSave, user } = await openBullet()
+      fireEvent.change(field, { target: { value: 'Ny text' } })
+      await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+      fireEvent.change(field, { target: { value: '[Y](javascript:x)' } })
+      expect(screen.getByRole('alert')).toHaveTextContent('Länken måste börja med https://')
+      expect(field).toHaveAttribute('aria-invalid', 'true')
+      expect(field).toHaveValue('[Y](javascript:x)')
+      await act(() => new Promise((resolve) => setTimeout(resolve, 800)))
+      expect(onSave).toHaveBeenCalledTimes(1)
+      expect(lastBullet(onSave)?.text).toEqual([{ text: 'Ny text' }])
+      await user.click(screen.getByRole('button', { name: 'Fetstil' }))
+      expect(field).toHaveFocus()
+    })
+
+    it('wraps the selection in bold with the B button and Ctrl+B', async () => {
+      const { field, onSave, user } = await openBullet()
+      fireEvent.change(field, { target: { value: 'Alpha beta gamma' } })
+      field.focus()
+      field.setSelectionRange(0, 5)
+      await user.click(screen.getByRole('button', { name: 'Fetstil' }))
+      expect(field).toHaveValue('**Alpha** beta gamma')
+      expect(field).toHaveFocus()
+      await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+      expect(lastBullet(onSave)?.text).toEqual([{ text: 'Alpha', bold: true }, { text: ' beta gamma' }])
+      field.setSelectionRange(field.value.length - 5, field.value.length)
+      fireEvent.keyDown(field, { key: 'b', ctrlKey: true })
+      expect(field).toHaveValue('**Alpha** beta **gamma**')
+      await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2))
+      expect(lastBullet(onSave)?.text.at(-1)).toEqual({ text: 'gamma', bold: true })
+    })
+
+    it('wraps the selection as a link and puts the caret in the address', async () => {
+      const { field, user } = await openBullet()
+      fireEvent.change(field, { target: { value: 'Alpha beta' } })
+      field.focus()
+      field.setSelectionRange(0, 5)
+      await user.click(screen.getByRole('button', { name: 'Länk' }))
+      expect(field).toHaveValue('[Alpha](https://) beta')
+      expect(field.selectionStart).toBe('[Alpha](https://'.length)
+    })
+
+    it('does not save when a bullet is only selected', async () => {
+      const { onSave } = await openBullet()
+      await act(() => new Promise((resolve) => setTimeout(resolve, 800)))
+      expect(onSave).not.toHaveBeenCalled()
+    })
+
+    it('restores the textarea content on undo', async () => {
+      const { field, user } = await openBullet()
+      const original = field.value
+      fireEvent.change(field, { target: { value: 'Ny text' } })
+      await user.click(screen.getByRole('button', { name: 'Ångra' }))
+      expect(screen.getByRole('textbox', { name: 'Text' })).toHaveValue(original)
+    })
   })
 })

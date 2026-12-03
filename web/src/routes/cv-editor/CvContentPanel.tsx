@@ -1,5 +1,6 @@
-import { useId, useState, type CSSProperties, type ReactNode } from 'react'
-import { CV_CONTACT_KINDS, safeCvHref, type CvContact, type CvDocument, type CvRichText, type CvRun, type CvSection } from '../../lib/cv'
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
+import { formatCvRichText, normalizeCvRichText, parseCvRichText } from '../../lib/cv-richtext'
+import { CV_CONTACT_KINDS, safeCvHref, type CvContact, type CvDocument, type CvRichText, type CvSection } from '../../lib/cv'
 import { canMoveCvItem, contactLabels, cvContentItems, cvContentLabel, makeCvSection, moveCvItem, sectionLabels, type CvContentItem } from './cv-content'
 import type { CvPreviewSelection } from './CvPage'
 import type { CvDraftEdit } from './useCvDraft'
@@ -62,40 +63,83 @@ function CheckField({ children, checked, onChange }: {
   )
 }
 
+type RichDraft = { base: string; value: string; error?: string }
+
 function RichFields({ runs, onChange }: { runs: CvRichText; onChange: (value: CvRichText, group?: string) => void }) {
-  const [linkFields, setLinkFields] = useState(false)
-  const visibleRuns = runs.length ? runs : [{ text: '' }]
-  function update(index: number, patch: Partial<CvRun>, group?: string) {
-    onChange(visibleRuns.map((run, i) => i === index ? { ...run, ...patch } : run), group)
+  const hintId = useId()
+  const errorId = useId()
+  const textarea = useRef<HTMLTextAreaElement>(null)
+  const pendingSelection = useRef<[number, number] | null>(null)
+  const committed = formatCvRichText(runs)
+  const [draft, setDraft] = useState<RichDraft>({ base: committed, value: committed })
+  // The committed text changed from outside (undo, reload): drop the draft.
+  if (draft.base !== committed) setDraft({ base: committed, value: committed })
+  const current = draft.base === committed ? draft : { base: committed, value: committed }
+
+  useLayoutEffect(() => {
+    const selection = pendingSelection.current
+    if (!selection || !textarea.current) return
+    pendingSelection.current = null
+    textarea.current.focus()
+    textarea.current.setSelectionRange(selection[0], selection[1])
+  })
+
+  function edit(value: string) {
+    const parsed = parseCvRichText(value)
+    if (!parsed.ok) {
+      // Keep what the user typed; the document keeps the last valid runs.
+      setDraft({ base: committed, value, error: parsed.error })
+      return
+    }
+    const next = formatCvRichText(parsed.runs)
+    setDraft({ base: next, value })
+    if (JSON.stringify(parsed.runs) !== JSON.stringify(normalizeCvRichText(runs))) onChange(parsed.runs, 'text')
   }
 
+  function wrap(before: string, after: string, caretInTarget: boolean) {
+    const field = textarea.current
+    if (!field) return
+    const { selectionStart: start, selectionEnd: end, value } = field
+    const selected = value.slice(start, end)
+    const inserted = before + selected + after
+    // Bold keeps its selection; a link puts the caret after "https://", or in
+    // the empty label when nothing was selected.
+    const afterOpen = start + before.length
+    const caret: [number, number] = caretInTarget
+      ? (selected ? [afterOpen + selected.length + 2 + 'https://'.length, afterOpen + selected.length + 2 + 'https://'.length] : [afterOpen, afterOpen])
+      : [afterOpen, afterOpen + selected.length]
+    pendingSelection.current = caret
+    edit(value.slice(0, start) + inserted + value.slice(end))
+  }
+  const bold = () => wrap('**', '**', false)
+  const link = () => wrap('[', '](https://)', true)
+  // Keep the caret and the mobile keyboard in the textarea when tapping a button.
+  const keepFocus = (event: MouseEvent) => event.preventDefault()
+
+  const lines = current.value.split('\n').length
+  const rows = Math.min(10, Math.max(current.value.length > 140 ? 4 : 2, lines))
   return (
-    <div className="cv-rich-fields">
-      {visibleRuns.map((run, index) => (
-        <div className="cv-rich-run" key={index}>
-          <label className="cv-field">
-            {visibleRuns.length === 1 ? 'Text' : `Textavsnitt ${index + 1}`}
-            <textarea rows={run.text.length > 140 ? 4 : 2} value={run.text} onChange={(event) => {
-              update(index, { text: event.currentTarget.value }, `text-${index}`)
-            }} />
-          </label>
-          <div className="cv-actions cv-rich-actions">
-            <CheckField checked={run.bold === true} onChange={(bold) => update(index, { bold })}>Fetstil</CheckField>
-            {runs.length > 1 && (
-              <button type="button" className="btn btn-ghost" aria-label={`Ta bort textavsnitt ${index + 1}`}
-                onClick={() => onChange(runs.filter((_, i) => i !== index))}>Ta bort avsnitt</button>
-            )}
-          </div>
-          {(linkFields || run.href) && (
-            <LinkField label={`Länk för textavsnitt ${index + 1}`} href={run.href} onChange={(href) => update(index, { href }, `href-${index}`)} />
-          )}
-        </div>
-      ))}
+    <div className="cv-rich-editor">
+      <label className="cv-field">
+        Text
+        <textarea ref={textarea} rows={rows} value={current.value}
+          aria-invalid={current.error ? true : undefined}
+          aria-describedby={current.error ? `${errorId} ${hintId}` : hintId}
+          onChange={(event) => edit(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'b') {
+              event.preventDefault()
+              bold()
+            }
+          }} />
+      </label>
       <div className="cv-actions">
-        <button type="button" className="btn btn-ghost" onClick={() => onChange([...visibleRuns, { text: '' }])}>Lägg till textavsnitt</button>
-        {!linkFields && visibleRuns.some((run) => !run.href) && (
-          <button type="button" className="btn btn-ghost" onClick={() => setLinkFields(true)}>Lägg till textlänk</button>
-        )}
+        <button type="button" className="btn btn-ghost cv-rich-bold" aria-label="Fetstil" onMouseDown={keepFocus} onClick={bold}><b>B</b></button>
+        <button type="button" className="btn btn-ghost" onMouseDown={keepFocus} onClick={link}>Länk</button>
+      </div>
+      <div className="cv-rich-note">
+        {current.error && <p id={errorId} className="cv-error" role="alert">{current.error}</p>}
+        <p id={hintId} className="cv-rich-hint"><code>**fet**</code> · <code>[länktext](https://…)</code></p>
       </div>
     </div>
   )
