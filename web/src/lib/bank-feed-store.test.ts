@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { createSupabaseMock } from './testSupabaseMock'
 import {
-  BankFeedClientError, completeLink, currentUserId, disconnectBank, listBankAccounts, listBanks, listNewInbox,
+  BankFeedClientError, completeLink, currentUserId, disconnectBank, listBankAccounts, listBanks, listDismissedInbox, listNewInbox,
   markInbox, startLink, syncBanks, updateBankAccount,
 } from './bank-feed-store'
 
@@ -153,6 +153,25 @@ describe('bank accounts and inbox', () => {
   it('listNewInbox throws on a failed inbox read', async () => {
     state.mock.control.failing.add('bank_inbox')
     await expect(listNewInbox()).rejects.toMatchObject({ code: 'db_error' })
+  })
+
+  it('listDismissedInbox returns only dismissed rows with their account person and decision time', async () => {
+    state.mock.tables.bank_inbox = [
+      inbox('1', ACC_A, '2026-11-28', 249, '2026-12-01T10:00:00Z', 'dismissed'),
+      inbox('2', ACC_B, '2026-11-29', -50, '2026-12-01T10:00:01Z', 'dismissed'),
+      inbox('3', ACC_A, '2026-11-30', 10, '2026-12-01T10:00:02Z', 'imported'),
+      inbox('4', ACC_A, '2026-11-30', 10, '2026-12-01T10:00:03Z'),
+      inbox('5', 'ffffffff-0000-4000-8000-000000000000', '2026-11-30', 10, '2026-12-01T10:00:04Z', 'dismissed'),
+    ]
+    expect(await listDismissedInbox()).toEqual([
+      { date_purchased: '2026-11-28', description: 'Rad 1', charge: 249, frontedBy: 'a', decided_at: '2026-12-02T00:00:00Z' },
+      { date_purchased: '2026-11-29', description: 'Rad 2', charge: -50, frontedBy: 'b', decided_at: '2026-12-02T00:00:00Z' },
+    ])
+  })
+
+  it('listDismissedInbox throws on a failed read', async () => {
+    state.mock.control.failing.add('bank_inbox')
+    await expect(listDismissedInbox()).rejects.toMatchObject({ code: 'db_error' })
   })
 
   it('markInbox stamps decided_at together with the state', async () => {

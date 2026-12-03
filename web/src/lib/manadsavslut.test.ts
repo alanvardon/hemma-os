@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { classifyToItemFields, makeItem, buildSettlement, computeOwed, netBalance, personalSums, triageMonthKeys, defaultTriageMonth, stockholmTodayISO } from './manadsavslut'
+import { classifyToItemFields, makeItem, buildSettlement, computeOwed, netBalance, personalSums, triageMonthKeys, defaultTriageMonth, stockholmTodayISO, merchantKey, buildTreatmentHistory, suggestTreatment } from './manadsavslut'
 import { normalizeItem } from './manadsavslut-store'
 import type { Item } from './manadsavslut'
 
@@ -224,5 +224,95 @@ describe('import triage month filter helpers', () => {
   it('reads today on the Stockholm calendar regardless of the device zone', () => {
     expect(stockholmTodayISO(new Date('2026-11-30T23:30:00Z'))).toBe('2026-12-01')
     expect(stockholmTodayISO(new Date('2026-06-30T21:59:00Z'))).toBe('2026-06-30')
+  })
+})
+
+describe('merchantKey', () => {
+  it('keeps the merchant words and drops tokens carrying digits or punctuation', () => {
+    expect(merchantKey('SPOTIFY P1A2B3C4')).toBe('spotify')
+    expect(merchantKey('Spotify')).toBe('spotify')
+    expect(merchantKey('K*BOOKBEAT.SE')).toBe('k bookbeat se')
+    expect(merchantKey('  ICA Kvantum   Solna 4421 ')).toBe('ica kvantum solna')
+    expect(merchantKey('Åhléns City')).toBe('åhléns city')
+  })
+  it('keeps different branches apart rather than guessing they are one merchant', () => {
+    expect(merchantKey('ICA KVANTUM SOLNA')).not.toBe(merchantKey('ICA KVANTUM SUNDBYBERG'))
+  })
+  it('returns empty for no usable words, including the importer placeholder', () => {
+    expect(merchantKey('')).toBe('')
+    expect(merchantKey(null)).toBe('')
+    expect(merchantKey('123456 0701234567')).toBe('')
+    expect(merchantKey('(no description)')).toBe('')
+  })
+})
+
+describe('buildTreatmentHistory + suggestTreatment', () => {
+  const dismissed = (over: Partial<{ date_purchased: string; description: string; charge: number; frontedBy: 'a' | 'b'; decided_at: string }>) =>
+    ({ date_purchased: '2026-10-01', description: '', charge: 100, frontedBy: 'a' as const, decided_at: '2026-10-02T08:00:00Z', ...over })
+
+  it('learns split and owes-all from saved items, per merchant', () => {
+    const h = buildTreatmentHistory([
+      item({ description: 'ICA Maxi 1234', split: true, date_purchased: '2026-10-03' }),
+      item({ description: 'SPOTIFY P1A2', split: false, date_purchased: '2026-10-05' }),
+    ])
+    expect(suggestTreatment(h, 'a', 'ICA MAXI 9999')).toBe('split')
+    expect(suggestTreatment(h, 'a', 'Spotify Q9Z8')).toBe('full')
+    expect(suggestTreatment(h, 'a', 'Coop')).toBeNull()
+  })
+
+  it('keys on the card owner: a decision on one card says nothing about the other', () => {
+    const h = buildTreatmentHistory([item({ description: 'Spotify', split: false, fronted_by: 'a', owed_by: 'b', date_purchased: '2026-10-05' })])
+    expect(suggestTreatment(h, 'a', 'Spotify')).toBe('full')
+    expect(suggestTreatment(h, 'b', 'Spotify')).toBeNull()
+  })
+
+  it('takes the latest purchase, and on the same date the later decision', () => {
+    const later = buildTreatmentHistory([
+      item({ description: 'Coop', split: false, date_purchased: '2026-11-20', created_at: '2026-11-21T00:00:00Z' }),
+      item({ description: 'Coop', split: true, date_purchased: '2026-09-01', created_at: '2026-12-01T00:00:00Z' }),
+    ])
+    expect(suggestTreatment(later, 'a', 'Coop')).toBe('full')
+    const sameDay = buildTreatmentHistory([
+      item({ description: 'Coop', split: true, date_purchased: '2026-11-20', created_at: '2026-11-21T10:00:00Z' }),
+      item({ description: 'Coop', split: false, date_purchased: '2026-11-20', created_at: '2026-11-21T09:00:00Z' }),
+    ])
+    expect(suggestTreatment(sameDay, 'a', 'Coop')).toBe('split')
+  })
+
+  it('ignores undecided "ask later" items and self-owed lines', () => {
+    const h = buildTreatmentHistory([
+      item({ description: 'Coop', split: true, pending: true, date_purchased: '2026-11-20' }),
+      item({ description: 'Apotek', split: false, fronted_by: 'a', owed_by: 'a', date_purchased: '2026-11-20' }),
+    ])
+    expect(suggestTreatment(h, 'a', 'Coop')).toBeNull()
+    expect(suggestTreatment(h, 'a', 'Apotek')).toBeNull()
+  })
+
+  it('learns "skip" from dismissed bank rows, and a newer purchase decision overrides it', () => {
+    const h = buildTreatmentHistory(
+      [item({ description: 'Systembolaget', split: true, date_purchased: '2026-11-10' })],
+      [
+        dismissed({ description: 'Systembolaget 0123', date_purchased: '2026-10-01' }),
+        dismissed({ description: 'Steam Purchase', date_purchased: '2026-11-15' }),
+      ],
+    )
+    expect(suggestTreatment(h, 'a', 'Systembolaget')).toBe('split')
+    expect(suggestTreatment(h, 'a', 'STEAM PURCHASE 77')).toBe('exclude')
+    expect(suggestTreatment(h, 'b', 'Steam Purchase')).toBeNull()
+  })
+
+  it('does not learn "skip" from a dismissal that duplicated a saved item', () => {
+    // Same date, text, amount and card as a saved item: it was skipped as a duplicate.
+    const h = buildTreatmentHistory(
+      [item({ description: 'ICA Maxi', split: true, enter_amount: 249, date_purchased: '2026-11-28' })],
+      [dismissed({ description: 'ICA Maxi', charge: 249, date_purchased: '2026-11-28', decided_at: '2026-12-01T00:00:00Z' })],
+    )
+    expect(suggestTreatment(h, 'a', 'ICA Maxi')).toBe('split')
+  })
+
+  it('learns nothing from lines without merchant words', () => {
+    const h = buildTreatmentHistory([item({ description: '(no description)', split: false, date_purchased: '2026-11-01' })])
+    expect(h.size).toBe(0)
+    expect(suggestTreatment(h, 'a', '(no description)')).toBeNull()
   })
 })

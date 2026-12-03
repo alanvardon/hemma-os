@@ -262,6 +262,66 @@ export function flagDuplicates(existing: (Partial<Item> | null)[], candidates: (
   })
 }
 
+// ── Import: treatment suggestions from history ───────────────────────────────
+
+// Merchant identity of a statement line: lower-cased words with every token
+// that contains a digit dropped (card numbers, references, store numbers), so
+// "SPOTIFY P1A2B3" and "Spotify" match. Conservative on purpose: "ICA KVANTUM
+// SOLNA" and "ICA KVANTUM SUNDBYBERG" stay separate merchants.
+export function merchantKey(description: string | null | undefined): string {
+  const tokens = String(description == null ? '' : description).toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u).filter(t => t && !/\p{N}/u.test(t))
+  const key = tokens.join(' ')
+  // The bank importer stores "(no description)" for an empty line; never learn from it.
+  return key === 'no description' ? '' : key
+}
+
+/** A bank-feed row the owner skipped ("Skip" in the triage), for learning 'exclude'. */
+export interface DismissedRow { date_purchased: string; description: string; charge: number; frontedBy: Person; decided_at: string }
+
+type Decided = 'split' | 'full' | 'exclude'
+export type TreatmentHistory = Map<string, { treatment: Decided; date: string; at: string }>
+
+const historyKey = (frontedBy: Person, merchant: string) => frontedBy + '|' + merchant
+
+/** The latest decision per (card owner, merchant). Saved items give 'split' or
+    'full' (owes all); undecided "ask later" items teach nothing. Dismissed bank
+    rows give 'exclude', except those matching a saved item: those were skipped
+    as duplicates, not because the purchase is personal. Keyed per card owner
+    because "owes all" on one person's card is the opposite debt on the other's.
+    The latest purchase date wins; on the same date, the later decision. */
+export function buildTreatmentHistory(items: (Partial<Item> | null)[], dismissed: DismissedRow[] = []): TreatmentHistory {
+  const history: TreatmentHistory = new Map()
+  const learn = (frontedBy: Person, description: unknown, treatment: Decided, date: string, at: string) => {
+    const merchant = merchantKey(String(description == null ? '' : description))
+    if (!merchant) return
+    const k = historyKey(frontedBy, merchant)
+    const prev = history.get(k)
+    if (prev && (prev.date > date || (prev.date === date && prev.at >= at))) return
+    history.set(k, { treatment, date, at })
+  }
+  ;(items || []).forEach(it => {
+    if (!it || it.pending) return
+    const fronted: Person = it.fronted_by === 'b' ? 'b' : 'a'
+    if (it.owed_by === fronted) return
+    learn(fronted, it.description, it.split === false ? 'full' : 'split', String(it.date_purchased || ''), String(it.created_at || ''))
+  })
+  const dupOfItem = flagDuplicates(items, dismissed.map(d => ({ date_purchased: d.date_purchased, description: d.description, enter_amount: d.charge, fronted_by: d.frontedBy })))
+  dismissed.forEach((d, i) => {
+    if (dupOfItem[i]) return
+    learn(d.frontedBy, d.description, 'exclude', d.date_purchased, d.decided_at)
+  })
+  return history
+}
+
+/** The suggested treatment for a new line on `frontedBy`'s card, or null when
+    that card has no decision for this merchant yet. */
+export function suggestTreatment(history: TreatmentHistory, frontedBy: Person, description: string | null | undefined): Decided | null {
+  const merchant = merchantKey(description)
+  if (!merchant) return null
+  return history.get(historyKey(frontedBy, merchant))?.treatment ?? null
+}
+
 // ── Netting & settlement ─────────────────────────────────────────────────────
 
 export interface Transfer { from: Person | null; to: Person | null; amount: number }

@@ -19,7 +19,7 @@ vi.mock('../lib/bank-feed-store', async (importOriginal) => {
   return {
     ...actual,
     listBankAccounts: vi.fn(), currentUserId: vi.fn(), syncBanks: vi.fn(), listNewInbox: vi.fn(),
-    markInbox: vi.fn(), updateBankAccount: vi.fn(), listBanks: vi.fn(), startLink: vi.fn(), disconnectBank: vi.fn(),
+    markInbox: vi.fn(), listDismissedInbox: vi.fn(async () => []), updateBankAccount: vi.fn(), listBanks: vi.fn(), startLink: vi.fn(), disconnectBank: vi.fn(),
   }
 })
 
