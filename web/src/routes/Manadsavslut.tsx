@@ -32,7 +32,11 @@ import { importSource, sourceLabel } from '../lib/import-source'
 import ItemDialog from './manadsavslut/ItemDialog'
 import SettleDialog from './manadsavslut/SettleDialog'
 import SettingsDialog from './manadsavslut/SettingsDialog'
-import { fmtMoney, M, clean, cellAt, deriveTriage, currencyState, type TriageRow, type ImportCfg } from './manadsavslut/shared'
+import BankConnectionsDialog from './manadsavslut/BankConnectionsDialog'
+import { bankErrorMessage } from './manadsavslut/bankCopy'
+import * as Bank from '../lib/bank-feed-store'
+import { subscribeBankNotice, takeBankNotice } from '../lib/bank-callback'
+import { fmtMoney, M, clean, cellAt, deriveTriage, deriveBankTriage, currencyState, type TriageRow, type ImportCfg, type BankImportCfg, type BankTriageRow } from './manadsavslut/shared'
 
 function canonicalImportDate(row: string[], mapping: ColMapping): string | null {
   const parsed = normalizeMonthEndItemDate(clean(cellAt(row, mapping.date_purchased)))
@@ -88,6 +92,24 @@ export default function Manadsavslut() {
   const [settleDlg, setSettleDlg] = useState(false)
   const [settingsDlg, setSettingsDlg] = useState(false)
 
+  // Plan 169 bank feed. Accounts are household-visible; the inbox is per user,
+  // so only the caller's own accounts can be fetched. A failed account read
+  // only hides the optional "Hämta nya transaktioner" button — CSV import and
+  // everything else are unaffected.
+  const [bankAccounts, setBankAccounts] = useState<Bank.BankAccount[]>([])
+  const [myUserId, setMyUserId] = useState<string | null>(null)
+  const [bankBusy, setBankBusy] = useState(false)
+  const [bankNotices, setBankNotices] = useState<{ accountId: string; name: string; error: Bank.SyncAccountError }[]>([])
+  const [bankDlg, setBankDlg] = useState<{ open: boolean; renewFor: Person | null }>({ open: false, renewFor: null })
+  const ownBankAccounts = useMemo(() => bankAccounts.filter(a => a.user_id === myUserId), [bankAccounts, myUserId])
+  const loadBankAccounts = useCallback(async () => {
+    try {
+      const [accounts, uid] = await Promise.all([Bank.listBankAccounts(), Bank.currentUserId()])
+      setBankAccounts(accounts); setMyUserId(uid)
+    } catch { setBankAccounts([]) }
+  }, [])
+  useEffect(() => { void loadBankAccounts() }, [loadBankAccounts])
+
   currencyState.current = settings.currency || 'SEK'
   // Plan 111: when Månadsavslut's A/B slots are bound to the household's canonical
   // people, those names display live and the signed-in slot is marked "Du". A/B
@@ -114,6 +136,13 @@ export default function Manadsavslut() {
     }
   }, [])
   useEffect(() => { refresh() }, [refresh])
+  // Result of the bank-link redirect (handled in the app shell): show it once,
+  // whether this page mounted before or after the result arrived.
+  useEffect(() => {
+    const show = () => { const m = takeBankNotice(); if (m) { showToast(m); void loadBankAccounts() } }
+    show()
+    return subscribeBankNotice(show)
+  }, [showToast, loadBankAccounts])
   useEffect(() => { document.title = 'Månadsavslut — Hemma·OS' }, [])
 
   // ── Import ───────────────────────────────────────────────────────────────
@@ -137,14 +166,14 @@ export default function Manadsavslut() {
     if (!parsed.headers.length || !parsed.rows.length) { showToast('That file has no rows to import.'); return }
     const mapping = autoMapColumns(parsed.headers)
     // Switching sheet keeps the card the owner already picked.
-    const frontedBy: Person = sheet !== undefined && importCfg ? importCfg.frontedBy : 'a'
+    const frontedBy: Person = sheet !== undefined && importCfg?.origin === 'file' ? importCfg.frontedBy : 'a'
     const derived = deriveTriage(parsed, mapping, frontedBy, items)
     const triage: TriageRow[] = derived.map(d => ({ ...d, classification: d.duplicate ? 'exclude' : defaultClass }))
-    setImportCfg({ file, parsed, mapping, frontedBy, triage })
+    setImportCfg({ origin: 'file', file, parsed, mapping, frontedBy, triage })
   }
   function reDerive(next: { mapping?: ColMapping; frontedBy?: Person }) {
     setImportCfg(cfg => {
-      if (!cfg) return cfg
+      if (!cfg || cfg.origin !== 'file') return cfg
       const mapping = next.mapping ?? cfg.mapping
       const frontedBy = next.frontedBy ?? cfg.frontedBy
       const derived = deriveTriage(cfg.parsed, mapping, frontedBy, items)
@@ -158,7 +187,7 @@ export default function Manadsavslut() {
     if (!importCfg) return ''
     let add = 0, excl = 0, refundIncl = 0, invalidAmount = 0, invalidDate = 0, dup = 0, pend = 0
     importCfg.triage.forEach((t, index) => {
-      if (canonicalImportDate(importCfg.parsed.rows[index], importCfg.mapping) === null) { invalidDate++; return }
+      if (importCfg.origin === 'file' && canonicalImportDate(importCfg.parsed.rows[index], importCfg.mapping) === null) { invalidDate++; return }
       if (t.kind === 'noamount') { invalidAmount++; return }
       if (t.classification === 'exclude') { excl++; return }
       add++; if (t.classification === 'pending') pend++; if (t.kind === 'refund') refundIncl++; if (t.duplicate) dup++
@@ -170,16 +199,20 @@ export default function Manadsavslut() {
     if (excl) parts.push(excl + ' excluded')
     if (invalidAmount) parts.push(invalidAmount + ' without an amount')
     if (invalidDate) parts.push(invalidDate + ' with an invalid date')
+    if (importCfg.origin === 'bank' && importCfg.skipped) parts.push(importCfg.skipped + ' transaktioner kunde inte läsas')
     return parts.join(' · ')
   }, [importCfg])
   const addCount = importCfg ? importCfg.triage.filter((t, index) =>
     (t.kind === 'charge' || t.kind === 'refund')
     && t.classification !== 'exclude'
-    && canonicalImportDate(importCfg.parsed.rows[index], importCfg.mapping) !== null,
+    && (importCfg.origin === 'bank' || canonicalImportDate(importCfg.parsed.rows[index], importCfg.mapping) !== null),
   ).length : 0
+  const fileCfg = importCfg?.origin === 'file' ? importCfg : null
+  const bankCfg = importCfg?.origin === 'bank' ? importCfg : null
 
   async function confirmImport() {
     if (!importCfg) return
+    if (importCfg.origin === 'bank') { await confirmBankImport(importCfg); return }
     if (importCfg.mapping.enter_amount == null) { showToast('Pick the amount column first.'); return }
     const drafts: Omit<Item, 'id' | 'created_at'>[] = []
     importCfg.parsed.rows.forEach((row, i) => {
@@ -201,6 +234,70 @@ export default function Manadsavslut() {
       cancelImport(); await refresh(); flashSaved()
       showToast('Added ' + savedRows.length + ' item' + (savedRows.length === 1 ? '' : 's') + '.')
     } catch (err) { saveErr(err) }
+  }
+
+  // Bank feed commit (plan 169). Order matters: the items are written FIRST and
+  // the inbox rows are only marked decided once that succeeded. If addItems
+  // throws, nothing about the inbox changed and the triage stays open. If it
+  // succeeds but the inbox update fails, the items are saved and the rows stay
+  // 'new': the next fetch re-offers them, and flagDuplicates pre-excludes them
+  // against the items just saved, so this is not a double-charge path.
+  async function confirmBankImport(cfg: BankImportCfg) {
+    const drafts: Omit<Item, 'id' | 'created_at'>[] = []
+    const includedIds: string[] = [], excludedIds: string[] = []
+    cfg.rows.forEach((r, i) => {
+      const t = cfg.triage[i]
+      const fields = t.kind === 'charge' || t.kind === 'refund' ? classifyToItemFields(t.classification, r.frontedBy) : null
+      if (!fields) { excludedIds.push(r.inboxId); return }
+      includedIds.push(r.inboxId)
+      drafts.push(makeItem({
+        date_purchased: r.date_purchased, description: clean(r.description) || '(no description)',
+        enter_amount: t.charge, split: fields.split, pending: fields.pending, fronted_by: r.frontedBy, owed_by: fields.owed_by,
+        source: 'bank:' + r.inboxId,
+      }))
+    })
+    let n = 0
+    try {
+      if (drafts.length) n = (await Store.addItems(drafts)).length
+    } catch (err) { saveErr(err); return }
+    let marked = true
+    try {
+      await Bank.markInbox(includedIds, 'imported')
+      await Bank.markInbox(excludedIds, 'dismissed')
+    } catch { marked = false }
+    cancelImport(); await refresh(); flashSaved()
+    showToast(marked
+      ? (n ? 'Added ' + n + ' item' + (n === 1 ? '' : 's') + '.' : 'Inga poster lades till.')
+      : 'Sparat, men banklistan kunde inte uppdateras')
+  }
+
+  // ── Bank feed: fetch ─────────────────────────────────────────────────────
+  async function fetchBank() {
+    if (bankBusy) return
+    setBankBusy(true)
+    try {
+      // "since" refers to the last successful fetch BEFORE this one.
+      const prevSync = ownBankAccounts.map(a => a.last_sync_at).filter((d): d is string => !!d).sort().pop()
+      const results = await Bank.syncBanks()
+      const accounts = await Bank.listBankAccounts()
+      setBankAccounts(accounts)
+      const nameOf = (id: string) => accounts.find(a => a.id === id)?.display_name ?? 'kontot'
+      setBankNotices(results.filter(r => r.error).map(r => ({ accountId: r.id, name: nameOf(r.id), error: r.error! })))
+      const skipped = results.reduce((s, r) => s + (r.skipped || 0), 0)
+      const inbox = await Bank.listNewInbox()
+      const skippedNote = skipped ? ' · ' + skipped + ' transaktioner kunde inte läsas' : ''
+      if (!inbox.length) {
+        showToast('Inga nya transaktioner' + (prevSync ? ' sedan ' + prevSync.slice(0, 10) : '') + skippedNote)
+        return
+      }
+      const rows: BankTriageRow[] = inbox.map(r => ({ inboxId: r.id, accountId: r.account_id, date_purchased: r.date_purchased, description: r.description, charge: r.charge, frontedBy: r.frontedBy }))
+      const triage: TriageRow[] = deriveBankTriage(rows, items).map(d => ({ ...d, classification: d.duplicate ? 'exclude' : defaultClass }))
+      setImportCfg({ origin: 'bank', rows, triage, skipped })
+    } catch (err) {
+      showToast(bankErrorMessage(err))
+    } finally {
+      setBankBusy(false)
+    }
   }
 
   // ── Derived ────────────────────────────────────────────────────────────────
@@ -393,7 +490,30 @@ export default function Manadsavslut() {
         {/* ── Import a card statement ── */}
         {showImport && (
         <section className="card import-card">
-          <div className="card-head"><h2>Importera kontoutdrag <span className="card-en">· Import a statement</span></h2></div>
+          <div className="card-head">
+            <h2>Importera kontoutdrag <span className="card-en">· Import a statement</span></h2>
+            {!importCfg && ownBankAccounts.length > 0 && (
+              <div className="card-actions">
+                <button type="button" className="btn btn-ghost ma-bank-fetch" onClick={() => void fetchBank()} disabled={bankBusy} aria-busy={bankBusy}>
+                  {bankBusy ? 'Hämtar…' : 'Hämta nya transaktioner'}
+                </button>
+              </div>
+            )}
+          </div>
+          {bankNotices.length > 0 && (
+            <ul className="ma-bank-notices" role="alert">
+              {bankNotices.map(n => (
+                <li key={n.accountId} className="ma-bank-notice">
+                  <span>{n.error === 'consent_expired' ? `Kopplingen till ${n.name} har gått ut`
+                    : n.error === 'bank_unavailable' ? 'Banken svarar inte just nu — försök igen senare eller ladda upp en CSV'
+                    : `Något gick fel vid hämtningen från ${n.name}`}</span>
+                  {n.error === 'consent_expired' && (
+                    <button type="button" className="btn btn-ghost" onClick={() => setBankDlg({ open: true, renewFor: bankAccounts.find(a => a.id === n.accountId)?.fronted_by ?? null })}>Förnya</button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
           {!importCfg ? (
             <>
             <FileDropzone isDragging={isDragging} onDragChange={setIsDragging} inputRef={fileInputRef}
@@ -410,26 +530,27 @@ export default function Manadsavslut() {
             </>
           ) : (
             <div className="import-config">
+              {fileCfg && (<>
               <div className="import-filebar">
-                <span className="file-pill">{importCfg.file.name} · {importCfg.parsed.rows.length} rows · {sourceLabel(importCfg.parsed)}</span>
+                <span className="file-pill">{fileCfg.file.name} · {fileCfg.parsed.rows.length} rows · {sourceLabel(fileCfg.parsed)}</span>
                 <button type="button" className="link-btn" onClick={cancelImport}>Choose a different file</button>
               </div>
               <div className="config-grid">
-                {importCfg.parsed.sheets.length > 1 && (
+                {fileCfg.parsed.sheets.length > 1 && (
                   <div className="config-field">
                     <label htmlFor="ma-import-sheet">Vilket blad?</label>
-                    <select id="ma-import-sheet" className="select" value={importCfg.parsed.sheet ?? ''}
-                      onChange={e => handleFile(importCfg.file, e.target.value)}>
-                      {importCfg.parsed.sheets.map(s => <option key={s} value={s}>{s}</option>)}
+                    <select id="ma-import-sheet" className="select" value={fileCfg.parsed.sheet ?? ''}
+                      onChange={e => handleFile(fileCfg.file, e.target.value)}>
+                      {fileCfg.parsed.sheets.map(s => <option key={s} value={s}>{s}</option>)}
                     </select>
                   </div>
                 )}
                 {([['date_purchased', 'Date column'], ['description', 'Description column'], ['enter_amount', 'Amount column']] as const).map(([k, lbl]) => (
                   <div key={k} className="config-field">
                     <label htmlFor={'ma-map-' + k}>{lbl}</label>
-                    <select id={'ma-map-' + k} className="select" value={importCfg.mapping[k] ?? ''} onChange={e => reDerive({ mapping: { ...importCfg.mapping, [k]: e.target.value !== '' ? Number(e.target.value) : null } })}>
+                    <select id={'ma-map-' + k} className="select" value={fileCfg.mapping[k] ?? ''} onChange={e => reDerive({ mapping: { ...fileCfg.mapping, [k]: e.target.value !== '' ? Number(e.target.value) : null } })}>
                       <option value="">— none —</option>
-                      {importCfg.parsed.headers.map((h, i) => <option key={i} value={i}>{h || 'Column ' + (i + 1)}</option>)}
+                      {fileCfg.parsed.headers.map((h, i) => <option key={i} value={i}>{h || 'Column ' + (i + 1)}</option>)}
                     </select>
                   </div>
                 ))}
@@ -437,9 +558,18 @@ export default function Manadsavslut() {
               <div className="config-grid">
                 <div className="config-field">
                   <label>Whose card is this?</label>
-                  <Segmented value={importCfg.frontedBy} onChange={v => reDerive({ frontedBy: v })} options={[{ v: "a" as Person, label: duName("a") }, { v: "b" as Person, label: duName("b") }]} />
-                  <p className="config-note">{duName(otherPerson(importCfg.frontedBy))} owes their share of the split / “owes all” rows.</p>
+                  <Segmented value={fileCfg.frontedBy} onChange={v => reDerive({ frontedBy: v })} options={[{ v: "a" as Person, label: duName("a") }, { v: "b" as Person, label: duName("b") }]} />
+                  <p className="config-note">{duName(otherPerson(fileCfg.frontedBy))} owes their share of the split / “owes all” rows.</p>
                 </div>
+              </div>
+              </>)}
+              {bankCfg && (
+                <div className="import-filebar">
+                  <span className="file-pill">Bank · {bankCfg.rows.length} transaktion{bankCfg.rows.length === 1 ? '' : 'er'}</span>
+                  <button type="button" className="link-btn" onClick={cancelImport}>Avbryt</button>
+                </div>
+              )}
+              <div className="config-grid">
                 <div className="config-field">
                   <label>Default treatment per row</label>
                   <Segmented responsive value={defaultClass} onChange={v => { setDefaultClass(v); setAllClass(v) }} options={[{ v: 'split' as Treatment, label: 'Split 50/50' }, { v: 'full' as Treatment, label: 'Owes all' }, { v: 'pending' as Treatment, label: 'Ask later' }, { v: 'exclude' as Treatment, label: 'Exclude' }]} />
@@ -455,8 +585,9 @@ export default function Manadsavslut() {
                   <thead><tr><th className="col-treat">Treatment</th><th className="col-date">Date</th><th>Description</th><th className="num">Amount</th></tr></thead>
                   <tbody>
                     {importCfg.triage.map((t, i) => {
-                      const row = importCfg.parsed.rows[i]
-                      const date = canonicalImportDate(row, importCfg.mapping)
+                      const bankRow = bankCfg ? bankCfg.rows[i] : null
+                      const row = fileCfg ? fileCfg.parsed.rows[i] : []
+                      const date = bankRow ? bankRow.date_purchased : fileCfg ? canonicalImportDate(row, fileCfg.mapping) : null
                       const isAmt = t.kind === 'charge' || t.kind === 'refund'
                       const rowClass = date === null || !isAmt ? 'is-excluded' : t.duplicate ? 'is-dup' : t.classification === 'exclude' ? 'is-excluded' : t.classification === 'pending' ? 'is-pending' : ''
                       return (
@@ -469,7 +600,8 @@ export default function Manadsavslut() {
                           </td>
                           <td className="col-date">{date ?? 'Ogiltigt datum'}</td>
                           <td className="col-desc">
-                            {cellAt(row, importCfg.mapping.description)}
+                            {bankRow ? bankRow.description : fileCfg ? cellAt(row, fileCfg.mapping.description) : ''}
+                            {bankRow && <span className="row-flag ma-person-pill">{duName(bankRow.frontedBy)}</span>}
                             {t.kind === 'refund' && <span className="row-flag row-flag-refund">refund</span>}
                             {isAmt && t.classification === 'pending' && <span className="row-flag row-flag-pending">ask later</span>}
                             {isAmt && t.duplicate && <span className="row-flag">possible duplicate</span>}
@@ -483,7 +615,7 @@ export default function Manadsavslut() {
               </div>
               <div className="import-actions">
                 <button type="button" className="btn btn-ghost" onClick={cancelImport}>Cancel</button>
-                <button type="button" className="btn btn-primary" disabled={addCount === 0 || importCfg.mapping.enter_amount == null} onClick={confirmImport}>{addCount ? 'Add ' + addCount + ' item' + (addCount === 1 ? '' : 's') : 'Nothing to add'}</button>
+                <button type="button" className="btn btn-primary" disabled={bankCfg ? bankCfg.rows.length === 0 : (addCount === 0 || fileCfg?.mapping.enter_amount == null)} onClick={confirmImport}>{addCount ? 'Add ' + addCount + ' item' + (addCount === 1 ? '' : 's') : bankCfg ? 'Avfärda alla' : 'Nothing to add'}</button>
               </div>
             </div>
           )}
@@ -703,7 +835,9 @@ export default function Manadsavslut() {
 
       <ItemDialog open={itemDlg.open} id={itemDlg.id} items={items} settings={settings} defaultClass={defaultClass} displayNames={displayNames} selfSlot={maSelf} onSave={handleSaveItem} onClose={() => setItemDlg({ open: false, id: null })} />
       <SettleDialog open={settleDlg} openItems={open} pendingCount={pendingCount} settings={settings} displayNames={displayNames} selfSlot={maSelf} onConfirm={confirmSettle} onClose={() => setSettleDlg(false)} />
-      <SettingsDialog open={settingsDlg} settings={settings} bound={toolBound} boundNames={displayNames} onManagePeople={openHouseholdDialog} onSave={handleSaveSettings} onClose={() => setSettingsDlg(false)} onExport={handleExport} onImport={handleImport} />
+      <SettingsDialog open={settingsDlg} settings={settings} bound={toolBound} boundNames={displayNames} onManagePeople={openHouseholdDialog} onSave={handleSaveSettings} onClose={() => setSettingsDlg(false)} onExport={handleExport} onImport={handleImport} onOpenBank={() => { setSettingsDlg(false); setBankDlg({ open: true, renewFor: null }) }} />
+      <BankConnectionsDialog open={bankDlg.open} presetPerson={bankDlg.renewFor} selfSlot={maSelf} accounts={bankAccounts} myUserId={myUserId} displayNames={displayNames} duName={duName}
+        onChanged={() => void loadBankAccounts()} onClose={() => setBankDlg({ open: false, renewFor: null })} onToast={showToast} />
 
       <div className={'ma-toast' + (toast.show ? ' show' : '')} role="status" aria-live="polite">{toast.msg}</div>
     </div>

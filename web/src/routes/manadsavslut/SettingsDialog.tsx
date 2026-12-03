@@ -13,8 +13,10 @@ interface SetDlgProps {
   bound?: boolean; boundNames?: { a: string; b: string }; onManagePeople?: () => void
   onSave: (patch: Partial<MonthEndSettings>) => void; onClose: () => void
   onExport: () => void; onImport: (e: React.ChangeEvent<HTMLInputElement>) => void
+  /** Plan 169: opens the Bankkopplingar dialog. */
+  onOpenBank?: () => void
 }
-export default function SettingsDialog({ open, settings, bound, boundNames, onManagePeople, onSave, onClose, onExport, onImport }: SetDlgProps) {
+export default function SettingsDialog({ open, settings, bound, boundNames, onManagePeople, onSave, onClose, onExport, onImport, onOpenBank }: SetDlgProps) {
   const [form, setForm] = useState({ ...settings })
   useEffect(() => { if (open) setForm({ ...settings }) }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
   function submit(e: React.FormEvent) {
@@ -48,6 +50,13 @@ export default function SettingsDialog({ open, settings, bound, boundNames, onMa
               <option value="EUR">EUR · €</option><option value="USD">USD · $</option><option value="GBP">GBP · £</option>
             </select>
           </FormField>
+          {onOpenBank && (
+            <div className="form-field form-wide">
+              <span>Bankkopplingar</span>
+              <button type="button" className="btn btn-ghost" onClick={onOpenBank}>Hantera bankkopplingar</button>
+              <p className="config-note">Hämta transaktioner automatiskt från kortkontot.</p>
+            </div>
+          )}
           <div className="form-field form-wide">
             <span>Backup</span>
             <div className="settings-data-row">

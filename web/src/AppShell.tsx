@@ -22,6 +22,7 @@ import UpdateNotice from './components/UpdateNotice'
 import ErrorBoundary from './components/ErrorBoundary'
 import OfflineBanner from './components/OfflineBanner'
 import { ConfirmProvider } from './components/useConfirm'
+import BankCallbackHandler from './components/BankCallbackHandler'
 
 const CvEditor = lazy(() => import('./routes/CvEditor'))
 
@@ -71,6 +72,7 @@ export default function AppShell() {
     <>
       <AuthGate>
         <ConfirmProvider>
+          <BankCallbackHandler />
           <RouterProvider router={router} />
           <PersistenceNotice />
         </ConfirmProvider>
