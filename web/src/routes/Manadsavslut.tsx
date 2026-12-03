@@ -614,7 +614,7 @@ export default function Manadsavslut() {
                 </div>
               )}
               <div className="config-grid">
-                <div className="config-field">
+                <div className="config-field config-field-treatment">
                   <label>Default treatment per row</label>
                   <Segmented responsive value={defaultClass} onChange={v => { setDefaultClass(v); setAllClass(v) }} options={[{ v: 'split' as Treatment, label: 'Split 50/50' }, { v: 'full' as Treatment, label: 'Owes all' }, { v: 'pending' as Treatment, label: 'Ask later' }, { v: 'exclude' as Treatment, label: 'Exclude' }]} />
                   <p className="config-note">Set per row below, or change them all at once.</p>
