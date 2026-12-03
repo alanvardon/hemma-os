@@ -30,6 +30,10 @@ export default defineConfig({
     // on Ångra bankbyte). All house animation is gated on prefers-reduced-motion,
     // so emulating it removes the flake without forcing clicks.
     contextOptions: { reducedMotion: 'reduce' },
+    // Plan 155: with no stored choice the app follows navigator.languages, and
+    // Playwright's default locale is en-US — pin Swedish so the specs' Swedish
+    // selectors keep matching.
+    locale: 'sv-SE',
     // Headless Chrome needs software WebGL for the hero canvas — see
     // project_web_landmines.md; NOT --disable-gpu, that breaks the GL path.
     launchOptions: { args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] },

@@ -1,5 +1,6 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useState } from 'react'
 import AppShell from './AppShell'
+import { LanguageProvider } from './components/LanguageProvider'
 
 // The public salary page is the rare path, so it is the one lazy-loaded: the
 // authenticated app keeps loading in a single chunk. The page's own module
@@ -51,13 +52,16 @@ export default function App() {
 
   return (
     <ThemeContext.Provider value={{ theme, toggleTheme }}>
-      {salaryToken
-        ? (
-          <Suspense fallback={<div className="auth-splash" aria-hidden="true" />}>
-            <SalarySubmitPage token={salaryToken} />
-          </Suspense>
-        )
-        : <AppShell />}
+      {/* Outside the salary-token branch so the public page shares the choice. */}
+      <LanguageProvider>
+        {salaryToken
+          ? (
+            <Suspense fallback={<div className="auth-splash" aria-hidden="true" />}>
+              <SalarySubmitPage token={salaryToken} />
+            </Suspense>
+          )
+          : <AppShell />}
+      </LanguageProvider>
     </ThemeContext.Provider>
   )
 }
