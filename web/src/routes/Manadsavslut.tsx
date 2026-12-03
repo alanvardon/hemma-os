@@ -6,7 +6,7 @@ import { useToolPageActive } from '../lib/toolTransition'
 import {
   defaultSettings, otherPerson, parseCsv, autoMapColumns,
   computeOwed, personalSums, classifyToItemFields, makeItem, netBalance,
-  monthKey,
+  monthKey, monthLabel, triageMonthKeys, defaultTriageMonth, stockholmTodayISO,
   spendByCategory, grocerySpendByMonth, fillMonthGaps,
 } from '../lib/manadsavslut'
 import type { Item, Payment, MonthEndSettings, Person, Treatment, ColMapping } from '../lib/manadsavslut'
@@ -85,6 +85,8 @@ export default function Manadsavslut() {
 
   const [isDragging, setIsDragging] = useState(false)
   const [importCfg, setImportCfg] = useState<ImportCfg | null>(null)
+  // null = the owner has not chosen: follow the default (previous month, else all).
+  const [monthChoice, setMonthChoice] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   // Bumped per read, so a slow earlier read (e.g. a sheet switch) can never
   // overwrite a later one or reopen an import the owner already cancelled.
@@ -204,13 +206,28 @@ export default function Manadsavslut() {
       return { ...cfg, mapping, frontedBy, triage: cfg.triage.map((t, i) => ({ ...t, ...derived[i] })) }
     })
   }
-  function setAllClass(c: Treatment) { setImportCfg(cfg => cfg ? { ...cfg, triage: cfg.triage.map(t => ({ ...t, classification: c })) } : cfg) }
-  function cancelImport() { readSeq.current++; setImportCfg(null); if (fileInputRef.current) fileInputRef.current.value = '' }
+  // Month filter: the date each triage row is shown under ('' = no valid date).
+  const rowDates: string[] = importCfg
+    ? (importCfg.origin === 'bank'
+        ? importCfg.rows.map(r => r.date_purchased)
+        : importCfg.parsed.rows.map(r => canonicalImportDate(r, importCfg.mapping) ?? ''))
+    : []
+  const triageMonths = useMemo(() => triageMonthKeys(rowDates), [rowDates.join('|')]) // eslint-disable-line react-hooks/exhaustive-deps
+  const monthFilter = monthChoice !== null && (monthChoice === 'all' || triageMonths.includes(monthChoice))
+    ? monthChoice : defaultTriageMonth(triageMonths, stockholmTodayISO())
+  // Rows with an invalid date only show under "Alla månader".
+  const rowVisible = (i: number) => monthFilter === 'all' || monthKey(rowDates[i]) === monthFilter
+  const hiddenCount = importCfg ? importCfg.triage.reduce((n, _, i) => n + (rowVisible(i) ? 0 : 1), 0) : 0
+  const visibleCount = importCfg ? importCfg.triage.length - hiddenCount : 0
+
+  function setAllClass(c: Treatment) { setImportCfg(cfg => cfg ? { ...cfg, triage: cfg.triage.map((t, i) => rowVisible(i) ? { ...t, classification: c } : t) } : cfg) }
+  function cancelImport() { readSeq.current++; setImportCfg(null); setMonthChoice(null); if (fileInputRef.current) fileInputRef.current.value = '' }
 
   const triageSummary = useMemo(() => {
     if (!importCfg) return ''
     let add = 0, excl = 0, refundIncl = 0, invalidAmount = 0, invalidDate = 0, dup = 0, pend = 0
     importCfg.triage.forEach((t, index) => {
+      if (!rowVisible(index)) return
       if (importCfg.origin === 'file' && canonicalImportDate(importCfg.parsed.rows[index], importCfg.mapping) === null) { invalidDate++; return }
       if (t.kind === 'noamount') { invalidAmount++; return }
       if (t.classification === 'exclude') { excl++; return }
@@ -225,9 +242,9 @@ export default function Manadsavslut() {
     if (invalidDate) parts.push(invalidDate + ' with an invalid date')
     if (importCfg.origin === 'bank' && importCfg.skipped) parts.push(importCfg.skipped === 1 ? '1 transaktion kunde inte läsas' : importCfg.skipped + ' transaktioner kunde inte läsas')
     return parts.join(' · ')
-  }, [importCfg])
+  }, [importCfg, monthFilter]) // eslint-disable-line react-hooks/exhaustive-deps
   const addCount = importCfg ? importCfg.triage.filter((t, index) =>
-    (t.kind === 'charge' || t.kind === 'refund')
+    rowVisible(index) && (t.kind === 'charge' || t.kind === 'refund')
     && t.classification !== 'exclude'
     && (importCfg.origin === 'bank' || canonicalImportDate(importCfg.parsed.rows[index], importCfg.mapping) !== null),
   ).length : 0
@@ -240,6 +257,8 @@ export default function Manadsavslut() {
     if (importCfg.mapping.enter_amount == null) { showToast('Pick the amount column first.'); return }
     const drafts: Omit<Item, 'id' | 'created_at'>[] = []
     importCfg.parsed.rows.forEach((row, i) => {
+      // Rows hidden by the month filter are not imported.
+      if (!rowVisible(i)) return
       const t = importCfg.triage[i]
       if (t.kind !== 'charge' && t.kind !== 'refund') return
       const fields = classifyToItemFields(t.classification, importCfg.frontedBy)
@@ -270,6 +289,9 @@ export default function Manadsavslut() {
     const drafts: Omit<Item, 'id' | 'created_at'>[] = []
     const includedIds: string[] = [], excludedIds: string[] = []
     cfg.rows.forEach((r, i) => {
+      // Rows hidden by the month filter are neither imported NOR dismissed: no
+      // markInbox call covers them, so they stay 'new' for a later fetch.
+      if (!rowVisible(i)) return
       const t = cfg.triage[i]
       const fields = t.kind === 'charge' || t.kind === 'refund' ? classifyToItemFields(t.classification, r.frontedBy) : null
       if (!fields) { excludedIds.push(r.inboxId); return }
@@ -613,6 +635,22 @@ export default function Manadsavslut() {
                   <button type="button" className="link-btn" onClick={cancelImport}>Avbryt</button>
                 </div>
               )}
+              {triageMonths.length > 0 && (
+                <div className="config-grid">
+                  <div className="config-field">
+                    <label htmlFor="ma-triage-month">Månad</label>
+                    <select id="ma-triage-month" className="select" value={monthFilter} onChange={e => setMonthChoice(e.target.value)}>
+                      <option value="all">Alla månader</option>
+                      {triageMonths.map(mk => <option key={mk} value={mk}>{monthLabel(mk).toLowerCase()}</option>)}
+                    </select>
+                    {hiddenCount > 0 && (
+                      <p className="config-note">{bankCfg
+                        ? (hiddenCount === 1 ? '1 transaktion i andra månader visas inte — den ligger kvar till nästa gång' : hiddenCount + ' transaktioner i andra månader visas inte — de ligger kvar till nästa gång')
+                        : (hiddenCount === 1 ? '1 rad i andra månader importeras inte' : hiddenCount + ' rader i andra månader importeras inte')}</p>
+                    )}
+                  </div>
+                </div>
+              )}
               <div className="config-grid">
                 <div className="config-field config-field-treatment">
                   <label>Default treatment per row</label>
@@ -629,6 +667,7 @@ export default function Manadsavslut() {
                   <thead><tr><th className="col-treat">Treatment</th><th className="col-date">Date</th><th>Description</th><th className="num">Amount</th></tr></thead>
                   <tbody>
                     {importCfg.triage.map((t, i) => {
+                      if (!rowVisible(i)) return null
                       const bankRow = bankCfg ? bankCfg.rows[i] : null
                       const row = fileCfg ? fileCfg.parsed.rows[i] : []
                       const date = bankRow ? bankRow.date_purchased : fileCfg ? canonicalImportDate(row, fileCfg.mapping) : null
@@ -659,7 +698,7 @@ export default function Manadsavslut() {
               </div>
               <div className="import-actions">
                 <button type="button" className="btn btn-ghost" onClick={cancelImport}>Cancel</button>
-                <button type="button" className="btn btn-primary" disabled={bankCfg ? bankCfg.rows.length === 0 : (addCount === 0 || fileCfg?.mapping.enter_amount == null)} onClick={confirmImport}>{addCount ? 'Add ' + addCount + ' item' + (addCount === 1 ? '' : 's') : bankCfg ? 'Avfärda alla' : 'Nothing to add'}</button>
+                <button type="button" className="btn btn-primary" disabled={bankCfg ? visibleCount === 0 : (addCount === 0 || fileCfg?.mapping.enter_amount == null)} onClick={confirmImport}>{addCount ? 'Add ' + addCount + ' item' + (addCount === 1 ? '' : 's') : bankCfg ? 'Avfärda alla' : 'Nothing to add'}</button>
               </div>
             </div>
           )}

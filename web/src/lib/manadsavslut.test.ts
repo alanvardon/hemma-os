@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { classifyToItemFields, makeItem, buildSettlement, computeOwed, netBalance, personalSums } from './manadsavslut'
+import { classifyToItemFields, makeItem, buildSettlement, computeOwed, netBalance, personalSums, triageMonthKeys, defaultTriageMonth, stockholmTodayISO } from './manadsavslut'
 import { normalizeItem } from './manadsavslut-store'
 import type { Item } from './manadsavslut'
 
@@ -199,5 +199,30 @@ describe('settlement integration with a personal offset', () => {
     expect(s.to_person).toBe('a')
     expect(s.amount).toBe(525)
     expect(s.item_ids).toEqual(['i1', 'i2'])
+  })
+})
+
+describe('import triage month filter helpers', () => {
+  it('lists distinct valid months newest first and drops unreadable dates', () => {
+    expect(triageMonthKeys(['2026-10-03', '2026-11-28', '2026-11-02', '', 'nonsense', null, '2025-12-31']))
+      .toEqual(['2026-11', '2026-10', '2025-12'])
+    expect(triageMonthKeys([])).toEqual([])
+  })
+  it('defaults to the previous month when a row falls in it', () => {
+    expect(defaultTriageMonth(['2026-11', '2026-10'], '2026-12-03')).toBe('2026-11')
+    expect(defaultTriageMonth(['2026-11', '2026-10'], '2026-11-30')).toBe('2026-10')
+  })
+  it('rolls January back to the previous December', () => {
+    expect(defaultTriageMonth(['2026-12', '2026-11'], '2027-01-15')).toBe('2026-12')
+  })
+  it("falls back to 'all' when no row is in the previous month or the list is empty", () => {
+    expect(defaultTriageMonth(['2026-10', '2026-09'], '2026-12-03')).toBe('all')
+    expect(defaultTriageMonth(['2026-12'], '2026-12-03')).toBe('all')
+    expect(defaultTriageMonth([], '2026-12-03')).toBe('all')
+    expect(defaultTriageMonth(['2026-11'], 'garbage')).toBe('all')
+  })
+  it('reads today on the Stockholm calendar regardless of the device zone', () => {
+    expect(stockholmTodayISO(new Date('2026-11-30T23:30:00Z'))).toBe('2026-12-01')
+    expect(stockholmTodayISO(new Date('2026-06-30T21:59:00Z'))).toBe('2026-06-30')
   })
 })

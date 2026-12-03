@@ -319,6 +319,29 @@ export function monthLabel(mk: string): string {
   } catch { return mk }
 }
 
+/** Calendar months (YYYY-MM) present in `dates`, newest first, deduplicated.
+    Dates without a readable month are left out. */
+export function triageMonthKeys(dates: (string | null | undefined)[]): string[] {
+  const set = new Set<string>()
+  dates.forEach(d => { const mk = monthKey(d); if (mk) set.add(mk) })
+  return Array.from(set).sort().reverse()
+}
+
+/** Today's date (YYYY-MM-DD) on the Europe/Stockholm calendar, whatever the device zone. */
+export function stockholmTodayISO(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Stockholm', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
+}
+
+/** The month the import triage opens on: the calendar month before `todayISO`
+    when any row falls in it, otherwise 'all'. */
+export function defaultTriageMonth(monthKeys: string[], todayISO: string): string {
+  const m = /^(\d{4})-(\d{2})/.exec(todayISO)
+  if (!m) return 'all'
+  const y = Number(m[1]), mo = Number(m[2])
+  const prev = mo === 1 ? (y - 1) + '-12' : y + '-' + String(mo - 1).padStart(2, '0')
+  return monthKeys.includes(prev) ? prev : 'all'
+}
+
 export function monthsWithOpenItems(items: Item[]): string[] {
   const set: Record<string, boolean> = {}
   ;(items || []).forEach(it => { if (it && !it.paid) set[monthKey(it.date_purchased)] = true })
