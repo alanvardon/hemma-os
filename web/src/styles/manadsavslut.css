@@ -61,6 +61,18 @@
   .seg-select { display: none; font-family: var(--font-ui); font-size: 13px; color: var(--ink); background: var(--input-bg); border: 1px solid var(--rule); border-radius: var(--r-sm); padding: 5px 8px; cursor: pointer; width: 100%; }
   @media (max-width: 640px) { .segmented-responsive { display: none; } .seg-select { display: inline-block; } }
 
+  /* The triage's four-option treatment control needs ~23rem on one line, more
+     than one column of the 3-column .config-grid gives it on desktop, so it
+     spilled past its box. It takes the full grid row, sizes to its content,
+     and falls back to the <select> whenever its own box is too narrow, at any
+     viewport width (container query, not a media query). */
+  .config-field-treatment { grid-column: 1 / -1; container-type: inline-size; }
+  .config-field-treatment .segmented-responsive { align-self: flex-start; }
+  @container (max-width: 25rem) {
+    .config-field-treatment .segmented-responsive { display: none; }
+    .config-field-treatment .seg-select { display: inline-block; }
+  }
+
   /* ── Tables ─────────────────────────────────────────────────── */
   /* .table-wrap and the .data-table base (th/td/.num/.col-date) live in the
      shared tool shell (components.css); the Månadsavslut-specific columns and
