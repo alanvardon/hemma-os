@@ -422,6 +422,13 @@ verify_jwt = false
 [functions.salary-email-send]
 verify_jwt = false
 
+# bank-feed (plan 169) acts for a signed-in user (link a bank, fetch their
+# transactions), so the gateway JWT check stays ON. Stated explicitly so it is
+# never flipped by accident: the function additionally resolves the caller
+# with auth.getUser() and scopes every RPC to that user id.
+[functions.bank-feed]
+verify_jwt = true
+
 [edge_runtime]
 enabled = true
 # Supported request policies: `oneshot`, `per_worker`.
