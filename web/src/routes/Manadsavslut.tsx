@@ -6,10 +6,10 @@ import { useToolPageActive } from '../lib/toolTransition'
 import {
   defaultSettings, otherPerson, parseCsv, autoMapColumns,
   computeOwed, personalSums, classifyToItemFields, makeItem, netBalance,
-  monthKey, monthLabel, triageMonthKeys, defaultTriageMonth, stockholmTodayISO,
+  monthKey, monthLabel, triageMonthKeys, defaultTriageMonth, stockholmTodayISO, buildTreatmentHistory,
   spendByCategory, grocerySpendByMonth, fillMonthGaps,
 } from '../lib/manadsavslut'
-import type { Item, Payment, MonthEndSettings, Person, Treatment, ColMapping } from '../lib/manadsavslut'
+import type { Item, Payment, MonthEndSettings, Person, Treatment, ColMapping, TreatmentHistory } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
 import { todayISO } from '../lib/date'
 import Segmented from '../components/Segmented'
@@ -38,7 +38,7 @@ import * as Bank from '../lib/bank-feed-store'
 import { subscribeBankNotice, takeBankNotice } from '../lib/bank-callback'
 import { consentStatus, formatConsentDate } from '../lib/bank-consent'
 import { renewBankLink } from './manadsavslut/renewBank'
-import { fmtMoney, M, clean, cellAt, deriveTriage, deriveBankTriage, currencyState, type TriageRow, type ImportCfg, type BankImportCfg, type BankTriageRow } from './manadsavslut/shared'
+import { fmtMoney, M, clean, cellAt, deriveTriage, deriveBankTriage, startingClass, rebaseTriageRow, currencyState, type TriageRow, type ImportCfg, type BankImportCfg, type BankTriageRow } from './manadsavslut/shared'
 
 function canonicalImportDate(row: string[], mapping: ColMapping): string | null {
   const parsed = normalizeMonthEndItemDate(clean(cellAt(row, mapping.date_purchased)))
@@ -88,6 +88,9 @@ export default function Manadsavslut() {
   // null = the owner has not chosen: follow the default (previous month, else all).
   const [monthChoice, setMonthChoice] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  // Treatment history behind the open import's suggestions, kept so a column or
+  // card change re-suggests without another read.
+  const historyRef = useRef<TreatmentHistory>(new Map())
   // Bumped per read, so a slow earlier read (e.g. a sheet switch) can never
   // overwrite a later one or reopen an import the owner already cancelled.
   const readSeq = useRef(0)
@@ -190,11 +193,14 @@ export default function Manadsavslut() {
     }
     if (seq !== readSeq.current) return
     if (!parsed.headers.length || !parsed.rows.length) { showToast('That file has no rows to import.'); return }
+    const history = await loadTreatmentHistory()
+    if (seq !== readSeq.current) return
+    historyRef.current = history
     const mapping = autoMapColumns(parsed.headers)
     // Switching sheet keeps the card the owner already picked.
     const frontedBy: Person = sheet !== undefined && importCfg?.origin === 'file' ? importCfg.frontedBy : 'a'
-    const derived = deriveTriage(parsed, mapping, frontedBy, items)
-    const triage: TriageRow[] = derived.map(d => ({ ...d, classification: d.duplicate ? 'exclude' : defaultClass }))
+    const derived = deriveTriage(parsed, mapping, frontedBy, items, history)
+    const triage: TriageRow[] = derived.map(d => ({ ...d, classification: startingClass(d, defaultClass) }))
     setImportCfg({ origin: 'file', file, parsed, mapping, frontedBy, triage })
   }
   function reDerive(next: { mapping?: ColMapping; frontedBy?: Person }) {
@@ -202,9 +208,15 @@ export default function Manadsavslut() {
       if (!cfg || cfg.origin !== 'file') return cfg
       const mapping = next.mapping ?? cfg.mapping
       const frontedBy = next.frontedBy ?? cfg.frontedBy
-      const derived = deriveTriage(cfg.parsed, mapping, frontedBy, items)
-      return { ...cfg, mapping, frontedBy, triage: cfg.triage.map((t, i) => ({ ...t, ...derived[i] })) }
+      const derived = deriveTriage(cfg.parsed, mapping, frontedBy, items, historyRef.current)
+      return { ...cfg, mapping, frontedBy, triage: cfg.triage.map((t, i) => rebaseTriageRow(t, derived[i], defaultClass)) }
     })
+  }
+  // Suggestions learn from every saved item, plus this user's skipped bank rows.
+  // Those are only a hint, so a failed read falls back to item history alone.
+  async function loadTreatmentHistory(): Promise<TreatmentHistory> {
+    const dismissed = ownBankAccounts.length ? await Bank.listDismissedInbox().catch(() => []) : []
+    return buildTreatmentHistory(items, dismissed)
   }
   // Month filter: the date each triage row is shown under ('' = no valid date).
   const rowDates: string[] = importCfg
@@ -337,7 +349,9 @@ export default function Manadsavslut() {
         return
       }
       const rows: BankTriageRow[] = inbox.map(r => ({ inboxId: r.id, accountId: r.account_id, date_purchased: r.date_purchased, description: r.description, charge: r.charge, frontedBy: r.frontedBy }))
-      const triage: TriageRow[] = deriveBankTriage(rows, items).map(d => ({ ...d, classification: d.duplicate ? 'exclude' : defaultClass }))
+      const history = await loadTreatmentHistory()
+      historyRef.current = history
+      const triage: TriageRow[] = deriveBankTriage(rows, items, history).map(d => ({ ...d, classification: startingClass(d, defaultClass) }))
       setImportCfg({ origin: 'bank', rows, triage, skipped })
     } catch (err) {
       showToast(bankErrorMessage(err))
@@ -687,6 +701,9 @@ export default function Manadsavslut() {
                             {bankRow && <span className="row-flag ma-person-pill">{duName(bankRow.frontedBy)}</span>}
                             {t.kind === 'refund' && <span className="row-flag row-flag-refund">refund</span>}
                             {isAmt && t.classification === 'pending' && <span className="row-flag row-flag-pending">ask later</span>}
+                            {isAmt && !t.duplicate && t.suggested !== null && t.classification === t.suggested && (
+                              <span className="row-flag row-flag-suggest" title="Samma val som förra gången för den här butiken på det här kortet">Förslag</span>
+                            )}
                             {isAmt && t.duplicate && <span className="row-flag">possible duplicate</span>}
                           </td>
                           <td className={'num col-amt' + (t.kind === 'refund' ? ' is-neg' : '')}>{isAmt ? fmtMoney(t.charge) : '—'}</td>

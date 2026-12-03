@@ -6,6 +6,7 @@
 // every failure throws a BankFeedClientError carrying the server's fixed error
 // code, so callers can show the user what actually went wrong.
 import { supabase } from './supabase'
+import type { DismissedRow } from './manadsavslut'
 
 export type BankCountry = 'SE' | 'NO'
 export type BankPerson = 'a' | 'b'
@@ -185,6 +186,31 @@ export async function listNewInbox(): Promise<InboxRow[]> {
   }
   rows.sort((x, y) => x.date_purchased.localeCompare(y.date_purchased) || x.created.localeCompare(y.created))
   return rows.map(({ created: _created, ...row }) => row)
+}
+
+/** The caller's skipped inbox rows, each with its account's person, for learning
+    which merchants are left out of the split. Rows of an unknown account are left
+    out rather than given a guessed person. */
+export async function listDismissedInbox(): Promise<DismissedRow[]> {
+  const [accounts, res] = await Promise.all([
+    listBankAccounts(),
+    supabase.from('bank_inbox').select('account_id, date_purchased, description, charge, decided_at').eq('state', 'dismissed'),
+  ])
+  if (res.error) throw dbError(res.error.message)
+  const byId = new Map(accounts.map(a => [a.id, a]))
+  const rows: DismissedRow[] = []
+  for (const r of (res.data ?? []) as Record<string, unknown>[]) {
+    const account = byId.get(String(r.account_id))
+    const charge = Number(r.charge)
+    if (!account || !Number.isFinite(charge) || typeof r.date_purchased !== 'string') continue
+    rows.push({
+      date_purchased: r.date_purchased,
+      description: typeof r.description === 'string' ? r.description : '',
+      charge, frontedBy: account.fronted_by,
+      decided_at: typeof r.decided_at === 'string' ? r.decided_at : '',
+    })
+  }
+  return rows
 }
 
 export async function markInbox(ids: string[], state: 'imported' | 'dismissed'): Promise<void> {
