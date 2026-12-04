@@ -3,7 +3,8 @@
 // route with the 3D scene mocked down to its SceneHandle: "Walk around" takes the
 // camera (orbit off, a frame hook driving it from the pure walker) and Esc
 // gives it back; the Measure steps fly the camera to each step, forwards and back.
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
+import { render } from './husplanen/renderEn'
 import userEvent from '@testing-library/user-event'
 import { useImperativeHandle, type Ref } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'

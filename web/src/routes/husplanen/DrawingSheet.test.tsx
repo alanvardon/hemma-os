@@ -3,7 +3,8 @@
 // full-screen sheet with the example plan's dimensions and a title block; Close
 // and Esc return focus to the button.
 import { useState } from 'react'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
+import { render } from './renderEn'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { deriveGeometry } from '../../lib/husplanen/attic'

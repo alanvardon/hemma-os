@@ -25,7 +25,10 @@ import {
   type Where,
 } from '../../lib/husplanen/walk'
 import type { SceneHandle } from './scene/Scene'
-import { headText, WHERE_TEXT } from './walkText'
+import { useMessages } from '../../components/LanguageProvider'
+import { m } from './messages'
+import { mt } from './textMessages'
+import { headText, whereText } from './walkText'
 
 const WALK_KEYS = new Set(['w', 'a', 's', 'd', 'shift', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'])
 const FOV_WALK = 70
@@ -42,6 +45,8 @@ export default function WalkMode({
   plan: PlanV2
   onExit: () => void
 }) {
+  const t = useMessages(m).walk
+  const tt = useMessages(mt)
   // the walk follows edits made while walking (v41 `_fpRefresh`)
   const world = useMemo(() => walkWorld(geo, plan), [geo, plan])
   const live = useRef({ geo, plan, world })
@@ -189,22 +194,22 @@ export default function WalkMode({
 
   const stoop = head != null && mustStoop(head)
   return (
-    <div className="vp-walk" role="region" aria-label="Walk around">
+    <div className="vp-walk" role="region" aria-label={t.aria}>
       <div className="vp-walk-info">
-        <div className="vp-walk-where">{where ? WHERE_TEXT[where] : ''}</div>
+        <div className="vp-walk-where">{where ? whereText(where, tt) : ''}</div>
         <div className={'vp-walk-head' + (stoop ? ' is-warn' : '')} aria-live="polite">
           {head != null && (
             <>
-              {stoop && <span className="vp-sr">Warning: </span>}
-              {headText(head, where, !!plan.options.measured.B9)}
+              {stoop && <span className="vp-sr">{t.warning}</span>}
+              {headText(head, where, !!plan.options.measured.B9, tt)}
             </>
           )}
         </div>
-        <p className="vp-walk-help">W A S D or the arrow keys, Shift to hurry. Drag to look around.</p>
+        <p className="vp-walk-help">{t.help}</p>
         <div className="vp-walk-acts">
-          <button type="button" className="btn btn-ghost" onClick={() => place('below')}>Start downstairs</button>
-          <button type="button" className="btn btn-ghost" onClick={() => place('attic')}>Start in the attic</button>
-          <button ref={exitBtn} type="button" className="btn btn-primary" onClick={onExit} title="Esc">Stop walking</button>
+          <button type="button" className="btn btn-ghost" onClick={() => place('below')}>{t.below}</button>
+          <button type="button" className="btn btn-ghost" onClick={() => place('attic')}>{t.attic}</button>
+          <button ref={exitBtn} type="button" className="btn btn-primary" onClick={onExit} title="Esc">{t.stop}</button>
         </div>
       </div>
       <Stick onChange={(v) => { stick.current = v }} />
