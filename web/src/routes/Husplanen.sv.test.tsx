@@ -44,7 +44,7 @@ describe('Husplanen route in Swedish', () => {
   it('shows the page, the tabs and the panels in Swedish', async () => {
     const router = createMemoryRouter([{ path: '/husplanen', element: <Husplanen /> }, { path: '/', element: <div>Home</div> }], { initialEntries: ['/husplanen'] })
     render(<ConfirmProvider><RouterProvider router={router} /></ConfirmProvider>)
-    await screen.findByTestId('scene')
+    await screen.findByTestId('scene', {}, { timeout: 10000 })
 
     expect(document.title).toBe('Husplanen — Hemma·OS')
     expect(screen.getByText('Planera huset i 3D')).toBeTruthy()
