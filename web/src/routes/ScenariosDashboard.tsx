@@ -7,7 +7,7 @@ import { useTheme } from '../App'
 import Icon from '../components/Icon'
 import LanguageToggle from '../components/LanguageToggle'
 import { derive } from '../lib/calc'
-import { filterScenarios, sortScenarios, SORT_OPTIONS, type SortKey } from '../lib/scenarioList'
+import { filterScenarios, sortScenarios, SORT_KEYS, type SortKey } from '../lib/scenarioList'
 import { useLang, useMessages } from '../components/LanguageProvider'
 import { m as sharedMessages } from '../components/messages'
 import { dashboardMessages } from './Bostadskalkyl.messages'
@@ -38,6 +38,7 @@ export default function ScenariosDashboard() {
   const { lang } = useLang()
   const t = useMessages(dashboardMessages)
   const shared = useMessages(sharedMessages)
+  const untitled = shared.scenarioCard.untitled
   const reduce = useReducedMotion() ?? false
 
   const scenarios = useStore((s) => s.scenarios)
@@ -93,7 +94,7 @@ export default function ScenariosDashboard() {
 
   // Add-tile + draft are pinned and excluded from sort/filter; only saved cards
   // are sorted and name-filtered.
-  const visible = sortScenarios(filterScenarios(scenarios, query), sortKey, globalConstants)
+  const visible = sortScenarios(filterScenarios(scenarios, query, untitled), sortKey, globalConstants, untitled)
   const draftFigures = draftInputs ? derive(draftInputs, draftConstants ?? globalConstants) : null
   const noMatches = scenarios.length > 0 && visible.length === 0
   const isEmpty = scenarios.length === 0 && !draftFigures
@@ -170,9 +171,9 @@ export default function ScenariosDashboard() {
             <label className="dashboard-sort">
               <span>{t.sort}</span>
               <select value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} aria-label={t.sortAria}>
-                {SORT_OPTIONS.map((o) => (
-                  <option key={o.key} value={o.key}>
-                    {t.sortLabels[o.key]}
+                {SORT_KEYS.map((key) => (
+                  <option key={key} value={key}>
+                    {t.sortLabels[key]}
                   </option>
                 ))}
               </select>
