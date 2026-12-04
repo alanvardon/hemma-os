@@ -40,7 +40,7 @@ describe('SettingsDialog — person-independent ownership control', () => {
     const input = screen.getByLabelText('Person A ägarandel (%)')
     await user.clear(input)
     await user.type(input, '70')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(screen.getByRole('button', { name: 'Spara' }))
 
     expect(onSave).toHaveBeenCalledTimes(1)
     expect(onSave.mock.calls[0][0]).toMatchObject({ owner_a_ownership_pct: 70, i_am: 'b' })

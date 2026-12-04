@@ -52,7 +52,7 @@ export const TERMS = {
   kvarvarandeSkuld: { sv: 'Kvarvarande skuld', en: 'Remaining debt (kvarvarande skuld)' },
   saldo: { sv: 'Saldo', en: 'Balance (saldo)' },
   egetKapital: { sv: 'Eget kapital', en: 'Equity (eget kapital)' },
-  insattKapital: { sv: 'Insatt kapital', en: 'Cost-basis equity (insatt kapital)' },
+  insattKapital: { sv: 'Insatt kapital', en: 'Paid-in capital (insatt kapital)' },
   agarandel: { sv: 'Ägarandel', en: 'Ownership share (ägarandel)' },
   kopeskilling: { sv: 'Köpeskilling', en: 'Purchase price (köpeskilling)' },
   bolaneavtal: { sv: 'Bolåneavtal', en: 'Mortgage agreement (bolåneavtal)' },

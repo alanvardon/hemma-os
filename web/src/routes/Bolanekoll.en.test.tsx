@@ -109,6 +109,33 @@ describe('Bolånekoll in English (plan 159)', () => {
     expect(within(dialog).getByRole('button', { name: 'Save' })).toBeInTheDocument()
   })
 
+  it('renders the dashboard figures and row actions in English', async () => {
+    const { container } = renderBolanekoll('en')
+    await screen.findByRole('heading', { name: 'Mortgage agreement', level: 2 })
+    expect(screen.getByText('Remaining debt')).toBeInTheDocument()
+    expect(screen.getByText('Loan-to-value')).toBeInTheDocument()
+    expect(container.querySelector('.cb-label')).toHaveTextContent(/^Paid-in capital \(insatt kapital\) · Down payment plus amortised$/)
+    expect(container.querySelector('p.cb-sub')).toHaveTextContent(/of the purchase price \(köpeskilling\) of .* paid in — down payment \(kontantinsats\) .* plus amortised\./)
+    expect(screen.getAllByRole('button', { name: 'Edit' }).length).toBeGreaterThan(0)
+  })
+
+  it('renders the dashboard figures, row actions and dialogs in Swedish', async () => {
+    const user = userEvent.setup()
+    const { container } = renderBolanekoll('sv')
+    await screen.findByRole('heading', { name: 'Bolåneavtal', level: 2 })
+    expect(screen.getByText('Kvarvarande skuld')).toBeInTheDocument()
+    expect(screen.getByText('Belåningsgrad')).toBeInTheDocument()
+    expect(container.querySelector('.cb-label')).toHaveTextContent(/^Insatt kapital · Kontantinsats plus amorterat$/)
+    expect(container.querySelector('p.cb-sub')).toHaveTextContent(/av köpeskillingen \(.*\) inbetalt — kontantinsats .* plus amorterat\./)
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+    const edits = screen.getAllByRole('button', { name: 'Redigera' })
+    await user.click(edits[0])
+    expect(await screen.findByRole('heading', { name: 'Redigera lånedel', level: 3 })).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('t.ex. Lånedel 1 (rörlig)')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Spara' }).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+  })
+
   it('renders the Swedish page unchanged in sv', async () => {
     renderBolanekoll('sv')
     expect(await screen.findByRole('heading', { name: 'Bolåneavtal', level: 2 })).toBeInTheDocument()

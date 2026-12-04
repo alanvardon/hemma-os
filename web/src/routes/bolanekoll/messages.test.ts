@@ -81,3 +81,30 @@ describe('error text', () => {
     expect(readErrorText(new Error('boom'), 'sv', sv)).toBe('Kunde inte läsa filen.')
   })
 })
+
+describe('copy that used to be English in the Swedish page (plan 159)', () => {
+  it('words the save toasts in each language', () => {
+    expect([sv.toast.partAdded, sv.toast.settingsSaved, sv.toast.paymentSaved, sv.toast.purchaseSet])
+      .toEqual(['Lånedel tillagd.', 'Inställningar sparade.', 'Betalning sparad.', 'Köpeskilling sparad.'])
+    expect([en.toast.partAdded, en.toast.settingsSaved, en.toast.paymentSaved, en.toast.purchaseSet])
+      .toEqual(['Loan part added.', 'Settings saved.', 'Payment saved.', 'Purchase price (köpeskilling) set.'])
+    expect(sv.page.imported(1, 1, 'lan.csv')).toBe('Lade till 1 rad · ersatte 1 prognosrad från “lan.csv”.')
+    expect(en.page.imported(2, 0, 'lan.csv')).toBe('Added 2 rows from “lan.csv”.')
+  })
+  it('labels the import column mapping, keeping the bank header names literal', () => {
+    expect([sv.imp.dateCol, sv.imp.typeCol, sv.imp.amountCol, sv.imp.balanceCol, sv.imp.loanCol])
+      .toEqual(['Datumkolumn', 'Typkolumn (Specifikation)', 'Beloppskolumn (Belopp)', 'Saldokolumn (Saldo)', 'Lånenummerkolumn (valfritt)'])
+    expect([en.imp.dateCol, en.imp.typeCol, en.imp.amountCol, en.imp.balanceCol, en.imp.loanCol])
+      .toEqual(['Date column', 'Type column (Specifikation)', 'Amount column (Belopp)', 'Balance column (Saldo)', 'Loan # column (optional)'])
+    expect(sv.imp.rows(4) + ' · ' + sv.imp.delimited(';') + ' · ' + sv.imp.queued(1)).toBe('4 rader · “;”-avgränsad · +1 fil i kö')
+    expect(en.imp.rows(4) + ' · ' + en.imp.delimited(';') + ' · ' + en.imp.queued(1)).toBe('4 rows · “;” delimited · +1 file queued')
+    expect(sv.imp.add(1)).toBe('Lägg till 1 rad')
+    expect(en.imp.add(1)).toBe('Add 1 row')
+  })
+  it('names the ledger controls in each language', () => {
+    expect([sv.common.rowEdit, sv.partDlg.save, sv.settingsDlg.save, sv.partDlg.edit]).toEqual(['Redigera', 'Spara', 'Spara', 'Redigera lånedel'])
+    expect([en.common.rowEdit, en.partDlg.save, en.settingsDlg.save, en.partDlg.edit]).toEqual(['Edit', 'Save', 'Save', 'Edit loan part'])
+    expect([sv.next.filterAria, sv.agreement.noReprice, sv.agreement.groupParts(2)]).toEqual(['Filtrera kommande debiteringar', 'Inget villkorsändringsdatum satt', '2 delar'])
+    expect([en.next.filterAria, en.agreement.noReprice, en.agreement.groupParts(2)]).toEqual(['Filter expected charges', 'No reprice date set', '2 parts'])
+  })
+})
