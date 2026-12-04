@@ -4,7 +4,8 @@
 // below (under 200 cm), its window sills pass, and a row tied to an item
 // selects it.
 import { useState } from 'react'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
+import { render } from './renderEn'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { deriveGeometry } from '../../lib/husplanen/attic'
@@ -12,6 +13,7 @@ import { examplePlan } from '../../lib/husplanen/plan'
 import { checkRules, RULES_SOURCE } from '../../lib/husplanen/rules'
 import RulesPanel from './RulesPanel'
 import { rulesSummary } from './rulesText'
+import { mt } from './textMessages'
 
 afterEach(cleanup)
 
@@ -32,7 +34,7 @@ describe('RulesPanel', () => {
   it('summarises the tally in the header', () => {
     render(<Harness />)
     expect(screen.getByText('1 not OK · 5 can’t tell')).toBeTruthy()
-    expect(rulesSummary([])).toBe('All checks OK')
+    expect(rulesSummary([], mt.en)).toBe('All checks OK')
   })
 
   it('shows the c1 free-height row as Not OK with the numbers', () => {

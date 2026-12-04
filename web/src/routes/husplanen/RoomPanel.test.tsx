@@ -3,7 +3,8 @@
 // sun on (today's date) and shows the date/time control; the site fields edit
 // the shared plan; the preset options keep working and switch the mode back.
 import { useState } from 'react'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { render } from './renderEn'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { deriveGeometry } from '../../lib/husplanen/attic'

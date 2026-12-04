@@ -5,7 +5,8 @@
 // replay; an unreadable cloud row shows the read-error state and is never
 // saved over; a cleared sync conflict reloads the plan. The 3D scene (three.js)
 // and the store are mocked; the pure core is real.
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { render } from './husplanen/renderEn'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'

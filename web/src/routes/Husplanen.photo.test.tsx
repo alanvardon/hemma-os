@@ -3,7 +3,8 @@
 // its SceneHandle: "Photo mode" shows the status pill as the scene reports
 // its phase and samples, Exit / Esc / the scene ending it give the camera
 // buttons back, and a failed save tells the user.
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, screen } from '@testing-library/react'
+import { render } from './husplanen/renderEn'
 import userEvent from '@testing-library/user-event'
 import { useImperativeHandle, type Ref } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'

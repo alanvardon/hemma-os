@@ -3,7 +3,8 @@
 // door editor's "Opens into" select (with its warning when a swing hits the
 // stairwell), and the partition wall's "Door opens toward" / "Hinge on".
 import { useState } from 'react'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
+import { render } from './renderEn'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { deriveGeometry } from '../../lib/husplanen/attic'
