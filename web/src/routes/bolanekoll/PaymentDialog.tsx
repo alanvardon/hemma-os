@@ -6,6 +6,8 @@ import { useConfirm } from '../../components/useConfirm'
 import { makePayment, parseAmount, todayISO, extraAmorteringAllocation } from '../../lib/mortgage'
 import type { LoanPart, Payment, MortgageSettings, PaidBy, Mortgage, Bank } from '../../lib/mortgage'
 import { fmtMoney } from './shared'
+import { useMessages } from '../../components/LanguageProvider'
+import { m } from './messages'
 
 // Local rounding to öre — mirrors mortgage.ts's internal r2 (not exported) so
 // the dialog's live validation matches extraAmorteringAllocation's rule
@@ -44,6 +46,8 @@ function paymentKind(type: EntryType): Payment['kind'] {
 
 export default function PaymentDialog({ open, id, payments, parts, settings, mortgages, banks, activeMortgageId, displayNames, selfSlot, onSave, onDelete, onClose }: PayDlgProps) {
   const confirm = useConfirm()
+  const t = useMessages(m)
+  const c = t.common, d = t.payDlg
   const rec = id ? payments.find(p => p.id === id) : null
   const [form, setForm] = useState({ date: todayISO(), loan_part_id: '', entryType: 'payment' as EntryType, amount: '', balance_after: '', paid_by: 'joint' as PaidBy, split_a: '', split_b: '', mortgage_id: '' })
   // Extra amortering only: once the owner edits either allocation input
@@ -138,14 +142,14 @@ export default function PaymentDialog({ open, id, payments, parts, settings, mor
   )
   const extraSplitMessage = !isExtra ? '' : (
     !Number.isFinite(extraAmount) || extraAmount <= 0
-      ? 'Ange ett belopp innan fördelningen kan sparas.'
+      ? d.needAmount
       : !Number.isFinite(extraA) || !Number.isFinite(extraB)
-        ? 'Ange båda fördelningsbeloppen.'
+        ? d.needBoth
         : extraA < 0 || extraB < 0
-          ? 'Fördelningen kan inte vara negativ.'
+          ? d.negative
           : extraSplitValid
-            ? `Fördelning: ${fmtMoney(round2(extraA))} + ${fmtMoney(round2(extraB))} = ${fmtMoney(round2(round2(extraA) + round2(extraB)))}.`
-            : `Fördelning: ${fmtMoney(round2(extraA))} + ${fmtMoney(round2(extraB))} = ${fmtMoney(round2(round2(extraA) + round2(extraB)))} — måste bli samma som beloppet (${fmtMoney(round2(extraAmount))}).`
+            ? d.splitOk(fmtMoney(round2(extraA)), fmtMoney(round2(extraB)), fmtMoney(round2(round2(extraA) + round2(extraB))))
+            : d.splitBad(fmtMoney(round2(extraA)), fmtMoney(round2(extraB)), fmtMoney(round2(round2(extraA) + round2(extraB))), fmtMoney(round2(extraAmount)))
   )
   const missingInterest = useMemo(() => {
     if (form.entryType !== 'payment' || !form.loan_part_id || !form.date) return false
@@ -156,18 +160,18 @@ export default function PaymentDialog({ open, id, payments, parts, settings, mor
     return !hasInterest && !laterSaldo
   }, [form.date, form.entryType, form.loan_part_id, id, payments])
   const names = usePersonNames(displayNames?.a ?? settings.owner_a_name, displayNames?.b ?? settings.owner_b_name)
-  const aName = selfSlot === 'a' ? `${names.a} (du)` : names.a
-  const bName = selfSlot === 'b' ? `${names.b} (du)` : names.b
+  const aName = selfSlot === 'a' ? c.self(names.a) : names.a
+  const bName = selfSlot === 'b' ? c.self(names.b) : names.b
   const isDownPayment = form.entryType === 'down_payment'
   // Agreement options, active first then archived (newest close first). The
   // deposit's provenance must be an explicit pick — legacy null rows show a
   // repair hint rather than a silent default.
   const mortgageOptions = useMemo(() => {
-    const label = (m: Mortgage) => (m.label || 'Bolån') + ' · ' + (m.bank_id ? (banks.find(b => b.id === m.bank_id)?.label || 'okänd bank') : 'okänd bank') + (m.archived ? ' (avslutat)' : '')
+    const label = (mo: Mortgage) => d.agreementOption(mo.label || c.mortgageFallback, mo.bank_id ? (banks.find(b => b.id === mo.bank_id)?.label || d.unknownBank) : d.unknownBank, !!mo.archived)
     const active = mortgages.filter(m => m && !m.archived)
     const closed = mortgages.filter(m => m && m.archived).sort((a, b) => String(b.end_date ?? '').localeCompare(String(a.end_date ?? '')))
     return [...active, ...closed].map(m => ({ id: m.id, label: label(m) }))
-  }, [mortgages, banks])
+  }, [mortgages, banks, c, d])
   const needsRepair = isDownPayment && !!id && !rec?.mortgage_id
 
   function submit(e: React.FormEvent) {
@@ -214,94 +218,94 @@ export default function PaymentDialog({ open, id, payments, parts, settings, mor
   }
 
   return (
-    <DialogShell open={open} onClose={onClose} className="bk-dialog" ariaLabel={id ? 'Redigera betalning' : 'Lägg till betalning'}>
+    <DialogShell open={open} onClose={onClose} className="bk-dialog" ariaLabel={id ? d.edit : d.add}>
       <form className="dialog-body" onSubmit={submit}>
-        <h3 className="dialog-title">{id ? 'Redigera betalning' : 'Lägg till betalning'}</h3>
-        <p className="form-hint">Betalningar är källan för kontantinsats och amortering. Ränta och Betalning är alltid gemensamma.</p>
+        <h3 className="dialog-title">{id ? d.edit : d.add}</h3>
+        <p className="form-hint">{d.hint}</p>
         <div className="form-grid">
-          <FormField label="Typ" wide>
+          <FormField label={c.type} wide>
             <select className="select" value={form.entryType} onChange={e => set('entryType', e.target.value as EntryType)}>
-              <option value="down_payment">Kontantinsats</option>
-              <option value="payment">Betalning</option>
-              <option value="interest">Ränta</option>
-              <option value="amortization">Amortering</option>
-              <option value="extra_amortization">Extra amortering</option>
-              <option value="loan">Lån</option>
-              <option value="fee">Avgift</option>
-              <option value="other">Övrigt</option>
+              <option value="down_payment">{t.kinds.down_payment}</option>
+              <option value="payment">{t.kinds.payment}</option>
+              <option value="interest">{t.kinds.interest}</option>
+              <option value="amortization">{t.kinds.amortization}</option>
+              <option value="extra_amortization">{t.kinds.extra_amortization}</option>
+              <option value="loan">{t.kinds.loan}</option>
+              <option value="fee">{t.kinds.fee}</option>
+              <option value="other">{t.kinds.other}</option>
             </select>
           </FormField>
           {needsLoanPart && (
-            <FormField label="Lånedel" wide>
+            <FormField label={c.loanPart} wide>
               <select className="select" value={form.loan_part_id} required onChange={e => set('loan_part_id', e.target.value)}>
                 {parts.map(p => <option key={p.id} value={p.id}>{p.label || p.id}</option>)}
               </select>
             </FormField>
           )}
           {isDownPayment && mortgageOptions.length > 0 && (
-            <FormField label="Bolåneavtal" wide>
+            <FormField label={d.agreement} wide>
               <select className="select" value={form.mortgage_id} onChange={e => set('mortgage_id', e.target.value)}>
-                {needsRepair && <option value="">— välj avtal —</option>}
+                {needsRepair && <option value="">{d.chooseAgreement}</option>}
                 {mortgageOptions.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
               </select>
             </FormField>
           )}
           {needsRepair && (
             <p className="form-hint form-wide payment-estimate-warning" role="alert">
-              Den här kontantinsatsen saknar koppling till ett bolåneavtal. Välj avtalet den hör till för att koppla den — ingen koppling gissas åt dig.
+              {d.repair}
             </p>
           )}
-          <FormField label="Datum"><input type="date" required value={form.date} onChange={e => set('date', e.target.value)} /></FormField>
-          <FormField label="Belopp"><input type="text" required inputMode="decimal" placeholder="0" value={form.amount} onChange={e => set('amount', e.target.value)} /></FormField>
-          {acceptsSaldo && <FormField label="Saldo efteråt (valfritt)"><input type="text" inputMode="decimal" placeholder="0" value={form.balance_after} onChange={e => set('balance_after', e.target.value)} /></FormField>}
+          <FormField label={c.date}><input type="date" required value={form.date} onChange={e => set('date', e.target.value)} /></FormField>
+          <FormField label={c.amount}><input type="text" required inputMode="decimal" placeholder="0" value={form.amount} onChange={e => set('amount', e.target.value)} /></FormField>
+          {acceptsSaldo && <FormField label={d.saldoAfter}><input type="text" inputMode="decimal" placeholder="0" value={form.balance_after} onChange={e => set('balance_after', e.target.value)} /></FormField>}
           {(form.entryType === 'amortization' || form.entryType === 'extra_amortization') && (
-            <p className="form-hint form-wide">Ange bankens Saldo efter amorteringen om den har samma datum som föregående Saldo. Annars räknas beloppet från det senaste tidigare Saldo.</p>
+            <p className="form-hint form-wide">{d.amortHint}</p>
           )}
           {jointRecord ? (
-            <p className="form-hint form-wide">Gemensam post — betalningen och räntan kan inte fördelas på en person. Amorteringsdelen följer den valda ägarfördelningen.</p>
+            <p className="form-hint form-wide">{d.jointHint}</p>
           ) : (
-            <FormField label="Betalad av" wide>
+            <FormField label={c.paidBy} wide>
               <select className="select" value={form.paid_by} onChange={e => set('paid_by', e.target.value as PaidBy)}>
-                <option value="joint">Gemensamt · enligt ägarfördelning</option>
+                <option value="joint">{c.jointBySplit}</option>
                 <option value="a">{aName}</option>
                 <option value="b">{bName}</option>
               </select>
             </FormField>
           )}
           {isExtra && (
-            <p className="form-hint form-wide">Betald av visar vem som gjorde banköverföringen till banken. Fördelningen nedan styr hur mycket av det insatta kapitalet som tillhör vardera person — oberoende av vem som betalade.</p>
+            <p className="form-hint form-wide">{d.extraHint}</p>
           )}
           {isExtra && legacyDerived && (
             <p className="form-hint form-wide payment-estimate-warning" role="alert">
-              Beräknad från ägarfördelningen — granska innan du sparar.
+              {d.legacyDerived}
             </p>
           )}
           {isExtra ? (
             <>
-              <FormField label={`${aName} · fördelning`}><input type="text" required inputMode="decimal" placeholder="0" value={form.split_a} onChange={e => setSplit('split_a', e.target.value)} /></FormField>
-              <FormField label={`${bName} · fördelning`}><input type="text" required inputMode="decimal" placeholder="0" value={form.split_b} onChange={e => setSplit('split_b', e.target.value)} /></FormField>
+              <FormField label={c.allocationOf(aName)}><input type="text" required inputMode="decimal" placeholder="0" value={form.split_a} onChange={e => setSplit('split_a', e.target.value)} /></FormField>
+              <FormField label={c.allocationOf(bName)}><input type="text" required inputMode="decimal" placeholder="0" value={form.split_b} onChange={e => setSplit('split_b', e.target.value)} /></FormField>
               <p className={'form-hint form-wide' + (extraSplitValid ? '' : ' is-warn')} role={extraSplitValid ? undefined : 'alert'}>{extraSplitMessage}</p>
             </>
           ) : !jointRecord && (
             <>
-              <FormField label={`${aName} · fördelning`}><input type="text" inputMode="decimal" placeholder="valfritt" value={form.split_a} onChange={e => set('split_a', e.target.value)} /></FormField>
-              <FormField label={`${bName} · fördelning`}><input type="text" inputMode="decimal" placeholder="valfritt" value={form.split_b} onChange={e => set('split_b', e.target.value)} /></FormField>
+              <FormField label={c.allocationOf(aName)}><input type="text" inputMode="decimal" placeholder={c.optional} value={form.split_a} onChange={e => set('split_a', e.target.value)} /></FormField>
+              <FormField label={c.allocationOf(bName)}><input type="text" inputMode="decimal" placeholder={c.optional} value={form.split_b} onChange={e => set('split_b', e.target.value)} /></FormField>
               <p className={'form-hint form-wide' + (splitIsValid ? '' : ' is-warn')}>{split
-                ? `Fördelning: ${split.a} kr + ${split.b} kr${splitIsValid ? '' : ' måste vara samma som beloppet.'}`
-                : 'Valfritt: ange båda beloppen för en exakt gemensam fördelning.'}</p>
+                ? d.jointSplit(split.a, split.b, splitIsValid)
+                : d.jointSplitHint}</p>
             </>
           )}
           {missingInterest && (
             <p className="form-hint form-wide payment-estimate-warning" role="alert">
-              Ränta saknas för den här betalningen. Hela beloppet räknas preliminärt som amortering tills räntan läggs till; ägandet kan vara överskattat.
+              {d.missingInterest}
             </p>
           )}
         </div>
         <div className="dialog-actions">
-          {id && <button type="button" className="btn btn-ghost btn-danger" onClick={async () => { if (await confirm({ title: 'Ta bort betalningen?' })) onDelete(id) }}>Ta bort</button>}
+          {id && <button type="button" className="btn btn-ghost btn-danger" onClick={async () => { if (await confirm({ title: c.deletePaymentTitle })) onDelete(id) }}>{c.delete}</button>}
           <span style={{ flex: 1 }} />
-          <button type="button" className="btn btn-ghost" onClick={onClose}>Avbryt</button>
-          <button type="submit" className="btn btn-primary" disabled={isExtra ? !extraSplitValid : !splitIsValid}>Spara</button>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>{c.cancel}</button>
+          <button type="submit" className="btn btn-primary" disabled={isExtra ? !extraSplitValid : !splitIsValid}>{c.save}</button>
         </div>
       </form>
     </DialogShell>

@@ -3,11 +3,12 @@ import { X } from 'lucide-react'
 import DialogShell from '../../components/DialogShell'
 import FormField from '../../components/FormField'
 import Icon from '../../components/Icon'
-import { persistenceErrorMessage } from '../../lib/persistence-error'
 import { copyPartsPreview, parseAmount, todayISO } from '../../lib/mortgage'
 import type { Bank, CatalogBank, LoanPart, Payment } from '../../lib/mortgage'
 import BankPicker, { type BankSelection } from './BankPicker'
 import { fmtMoney } from './shared'
+import { useLang, useMessages } from '../../components/LanguageProvider'
+import { m, saveErrorText } from './messages'
 
 // What the wizard hands back for one atomic bank change. The parent resolves
 // `selection` to a private bank id (creating it when needed) and calls
@@ -55,6 +56,9 @@ export default function BankChangeWizard({
   onConfirm: (result: BankChangeResult) => Promise<void>
   onClose: () => void
 }) {
+  const t = useMessages(m)
+  const { lang } = useLang()
+  const w = t.wizard, c = t.common
   const [step, setStep] = useState(1)
   const [effectiveDate, setEffectiveDate] = useState('')
   const [selection, setSelection] = useState<BankSelection>(null)
@@ -145,18 +149,18 @@ export default function BankChangeWizard({
     } catch (err) {
       // The old agreement stays active; the dialog STAYS OPEN on step 4 and
       // shows the failure — a throwing store is not enough (write-semantics gate).
-      setError(persistenceErrorMessage(err))
+      setError(saveErrorText(err, lang))
     } finally {
       setSaving(false)
     }
   }
 
   return (
-    <DialogShell open={open} onClose={onClose} className="bk-dialog bk-wizard" ariaLabel="Byt bank">
+    <DialogShell open={open} onClose={onClose} className="bk-dialog bk-wizard" ariaLabel={w.title}>
       <div className="dialog-body">
-        <h3 className="dialog-title">Byt bank <span className="card-en">· Change bank</span></h3>
+        <h3 className="dialog-title">{w.title}</h3>
         <ol className="wizard-steps" aria-hidden="true">
-          {['Bank', 'Lånedelar', 'Granska', 'Bekräfta'].map((lbl, i) => (
+          {[w.steps.bank, w.steps.parts, w.steps.review, w.steps.confirm].map((lbl, i) => (
             <li key={lbl} className={'wizard-step' + (step === i + 1 ? ' is-current' : step > i + 1 ? ' is-done' : '')}>
               <span className="wizard-step-no">{i + 1}</span>{lbl}
             </li>
@@ -166,14 +170,14 @@ export default function BankChangeWizard({
         {step === 1 && (
           <div className="wizard-panel">
             <p className="form-hint">
-              Ett bankbyte avslutar det nuvarande avtalet ({currentAgreementLabel}) och skapar ett nytt hos den valda banken. Det gamla avtalet med hela sin historik sparas och nås via Tidigare avtal.
+              {w.step1(currentAgreementLabel)}
             </p>
             <div className="form-grid">
-              <FormField label="Bytesdatum">
+              <FormField label={w.date}>
                 <input type="date" value={effectiveDate} onChange={e => setEffectiveDate(e.target.value)} />
               </FormField>
-              <FormField label="Namn på nytt avtal" wide>
-                <input type="text" placeholder="t.ex. Bolån" value={label} onChange={e => setLabel(e.target.value)} />
+              <FormField label={w.newName} wide>
+                <input type="text" placeholder={w.namePlaceholder} value={label} onChange={e => setLabel(e.target.value)} />
               </FormField>
               <BankPicker banks={banks} catalogBanks={catalogBanks} selection={selection}
                 customLabel={customLabel} onChange={setSelection} onCustomLabel={setCustomLabel}
@@ -185,44 +189,44 @@ export default function BankChangeWizard({
         {step === 2 && (
           <div className="wizard-panel">
             <p className="form-hint">
-              Föreslagna lånedelar för det nya avtalet — kopierade som utgångspunkt från de nuvarande delarnas saldo vid bytesdatumet. Byt namn, justera saldo och amortering, lägg till eller ta bort delar efter behov.
+              {w.step2}
             </p>
             {anyEstimated && (
               <p className="wizard-warn" role="status">
-                ⚠ Ett eller flera saldon är uppskattade (ränta saknas i historiken). Kontrollera beloppen innan du bekräftar.
+                {w.estimatedWarn}
               </p>
             )}
             <div className="wizard-drafts">
               {drafts.map(d => (
                 <div key={d.key} className="wizard-draft">
                   <div className="wizard-draft-fields">
-                    <FormField label="Lånedel" wide>
-                      <input type="text" placeholder="Lånedel" value={d.label}
+                    <FormField label={c.loanPart} wide>
+                      <input type="text" placeholder={w.partPlaceholder} value={d.label}
                         onChange={e => updateDraft(d.key, { label: e.target.value })} />
                     </FormField>
-                    <FormField label="Ingående saldo">
+                    <FormField label={w.opening}>
                       <input type="text" inputMode="decimal" placeholder="0" value={d.balance}
                         onChange={e => updateDraft(d.key, { balance: e.target.value })} />
                     </FormField>
-                    <FormField label="Amortering (kr/mån)">
-                      <input type="text" inputMode="decimal" placeholder="valfritt" value={d.amort}
+                    <FormField label={w.amort}>
+                      <input type="text" inputMode="decimal" placeholder={c.optional} value={d.amort}
                         onChange={e => updateDraft(d.key, { amort: e.target.value })} />
                     </FormField>
                   </div>
                   <div className="wizard-draft-meta">
                     <span className={'wizard-prov' + (d.estimated ? ' is-estimated' : '')}>
-                      {d.seeded ? (d.estimated ? 'uppskattat saldo' : 'observerat saldo') : 'ny del'}
+                      {d.seeded ? (d.estimated ? w.estimated : w.observed) : w.newPart}
                     </span>
-                    <button type="button" className="icon-btn" title="Ta bort lånedel" aria-label="Ta bort lånedel"
+                    <button type="button" className="icon-btn" title={w.removePart} aria-label={w.removePart}
                       onClick={() => removeDraft(d.key)}><Icon icon={X} /></button>
                   </div>
                 </div>
               ))}
-              {drafts.length === 0 && <p className="empty">Inga lånedelar. Lägg till minst en för att fortsätta.</p>}
+              {drafts.length === 0 && <p className="empty">{w.noParts}</p>}
             </div>
-            <button type="button" className="btn btn-ghost" onClick={addDraft}>+ Lägg till lånedel</button>
+            <button type="button" className="btn btn-ghost" onClick={addDraft}>{w.addPart}</button>
             <div className="wizard-sum">
-              <span>Summa nya delar</span>
+              <span>{w.sum}</span>
               <b>{fmtMoney(draftSum)}</b>
             </div>
           </div>
@@ -230,27 +234,27 @@ export default function BankChangeWizard({
 
         {step === 3 && (
           <div className="wizard-panel">
-            <h4 className="wizard-review-head">Granska bankbytet</h4>
+            <h4 className="wizard-review-head">{w.reviewHead}</h4>
             <ul className="wizard-review-list">
-              <li><b>Behålls:</b> det nuvarande avtalet och hela dess historik (lånedelar, räntevillkor och transaktioner) — nås via Tidigare avtal.</li>
-              <li><b>Kopieras som utgångspunkt:</b> lånedelarnas namn, deras saldo vid bytesdatumet som nytt ingående saldo, och amorteringsförslag med startdatum satt till bytesdatumet.</li>
-              <li><b>Kopieras INTE:</b> räntevillkor/räntor/bindningstider, kontonummer, samt betalningar, ränta, avgifter och tidigare amorteringar. <b>Räntevillkoren måste läggas in på nytt</b> efter bytet.</li>
+              <li><b>{w.keptLead}</b>{w.kept}</li>
+              <li><b>{w.copiedLead}</b>{w.copied}</li>
+              <li><b>{w.notCopiedLead}</b>{w.notCopied}<b>{w.reenter}</b>{w.afterChange}</li>
             </ul>
-            <p className="form-hint">Kopian är en utgångspunkt, inte en överföring av bankhistoriken.</p>
+            <p className="form-hint">{w.copyNote}</p>
             {anyEstimated && (
               <p className="wizard-warn" role="status">
-                ⚠ Minst ett ingående saldo är uppskattat. Kontrollera det mot bankens uppgifter.
+                {w.estimatedWarn2}
               </p>
             )}
             {mismatch && (
               <div className="wizard-mismatch" role="alert">
                 <p>
-                  ⚠ Summan av de nya delarna ({fmtMoney(draftSum)}) skiljer sig från det gamla avtalets skuld vid bytesdatumet ({fmtMoney(closingDebt)}) — en skillnad på {fmtMoney(Math.abs(draftSum - closingDebt))}.
-                  Det kan vara riktigt (avgifter, kontantinsats eller omstrukturering), men bekräfta att skillnaden är avsiktlig.
+                  {w.mismatch(fmtMoney(draftSum), fmtMoney(closingDebt), fmtMoney(Math.abs(draftSum - closingDebt)))}
+                  {w.mismatchNote}
                 </p>
                 <label className="checkbox-field">
                   <input type="checkbox" checked={ack} onChange={e => setAck(e.target.checked)} />
-                  <span>Jag bekräftar att skillnaden i totalsumma är avsiktlig.</span>
+                  <span>{w.ack}</span>
                 </label>
               </div>
             )}
@@ -260,23 +264,23 @@ export default function BankChangeWizard({
         {step === 4 && (
           <div className="wizard-panel">
             <p className="wizard-confirm-lead">
-              Byt till <b>{selection?.kind === 'existing' ? (banks.find(b => b.id === selection.bankId)?.label || 'vald bank') : selection?.kind === 'catalog' ? selection.label : (selection?.kind === 'custom' ? (selection.label || 'egen bank') : 'vald bank')}</b> från och med {effectiveDate}, med {drafts.length} ny{drafts.length === 1 ? '' : 'a'} lånedel{drafts.length === 1 ? '' : 'ar'} på totalt {fmtMoney(draftSum)}.
+              {w.leadBefore}<b>{selection?.kind === 'existing' ? (banks.find(b => b.id === selection.bankId)?.label || w.chosenBank) : selection?.kind === 'catalog' ? selection.label : (selection?.kind === 'custom' ? (selection.label || w.customBank) : w.chosenBank)}</b>{w.leadAfter(effectiveDate, drafts.length, fmtMoney(draftSum))}
             </p>
             <p className="form-hint">
-              Det gamla avtalet arkiveras men raderas inte. Åtgärden är atomär — allt lyckas, eller inget ändras.
+              {w.atomic}
             </p>
             {error && <p className="dialog-error" role="alert">{error}</p>}
           </div>
         )}
 
         <div className="dialog-actions">
-          {step > 1 && <button type="button" className="btn btn-ghost" onClick={() => setStep(s => s - 1)} disabled={saving}>Tillbaka</button>}
+          {step > 1 && <button type="button" className="btn btn-ghost" onClick={() => setStep(s => s - 1)} disabled={saving}>{c.back}</button>}
           <span style={{ flex: 1 }} />
-          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={saving}>Avbryt</button>
-          {step === 1 && <button type="button" className="btn btn-primary" disabled={!step1Ready} onClick={() => setStep(2)}>Nästa</button>}
-          {step === 2 && <button type="button" className="btn btn-primary" disabled={!partsReady} onClick={() => setStep(3)}>Nästa</button>}
-          {step === 3 && <button type="button" className="btn btn-primary" disabled={!reviewReady} onClick={() => setStep(4)}>Nästa</button>}
-          {step === 4 && <button type="button" className="btn btn-primary" disabled={saving || !reviewReady} onClick={confirm}>{saving ? 'Byter…' : 'Byt bank'}</button>}
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={saving}>{c.cancel}</button>
+          {step === 1 && <button type="button" className="btn btn-primary" disabled={!step1Ready} onClick={() => setStep(2)}>{c.next}</button>}
+          {step === 2 && <button type="button" className="btn btn-primary" disabled={!partsReady} onClick={() => setStep(3)}>{c.next}</button>}
+          {step === 3 && <button type="button" className="btn btn-primary" disabled={!reviewReady} onClick={() => setStep(4)}>{c.next}</button>}
+          {step === 4 && <button type="button" className="btn btn-primary" disabled={saving || !reviewReady} onClick={confirm}>{saving ? w.changing : w.title}</button>}
         </div>
       </div>
     </DialogShell>

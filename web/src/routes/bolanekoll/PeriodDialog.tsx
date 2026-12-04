@@ -15,10 +15,11 @@ import {
 import type { RatePeriod } from '../../lib/mortgage'
 import {
   predecessorCloseDisclosure,
-  RATE_PERIOD_DELETE_CONFIRM_TITLE,
   rateDeltaLabel,
   ratePeriodInvalidMessage,
 } from './ratePeriodCopy'
+import { useMessages } from '../../components/LanguageProvider'
+import { m } from './messages'
 import type { SavePeriodResult } from './useMortgageWorkspace'
 
 interface PeriodDlgProps {
@@ -28,6 +29,8 @@ interface PeriodDlgProps {
 }
 export default function PeriodDialog({ open, partId, id, periods, onSave, onDelete, onClose }: PeriodDlgProps) {
   const confirm = useConfirm()
+  const t = useMessages(m)
+  const c = t.common, d = t.periodDlg
   const rec = id ? periods.find(p => p.id === id) : null
   const [form, setForm] = useState({ start_date: '', end_date: '', rate: '', rate_type: 'rörlig' as 'rörlig' | 'bunden' })
   // Plan 127 §2 — once the owner has directly edited Villkorsändringsdag or
@@ -101,10 +104,10 @@ export default function PeriodDialog({ open, partId, id, periods, onSave, onDele
   // A timeline conflict is worth showing the moment it exists; a half-typed rate
   // or date is not, so those two reasons only surface on an actual submit.
   const conflict = proposal?.status === 'invalid' && proposal.reason !== 'invalid-rate' && proposal.reason !== 'invalid-date'
-    ? ratePeriodInvalidMessage(proposal.reason, neighbours)
+    ? ratePeriodInvalidMessage(proposal.reason, neighbours, t)
     : null
   const disclosure = proposal?.status === 'valid' && proposal.transition.close && neighbours?.previous
-    ? predecessorCloseDisclosure(neighbours.previous, proposal.transition.close.end_date)
+    ? predecessorCloseDisclosure(neighbours.previous, proposal.transition.close.end_date, t)
     : null
 
   // Plan 127 §2 — the delta beside the new rate once a valid number is
@@ -122,7 +125,7 @@ export default function PeriodDialog({ open, partId, id, periods, onSave, onDele
     e.preventDefault()
     if (pending) return
     if (proposal?.status === 'invalid') {
-      setError(ratePeriodInvalidMessage(proposal.reason, neighbours))
+      setError(ratePeriodInvalidMessage(proposal.reason, neighbours, t))
       return
     }
     setError(null)
@@ -142,15 +145,15 @@ export default function PeriodDialog({ open, partId, id, periods, onSave, onDele
   return (
     <DialogShell open={open} onClose={onClose} className="bk-dialog">
       <form className="dialog-body" onSubmit={submit}>
-        <h3 className="dialog-title">{id ? 'Redigera ränteperiod' : 'Ny räntesats'}</h3>
+        <h3 className="dialog-title">{id ? d.edit : d.create}</h3>
         <div className="form-grid">
-          <FormField label="Gäller från"><input type="date" value={form.start_date} onChange={e => set('start_date', e.target.value)} /></FormField>
-          <FormField label="Villkorsändringsdag (valfritt)"><input type="date" value={form.end_date} onChange={e => set('end_date', e.target.value)} /></FormField>
-          <FormField label="Räntesats %">
+          <FormField label={d.from}><input type="date" value={form.start_date} onChange={e => set('start_date', e.target.value)} /></FormField>
+          <FormField label={d.end}><input type="date" value={form.end_date} onChange={e => set('end_date', e.target.value)} /></FormField>
+          <FormField label={d.rate}>
             {/* aria-label pins the accessible name to the caption alone — the
                 delta span below is also inside this label, and its text would
                 otherwise get folded into the wrapping label's computed name. */}
-            <input type="text" inputMode="decimal" placeholder="t.ex. 3,54" aria-label="Räntesats %" value={form.rate} onChange={e => set('rate', e.target.value)} />
+            <input type="text" inputMode="decimal" placeholder={d.ratePlaceholder} aria-label={d.rate} value={form.rate} onChange={e => set('rate', e.target.value)} />
             {deltaInfo && (
               <span className={'rate-delta' + (deltaInfo.sign > 0 ? ' is-up' : deltaInfo.sign < 0 ? ' is-down' : '')}>
                 {deltaInfo.label}
@@ -158,20 +161,20 @@ export default function PeriodDialog({ open, partId, id, periods, onSave, onDele
             )}
           </FormField>
           <div className="form-field">
-            <span>Typ</span>
+            <span>{c.type}</span>
             <Segmented value={form.rate_type} onChange={v => set('rate_type', v)}
-              options={[{ v: 'rörlig', label: 'Rörlig' }, { v: 'bunden', label: 'Bunden' }]} />
+              options={[{ v: 'rörlig', label: t.rateTypeCap.rörlig }, { v: 'bunden', label: t.rateTypeCap.bunden }]} />
           </div>
         </div>
-        <p className="form-hint">Rörlig bolåneränta är normalt bunden tre månader i taget. Ange bankens nästa villkorsändringsdag när den är känd; lämna tomt endast när perioden saknar ett känt slutdatum.</p>
+        <p className="form-hint">{d.hint}</p>
         {disclosure && <p className="form-hint rate-transition-note">{disclosure}</p>}
         {conflict && <p className="dialog-error" role="alert">{conflict}</p>}
         {error && error !== conflict && <p className="dialog-error" role="alert">{error}</p>}
         <div className="dialog-actions">
-          {id && <button type="button" className="btn btn-ghost btn-danger" disabled={pending} onClick={async () => { if (await confirm({ title: RATE_PERIOD_DELETE_CONFIRM_TITLE })) onDelete(id) }}>Ta bort</button>}
+          {id && <button type="button" className="btn btn-ghost btn-danger" disabled={pending} onClick={async () => { if (await confirm({ title: t.periodCopy.deleteTitle })) onDelete(id) }}>{c.delete}</button>}
           <span style={{ flex: 1 }} />
-          <button type="button" className="btn btn-ghost" disabled={pending} onClick={onClose}>Avbryt</button>
-          <button type="submit" className="btn btn-primary" disabled={pending}>Spara</button>
+          <button type="button" className="btn btn-ghost" disabled={pending} onClick={onClose}>{c.cancel}</button>
+          <button type="submit" className="btn btn-primary" disabled={pending}>{c.save}</button>
         </div>
       </form>
     </DialogShell>

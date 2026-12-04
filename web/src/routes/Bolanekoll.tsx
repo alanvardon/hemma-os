@@ -33,8 +33,8 @@ import {
   isExtraAmortering, extraAmorteringAllocation,
   upcomingRatePeriods,
 } from '../lib/mortgage'
-import { IMPORT_ACCEPT, isImportableFile, readTabular, UnsupportedFileError } from '../lib/tabular'
-import { importSource, sourceLabel } from '../lib/import-source'
+import { IMPORT_ACCEPT, isImportableFile, readTabular } from '../lib/tabular'
+import { importSource } from '../lib/import-source'
 import type { LoanPart, LoanPartGroup, Payment, CsvResult, ColMapping, Owner, ExpectedCharge, Mortgage, CatalogBank, EffectiveBankProfile } from '../lib/mortgage'
 import {
   fetchPolicyRate, nextDecision, lastDecision, decisionOutcome,
@@ -55,7 +55,11 @@ import BankProfileDialog from './bolanekoll/BankProfileDialog'
 import AgreementDialog from './bolanekoll/AgreementDialog'
 import BankChangeWizard from './bolanekoll/BankChangeWizard'
 import AgreementHistoryDialog from './bolanekoll/AgreementHistoryDialog'
-import { CellReveal, kindLabel, buildPayBuckets, periodFrom, monthsToWhen, fmtMoney, fmtPct, M, P, currencyState, type TriageRow, type ImportCfg } from './bolanekoll/shared'
+import { CellReveal, kindLabel, buildPayBuckets, monthLabelFor, periodFrom, monthsToWhen, fmtMoney, fmtPct, M, P, currencyState, type TriageRow, type ImportCfg } from './bolanekoll/shared'
+import { useLang, useMessages } from '../components/LanguageProvider'
+import { m as bk, dateLocale, readErrorText, type BolanekollMessages } from './bolanekoll/messages'
+import type { Lang } from '../lib/i18n/lang'
+import type { TabularResult } from '../lib/tabular'
 import { useMortgageWorkspace, type PendingChargeKind } from './bolanekoll/useMortgageWorkspace'
 
 // The hero reprice notice appears only inside the final month before the
@@ -66,37 +70,38 @@ const REPRICE_NOTICE_DAYS = 31
  * day+month for a past year reads as upcoming. Strips the trailing period
  * sv-SE puts on most abbreviated months ("1 okt.") so callers can add their
  * own sentence-final punctuation without doubling it. */
-function fmtRateDate(iso: string): string {
+function fmtRateDate(iso: string, lang: Lang): string {
   const d = new Date(iso + 'T00:00:00')
   const opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }
   if (d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric'
-  return d.toLocaleDateString('sv-SE', opts).replace(/\.( \d{4})?$/, '$1')
+  return d.toLocaleDateString(dateLocale(lang), opts).replace(/\.( \d{4})?$/, '$1')
 }
 
 /** Month-and-year label for a not-yet-logged expected charge — the bank sets
  * the exact billing date, so a specific day would be false precision, but the
  * month alone is ambiguous across years. "sep 2026". Once the row is logged,
  * the ledger shows it with a concrete date. */
-function fmtChargeMonth(iso: string): string {
+function fmtChargeMonth(iso: string, lang: Lang): string {
   const d = new Date(iso + 'T00:00:00')
   return d
-    .toLocaleDateString('sv-SE', { month: 'short', year: 'numeric' })
+    .toLocaleDateString(dateLocale(lang), { month: 'short', year: 'numeric' })
     .replace(/\./g, '')
 }
 
-/** Swedish enumeration for a short list of names: "A", "A och B",
- * "A, B och C". Display formatting only — the list itself is decided in
+/** Enumeration for a short list of names: "A", "A och B", "A, B och C"
+ * (English: "and"). Display formatting only — the list itself is decided in
  * lib/mortgage. */
-function swedishList(names: string[]): string {
+function listJoin(names: string[], and: string): string {
   if (names.length <= 1) return names[0] ?? ''
-  return names.slice(0, -1).join(', ') + ' och ' + names[names.length - 1]
+  return names.slice(0, -1).join(', ') + and + names[names.length - 1]
 }
 
-/** "om 1 dag" / "om 2 dagar" — the Kommande band's countdown chip (plan 127
- * §4). Correct Swedish singular/plural only; `n` is always >= 1 here because
- * `upcomingRatePeriods` never returns a group starting today or earlier. */
-function omDagarLabel(n: number): string {
-  return 'om ' + n + ' dag' + (n === 1 ? '' : 'ar')
+/** The import file pill's source suffix (plan 129's sourceLabel, in the
+ * current language): the CSV delimiter, or the xlsx sheet plus the detected
+ * header row when it isn't row 1. */
+function sourceText(p: Pick<TabularResult, 'format' | 'delimiter' | 'sheet' | 'headerRow'>, t: BolanekollMessages): string {
+  if (p.format === 'csv') return t.imp.delimited(p.delimiter === '\t' ? t.imp.tab : p.delimiter)
+  return (p.sheet ?? '') + (p.headerRow > 0 ? t.imp.headerRow(p.headerRow + 1) : '')
 }
 
 /** The rate input is deliberately stricter than parseAmount(): a trailing
@@ -133,6 +138,9 @@ function scoreHeaderRow(headers: string[]): number {
 
 export default function Bolanekoll() {
   const active = useToolPageActive('/bolanekoll')
+  const t = useMessages(bk)
+  const { lang } = useLang()
+  const c = t.common
   useLayoutEffect(() => { document.documentElement.classList.remove('calc-layout') }, [])
 
   const {
@@ -216,7 +224,7 @@ export default function Bolanekoll() {
 
   currencyState.current = settings.currency || 'SEK'
 
-  useEffect(() => { document.title = (settings.property_name || 'Bolånekoll') + ' · Hemma·OS' }, [settings.property_name])
+  useEffect(() => { document.title = (settings.property_name || t.toolName) + ' · Hemma·OS' }, [settings.property_name, t])
   useEffect(() => { savedScenarioRateRef.current = settings.what_if_rate_pct }, [settings.what_if_rate_pct])
   // Pull the household's shared-cost total from Hushållsbudget once, for the
   // rate what-if's "total per month" chips. Read-only: never writes the budget.
@@ -334,12 +342,12 @@ export default function Bolanekoll() {
   const lastBeskedOutcome = useMemo(() => {
     if (!lastBesked || !policyRate) return null
     const point = decisionOutcome(lastBesked, policyRate.changes)
-    if (!point) return 'oförändrad'
-    const idx = policyRate.changes.findIndex((c) => c.date === point.date)
+    if (!point) return t.rate.unchanged
+    const idx = policyRate.changes.findIndex((ch) => ch.date === point.date)
     const prev = policyRate.changes[idx - 1]
-    const verb = !prev ? 'ändrade till' : point.value < prev.value ? 'sänkte till' : 'höjde till'
-    return verb + ' ' + fmtPct(point.value)
-  }, [lastBesked, policyRate])
+    const verb = !prev ? t.rate.changedTo : point.value < prev.value ? t.rate.cutTo : t.rate.raisedTo
+    return verb(fmtPct(point.value))
+  }, [lastBesked, policyRate, t])
 
   useEffect(() => {
     if (groupsSeeded.current || !loanGroups.length) return
@@ -352,9 +360,9 @@ export default function Bolanekoll() {
   }
   function repriceLabel(days: number | null, expired: boolean): string {
     if (days == null) return ''
-    if (expired) return Math.abs(days) + ' d overdue'
-    if (days <= 60) return 'in ' + days + ' d'
-    return 'in ' + Math.round(days / 30.44) + ' mo'
+    if (expired) return t.page.reprice.overdue(Math.abs(days))
+    if (days <= 60) return t.page.reprice.inDays(days)
+    return t.page.reprice.inMonths(Math.round(days / 30.44))
   }
   const repriceMeta = (g: LoanPartGroup) => (
     <span className="ld-meta">
@@ -366,7 +374,7 @@ export default function Bolanekoll() {
   const rateBadge = (rate: number | null, type: 'rörlig' | 'bunden' | null) =>
     rate == null ? null : (
       <span className={'ld-rate' + (type === 'bunden' ? ' is-bunden' : '')}>
-        {fmtPct(rate)}{type ? ' · ' + (type === 'bunden' ? 'bunden' : 'rörlig') : ''}
+        {fmtPct(rate)}{type ? ' · ' + (type === 'bunden' ? t.rateType.bunden : t.rateType.rörlig) : ''}
       </span>
     )
   // `active` adds the one-click "Ny räntesats" action (plan 127 §2) — only for
@@ -375,13 +383,13 @@ export default function Bolanekoll() {
   const partActs = (p: LoanPart, active?: boolean) => (
     <>
       {active && (
-        <button type="button" className="icon-btn" title="Ny räntesats" aria-label="Ny räntesats"
+        <button type="button" className="icon-btn" title={t.page.newRate} aria-label={t.page.newRate}
           onClick={() => setPeriodDlg({ open: true, partId: p.id, id: null })}>
           <Icon icon={Percent} />
         </button>
       )}
-      <button type="button" className="icon-btn" title="Edit" aria-label="Edit" onClick={() => setPartDlg({ open: true, id: p.id })}><Icon icon={Pencil} /></button>
-      <button type="button" className="icon-btn" data-del-part title="Ta bort" aria-label="Ta bort" onClick={async () => { if (await confirm({ title: 'Ta bort lånedelen?', message: 'Alla dess betalningar och ränteperioder tas bort. Det går inte att ångra.' })) handleDeletePart(p.id) }}><Icon icon={X} /></button>
+      <button type="button" className="icon-btn" title={c.rowEdit} aria-label={c.rowEdit} onClick={() => setPartDlg({ open: true, id: p.id })}><Icon icon={Pencil} /></button>
+      <button type="button" className="icon-btn" data-del-part title={c.delete} aria-label={c.delete} onClick={async () => { if (await confirm({ title: c.deletePartTitle, message: c.deletePartMessage })) handleDeletePart(p.id) }}><Icon icon={X} /></button>
     </>
   )
 
@@ -420,7 +428,7 @@ export default function Bolanekoll() {
   async function commitScenarioRate(draft: string): Promise<void> {
     const rate = parseScenarioRate(draft)
     if (rate == null) {
-      setScenarioRateError('Ange en giltig ränta på 0 % eller mer.')
+      setScenarioRateError(t.page.scenarioRateInvalid)
       whatIfRateRef.current?.focus()
       return
     }
@@ -443,7 +451,7 @@ export default function Bolanekoll() {
       }
       // The workspace action surfaces the persistence category in its existing
       // toast. Keep this targeted message beside the draft as a retry cue.
-      setScenarioRateError('Kunde inte spara räntan. Försök igen.')
+      setScenarioRateError(t.page.scenarioRateFailed)
       whatIfRateRef.current?.focus()
     } finally {
       scenarioRateSavingRef.current = null
@@ -641,12 +649,12 @@ export default function Bolanekoll() {
   )
   const chartData = useMemo<EquityPoint[]>(
     () => timeline.map(r => ({
-      label: r.label,
+      label: lang === 'sv' ? r.label : monthLabelFor(r.month, lang, t),
       mine: Math.max(0, me === 'a' ? r.a_equity : r.b_equity),
       partner: Math.max(0, me === 'a' ? r.b_equity : r.a_equity),
       bank: Math.max(0, r.bank),
     })),
-    [timeline, me],
+    [timeline, me, lang, t],
   )
 
   // ── Import ───────────────────────────────────────────────────────────────
@@ -709,7 +717,7 @@ export default function Bolanekoll() {
     readSeq.current++
     setImportCfg(null)
     if (fileInputRef.current) fileInputRef.current.value = ''
-    showToast(err instanceof UnsupportedFileError ? err.message : 'Kunde inte läsa filen.')
+    showToast(readErrorText(err, lang, t))
   }
   async function handleFiles(files: FileList | File[]) {
     const dropped = Array.from(files)
@@ -718,10 +726,10 @@ export default function Bolanekoll() {
       // A lone legacy .xls gets readTabular's specific "save it as .xlsx" toast
       // rather than the generic one; anything else is simply not importable.
       const xls = dropped.find(f => f.name.toLowerCase().endsWith('.xls'))
-      if (!xls) { showToast('Bara .csv och .xlsx kan importeras.'); return }
+      if (!xls) { showToast(t.page.onlyCsvXlsx); return }
       arr = [xls]
     }
-    if (!activeParts.length) { showToast('Add a loan part first, then import.'); return }
+    if (!activeParts.length) { showToast(t.page.addPartFirstToast); return }
     const seq = ++readSeq.current
     try {
       const cfg = await loadFile(arr[0])
@@ -760,7 +768,7 @@ export default function Bolanekoll() {
         const row = importCfg.parsed.rows[importCfg.triage.indexOf(t)] || importCfg.parsed.rows[i]
         return makePayment({ loan_part_id: t.loan_part_id, date: (importCfg.mapping.date != null ? row[importCfg.mapping.date] : '')?.trim() || '', kind: t.kind, description: t.specText, amount: t.amount, balance_after: t.balance_after, source: importSource(importCfg.file.name, importCfg.parsed) })
       })
-    if (!drafts.length) { showToast('Nothing selected to add.'); return }
+    if (!drafts.length) { showToast(t.page.nothingSelected); return }
     // Supersede (plan 23): actuals always win. A predicted row matched within
     // tolerance is replaced silently; drift outside it requires an explicit
     // go-ahead — the drift itself is the alarm (rate reset, fee, extra
@@ -769,12 +777,12 @@ export default function Bolanekoll() {
     const drifted = matches.filter(m => !m.recon.ok)
     if (drifted.length) {
       const lines = drifted.map(m =>
-        (partNameById(m.predicted.loan_part_id) + ': förväntad ' + fmtMoney(m.recon.expected) + ' → faktisk ' + fmtMoney(m.recon.actual) + ' (drift ' + fmtMoney(Math.abs(m.recon.drift)) + ')'))
+        t.page.driftLine(partNameById(m.predicted.loan_part_id), fmtMoney(m.recon.expected), fmtMoney(m.recon.actual), fmtMoney(Math.abs(m.recon.drift))))
       if (!(await confirm({
-        title: 'Räntan avviker från prognosen',
-        message: 'Ränteändring, avgift eller extra amortering? Ersätt de godkända prognosraderna med de importerade beloppen?',
+        title: t.page.driftTitle,
+        message: t.page.driftMessage,
         lines,
-        confirmLabel: 'Ersätt', cancelLabel: 'Behåll', danger: false,
+        confirmLabel: t.page.driftConfirm, cancelLabel: t.page.driftCancel, danger: false,
       }))) return
     }
     const predictedIds = [...new Set(matches.map(m => m.predicted.id))]
@@ -784,9 +792,7 @@ export default function Bolanekoll() {
       if (predictedIds.length) await Store.removePayments(predictedIds)
       const savedRows = await Store.addPayments(drafts)
       await refresh(); flashSaved()
-      showToast('Added ' + savedRows.length + ' row' + (savedRows.length === 1 ? '' : 's')
-        + (predictedIds.length ? ' · replaced ' + predictedIds.length + ' predicted row' + (predictedIds.length === 1 ? '' : 's') : '')
-        + ' from “' + importCfg.file.name + '”.')
+      showToast(t.page.imported(savedRows.length, predictedIds.length, importCfg.file.name))
     } catch (err) { saveErr(err); return }
     // The save succeeded; a queued file that cannot be read must not be
     // reported as a save error.
@@ -807,15 +813,16 @@ export default function Bolanekoll() {
       add++; if (t.kind === 'interest') ints++; if (t.duplicate) dup++
       if (t.recon) { if (t.recon.ok) matched++; else drifted++ }
     })
-    const out = [add + ' row' + (add === 1 ? '' : 's') + ' to add']
-    if (ints) out.push(ints + ' ränta')
-    if (matched) out.push('✓ ' + matched + ' matchar prognosen')
-    if (drifted) out.push('⚠ ' + drifted + ' med drift')
-    if (dup) out.push(dup + ' possible duplicate' + (dup === 1 ? '' : 's'))
-    if (skip) out.push(skip + ' skipped')
-    if (invalid) out.push(invalid + ' without an amount')
+    const tr = t.page.triage
+    const out = [tr.toAdd(add)]
+    if (ints) out.push(tr.interest(ints))
+    if (matched) out.push(tr.matched(matched))
+    if (drifted) out.push(tr.drifted(drifted))
+    if (dup) out.push(tr.duplicates(dup))
+    if (skip) out.push(tr.skipped(skip))
+    if (invalid) out.push(tr.invalid(invalid))
     return out.join(' · ')
-  }, [importCfg])
+  }, [importCfg, t])
   const addCount = importCfg ? importCfg.triage.filter(t => t.hasAmount && t.classification === 'include').length : 0
 
   // ── Handlers ─────────────────────────────────────────────────────────────
@@ -902,7 +909,7 @@ export default function Bolanekoll() {
   async function clearPayments() {
     const scoped = paymentFilter === 'all' ? activeViewPayments : activeViewPayments.filter(p => p.loan_part_id === paymentFilter)
     if (!scoped.length) return
-    if (!(await confirm({ title: 'Delete ' + scoped.length + ' payment' + (scoped.length === 1 ? '' : 's') + '?', message: 'This can’t be undone.' }))) return
+    if (!(await confirm({ title: t.page.clearTitle(scoped.length), message: t.page.cannotUndo }))) return
     await workspaceActions.payments.clear(scoped)
   }
 
@@ -920,19 +927,19 @@ export default function Bolanekoll() {
   }
   async function handleImportJSON(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return
-    try { const added = await Store.importJSON(await file.text()); await refresh(); flashSaved(); showToast('Restored ' + Object.values(added).reduce((a, b) => a + b, 0) + ' rows.') }
+    try { const added = await Store.importJSON(await file.text()); await refresh(); flashSaved(); showToast(t.page.restored(Object.values(added).reduce((a, b) => a + b, 0))) }
     catch (err) { saveErr(err) }
     e.target.value = ''
   }
 
   // ── Derived display values ───────────────────────────────────────────────
   const dashSub = !parts.length
-    ? 'Add a loan part and a property value to get started.'
+    ? t.page.dashSubEmpty
     : !hasValuation
-      ? 'Add a property value to see equity · ' + fmtMoney(balance) + ' owed across ' + parts.length + ' part' + (parts.length === 1 ? '' : 's') + '.'
-      : fmtPct(ltv) + ' loan-to-value · ' + fmtMoney(balance) + ' still owed to the bank.'
+      ? t.page.dashSubNoValue(fmtMoney(balance), parts.length)
+      : t.page.dashSub(fmtPct(ltv), fmtMoney(balance))
 
-  const bridgeLabel = bridgePeriod === 'ytd' ? 'i år' : bridgePeriod === '12m' ? 'senaste 12 mån' : 'sedan start'
+  const bridgeLabel = t.page.bridge[bridgePeriod]
   const wsum = Math.abs(bridge.amortization_gain) + Math.abs(bridge.appreciation_gain)
   const pa = wsum > 0 ? Math.round(Math.abs(bridge.amortization_gain) / wsum * 100) : 0
 
@@ -953,7 +960,7 @@ export default function Bolanekoll() {
   const filteredPayments = paymentFilter === 'all' ? activeViewPayments : activeViewPayments.filter(p => p.loan_part_id === paymentFilter)
   // Month buckets over the already-ordered (newest-first) filtered ledger —
   // see buildPayBuckets in shared.tsx for the grouping contract.
-  const payBuckets = useMemo(() => buildPayBuckets(filteredPayments), [filteredPayments])
+  const payBuckets = useMemo(() => buildPayBuckets(filteredPayments, mk => monthLabelFor(mk, lang, t)), [filteredPayments, lang, t])
   const visiblePayBucketCount = payMonthsShown === 'all' ? payBuckets.length : Math.min(payMonthsShown, payBuckets.length)
   const shownPayments = useMemo(
     () => payBuckets.slice(0, visiblePayBucketCount).flatMap(b => b.rows),
@@ -967,11 +974,11 @@ export default function Bolanekoll() {
     <div className={'bk-root' + (active ? ' vt-page' : '')}>
       <PageHeader
         backTo="/bolanekoll"
-        title={settings.property_name || 'Bolånekoll'}
-        tagline="Track your mortgage — how much of the home you own vs the bank"
+        title={settings.property_name || t.toolName}
+        tagline={t.tagline}
         saveVisible={saved}
         actions={<>
-          <button className="btn btn-ghost theme-toggle-btn" onClick={() => setSettingsDlg(true)} title="Settings" aria-label="Settings"><Icon icon={Settings2} size={18} /></button>
+          <button className="btn btn-ghost theme-toggle-btn" onClick={() => setSettingsDlg(true)} title={t.settings} aria-label={t.settings}><Icon icon={Settings2} size={18} /></button>
           <ThemeToggle />
         </>}
       />
@@ -985,24 +992,24 @@ export default function Bolanekoll() {
         !loaded ? null : (
         <section className="card">
           <div className="empty-hero">
-            <p className="empty-hero-eyebrow">Bolånekoll</p>
-            <h2 className="empty-hero-title">See how much of your home you own</h2>
+            <p className="empty-hero-eyebrow">{t.toolName}</p>
+            <h2 className="empty-hero-title">{t.empty.title}</h2>
             {/* Plan 109c — a mortgage agreement is the parent of the loan parts,
                 so the first action creates the agreement (with its bank); loan
                 parts can only be added once it exists. An agreement that exists
                 but has no parts yet prompts for the first lånedel instead. */}
             {activeMortgage ? (
               <>
-                <p className="empty-hero-text">Bolåneavtalet är skapat. Lägg till din första lånedel — en per lånekonto — för att börja; du kan importera kontoutdrag som CSV när den finns.</p>
+                <p className="empty-hero-text">{t.empty.agreementCreated}</p>
                 <div className="empty-hero-actions">
-                  <button type="button" className="btn btn-primary" onClick={() => setPartDlg({ open: true, id: null })}>+ Lägg till lånedel</button>
+                  <button type="button" className="btn btn-primary" onClick={() => setPartDlg({ open: true, id: null })}>{t.empty.addPart}</button>
                 </div>
               </>
             ) : (
               <>
-                <p className="empty-hero-text">Skapa ditt bolåneavtal — välj bank och startdatum — så följer du lånet del för del: kvarvarande skuld, eget kapital, belåningsgrad och vägen till att bli skuldfri.</p>
+                <p className="empty-hero-text">{t.empty.createText}</p>
                 <div className="empty-hero-actions">
-                  <button type="button" className="btn btn-primary" onClick={() => setCreateDlg(true)}>Skapa bolåneavtal</button>
+                  <button type="button" className="btn btn-primary" onClick={() => setCreateDlg(true)}>{t.empty.createAgreement}</button>
                 </div>
               </>
             )}
@@ -1014,7 +1021,7 @@ export default function Bolanekoll() {
         {/* ── Dashboard: one hero (market equity), cost-basis as a secondary row ── */}
         <section className="card dashboard-card">
           <div className="dash-main">
-            <p className="dash-label">Eget kapital · Marknadsvärde minus skuld</p>
+            <p className="dash-label">{t.dash.label}</p>
             {hasValuation ? (
               <>
                 <p className="dash-headline" data-market-equity={String(Math.round(eq))}>{M(eq, false, true)}</p>
@@ -1022,15 +1029,15 @@ export default function Bolanekoll() {
               </>
             ) : (
               <div className="market-empty">
-                <p className="dash-sub">Add what the home is worth today to see how much of it is yours vs the bank.</p>
-                <button type="button" className="btn btn-primary" onClick={() => setValDlg({ open: true, id: null })}>+ Add value</button>
+                <p className="dash-sub">{t.dash.addValueLead}</p>
+                <button type="button" className="btn btn-primary" onClick={() => setValDlg({ open: true, id: null })}>{t.dash.addValue}</button>
               </div>
             )}
           </div>
           {estimatedPartIds.size > 0 && (
             <div className="payment-estimate-warning dashboard-estimate-warning" role="alert">
-              <b>Uppskattat saldo.</b> Ränta saknas för en eller flera betalningar — ägandet kan vara överskattat.
-              {' '}<a href="#betalningar">Visa berörda betalningar</a>
+              <b>{t.dash.estimatedLead}</b>{t.dash.estimatedBody}
+              {' '}<a href="#betalningar">{t.dash.showAffected}</a>
               <span className="dashboard-estimate-parts"> · {parts.filter(p => estimatedPartIds.has(p.id)).map(p => p.label || p.id).join(', ')}</span>
             </div>
           )}
@@ -1042,19 +1049,19 @@ export default function Bolanekoll() {
           {hasValuation && settings.track_contributions && (
             <>
               <div className="split-head">
-                <span className="split-head-label">Ägarandel · Ownership split</span>
-                {hasPurchase && <span className="split-head-note">One split, applied to today’s equity here and to what’s been paid in below.</span>}
+                <span className="split-head-label">{t.dash.splitLabel}</span>
+                {hasPurchase && <span className="split-head-note">{t.dash.splitNote}</span>}
               </div>
               <div className="split-row">
                 <div className={'split-card' + (me === 'a' ? ' is-accent' : '')}>
                   {ownerSplitName('a', marketSplit.a_pct)}
                   <span className="split-val" data-owner-market-capital="a">{M(marketSplit.a, false, true)}</span>
-                  <span className="split-sub">equity share</span>
+                  <span className="split-sub">{t.dash.equityShare}</span>
                 </div>
                 <div className={'split-card' + (me === 'b' ? ' is-accent' : '')}>
                   {ownerSplitName('b', marketSplit.b_pct)}
                   <span className="split-val" data-owner-market-capital="b">{M(marketSplit.b, false, true)}</span>
-                  <span className="split-sub">equity share</span>
+                  <span className="split-sub">{t.dash.equityShare}</span>
                 </div>
               </div>
             </>
@@ -1064,9 +1071,9 @@ export default function Bolanekoll() {
               decision) rather than via the ledger ★ (the data). */}
           {hasValuation && !settings.track_contributions && (
             <div className="split-head split-head-cta">
-              <span className="split-head-label">Ägarandel · Ownership split</span>
+              <span className="split-head-label">{t.dash.splitLabel}</span>
               <button type="button" className="link-btn split-cta" onClick={() => handleEnableTracking()}>
-                Visa ägarfördelning från insatt kapital →
+                {t.dash.splitCta}
               </button>
             </div>
           )}
@@ -1078,35 +1085,35 @@ export default function Bolanekoll() {
             {hasPurchase ? (
               <>
                 <div className="cb-line">
-                  <span className="cb-label">Insatt kapital · Cost-basis equity</span>
+                  <span className="cb-label">{t.dash.costBasis}</span>
                   <span className="cb-val">{M(costBasisEq, false, true)}</span>
                 </div>
-                <p className="cb-sub">{P(ownedPct, true)} of the köpeskilling ({M(price, false, true)}) paid in — kontantinsats {M(deposit, false, true)} plus amortised.</p>
+                <p className="cb-sub">{P(ownedPct, true)}{t.dash.cbOf}{M(price, false, true)}{t.dash.cbPaidIn}{M(deposit, false, true)}{t.dash.cbPlus}</p>
                 {settings.track_contributions && (
                   <div className="split-row">
                     <div className={'split-card' + (me === 'a' ? ' is-accent' : '')}>
                       {ownerSplitName('a', cbSplit.a_pct)}
                       <span className="split-val" data-owner-cost-capital="a">{M(cbSplit.a, false, true)}</span>
-                      <span className="split-sub">paid in · insatt</span>
+                      <span className="split-sub">{t.dash.paidIn}</span>
                     </div>
                     <div className={'split-card' + (me === 'b' ? ' is-accent' : '')}>
                       {ownerSplitName('b', cbSplit.b_pct)}
                       <span className="split-val" data-owner-cost-capital="b">{M(cbSplit.b, false, true)}</span>
-                      <span className="split-sub">paid in · insatt</span>
+                      <span className="split-sub">{t.dash.paidIn}</span>
                     </div>
                   </div>
                 )}
               </>
             ) : (
-              <p className="cb-sub"><span className="cb-label">Insatt kapital · Cost-basis equity</span> — flag your köpeskilling in Bostadens värde to see how much of the home you’ve actually paid for.</p>
+              <p className="cb-sub"><span className="cb-label">{t.dash.costBasis}</span>{t.dash.cbNoPurchase}</p>
             )}
           </div>
 
           <div className="metric-row">
-            <div className="metric-chip" data-current-debt={String(Math.round(balance))}><span className="metric-label">Remaining debt</span><span className="metric-val">{M(balance, false, true)}</span></div>
-            <div className="metric-chip"><span className="metric-label">Property value</span><span className="metric-val">{hasValuation ? M(value, false, true) : '—'}</span></div>
-            <div className="metric-chip"><span className="metric-label">Loan-to-value</span><span className="metric-val">{hasValuation ? P(ltv, true) : '—'}</span></div>
-            <div className="metric-chip"><span className="metric-label">Total amortised</span><span className="metric-val">{M(amortized, false, true)}</span></div>
+            <div className="metric-chip" data-current-debt={String(Math.round(balance))}><span className="metric-label">{t.dash.remainingDebt}</span><span className="metric-val">{M(balance, false, true)}</span></div>
+            <div className="metric-chip"><span className="metric-label">{t.dash.propertyValue}</span><span className="metric-val">{hasValuation ? M(value, false, true) : '—'}</span></div>
+            <div className="metric-chip"><span className="metric-label">{t.dash.ltv}</span><span className="metric-val">{hasValuation ? P(ltv, true) : '—'}</span></div>
+            <div className="metric-chip"><span className="metric-label">{t.dash.totalAmortised}</span><span className="metric-val">{M(amortized, false, true)}</span></div>
           </div>
           {/* Reprice notice — deliberately absent until it's actionable: the
               date always lives in the Lånedelar ledger; this only surfaces in
@@ -1115,37 +1122,37 @@ export default function Bolanekoll() {
             <div className="reprice-note">
               <span className="reprice-count">{repriceLabel(nextReprice.days_left, nextReprice.expired)}</span>
               <span className="reprice-text">
-                Nästa villkorsändring <span className="card-en">· next reprice</span> <b>{nextReprice.end_date}</b>
+                {t.dash.nextReprice} <b>{nextReprice.end_date}</b>
                 {' — '}{M(nextReprice.total_balance, false, true)}
-                {nextReprice.share_pct < 100 && <> ({P(nextReprice.share_pct, true)} of the loan)</>}
-                {nextReprice.rate != null && <> now at {fmtPct(nextReprice.rate)}{nextReprice.rate_type ? ' ' + nextReprice.rate_type : ''}</>}
-                {' — '}time to talk to the bank about rebinding.
+                {nextReprice.share_pct < 100 && t.dash.ofLoan(fmtPct(nextReprice.share_pct))}
+                {nextReprice.rate != null && t.dash.nowAt(fmtPct(nextReprice.rate), nextReprice.rate_type ? t.rateType[nextReprice.rate_type] : '')}
+                {' — '}{t.dash.rebind}
               </span>
             </div>
           )}
           {reconcile.length > 0 && (
             <div className="reconcile-banner">
-              Start-balance check — your entered start balance doesn’t match where the imported ledger begins (a partial import, or a start balance to update — today’s balance still tracks the Saldo correctly):
-              <ul>{reconcile.map(r => <li key={r.loan_part_id}>{r.label || 'Loan part'}: start balance {fmtMoney(r.start_balance!)} vs the ledger’s earliest Saldo {fmtMoney(r.start_saldo!)} — off by {fmtMoney(Math.abs(r.drift!))}</li>)}</ul>
+              {t.dash.reconcileLead}
+              <ul>{reconcile.map(r => <li key={r.loan_part_id}>{t.dash.reconcileLine(r.label || t.dash.loanPartFallback, fmtMoney(r.start_balance!), fmtMoney(r.start_saldo!), fmtMoney(Math.abs(r.drift!)))}</li>)}</ul>
             </div>
           )}
         </section>
 
         {/* ── Ownership vs bank over time ── */}
         <section className="card">
-          <div className="card-head"><h2>Ägande över tid <span className="card-en">· Ownership vs bank</span></h2></div>
+          <div className="card-head"><h2>{t.chart.title}</h2></div>
           {valuations.length === 0 ? (
             <div className="empty-stub">
-              <p>Add a property value to chart your equity vs the bank.</p>
-              <button type="button" className="btn btn-ghost" onClick={() => setValDlg({ open: true, id: null })}>+ Add value</button>
+              <p>{t.chart.empty}</p>
+              <button type="button" className="btn btn-ghost" onClick={() => setValDlg({ open: true, id: null })}>{t.dash.addValue}</button>
             </div>
           ) : (
             <div className="chart-wrap">
               {timeline.length >= 2
                 ? <EquityStackChart data={chartData}
-                    mineLabel={ownerName(me) + '’s equity' + (mappedSlot ? ' · Du' : '')} partnerLabel={ownerName(other) + '’s equity'}
-                    bankLabel="Banken · Bank" formatMoney={fmtMoney} />
-                : <p className="chart-empty">Import a few months of payments to see the trend.</p>}
+                    mineLabel={t.chart.mine(ownerName(me)) + (mappedSlot ? t.chart.selfSuffix : '')} partnerLabel={t.chart.partner(ownerName(other))}
+                    bankLabel={t.chart.bank} formatMoney={fmtMoney} />
+                : <p className="chart-empty">{t.chart.needMore}</p>}
             </div>
           )}
         </section>
@@ -1153,19 +1160,19 @@ export default function Bolanekoll() {
         {/* ── Insights ── */}
         <section className="card">
           <div className="card-head">
-            <h2>Insikter <span className="card-en">· Insights</span></h2>
+            <h2>{t.insights.title}</h2>
             <div className="card-actions">
               <Segmented value={bridgePeriod} onChange={setBridgePeriod}
-                options={[{ v: 'ytd', label: 'I år' }, { v: '12m', label: '12 mån' }, { v: 'all', label: 'Allt' }]} />
+                options={[{ v: 'ytd', label: t.insights.ytd }, { v: '12m', label: t.insights.m12 }, { v: 'all', label: t.insights.all }]} />
             </div>
           </div>
           {!insightsReady ? (
-            <p className="insights-empty">Add a property value and a few months of payments to see how your equity is growing.</p>
+            <p className="insights-empty">{t.insights.empty}</p>
           ) : (
             <>
               <div className="bridge">
                 <div className="bridge-head">
-                  <span className="bridge-title">Förändring eget kapital · equity change {bridgeLabel}</span>
+                  <span className="bridge-title">{t.insights.bridgeTitle(bridgeLabel)}</span>
                   <span className={'bridge-total' + (bridge.total_gain < 0 ? ' is-neg' : '')}>{M(bridge.total_gain, true)}</span>
                 </div>
                 <div className="bridge-bar">
@@ -1173,16 +1180,16 @@ export default function Bolanekoll() {
                   <span className={'bridge-seg is-appr' + (bridge.appreciation_gain < 0 ? ' is-neg' : '')} style={{ width: (100 - pa) + '%' }} />
                 </div>
                 <div className="bridge-legend">
-                  <span className="bridge-key"><span className="bridge-dot is-amort" />Amortering <b>{M(bridge.amortization_gain, true)}</b></span>
-                  <span className="bridge-key"><span className="bridge-dot is-appr" />Värdeökning · appreciation <b>{M(bridge.appreciation_gain, true)}</b></span>
+                  <span className="bridge-key"><span className="bridge-dot is-amort" />{t.insights.amortisation} <b>{M(bridge.amortization_gain, true)}</b></span>
+                  <span className="bridge-key"><span className="bridge-dot is-appr" />{t.insights.appreciation} <b>{M(bridge.appreciation_gain, true)}</b></span>
                 </div>
               </div>
               <div className="metric-row">
-                {lastCost && <div className="metric-chip"><span className="metric-label">{settings.ranteavdrag ? 'Latest month · net' : 'Latest month'}</span><span className="metric-val">{M(lastCost.net)}</span></div>}
-                {blended > 0 && <div className="metric-chip is-accent"><span className="metric-label">Blended rate</span><span className="metric-val">{P(blended)}</span></div>}
-                {krav.has_value && <div className="metric-chip"><span className="metric-label">Amort.krav (est.)</span><span className="metric-val">{krav.exempt ? 'None · LTV ≤ 50 %' : <>{krav.required_pct + ' % · '}<span className="nobr">{fmtMoney(krav.required_annual) + '/år'}</span></>}</span></div>}
-                <div className="metric-chip"><span className="metric-label">Interest paid</span><span className="metric-val">{M(interest, false, true)}</span></div>
-                {settings.ranteavdrag && <div className="metric-chip"><span className="metric-label">Ränteavdrag (est.)</span><span className="metric-val">{M(deduction, false, true)}</span></div>}
+                {lastCost && <div className="metric-chip"><span className="metric-label">{settings.ranteavdrag ? t.insights.latestNet : t.insights.latest}</span><span className="metric-val">{M(lastCost.net)}</span></div>}
+                {blended > 0 && <div className="metric-chip is-accent"><span className="metric-label">{t.insights.blended}</span><span className="metric-val">{P(blended)}</span></div>}
+                {krav.has_value && <div className="metric-chip"><span className="metric-label">{t.insights.amortReq}</span><span className="metric-val">{krav.exempt ? t.insights.amortExempt : <>{krav.required_pct + ' % · '}<span className="nobr">{fmtMoney(krav.required_annual) + t.insights.perYear}</span></>}</span></div>}
+                <div className="metric-chip"><span className="metric-label">{t.insights.interestPaid}</span><span className="metric-val">{M(interest, false, true)}</span></div>
+                {settings.ranteavdrag && <div className="metric-chip"><span className="metric-label">{t.insights.deduction}</span><span className="metric-val">{M(deduction, false, true)}</span></div>}
               </div>
             </>
           )}
@@ -1194,29 +1201,29 @@ export default function Bolanekoll() {
         {!rateFailed && (
           <section className="card rate-card">
             <div className="card-head">
-              <h2>Styrränta <span className="card-en">· Policy rate</span></h2>
+              <h2>{t.rate.title}</h2>
               {policyRate && policyRate.changes.length >= 2 && (
                 <div className="card-actions">
                   <Segmented value={rateRange} onChange={setRateRange}
-                    options={[{ v: '5y', label: '5 år' }, { v: 'all', label: 'Allt' }]} />
+                    options={[{ v: '5y', label: t.rate.y5 }, { v: 'all', label: t.rate.all }]} />
                 </div>
               )}
             </div>
             {!policyRate || !rateNow ? (
-              <p className="rate-loading">Hämtar styrräntan…</p>
+              <p className="rate-loading">{t.rate.loading}</p>
             ) : (
               <>
                 {showRateChangeBanner && (() => {
                   const prev = policyRate.changes[policyRate.changes.length - 2]
-                  const verb = !prev ? 'ändrades' : rateNow.value < prev.value ? 'sänktes' : 'höjdes'
+                  const verb = !prev ? t.rate.changed.changed : rateNow.value < prev.value ? t.rate.changed.cut : t.rate.changed.raised
                   return (
                     <div className="rate-change-banner">
                       <span>
-                        Styrräntan {verb}{prev && <> {fmtPct(prev.value)} → {fmtPct(rateNow.value)}</>} den {fmtRateDate(rateNow.date)}.
+                        {t.rate.banner(verb, prev ? fmtPct(prev.value) + ' → ' + fmtPct(rateNow.value) : null, fmtRateDate(rateNow.date, lang))}
                       </span>
                       <span className="rate-banner-actions">
-                        <button type="button" className="link-btn rate-banner-never" onClick={dismissRateChange}>visa inte igen</button>
-                        <button type="button" className="icon-btn rate-banner-dismiss" title="Dölj för nu" aria-label="Dölj för nu" onClick={hideRateChangeForNow}>
+                        <button type="button" className="link-btn rate-banner-never" onClick={dismissRateChange}>{t.rate.neverAgain}</button>
+                        <button type="button" className="icon-btn rate-banner-dismiss" title={t.rate.hideNow} aria-label={t.rate.hideNow} onClick={hideRateChangeForNow}>
                           <Icon icon={X} size={14} />
                         </button>
                       </span>
@@ -1225,28 +1232,28 @@ export default function Bolanekoll() {
                 })()}
                 <div className="rate-strip">
                   <div className="rate-strip-cell">
-                    <span className="rate-strip-label">Aktuell nivå</span>
+                    <span className="rate-strip-label">{t.rate.current}</span>
                     <span className="rate-strip-value">{fmtPct(rateNow.value)}</span>
-                    <span className="rate-strip-sub">sedan {fmtRateDate(rateNow.date)}</span>
+                    <span className="rate-strip-sub">{t.rate.since(fmtRateDate(rateNow.date, lang))}</span>
                   </div>
                   {lastBesked && lastBeskedOutcome && (
                     <div className="rate-strip-cell">
-                      <span className="rate-strip-label">Senaste besked</span>
-                      <span className="rate-strip-value">{fmtRateDate(lastBesked)}</span>
+                      <span className="rate-strip-label">{t.rate.latest}</span>
+                      <span className="rate-strip-value">{fmtRateDate(lastBesked, lang)}</span>
                       <span className="rate-strip-sub">{lastBeskedOutcome}</span>
                     </div>
                   )}
                   <div className="rate-strip-cell">
-                    <span className="rate-strip-label">Nästa räntebesked</span>
+                    <span className="rate-strip-label">{t.rate.next}</span>
                     {nextBesked ? (
                       <>
-                        <span className="rate-strip-value">{fmtRateDate(nextBesked)}</span>
+                        <span className="rate-strip-value">{fmtRateDate(nextBesked, lang)}</span>
                         {nextBeskedDays != null && nextBeskedDays >= 0 && (
-                          <span className="rate-strip-sub">om {nextBeskedDays} {nextBeskedDays === 1 ? 'dag' : 'dagar'}</span>
+                          <span className="rate-strip-sub">{t.inDays(nextBeskedDays)}</span>
                         )}
                       </>
                     ) : (
-                      <span className="rate-strip-sub">se riksbank.se</span>
+                      <span className="rate-strip-sub">{t.rate.seeRiksbank}</span>
                     )}
                   </div>
                 </div>
@@ -1263,15 +1270,15 @@ export default function Bolanekoll() {
         {/* ── Projection ── */}
         <section className="card">
           <div className="card-head">
-            <h2>Prognos <span className="card-en">· Projection</span></h2>
+            <h2>{t.proj.title}</h2>
             <div className="card-actions">
-              <label className="proj-field" htmlFor="extraAmort">Extra amortering / mån</label>
+              <label className="proj-field" htmlFor="extraAmort">{t.proj.extra}</label>
               <input type="text" id="extraAmort" className="proj-input" inputMode="decimal" autoComplete="off" placeholder="0" value={extraAmort} onChange={e => setExtraAmort(e.target.value)} />
               {whatIf && (
                 <>
-                  <label className="proj-field" htmlFor="whatIfRate">Ränta i scenariot / %</label>
+                  <label className="proj-field" htmlFor="whatIfRate">{t.proj.scenarioRate}</label>
                   <div className="rate-stepper">
-                    <button type="button" className="rate-step" aria-label="−0,01 procentenheter"
+                    <button type="button" className="rate-step" aria-label={t.proj.stepDown}
                       onMouseDown={event => event.preventDefault()}
                       onClick={() => adjustScenarioRate(-0.01)}>−</button>
                     <input type="text" id="whatIfRate" className="proj-input rate-input" inputMode="decimal" autoComplete="off"
@@ -1281,7 +1288,7 @@ export default function Bolanekoll() {
                       onChange={e => { setWhatIfRate(e.target.value); setScenarioRateError('') }}
                       onBlur={e => { void commitScenarioRate(e.target.value) }}
                       onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void commitScenarioRate(e.currentTarget.value) } }} />
-                    <button type="button" className="rate-step" aria-label="+0,01 procentenheter"
+                    <button type="button" className="rate-step" aria-label={t.proj.stepUp}
                       onMouseDown={event => event.preventDefault()}
                       onClick={() => adjustScenarioRate(0.01)}>+</button>
                   </div>
@@ -1291,65 +1298,65 @@ export default function Bolanekoll() {
             </div>
           </div>
           {!parts.length ? (
-            <p className="proj-note">Add a loan part to project your payoff.</p>
+            <p className="proj-note">{t.proj.noParts}</p>
           ) : (
             <>
               <p className="proj-note">
                 {ms.flat && extra <= 0
-                  ? 'Interest-only — the balance stays flat. Enter an extra monthly amortering above to see a payoff date.'
-                  : 'At ' + fmtMoney(ms.per_month) + '/mo (' + fmtMoney(base) + ' observed + ' + fmtMoney(extra) + ' extra), property value held flat.'}
+                  ? t.proj.flat
+                  : t.proj.at(fmtMoney(ms.per_month), fmtMoney(base), fmtMoney(extra))}
               </p>
               {prognos.rows.length > 0 && (
                 <>
                   <p className="proj-note prognos-forward">
-                    ~{fmtMoney(forecast.interest)} ränta över 12 mån
-                    {settings.ranteavdrag && <> · ~{fmtMoney(forecast.net)} efter avdrag</>}
-                    {forecast.assumed && <span className="prognos-assumed"> (förutsatt oförändrade räntor)</span>}
+                    {t.proj.forward(fmtMoney(forecast.interest))}
+                    {settings.ranteavdrag && t.proj.afterDeduction(fmtMoney(forecast.net))}
+                    {forecast.assumed && <span className="prognos-assumed">{t.proj.assumed}</span>}
                   </p>
                   <hr className="whatif-divider" />
                 </>
               )}
-              <p className="whatif-group-label">Amorteringsplan</p>
+              <p className="whatif-group-label">{t.proj.plan}</p>
               <div className="metric-row">
-                <div className={'metric-chip' + (ms.payoff_months != null ? ' is-accent' : '')}><span className="metric-label">Payoff</span><span className="metric-val">{ms.payoff_months == null ? 'Never' : monthsToWhen(ms.payoff_months)}</span></div>
-                {valuations.length > 0 && <div className="metric-chip"><span className="metric-label">70 % LTV</span><span className="metric-val">{monthsToWhen(ms.ltv70_months)}</span></div>}
-                {valuations.length > 0 && <div className="metric-chip"><span className="metric-label">50 % LTV</span><span className="metric-val">{monthsToWhen(ms.ltv50_months)}</span></div>}
+                <div className={'metric-chip' + (ms.payoff_months != null ? ' is-accent' : '')}><span className="metric-label">{t.proj.payoff}</span><span className="metric-val">{ms.payoff_months == null ? t.proj.never : monthsToWhen(ms.payoff_months, lang)}</span></div>
+                {valuations.length > 0 && <div className="metric-chip"><span className="metric-label">{t.proj.ltv70}</span><span className="metric-val">{monthsToWhen(ms.ltv70_months, lang)}</span></div>}
+                {valuations.length > 0 && <div className="metric-chip"><span className="metric-label">{t.proj.ltv50}</span><span className="metric-val">{monthsToWhen(ms.ltv50_months, lang)}</span></div>}
               </div>
               {whatIf && (
                 <>
                   <hr className="whatif-divider" />
-                  <p className="whatif-group-label">Betalning till banken</p>
+                  <p className="whatif-group-label">{t.proj.toBank}</p>
                   <div className="metric-row whatif-row">
-                    <div className="metric-chip"><span className="metric-label">Nu ({fmtPct(blended)})</span>
+                    <div className="metric-chip"><span className="metric-label">{t.proj.now(fmtPct(blended))}</span>
                       <span className="metric-val">{M(whatIf.now.gross)}</span>
-                      {settings.ranteavdrag && <span className="metric-sub">{fmtMoney(whatIf.now.net)} netto</span>}</div>
-                    <div className="metric-chip is-accent"><span className="metric-label">Vid {fmtPct(hypRate)}</span>
+                      {settings.ranteavdrag && <span className="metric-sub">{t.proj.net(fmtMoney(whatIf.now.net))}</span>}</div>
+                    <div className="metric-chip is-accent"><span className="metric-label">{t.proj.at2(fmtPct(hypRate))}</span>
                       <span className="metric-val">{M(whatIf.hyp.gross)}</span>
-                      {settings.ranteavdrag && <span className="metric-sub">{fmtMoney(whatIf.hyp.net)} netto</span>}</div>
+                      {settings.ranteavdrag && <span className="metric-sub">{t.proj.net(fmtMoney(whatIf.hyp.net))}</span>}</div>
                     <div className={'metric-chip' + (whatIf.delta_month > 0 ? ' is-warn' : whatIf.delta_month < 0 ? ' is-good' : '')}>
-                      <span className="metric-label">Skillnad</span>
-                      <span className="metric-val">{M(whatIf.delta_month, true)}/mån</span>
-                      <span className="metric-sub">{fmtMoney(whatIf.delta_year)} /år</span></div>
+                      <span className="metric-label">{t.proj.diff}</span>
+                      <span className="metric-val">{M(whatIf.delta_month, true)}{c.perMonth}</span>
+                      <span className="metric-sub">{fmtMoney(whatIf.delta_year)}{c.perYear}</span></div>
                   </div>
                 </>
               )}
               {whatIf?.household && (
                 <>
                   <hr className="whatif-divider" />
-                  <p className="whatif-group-label">Din andel av hushållets delade kostnader</p>
+                  <p className="whatif-group-label">{t.proj.householdShare}</p>
                   <div className="metric-row whatif-row">
-                    <div className="metric-chip"><span className="metric-label">Hushåll nu ({fmtPct(blended)})</span>
+                    <div className="metric-chip"><span className="metric-label">{t.proj.householdNow(fmtPct(blended))}</span>
                       <span className="metric-val">{M(whatIf.household.now / 2)}</span>
-                      <span className="metric-sub">din andel / mån</span></div>
-                    <div className="metric-chip is-accent"><span className="metric-label">Hushåll vid {fmtPct(hypRate)}</span>
+                      <span className="metric-sub">{t.proj.yourShare}</span></div>
+                    <div className="metric-chip is-accent"><span className="metric-label">{t.proj.householdAt(fmtPct(hypRate))}</span>
                       <span className="metric-val">{M(whatIf.household.hyp / 2)}</span>
-                      <span className="metric-sub">din andel / mån</span></div>
+                      <span className="metric-sub">{t.proj.yourShare}</span></div>
                     <div className={'metric-chip' + (whatIf.delta_month > 0 ? ' is-warn' : whatIf.delta_month < 0 ? ' is-good' : '')}>
-                      <span className="metric-label">Skillnad</span>
-                      <span className="metric-val">{M(whatIf.delta_month / 2, true)}/mån</span>
-                      <span className="metric-sub">{fmtMoney(whatIf.delta_year / 2)} /år</span></div>
+                      <span className="metric-label">{t.proj.diff}</span>
+                      <span className="metric-val">{M(whatIf.delta_month / 2, true)}{c.perMonth}</span>
+                      <span className="metric-sub">{fmtMoney(whatIf.delta_year / 2)}{c.perYear}</span></div>
                   </div>
-                  <p className="proj-note whatif-note">Delade kostnader från Hushållsbudget (individuella kostnader och sparande exkluderade). Bolåneraden lämnas orörd — endast ränteskillnaden läggs på.</p>
+                  <p className="proj-note whatif-note">{t.proj.householdNote}</p>
                 </>
               )}
             </>
@@ -1358,99 +1365,99 @@ export default function Bolanekoll() {
 
         {/* ── Import payments ── */}
         <section className="card import-card">
-          <div className="card-head"><h2>Importera betalningar <span className="card-en">· Import payments</span></h2></div>
+          <div className="card-head"><h2>{t.imp.title}</h2></div>
           {!parts.length ? (
             <div className="import-guard">
-              <p>Add a loan part first — then import its payment file.</p>
-              <button type="button" className="btn btn-primary" onClick={() => setPartDlg({ open: true, id: null })}>+ Add loan part</button>
+              <p>{t.imp.guard}</p>
+              <button type="button" className="btn btn-primary" onClick={() => setPartDlg({ open: true, id: null })}>{t.imp.addPart}</button>
             </div>
           ) : !importCfg ? (
             <FileDropzone isDragging={isDragging} onDragChange={setIsDragging} inputRef={fileInputRef}
               onFiles={handleFiles} accept={IMPORT_ACCEPT} multiple>
-              <p className="dropzone-lead">Drop one or more mortgage <strong>.csv</strong> or <strong>.xlsx</strong> files here, or <span className="link-btn">browse</span>.</p>
-              <p className="dropzone-hint">One file per loan part · we map the columns and step through them one at a time.</p>
+              <p className="dropzone-lead">{t.imp.dropLead}<strong>.csv</strong>{t.imp.dropOr}<strong>.xlsx</strong>{t.imp.dropHere}<span className="link-btn">{t.imp.browse}</span>{t.imp.dropEnd}</p>
+              <p className="dropzone-hint">{t.imp.dropHint}</p>
             </FileDropzone>
           ) : (
             <div className="import-config">
               <div className="import-filebar">
-                <span className="file-pill">{importCfg.file.name} · {importCfg.parsed.rows.length} rows · {sourceLabel(importCfg.parsed)}</span>
-                {importCfg.queue.length > 0 && <span className="queue-info">+{importCfg.queue.length} file{importCfg.queue.length === 1 ? '' : 's'} queued</span>}
-                <button type="button" className="link-btn" onClick={() => { readSeq.current++; setImportCfg(null); if (fileInputRef.current) fileInputRef.current.value = '' }}>Choose other files</button>
+                <span className="file-pill">{importCfg.file.name} · {t.imp.rows(importCfg.parsed.rows.length)} · {sourceText(importCfg.parsed, t)}</span>
+                {importCfg.queue.length > 0 && <span className="queue-info">{t.imp.queued(importCfg.queue.length)}</span>}
+                <button type="button" className="link-btn" onClick={() => { readSeq.current++; setImportCfg(null); if (fileInputRef.current) fileInputRef.current.value = '' }}>{t.imp.chooseOther}</button>
               </div>
               <div className="config-grid">
                 {importCfg.parsed.sheets.length > 1 && (
                   <div className="config-field">
-                    <label htmlFor="bk-import-sheet">Vilket blad?</label>
+                    <label htmlFor="bk-import-sheet">{t.imp.sheet}</label>
                     <select id="bk-import-sheet" className="select" value={importCfg.parsed.sheet ?? ''}
                       onChange={e => switchSheet(e.target.value)}>
                       {importCfg.parsed.sheets.map(sh => <option key={sh} value={sh}>{sh}</option>)}
                     </select>
                   </div>
                 )}
-                {([['date', 'Date column'], ['specification', 'Type column (Specifikation)'], ['amount', 'Amount column (Belopp)']] as const).map(([k, lbl]) => (
+                {([['date', t.imp.dateCol], ['specification', t.imp.typeCol], ['amount', t.imp.amountCol]] as const).map(([k, lbl]) => (
                   <div key={k} className="config-field">
                     <label htmlFor={'bk-map-' + k}>{lbl}</label>
                     <select id={'bk-map-' + k} className="select" value={importCfg.mapping[k] ?? ''} onChange={e => reTriage({ mapping: { ...importCfg.mapping, [k]: e.target.value !== '' ? Number(e.target.value) : null } })}>
-                      <option value="">— none —</option>
-                      {importCfg.parsed.headers.map((h, i) => <option key={i} value={i}>{h || 'Column ' + (i + 1)}</option>)}
+                      <option value="">{t.imp.none}</option>
+                      {importCfg.parsed.headers.map((h, i) => <option key={i} value={i}>{h || t.imp.column(i + 1)}</option>)}
                     </select>
                   </div>
                 ))}
               </div>
               <div className="config-grid">
-                {([['balance', 'Balance column (Saldo)'], ['loan_number', 'Loan # column (optional)']] as const).map(([k, lbl]) => (
+                {([['balance', t.imp.balanceCol], ['loan_number', t.imp.loanCol]] as const).map(([k, lbl]) => (
                   <div key={k} className="config-field">
                     <label htmlFor={'bk-map-' + k}>{lbl}</label>
                     <select id={'bk-map-' + k} className="select" value={importCfg.mapping[k] ?? ''} onChange={e => reTriage({ mapping: { ...importCfg.mapping, [k]: e.target.value !== '' ? Number(e.target.value) : null } })}>
-                      <option value="">— none —</option>
-                      {importCfg.parsed.headers.map((h, i) => <option key={i} value={i}>{h || 'Column ' + (i + 1)}</option>)}
+                      <option value="">{t.imp.none}</option>
+                      {importCfg.parsed.headers.map((h, i) => <option key={i} value={i}>{h || t.imp.column(i + 1)}</option>)}
                     </select>
                   </div>
                 ))}
                 <div className="config-field">
-                  <label>Which loan part is this file for?</label>
+                  <label>{t.imp.whichPart}</label>
                   <select className="select" value={importCfg.importPart} onChange={e => reTriage({ importPart: e.target.value })}>
-                    {importCfg.mapping.loan_number != null && <option value="__auto__">Auto-detect from loan #</option>}
-                    {activeParts.map(p => <option key={p.id} value={p.id}>{p.label || '(loan part)'}</option>)}
+                    {importCfg.mapping.loan_number != null && <option value="__auto__">{t.imp.autoDetect}</option>}
+                    {activeParts.map(p => <option key={p.id} value={p.id}>{p.label || t.imp.partOption}</option>)}
                   </select>
                 </div>
               </div>
               <div className="triage-bar">
                 <span className="triage-summary">{triageSummary}</span>
                 <span className="triage-toggle">
-                  <button type="button" className="link-btn" onClick={() => setImportCfg(p => p ? { ...p, triage: p.triage.map(t => t.hasAmount ? { ...t, classification: 'include' } : t) } : p)}>Include all</button>
+                  <button type="button" className="link-btn" onClick={() => setImportCfg(p => p ? { ...p, triage: p.triage.map(r => r.hasAmount ? { ...r, classification: 'include' } : r) } : p)}>{t.imp.includeAll}</button>
                   <span className="triage-sep" aria-hidden="true">·</span>
-                  <button type="button" className="link-btn" onClick={() => setImportCfg(p => p ? { ...p, triage: p.triage.map(t => ({ ...t, classification: 'skip' })) } : p)}>Skip all</button>
+                  <button type="button" className="link-btn" onClick={() => setImportCfg(p => p ? { ...p, triage: p.triage.map(r => ({ ...r, classification: 'skip' })) } : p)}>{t.imp.skipAll}</button>
                 </span>
               </div>
               <div className="table-wrap triage-wrap">
                 <table className="data-table table-cards triage-table">
-                  <thead><tr><th className="col-treat">Treatment</th><th className="col-date">Date</th><th>Type</th><th className="num">Amount</th><th className="num">Balance</th></tr></thead>
+                  <thead><tr><th className="col-treat">{t.imp.treatment}</th><th className="col-date">{c.date}</th><th>{c.type}</th><th className="num">{c.amount}</th><th className="num">{c.balance}</th></tr></thead>
                   <tbody>
-                    {importCfg.triage.map((t, i) => {
+                    {importCfg.triage.map((tri, i) => {
                       const row = importCfg.parsed.rows[i]
-                      const cls = t.classification === 'skip' ? 'skip' : 'include'
-                      const rowClass = !t.hasAmount ? 'is-excluded' : t.duplicate ? 'is-dup' : cls === 'skip' ? 'is-excluded' : ''
+                      const cls = tri.classification === 'skip' ? 'skip' : 'include'
+                      const rowClass = !tri.hasAmount ? 'is-excluded' : tri.duplicate ? 'is-dup' : cls === 'skip' ? 'is-excluded' : ''
                       const auto = importCfg.importPart === '__auto__'
                       return (
                         <tr key={i} className={rowClass}>
                           <td className="col-treat">
-                            {t.hasAmount ? (
+                            {tri.hasAmount ? (
                               <Segmented small value={cls} onChange={v => setImportCfg(p => p ? { ...p, triage: p.triage.map((r, j) => j === i ? { ...r, classification: v } : r) } : p)}
-                                options={[{ v: 'include', label: 'Include' }, { v: 'skip', label: 'Skip' }]} />
-                            ) : <span className="treat-na">no amount</span>}
+                                options={[{ v: 'include', label: t.imp.include }, { v: 'skip', label: t.imp.skip }]} />
+                            ) : <span className="treat-na">{t.imp.noAmount}</span>}
                           </td>
                           <td className="col-date">{importCfg.mapping.date != null ? row[importCfg.mapping.date] : ''}</td>
                           <td className="col-desc">
-                            {t.specText || kindLabel(t.kind)}
-                            {t.duplicate && <span className="row-flag">possible duplicate</span>}
-                            {t.recon && (t.recon.ok
-                              ? <span className="row-flag row-flag-match">✓ {t.recon.predicted ? 'ersätter godkänd prognosrad' : 'matchar prognosen'}</span>
-                              : <span className="row-flag row-flag-drift">⚠ drift {fmtMoney(Math.abs(t.recon.drift))}{t.recon.predicted ? ' (förväntad ' + fmtMoney(t.amount - t.recon.drift) + ')' : ''}</span>)}
-                            {auto && t.hasAmount && <span className={'row-flag' + (t.partMatched ? ' row-flag-refund' : '')}>{(t.partMatched ? '→ ' : 'no loan # → ') + partNameById(t.loan_part_id)}</span>}
+                            {tri.specText || kindLabel(tri.kind, t)}
+                            {tri.duplicate && <span className="row-flag">{t.imp.duplicate}</span>}
+                            {tri.recon && (tri.recon.ok
+                              ? <span className="row-flag row-flag-match">✓ {tri.recon.predicted ? t.imp.replacesApproved : t.imp.matches}</span>
+                              : <span className="row-flag row-flag-drift">{t.imp.drift(fmtMoney(Math.abs(tri.recon.drift)))}{tri.recon.predicted ? t.imp.expected(fmtMoney(tri.amount - tri.recon.drift)) : ''}</span>)}
+                            {auto && tri.hasAmount && <span className={'row-flag' + (tri.partMatched ? ' row-flag-refund' : '')}>{(tri.partMatched ? '→ ' : t.imp.noLoanNo) + partNameById(tri.loan_part_id)}</span>}
                           </td>
-                          <td className="num col-amt">{t.hasAmount && t.amount ? fmtMoney(t.amount) : '—'}</td>
-                          <td className="num col-bal">{t.balance_after != null ? fmtMoney(t.balance_after) : '—'}</td>
+                          <td className="num col-amt">{tri.hasAmount && tri.amount ? fmtMoney(tri.amount) : '—'}</td>
+                          <td className="num col-bal">{tri.balance_after != null ? fmtMoney(tri.balance_after) : '—'}</td>
                         </tr>
                       )
                     })}
@@ -1458,8 +1465,8 @@ export default function Bolanekoll() {
                 </table>
               </div>
               <div className="import-actions">
-                <button type="button" className="btn btn-ghost" onClick={() => { setImportCfg(null); if (fileInputRef.current) fileInputRef.current.value = '' }}>Cancel</button>
-                <button type="button" className="btn btn-primary" disabled={addCount === 0} onClick={confirmImport}>{addCount ? 'Add ' + addCount + ' row' + (addCount === 1 ? '' : 's') : 'Nothing to add'}</button>
+                <button type="button" className="btn btn-ghost" onClick={() => { setImportCfg(null); if (fileInputRef.current) fileInputRef.current.value = '' }}>{c.cancel}</button>
+                <button type="button" className="btn btn-primary" disabled={addCount === 0} onClick={confirmImport}>{addCount ? t.imp.add(addCount) : t.imp.nothing}</button>
               </div>
             </div>
           )}
@@ -1468,11 +1475,11 @@ export default function Bolanekoll() {
         {/* ── Mortgage agreement (loan parts nested beneath) ── */}
         <section className="card">
           <div className="card-head">
-            <h2>Bolåneavtal <span className="card-en">· Mortgage agreement</span></h2>
+            <h2>{t.agreement.title}</h2>
             <span className="count-pill">{activeViewParts.length}</span>
             <div className="card-actions">
               {(activeMortgage || parts.length > 0) && (
-                <button type="button" className="btn btn-ghost" onClick={() => setPartDlg({ open: true, id: null })}>+ Lägg till lånedel</button>
+                <button type="button" className="btn btn-ghost" onClick={() => setPartDlg({ open: true, id: null })}>{t.agreement.addPart}</button>
               )}
             </div>
           </div>
@@ -1484,23 +1491,23 @@ export default function Bolanekoll() {
           {activeMortgage && (
             <div className="agreement-head">
               <div className="agreement-summary">
-                <span className="agreement-name">{activeMortgage.label || 'Bolån'}</span>
+                <span className="agreement-name">{activeMortgage.label || c.mortgageFallback}</span>
                 <span className="agreement-sep">·</span>
-                <span className="agreement-bank">{activeBank?.label || 'Okänd bank'}</span>
+                <span className="agreement-bank">{activeBank?.label || c.unknownBank}</span>
                 {activeMortgage.start_date && (
-                  <span className="agreement-since">hos banken sedan {activeMortgage.start_date}</span>
+                  <span className="agreement-since">{t.agreement.since(activeMortgage.start_date)}</span>
                 )}
-                <span className="agreement-status">Aktivt</span>
-                <span className="agreement-parts-count">{activeParts.length} lånedel{activeParts.length === 1 ? '' : 'ar'}</span>
+                <span className="agreement-status">{t.agreement.active}</span>
+                <span className="agreement-parts-count">{t.agreement.parts(activeParts.length)}</span>
                 {effectiveProfile && effectiveProfile.drift.length > 0 && (
                   <button type="button" className="agreement-drift-badge" onClick={() => setProfileDlg(true)}
-                    title="Villkoren avviker från historiken — öppna Bankprofil">⚠ Villkor avviker</button>
+                    title={t.agreement.driftTitle}>{t.agreement.driftBadge}</button>
                 )}
               </div>
               <div className="agreement-actions">
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setProfileDlg(true)}>Bankprofil</button>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setChangeDlg(true)}>Byt bank</button>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setHistoryDlg(true)}>Tidigare avtal</button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setProfileDlg(true)}>{t.agreement.bankProfile}</button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setChangeDlg(true)}>{t.agreement.changeBank}</button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setHistoryDlg(true)}>{t.agreement.history}</button>
               </div>
             </div>
           )}
@@ -1511,13 +1518,13 @@ export default function Bolanekoll() {
           {activeMortgage && missingRate.length > 0 && (
             <div className="missing-rate-prompt" role="status">
               <span className="missing-rate-text">
-                <b>Räntevillkor saknas.</b> {missingRate.length === 1 ? 'En lånedel' : missingRate.length + ' lånedelar'} saknar en aktuell ränteperiod — prognosen kan inte räknas förrän den är satt.
+                <b>{t.agreement.missingLead}</b>{t.agreement.missingBody(missingRate.length)}
               </span>
               <span className="missing-rate-parts">
                 {missingRate.map(m => (
                   <button key={m.loan_part_id} type="button" className="btn btn-ghost btn-sm"
                     onClick={() => setPartDlg({ open: true, id: m.loan_part_id })}>
-                    + Lägg till räntevillkor: {m.label || 'lånedel'}
+                    {t.agreement.addTerms(m.label || c.partFallback)}
                   </button>
                 ))}
               </span>
@@ -1531,13 +1538,13 @@ export default function Bolanekoll() {
           {activeMortgage && missingCurrentRate.length > 0 && (
             <div className="missing-rate-prompt" role="status">
               <span className="missing-rate-text">
-                <b>Räntevillkor saknas för idag.</b> Kontrollera perioderna för {swedishList(missingCurrentRate.map(m => m.label || 'lånedel'))}.
+                <b>{t.agreement.missingTodayLead}</b>{t.agreement.missingTodayBody(listJoin(missingCurrentRate.map(m => m.label || c.partFallback), t.and))}
               </span>
               <span className="missing-rate-parts">
                 {missingCurrentRate.map(m => (
                   <button key={m.loan_part_id} type="button" className="btn btn-ghost btn-sm"
                     onClick={() => setPartDlg({ open: true, id: m.loan_part_id })}>
-                    Öppna {m.label || 'lånedel'}
+                    {t.agreement.open(m.label || c.partFallback)}
                   </button>
                 ))}
               </span>
@@ -1558,34 +1565,34 @@ export default function Bolanekoll() {
             return (
               <div className="kommande-section">
                 <button type="button" className="kommande-toggle" aria-expanded={kommandeOpen}
-                  aria-label={(kommandeOpen ? 'Dölj' : 'Visa') + ' kommande ränteperioder'}
+                  aria-label={t.agreement.upcomingToggle(kommandeOpen)}
                   onClick={() => setKommandeOpen(v => !v)}>
                   <motion.span
                     className="expand-btn"
                     animate={{ rotate: kommandeOpen ? 90 : 0 }}
                     transition={reduceMotion ? { duration: 0 } : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                   ><Icon icon={ChevronRight} size={12} /></motion.span>
-                  Kommande
-                  {days != null && <span className="kommande-chip">{omDagarLabel(days)}</span>}
-                  <span className="count-pill">{n} lånedel{n === 1 ? '' : 'ar'}</span>
+                  {t.agreement.upcoming}
+                  {days != null && <span className="kommande-chip">{t.inDays(days)}</span>}
+                  <span className="count-pill">{t.agreement.parts(n)}</span>
                 </button>
                 <Collapse open={kommandeOpen}>
                   <div className="table-wrap kommande-table-wrap">
                     <table className="data-table kommande-table">
                       <thead>
                         <tr>
-                          <th>Startdatum</th><th>Ränta</th><th>Lånedel</th><th>Slutdatum</th><th className="col-act"></th>
+                          <th>{t.agreement.startDate}</th><th>{t.agreement.rate}</th><th>{c.loanPart}</th><th>{t.agreement.endDate}</th><th className="col-act"></th>
                         </tr>
                       </thead>
                       <tbody>
                         {upcoming.groups.flatMap(g => g.items.map(it => (
                           <tr key={it.period.id}>
-                            <td className="col-date">{fmtRateDate(g.start_date)}</td>
+                            <td className="col-date">{fmtRateDate(g.start_date, lang)}</td>
                             <td>{rateBadge(it.period.rate, it.period.rate_type)}</td>
-                            <td>{it.partLabel || '(no name)'}</td>
-                            <td className="col-date">{it.period.end_date ? fmtRateDate(it.period.end_date) : '—'}</td>
+                            <td>{it.partLabel || c.noName}</td>
+                            <td className="col-date">{it.period.end_date ? fmtRateDate(it.period.end_date, lang) : '—'}</td>
                             <td className="col-act">
-                              <button type="button" className="icon-btn" title="Redigera" aria-label={'Redigera ränteperiod för ' + (it.partLabel || 'lånedel')}
+                              <button type="button" className="icon-btn" title={c.edit} aria-label={t.agreement.editPeriodFor(it.partLabel || c.partFallback)}
                                 onClick={() => handleEditPeriod(it.partId, it.period.id)}>
                                 <Icon icon={Pencil} />
                               </button>
@@ -1602,13 +1609,13 @@ export default function Bolanekoll() {
           {!activeViewParts.length ? (
             <p className="empty">
               {activeMortgage
-                ? 'Inga lånedelar än. Lägg till en lånedel — en per lånekonto — för att börja.'
-                : 'Inget bolåneavtal än. Skapa ett för att komma igång.'}
+                ? t.agreement.emptyParts
+                : t.agreement.emptyAgreement}
             </p>
           ) : (
             <div className="table-wrap">
               <table className="data-table table-cards lanedelar-table">
-                <thead><tr><th>Lånedel <span className="th-en">· part</span></th><th className="num">Balance</th><th className="num">Share</th><th className="col-act"></th></tr></thead>
+                <thead><tr><th>{c.loanPart}</th><th className="num">{c.balance}</th><th className="num">{t.agreement.share}</th><th className="col-act"></th></tr></thead>
                 <tbody>
                   {loanGroups.map(g => {
                     // Every date+rate group is a uniform collapsible folder — even a
@@ -1618,16 +1625,16 @@ export default function Bolanekoll() {
                       <Fragment key={g.key}>
                         <tr className={'ld-group' + (g.expired ? ' is-expired' : '') + (g.is_catchall ? ' is-catchall' : '') + (isExp ? ' is-open' : '')}>
                           <td>
-                            <button type="button" className="ld-disclose" aria-expanded={isExp} title={isExp ? 'Collapse' : 'Expand'} onClick={() => toggleGroup(g.key)}>
+                            <button type="button" className="ld-disclose" aria-expanded={isExp} title={isExp ? t.agreement.collapse : t.agreement.expand} onClick={() => toggleGroup(g.key)}>
                               <motion.span
                                 className="ld-tri"
                                 animate={{ rotate: isExp ? 90 : 0 }}
                                 transition={reduceMotion ? { duration: 0 } : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                               ><Icon icon={ChevronRight} size={12} /></motion.span>
                               {g.is_catchall
-                                ? <span className="ld-needs">No reprice date set</span>
+                                ? <span className="ld-needs">{t.agreement.noReprice}</span>
                                 : <>{repriceMeta(g)}{rateBadge(g.rate, g.rate_type)}</>}
-                              <span className="ld-count">{g.parts.length} part{g.parts.length === 1 ? '' : 's'}</span>
+                              <span className="ld-count">{t.agreement.groupParts(g.parts.length)}</span>
                             </button>
                           </td>
                           <td className="num ld-sum">{fmtMoney(g.total_balance)}</td>
@@ -1646,9 +1653,9 @@ export default function Bolanekoll() {
                                 <td>
                                   <CellReveal reduce={reduceMotion}>
                                     <span className="ld-member-label">
-                                      <span className="ld-name">{p.label || '(no name)'}{p.loan_number && <span className="ld-loanno">#{p.loan_number}</span>}</span>
+                                      <span className="ld-name">{p.label || c.noName}{p.loan_number && <span className="ld-loanno">#{p.loan_number}</span>}</span>
                                       {rateBadge(per?.rate ?? null, per?.rate_type ?? null)}
-                                      {p.mortgage_id == null && <span className="row-flag row-flag-estimated" title="Saknar koppling till bolåneavtal — öppna lånedelen för att koppla">⚠ ej kopplad</span>}
+                                      {p.mortgage_id == null && <span className="row-flag row-flag-estimated" title={t.agreement.notLinkedTitle}>{c.notLinked}</span>}
                                     </span>
                                   </CellReveal>
                                 </td>
@@ -1669,8 +1676,8 @@ export default function Bolanekoll() {
                     <tr className="ld-insatt">
                       <td>
                         <span className="ld-member-label">
-                          <span className="ld-name">Insatt kapital</span>
-                          <span className="ld-count">paid in · insatt</span>
+                          <span className="ld-name">{t.agreement.insatt}</span>
+                          <span className="ld-count">{t.agreement.paidIn}</span>
                         </span>
                       </td>
                       <td className="num ld-sum">{fmtMoney(costBasisEq)}</td>
@@ -1687,7 +1694,7 @@ export default function Bolanekoll() {
                       className="expand-btn"
                       animate={{ rotate: avslutadeOpen ? 90 : 0 }}
                       transition={reduceMotion ? { duration: 0 } : { duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                    ><Icon icon={ChevronRight} size={12} /></motion.span> Avslutade <span className="count-pill">{archivedParts.length}</span>
+                    ><Icon icon={ChevronRight} size={12} /></motion.span> {t.agreement.closed} <span className="count-pill">{archivedParts.length}</span>
                   </button>
                   <Collapse open={avslutadeOpen}>
                     <table className="data-table avslutade-table">
@@ -1696,7 +1703,7 @@ export default function Bolanekoll() {
                           const bal = partBalance(p, payments)
                           return (
                             <tr key={p.id} className="is-settled">
-                              <td><span className="ld-name">{p.label || '(no name)'}{p.loan_number && <span className="ld-loanno">#{p.loan_number}</span>}</span></td>
+                              <td><span className="ld-name">{p.label || c.noName}{p.loan_number && <span className="ld-loanno">#{p.loan_number}</span>}</span></td>
                               <td className="num">{fmtMoney(bal)}</td>
                               <td className="col-act">{partActs(p)}</td>
                             </tr>
@@ -1714,11 +1721,11 @@ export default function Bolanekoll() {
         {/* ── Property value ── */}
         <section className="card">
           <div className="card-head">
-            <h2>Bostadens värde <span className="card-en">· Property value</span></h2>
+            <h2>{t.val.title}</h2>
             <span className="count-pill">{valuations.length}</span>
-            <div className="card-actions"><button type="button" className="btn btn-ghost" onClick={() => setValDlg({ open: true, id: null })}>+ Add value</button></div>
+            <div className="card-actions"><button type="button" className="btn btn-ghost" onClick={() => setValDlg({ open: true, id: null })}>{t.val.addValue}</button></div>
           </div>
-          {!valuations.length ? <p className="empty">No valuations yet. Add what the home is worth today — update it whenever you re-value.</p> : (
+          {!valuations.length ? <p className="empty">{t.val.empty}</p> : (
             <>
               {chronVals.length > 1 && (
                 <div className="bars">
@@ -1736,16 +1743,16 @@ export default function Bolanekoll() {
               )}
               <div className="table-wrap">
                 <table className="data-table table-cards valuations-table">
-                  <thead><tr><th className="col-date">Date</th><th className="num">Value</th><th>Note</th><th className="col-act"></th></tr></thead>
+                  <thead><tr><th className="col-date">{c.date}</th><th className="num">{t.val.value}</th><th>{t.val.note}</th><th className="col-act"></th></tr></thead>
                   <tbody>
                     {valuations.map(v => (
                       <tr key={v.id} className={v.is_purchase ? 'is-purchase' : ''}>
                         <td className="col-date">{v.date || '—'}</td>
                         <td className="num col-amt">{fmtMoney(v.value)}</td>
-                        <td className="col-note">{v.note || ''}{v.is_purchase && <span className="row-flag row-flag-kop">köpeskilling</span>}</td>
+                        <td className="col-note">{v.note || ''}{v.is_purchase && <span className="row-flag row-flag-kop">{t.val.purchaseFlag}</span>}</td>
                         <td className="col-act">
-                          <button type="button" className="icon-btn" title="Edit" aria-label="Edit" onClick={() => setValDlg({ open: true, id: v.id })}><Icon icon={Pencil} /></button>
-                          <button type="button" className="icon-btn" data-del-val title="Delete" aria-label="Delete" onClick={async () => { if (await confirm({ title: 'Delete this valuation?' })) handleDeleteVal(v.id) }}><Icon icon={X} /></button>
+                          <button type="button" className="icon-btn" title={c.rowEdit} aria-label={c.rowEdit} onClick={() => setValDlg({ open: true, id: v.id })}><Icon icon={Pencil} /></button>
+                          <button type="button" className="icon-btn" data-del-val title={c.delete} aria-label={c.delete} onClick={async () => { if (await confirm({ title: c.deleteValuationTitle })) handleDeleteVal(v.id) }}><Icon icon={X} /></button>
                         </td>
                       </tr>
                     ))}
@@ -1772,20 +1779,18 @@ export default function Bolanekoll() {
               approved row from a better *model* is the one path that is not. */}
           {staleRows.length > 0 && (
             <div className="reconcile-banner" role="status">
-              {staleRows.length === 1
-                ? '1 godkänd prognosrad beräknades med en äldre modell. Bankens nästa import ersätter den.'
-                : staleRows.length + ' godkända prognosrader beräknades med en äldre modell. Bankens nästa import ersätter dem.'}
+              {t.next.stale(staleRows.length)}
             </div>
           )}
           {pendingEntries.length > 0 && (
             <div className="prognos-block">
               <div className="card-head">
-                <h2>Nästa avisering <span className="card-en">· expected next charge</span></h2>
+                <h2>{t.next.title}</h2>
                 <span className="count-pill">{shownPending.length}</span>
                 {prognosParts.length > 1 && (
                   <div className="card-actions">
-                    <Segmented value={effPrognosFilter} onChange={setPrognosFilter} ariaLabel="Filter expected charges"
-                      options={[{ v: 'all', label: 'All' }, ...prognosParts.map(p => ({ v: p.id, label: p.label || 'part' }))]} />
+                    <Segmented value={effPrognosFilter} onChange={setPrognosFilter} ariaLabel={t.next.filterAria}
+                      options={[{ v: 'all', label: t.next.all }, ...prognosParts.map(p => ({ v: p.id, label: p.label || t.next.partFallback }))]} />
                   </div>
                 )}
               </div>
@@ -1795,16 +1800,16 @@ export default function Bolanekoll() {
                     amortering — i.e. Σ gross per part, never entry amounts,
                     which would double-count the ränta inside betalningen. */}
                 <div className="metric-chip is-accent">
-                  <span className="metric-label">Nästa avisering</span>
+                  <span className="metric-label">{t.next.metric}</span>
                   <span className="metric-val">~{fmtMoney(shownCharges.reduce((s, r) => s + r.gross, 0))}</span>
                   <span className="metric-sub">
-                    varav ränta {fmtMoney(shownCharges.reduce((s, r) => s + r.interest, 0))}
-                    {' · amortering '}{fmtMoney(shownCharges.reduce((s, r) => s + r.amortization, 0))}
+                    {t.next.ofWhichInterest(fmtMoney(shownCharges.reduce((s, r) => s + r.interest, 0)))}
+                    {t.next.amortisation}{fmtMoney(shownCharges.reduce((s, r) => s + r.amortization, 0))}
                   </span>
                 </div>
                 {shownPending.length > 1 && (
                   <button type="button" className="btn btn-ghost prognos-log-btn prognos-log-all" onClick={() => handleLogPredicted(shownPending)}>
-                    Godkänn alla rader
+                    {t.next.approveAll}
                   </button>
                 )}
               </div>
@@ -1816,7 +1821,7 @@ export default function Bolanekoll() {
                   tbody when expanded. */}
               <div className="table-wrap">
                 <table className="data-table table-cards prognos-table">
-                  <thead><tr><th className="col-date">Månad</th><th>Lånedel</th><th>Typ</th><th className="num">Sats</th><th className="num">Belopp</th><th>Status</th><th className="col-act"></th></tr></thead>
+                  <thead><tr><th className="col-date">{t.next.month}</th><th>{c.loanPart}</th><th>{c.type}</th><th className="num">{t.next.rate}</th><th className="num">{c.amount}</th><th>{t.next.status}</th><th className="col-act"></th></tr></thead>
                   <tbody>
                     {shownPending.map(e => {
                       const r = e.charge
@@ -1830,10 +1835,10 @@ export default function Bolanekoll() {
                       return (
                         <Fragment key={r.loan_part_id + ':' + e.kind}>
                           <tr className="prognos-row">
-                            <td className="col-date">{fmtChargeMonth(r.next_date)}</td>
+                            <td className="col-date">{fmtChargeMonth(r.next_date, lang)}</td>
                             <td className="col-part">{partNameById(r.loan_part_id)}</td>
                             <td className="col-kind">
-                              <span className={'kind-tag kind-' + e.kind}>{kindLabel(e.kind)}</span>
+                              <span className={'kind-tag kind-' + e.kind}>{kindLabel(e.kind, t)}</span>
                             </td>
                             <td className="num col-rate">{pct != null ? fmtPct(pct) : '—'}</td>
                             <td className="num col-amount">~{fmtMoney(e.amount)}</td>
@@ -1843,17 +1848,17 @@ export default function Bolanekoll() {
                                 // reports how well the bank's day-count conventions are known.
                                 <span className={'conf-badge' + (r.confidence === 'exact' ? ' is-exact' : '')}
                                   title={r.confidence === 'exact'
-                                    ? 'Bankens villkor (dagbasis) är kända — beloppet följer avtalet exakt'
-                                    : 'Bankens dagbasis är antagen (svensk standard 365) — beloppet kan avvika något'}>
-                                  {r.confidence === 'exact' ? '≈ exakt' : '≈ est.'}
+                                    ? t.next.exactTitle
+                                    : t.next.estTitle}>
+                                  {r.confidence === 'exact' ? t.next.exact : t.next.est}
                                 </span>
                               ) : r.amortization_source === 'declared' && (
-                                <span className="conf-badge is-exact" title="Planerad amortering — deklarerad, inte framräknad ur historiken">deklarerad</span>
+                                <span className="conf-badge is-exact" title={t.next.declaredTitle}>{t.next.declared}</span>
                               )}
                             </td>
                             <td className="col-act">
                               <button type="button" className="btn btn-ghost prognos-log-btn" onClick={() => handleLogPredicted([e])}>
-                                Godkänn rad
+                                {t.next.approve}
                               </button>
                             </td>
                           </tr>
@@ -1877,16 +1882,16 @@ export default function Bolanekoll() {
                       const pct = isInterest ? r.rate : (amortPct > 0 ? amortPct : null)
                       return (
                         <tr key={r.loan_part_id + ':' + e.kind + ':' + r.next_date} className="prognos-row is-future">
-                          <td className="col-date">{fmtChargeMonth(r.next_date)}</td>
+                          <td className="col-date">{fmtChargeMonth(r.next_date, lang)}</td>
                           <td className="col-part">{partNameById(r.loan_part_id)}</td>
                           <td className="col-kind">
-                            <span className={'kind-tag kind-' + e.kind}>{kindLabel(e.kind)}</span>
+                            <span className={'kind-tag kind-' + e.kind}>{kindLabel(e.kind, t)}</span>
                           </td>
                           <td className="num col-rate">{pct != null ? fmtPct(pct) : '—'}</td>
                           <td className="num col-amount">~{fmtMoney(e.amount)}</td>
                           <td className="col-status">
                             {!isInterest && r.amortization_source === 'declared' && (
-                              <span className="conf-badge is-exact" title="Planerad amortering — deklarerad, inte framräknad ur historiken">deklarerad</span>
+                              <span className="conf-badge is-exact" title={t.next.declaredTitle}>{t.next.declared}</span>
                             )}
                           </td>
                           <td className="col-act" />
@@ -1898,41 +1903,41 @@ export default function Bolanekoll() {
               </div>
               {shownFuture.length > 0 && (
                 <button type="button" className="btn btn-ghost prognos-more-btn" onClick={() => setShowFuture(v => !v)}>
-                  {showFuture ? 'Dölj kommande månader' : `Visa kommande månader (${shownFuture.length})`}
+                  {showFuture ? t.next.hideFuture : t.next.showFuture(shownFuture.length)}
                 </button>
               )}
             </div>
           )}
           <div className="card-head" id="betalningar" tabIndex={-1}>
-            <h2>Betalningar <span className="card-en">· Payments</span></h2>
+            <h2>{t.pay.title}</h2>
             <span className="count-pill">{filteredPayments.length}</span>
             <div className="card-actions">
-              <Segmented value={paymentFilter} onChange={setPaymentFilter} ariaLabel="Filter payments"
-                options={[{ v: 'all', label: 'All' }, ...activeParts.map(p => ({ v: p.id, label: p.label || 'part' }))]} />
-              <button type="button" className="btn btn-ghost" onClick={() => setPayDlg({ open: true, id: null })}>+ Lägg till</button>
+              <Segmented value={paymentFilter} onChange={setPaymentFilter} ariaLabel={t.pay.filterAria}
+                options={[{ v: 'all', label: t.pay.all }, ...activeParts.map(p => ({ v: p.id, label: p.label || t.pay.partFallback }))]} />
+              <button type="button" className="btn btn-ghost" onClick={() => setPayDlg({ open: true, id: null })}>{t.pay.add}</button>
               <DropdownMenu.Root>
-                <DropdownMenu.Trigger className="icon-btn" aria-label="More payment actions" title="More actions">
+                <DropdownMenu.Trigger className="icon-btn" aria-label={t.pay.moreAria} title={t.pay.moreTitle}>
                   <Icon icon={EllipsisVertical} size={16} />
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Portal>
                   <DropdownMenu.Content className="kebab-menu" align="end" sideOffset={6}>
                     <DropdownMenu.Item className="kebab-item kebab-danger" disabled={!filteredPayments.length} onSelect={clearPayments}>
-                      {paymentFilter === 'all' ? 'Delete all' : 'Delete ' + partNameById(paymentFilter)}
+                      {paymentFilter === 'all' ? t.pay.deleteAll : t.pay.deletePart(partNameById(paymentFilter))}
                     </DropdownMenu.Item>
                   </DropdownMenu.Content>
                 </DropdownMenu.Portal>
               </DropdownMenu.Root>
             </div>
           </div>
-          <p className="contrib-note">Saldo är utgångspunkten för lånedelen. Senare betalningar och amorteringar ändrar skulden med sitt belopp. En separat Extra amortering minskar alltid skulden, även om den har samma datum som senaste Saldo.</p>
+          <p className="contrib-note">{t.pay.note}</p>
           <motion.div key={paymentFilter} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }}
             transition={{ duration: reduceMotion ? 0 : 0.13, ease: [0.22, 1, 0.36, 1] }}>
             {!filteredPayments.length ? (
-              <p className="empty">{payments.length ? 'No payments for this loan part.' : 'No payments yet. Import a statement above, or add one manually.'}</p>
+              <p className="empty">{payments.length ? t.pay.emptyPart : t.pay.empty}</p>
             ) : (
               <div className="table-wrap">
                 <table className="data-table table-cards payments-table">
-                  <thead><tr><th className="col-date">Date</th><th>Loan part</th><th>Type</th><th className="num">Amount</th><th className="num">Balance</th><th className="col-act"></th></tr></thead>
+                  <thead><tr><th className="col-date">{c.date}</th><th>{c.loanPart}</th><th>{c.type}</th><th className="num">{c.amount}</th><th className="num">{c.balance}</th><th className="col-act"></th></tr></thead>
                   <tbody>
                     {shownPayments.map(p => {
                       const isExp = expandedPays.has(p.id)
@@ -1949,7 +1954,7 @@ export default function Bolanekoll() {
                                 <motion.button
                                   type="button"
                                   className="icon-btn expand-btn"
-                                  title={isExp ? 'Hide allocation' : 'Show allocation'}
+                                  title={isExp ? t.pay.hideAlloc : t.pay.showAlloc}
                                   aria-expanded={isExp}
                                   onClick={() => toggleExpandPay(p.id)}
                                   animate={{ rotate: isExp ? 90 : 0 }}
@@ -1960,15 +1965,15 @@ export default function Bolanekoll() {
                             {p.date || '—'}
                           </td>
                           <td className="col-part">{partNameById(p.loan_part_id)}</td>
-                          <td className="col-kind"><span className={'kind-tag kind-' + (p.kind || 'other')}>{kindLabel(p.kind)}</span>{p.source === 'predicted' && <span className="row-flag row-flag-predicted">godkänd prognos</span>}{p.kind === 'amortization' && p.is_insats && <span className="row-flag row-flag-insats">extra amortering</span>}{estimatedPaymentIds.has(p.id) && <span className="row-flag row-flag-estimated">ränta saknas · uppskattat</span>}</td>
+                          <td className="col-kind"><span className={'kind-tag kind-' + (p.kind || 'other')}>{kindLabel(p.kind, t)}</span>{p.source === 'predicted' && <span className="row-flag row-flag-predicted">{t.pay.approvedForecast}</span>}{p.kind === 'amortization' && p.is_insats && <span className="row-flag row-flag-insats">{t.pay.extraFlag}</span>}{estimatedPaymentIds.has(p.id) && <span className="row-flag row-flag-estimated">{t.pay.estimatedFlag}</span>}</td>
                           <td className="num col-amount">{fmtMoney(p.amount)}</td>
                           <td className="num col-balance">{p.balance_after != null ? fmtMoney(p.balance_after) : '—'}</td>
                           <td className="col-act">
-                            <button type="button" className="icon-btn" title="Edit" aria-label="Edit" onClick={() => setPayDlg({ open: true, id: p.id })}><Icon icon={Pencil} /></button>
+                            <button type="button" className="icon-btn" title={c.rowEdit} aria-label={c.rowEdit} onClick={() => setPayDlg({ open: true, id: p.id })}><Icon icon={Pencil} /></button>
                             {parts.length > 1 && (
-                              <button type="button" className="icon-btn" title="Copy to parts" aria-label="Copy to parts" onClick={() => setCopyDlg({ open: true, source: p })}><Icon icon={Copy} /></button>
+                              <button type="button" className="icon-btn" title={t.pay.copyToParts} aria-label={t.pay.copyToParts} onClick={() => setCopyDlg({ open: true, source: p })}><Icon icon={Copy} /></button>
                             )}
-                            <button type="button" className="icon-btn" data-del-pay title="Delete" aria-label="Delete" onClick={async () => { if (await confirm({ title: 'Delete this payment?' })) handleDeletePay(p.id) }}><Icon icon={X} /></button>
+                            <button type="button" className="icon-btn" data-del-pay title={c.delete} aria-label={c.delete} onClick={async () => { if (await confirm({ title: c.deletePaymentTitle })) handleDeletePay(p.id) }}><Icon icon={X} /></button>
                           </td>
                         </tr>
                         <AnimatePresence initial={false}>
@@ -1983,9 +1988,9 @@ export default function Bolanekoll() {
                                           Fördelning (each person's paid-in capital) are two
                                           independent facts — one payer must not stand in for
                                           a two-person allocation. */}
-                                      <span className="pay-detail-label">Betald av</span>
-                                      <span className="alloc-chip">{p.paid_by === 'joint' ? 'Gemensamt' : ownerName(p.paid_by)}</span>
-                                      <span className="pay-detail-label">Fördelning</span>
+                                      <span className="pay-detail-label">{c.paidByTransfer}</span>
+                                      <span className="alloc-chip">{p.paid_by === 'joint' ? c.joint : ownerName(p.paid_by)}</span>
+                                      <span className="pay-detail-label">{c.allocation}</span>
                                       {(() => {
                                         const alloc = extraAmorteringAllocation(p, settings)
                                         return (
@@ -1993,7 +1998,7 @@ export default function Bolanekoll() {
                                             <span className="alloc-chip"><b>{ownerName('a')}</b> {fmtMoney(alloc.a)}</span>
                                             <span className="alloc-chip"><b>{ownerName('b')}</b> {fmtMoney(alloc.b)}</span>
                                             {alloc.provenance === 'derived' && (
-                                              <span className="row-flag row-flag-estimated" title="Beräknad från ägarfördelningen — granska och spara för att göra den definitiv">beräknad</span>
+                                              <span className="row-flag row-flag-estimated" title={c.derivedTitle}>{c.derived}</span>
                                             )}
                                           </>
                                         )
@@ -2001,7 +2006,7 @@ export default function Bolanekoll() {
                                     </>
                                   ) : (
                                     <>
-                                      <span className="pay-detail-label">Betalad av</span>
+                                      <span className="pay-detail-label">{c.paidBy}</span>
                                       {p.paid_split ? (
                                         <>
                                           <span className="alloc-chip"><b>{ownerName('a')}</b> {fmtMoney(p.paid_split.a)}</span>
@@ -2009,7 +2014,7 @@ export default function Bolanekoll() {
                                         </>
                                       ) : (
                                         <span className="alloc-chip">{p.paid_by === 'joint'
-                                          ? 'Gemensamt · enligt ägarfördelning'
+                                          ? c.jointBySplit
                                           : <><b>{ownerName(p.paid_by === 'b' ? 'b' : 'a')}</b> {fmtMoney(p.amount)}</>}</span>
                                       )}
                                     </>
@@ -2037,14 +2042,14 @@ export default function Bolanekoll() {
               {hiddenPayBucketCount > 0 && nextPayBucket && (
                 <>
                   <button type="button" className="btn btn-ghost" onClick={() => setPayMonthsShown(n => (n === 'all' ? n : n + 1))}>
-                    Visa en månad till
-                    <span className="more-count">{nextPayBucket.label} · {hiddenPayBucketCount} kvar</span>
+                    {t.pay.moreMonth}
+                    <span className="more-count">{t.pay.left(nextPayBucket.label, hiddenPayBucketCount)}</span>
                   </button>
-                  <button type="button" className="link-btn" onClick={() => setPayMonthsShown('all')}>Visa alla månader</button>
+                  <button type="button" className="link-btn" onClick={() => setPayMonthsShown('all')}>{t.pay.allMonths}</button>
                 </>
               )}
               {visiblePayBucketCount > 1 && (
-                <button type="button" className="link-btn" onClick={() => setPayMonthsShown(1)}>Visa senaste månaden</button>
+                <button type="button" className="link-btn" onClick={() => setPayMonthsShown(1)}>{t.pay.latestMonth}</button>
               )}
             </div>
           )}
@@ -2053,28 +2058,28 @@ export default function Bolanekoll() {
         {/* ── Linked canonical projections — neither section owns its own data. */}
         <section className="card" id="kontantinsatser">
           <div className="card-head">
-            <h2>Kontantinsatser</h2>
+            <h2>{t.insats.downTitle}</h2>
             <span className="count-pill">{downPayments.length}</span>
-            <div className="card-actions"><button type="button" className="btn btn-ghost" onClick={openPayments}>Öppna Betalningar</button></div>
+            <div className="card-actions"><button type="button" className="btn btn-ghost" onClick={openPayments}>{t.insats.openPayments}</button></div>
           </div>
-          <p className="contrib-note">Källposter av typen Kontantinsats. Redigera eller ta bort dem i samma Betalningar-liggare.</p>
-          {!downPayments.length ? <p className="empty">Inga kontantinsatser ännu.</p> : (
+          <p className="contrib-note">{t.insats.downNote}</p>
+          {!downPayments.length ? <p className="empty">{t.insats.downEmpty}</p> : (
             <div className="table-wrap">
               <table className="data-table table-cards insats-table kontantinsats-table">
-                <thead><tr><th className="col-date">Datum</th><th>Betalad av</th><th className="num">Belopp</th><th className="col-act" /></tr></thead>
+                <thead><tr><th className="col-date">{c.date}</th><th>{c.paidBy}</th><th className="num">{c.amount}</th><th className="col-act" /></tr></thead>
                 <tbody>{downPayments.map(p => (
                   <tr key={p.id} data-source-payment-id={p.id}>
                     <td className="col-date">{p.date || '—'}</td>
-                    <td className="col-owner">{p.paid_split ? `${ownerName('a')} ${fmtMoney(p.paid_split.a)} · ${ownerName('b')} ${fmtMoney(p.paid_split.b)}` : p.paid_by === 'joint' ? 'Gemensamt' : ownerName(p.paid_by)}</td>
+                    <td className="col-owner">{p.paid_split ? `${ownerName('a')} ${fmtMoney(p.paid_split.a)} · ${ownerName('b')} ${fmtMoney(p.paid_split.b)}` : p.paid_by === 'joint' ? c.joint : ownerName(p.paid_by)}</td>
                     <td className="num col-amt">{fmtMoney(p.amount)}</td>
                     <td className="col-act">
                       {/* A kontantinsats belongs to a mortgage agreement, not a
                           loan part — the Lånedel column was misleading and is
                           gone; the unlinked-agreement warning it used to carry
                           moves here next to the row's own edit action. */}
-                      {!p.mortgage_id && <span className="row-flag row-flag-estimated" title="Saknar koppling till bolåneavtal — öppna för att koppla">⚠ ej kopplad</span>}
-                      <button type="button" className="icon-btn" title="Redigera i Betalningar" aria-label="Redigera i Betalningar" onClick={() => setPayDlg({ open: true, id: p.id })}><Icon icon={Pencil} /></button>
-                      <button type="button" className="icon-btn" title="Ta bort" aria-label="Ta bort" onClick={async () => { if (await confirm({ title: 'Ta bort betalningen?' })) handleDeletePay(p.id) }}><Icon icon={X} /></button>
+                      {!p.mortgage_id && <span className="row-flag row-flag-estimated" title={t.insats.notLinkedTitle}>{c.notLinked}</span>}
+                      <button type="button" className="icon-btn" title={t.insats.editInPayments} aria-label={t.insats.editInPayments} onClick={() => setPayDlg({ open: true, id: p.id })}><Icon icon={Pencil} /></button>
+                      <button type="button" className="icon-btn" title={c.delete} aria-label={c.delete} onClick={async () => { if (await confirm({ title: c.deletePaymentTitle })) handleDeletePay(p.id) }}><Icon icon={X} /></button>
                     </td>
                   </tr>
                 ))}</tbody>
@@ -2085,15 +2090,15 @@ export default function Bolanekoll() {
 
         <section className="card" id="extra-amorteringar">
           <div className="card-head">
-            <h2>Extra amorteringar</h2>
+            <h2>{t.insats.extraTitle}</h2>
             <span className="count-pill">{extraAmortizationPayments.length}</span>
-            <div className="card-actions"><button type="button" className="btn btn-ghost" onClick={openPayments}>Öppna Betalningar</button></div>
+            <div className="card-actions"><button type="button" className="btn btn-ghost" onClick={openPayments}>{t.insats.openPayments}</button></div>
           </div>
-          <p className="contrib-note">Källposter av typen Extra amortering. Vanliga amorteringar visas bara i Betalningar.</p>
-          {!extraAmortizationPayments.length ? <p className="empty">Inga extra amorteringar ännu.</p> : (
+          <p className="contrib-note">{t.insats.extraNote}</p>
+          {!extraAmortizationPayments.length ? <p className="empty">{t.insats.extraEmpty}</p> : (
             <div className="table-wrap">
               <table className="data-table table-cards insats-table extra-amort-table">
-                <thead><tr><th className="col-date">Datum</th><th>Betald av</th><th>Fördelning</th><th>Lånedel</th><th className="num">Belopp</th><th className="col-act" /></tr></thead>
+                <thead><tr><th className="col-date">{c.date}</th><th>{c.paidByTransfer}</th><th>{c.allocation}</th><th>{c.loanPart}</th><th className="num">{c.amount}</th><th className="col-act" /></tr></thead>
                 <tbody>{extraAmortizationPayments.map(p => {
                   // Betald av is who sent the money to the bank; Fördelning is
                   // the person-level capital allocation. One payer must never
@@ -2104,17 +2109,17 @@ export default function Bolanekoll() {
                   return (
                   <tr key={p.id} data-source-payment-id={p.id}>
                     <td className="col-date">{p.date || '—'}</td>
-                    <td className="col-owner">{p.paid_by === 'joint' ? 'Gemensamt' : ownerName(p.paid_by)}</td>
+                    <td className="col-owner">{p.paid_by === 'joint' ? c.joint : ownerName(p.paid_by)}</td>
                     <td className="col-alloc">
                       <span className="alloc-chip"><b>{ownerName('a')}</b> {fmtMoney(alloc.a)}</span>
                       <span className="alloc-chip"><b>{ownerName('b')}</b> {fmtMoney(alloc.b)}</span>
                       {alloc.provenance === 'derived' && (
-                        <span className="row-flag row-flag-estimated" title="Beräknad från ägarfördelningen — granska och spara för att göra den definitiv">beräknad</span>
+                        <span className="row-flag row-flag-estimated" title={c.derivedTitle}>{c.derived}</span>
                       )}
                     </td>
                     <td className="col-part">{partNameById(p.loan_part_id)}</td>
                     <td className="num col-amt">{fmtMoney(p.amount)}</td>
-                    <td className="col-act"><button type="button" className="icon-btn" title="Redigera i Betalningar" aria-label="Redigera i Betalningar" onClick={() => setPayDlg({ open: true, id: p.id })}><Icon icon={Pencil} /></button><button type="button" className="icon-btn" title="Ta bort" aria-label="Ta bort" onClick={async () => { if (await confirm({ title: 'Ta bort betalningen?' })) handleDeletePay(p.id) }}><Icon icon={X} /></button></td>
+                    <td className="col-act"><button type="button" className="icon-btn" title={t.insats.editInPayments} aria-label={t.insats.editInPayments} onClick={() => setPayDlg({ open: true, id: p.id })}><Icon icon={Pencil} /></button><button type="button" className="icon-btn" title={c.delete} aria-label={c.delete} onClick={async () => { if (await confirm({ title: c.deletePaymentTitle })) handleDeletePay(p.id) }}><Icon icon={X} /></button></td>
                   </tr>
                   )
                 })}</tbody>
@@ -2161,14 +2166,14 @@ export default function Bolanekoll() {
 
       {activeMortgage && (
         <BankChangeWizard open={changeDlg} currentBankId={activeBank?.id ?? null}
-          currentAgreementLabel={activeMortgage.label || 'Bolån'} banks={banks} catalogBanks={catalogBanks}
+          currentAgreementLabel={activeMortgage.label || c.mortgageFallback} banks={banks} catalogBanks={catalogBanks}
           parts={activeAgreementParts} payments={payments}
           onConfirm={handleChangeBank} onClose={() => setChangeDlg(false)} />
       )}
 
       <AgreementHistoryDialog open={historyDlg} mortgages={mortgages} banks={banks}
         parts={parts} periods={periods} payments={payments}
-        canRevert={canRevertBankChange} revertTargetLabel={activeMortgage?.label || 'Bolån'}
+        canRevert={canRevertBankChange} revertTargetLabel={activeMortgage?.label || c.mortgageFallback}
         onRevert={handleRevertBankChange}
         onEditPart={(id) => setPartDlg({ open: true, id })}
         onEditPayment={(id) => setPayDlg({ open: true, id })}

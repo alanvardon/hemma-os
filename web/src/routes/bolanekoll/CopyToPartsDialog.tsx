@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react'
 import DialogShell from '../../components/DialogShell'
 import type { LoanPart, Payment } from '../../lib/mortgage'
+import { useMessages } from '../../components/LanguageProvider'
+import { m } from './messages'
 
 interface CopyDlgProps {
   open: boolean; source: Payment | null; parts: LoanPart[]
   onConfirm: (targetIds: string[]) => void; onClose: () => void
 }
 export default function CopyToPartsDialog({ open, source, parts, onConfirm, onClose }: CopyDlgProps) {
+  const t = useMessages(m)
   const candidates = source
     ? (source.loan_part_id == null ? parts : parts.filter(p => p.id !== source.loan_part_id))
     : []
@@ -16,8 +19,8 @@ export default function CopyToPartsDialog({ open, source, parts, onConfirm, onCl
   return (
     <DialogShell open={open} onClose={onClose} className="bk-dialog">
       <div className="dialog-body">
-        <h3 className="dialog-title">Copy payment to parts</h3>
-        <p className="config-note" style={{ marginBottom: '1rem' }}>Copies this payment (same date, amount, type) to each selected part with balance cleared.</p>
+        <h3 className="dialog-title">{t.copyDlg.title}</h3>
+        <p className="config-note" style={{ marginBottom: '1rem' }}>{t.copyDlg.note}</p>
         <div className="copy-parts-list">
           {candidates.map(pt => (
             <label key={pt.id} className="copy-part-row">
@@ -27,10 +30,10 @@ export default function CopyToPartsDialog({ open, source, parts, onConfirm, onCl
           ))}
         </div>
         <div className="dialog-actions">
-          <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>{t.common.cancel}</button>
           <button type="button" className="btn btn-primary" disabled={checked.size === 0}
             onClick={() => onConfirm([...checked])}>
-            Copy to {checked.size} part{checked.size === 1 ? '' : 's'}
+            {t.copyDlg.confirm(checked.size)}
           </button>
         </div>
       </div>

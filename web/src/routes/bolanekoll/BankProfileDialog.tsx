@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import DialogShell from '../../components/DialogShell'
 import Segmented from '../../components/Segmented'
-import { persistenceErrorMessage } from '../../lib/persistence-error'
 import { money } from '../../lib/format'
 import type { Bank, CatalogBank, EffectiveBankProfile, BankProfileSuggestion, ConventionSource, ConventionDriftWarning, ProfileFit } from '../../lib/mortgage'
 import BankPicker, { type BankSelection } from './BankPicker'
+import { useLang, useMessages } from '../../components/LanguageProvider'
+import { m, saveErrorText, type BolanekollMessages } from './messages'
 
 // What a profile save intends: which bank the agreement points at (null = keep
 // the current one) and the household's convention locks. Opening the modal never
@@ -27,38 +28,34 @@ type YearBasisChoice = 'auto' | '360' | '365'
 type BillingChoice = 'auto' | 'month-end' | 'fixed'
 type ChargeBasisChoice = 'auto' | 'days' | 'monthly'
 
-const SOURCE_LABELS: Record<ConventionSource, string> = {
-  declared: 'Hushållslås',
-  detected: 'Automatisk detektion',
-  catalog: 'Katalogvärde',
-  default: 'Standard',
+function sourceLabel(src: ConventionSource, t: BolanekollMessages): string {
+  return t.profile.sources[src]
 }
 
-const CONVENTION_VALUE_LABELS: Record<ConventionDriftWarning['held'], string> = {
-  360: 'faktisk/360', 365: '365',
-  'month-end': 'månadsslut', fixed: 'fast dag',
-  days: 'ränta per dag', monthly: 'fast månadsränta',
-}
-function conventionValueLabel(v: ConventionDriftWarning['held']): string {
-  return CONVENTION_VALUE_LABELS[v]
-}
-
-const DRIFT_FIELD_LABELS: Record<ConventionDriftWarning['field'], string> = {
-  year_basis: 'Bankår', billing: 'Avisering', charge_basis: 'Räntemodell',
-}
-// Which profile the fresh evidence contradicts. 'detected' is a value a
-// previous load FITTED AND STORED (plan 128) — it is the household's own
-// record, not the catalogue's, and must not be attributed to the catalogue.
-const DRIFT_SOURCE_LABELS: Record<ConventionDriftWarning['against'], string> = {
-  declared: 'ditt lås', detected: 'den fastställda profilen', catalog: 'katalogvärdet',
+function conventionValueLabel(v: ConventionDriftWarning['held'], t: BolanekollMessages): string {
+  const l = t.profile.values
+  switch (v) {
+    case 360: return l.y360
+    case 365: return l.y365
+    case 'month-end': return l.monthEnd
+    case 'fixed': return l.fixed
+    case 'days': return l.days
+    case 'monthly': return l.monthly
+  }
 }
 
-function driftLabel(d: ConventionDriftWarning): string {
-  const field = DRIFT_FIELD_LABELS[d.field]
-  const held = conventionValueLabel(d.held)
-  const observed = conventionValueLabel(d.observed)
-  const source = DRIFT_SOURCE_LABELS[d.against]
-  return `${field}: ${source} anger ${held}, men din historik tyder tydligt på ${observed}. Prognosen använder ${conventionValueLabel(d.effective)}.`
+// Which profile the fresh evidence contradicts (t.profile.against). 'detected'
+// is a value a previous load FITTED AND STORED (plan 128) — it is the
+// household's own record, not the catalogue's, and must not be attributed to
+// the catalogue.
+function driftLabel(d: ConventionDriftWarning, t: BolanekollMessages): string {
+  return t.profile.drift(
+    t.profile.fields[d.field],
+    t.profile.against[d.against],
+    conventionValueLabel(d.held, t),
+    conventionValueLabel(d.observed, t),
+    conventionValueLabel(d.effective, t),
+  )
 }
 
 // The bank-profile modal owns bank selection and the convention locks. Catalogue
@@ -79,6 +76,9 @@ export default function BankProfileDialog({
   onSave: (input: BankProfileSaveInput) => Promise<void>
   onClose: () => void
 }) {
+  const t = useMessages(m)
+  const { lang } = useLang()
+  const p = t.profile
   const [selection, setSelection] = useState<BankSelection>(null)
   const [customLabel, setCustomLabel] = useState('')
   const [yearBasis, setYearBasis] = useState<YearBasisChoice>('auto')
@@ -126,7 +126,7 @@ export default function BankProfileDialog({
     } catch (err) {
       // The modal STAYS OPEN and shows the failure — a throwing store is not
       // enough; the user must see the save didn't land (plan write-semantics gate).
-      setError(persistenceErrorMessage(err))
+      setError(saveErrorText(err, lang))
     } finally {
       setSaving(false)
     }
@@ -139,9 +139,9 @@ export default function BankProfileDialog({
   const offerLockYb = !!suggestYb && suggestYb.confident && suggestYb.value === 360 && yearBasis !== '360'
 
   return (
-    <DialogShell open={open} onClose={onClose} className="bk-dialog" ariaLabel="Bankprofil">
+    <DialogShell open={open} onClose={onClose} className="bk-dialog" ariaLabel={p.title}>
       <form className="dialog-body" onSubmit={submit}>
-        <h3 className="dialog-title">Bankprofil <span className="card-en">· Bank profile</span></h3>
+        <h3 className="dialog-title">{p.title}</h3>
 
         <div className="form-grid">
           <BankPicker banks={banks} catalogBanks={catalogBanks} selection={selection}
@@ -150,63 +150,63 @@ export default function BankProfileDialog({
 
         {agreementCount > 1 && (
           <p className="form-hint" role="note">
-            Den här bankprofilen används i {agreementCount} bolåneavtal. Ändringar av bankår och avisering gäller alla.
+            {p.sharedBy(agreementCount)}
           </p>
         )}
 
         <div className="bankprofil-section">
           <div className="bankprofil-row-head">
-            <span className="bankprofil-label">Bankår <span className="card-en">· Day-count year</span></span>
-            {effective && <span className="bankprofil-source">{SOURCE_LABELS[effective.year_basis.source]}</span>}
+            <span className="bankprofil-label">{p.yearBasis}</span>
+            {effective && <span className="bankprofil-source">{sourceLabel(effective.year_basis.source, t)}</span>}
           </div>
           <Segmented<YearBasisChoice>
             value={yearBasis}
-            ariaLabel="Bankår"
+            ariaLabel={p.yearBasis}
             onChange={setYearBasis}
             options={[
-              { v: 'auto', label: 'Auto' },
-              { v: '360', label: 'faktisk/360' },
-              { v: '365', label: '365' },
+              { v: 'auto', label: p.auto },
+              { v: '360', label: p.seg360 },
+              { v: '365', label: p.seg365 },
             ]}
           />
           {offerLockYb && (
             <p className="bankprofil-suggest">
-              Historiken tyder på faktisk/360.
-              <button type="button" className="btn btn-ghost btn-xs" onClick={() => setYearBasis('360')}>Lås detta</button>
+              {p.suggests360}
+              <button type="button" className="btn btn-ghost btn-xs" onClick={() => setYearBasis('360')}>{p.lock}</button>
             </p>
           )}
         </div>
 
         <div className="bankprofil-section">
           <div className="bankprofil-row-head">
-            <span className="bankprofil-label">Avisering <span className="card-en">· Billing</span></span>
-            {effective && <span className="bankprofil-source">{SOURCE_LABELS[effective.billing.source]}</span>}
+            <span className="bankprofil-label">{p.billing}</span>
+            {effective && <span className="bankprofil-source">{sourceLabel(effective.billing.source, t)}</span>}
           </div>
           <Segmented<BillingChoice>
             value={billing}
-            ariaLabel="Avisering"
+            ariaLabel={p.billing}
             onChange={setBilling}
             options={[
-              { v: 'auto', label: 'Auto' },
-              { v: 'month-end', label: 'Månadsslut' },
-              { v: 'fixed', label: 'Fast dag' },
+              { v: 'auto', label: p.auto },
+              { v: 'month-end', label: p.monthEnd },
+              { v: 'fixed', label: p.fixedDay },
             ]}
           />
         </div>
 
         <div className="bankprofil-section">
           <div className="bankprofil-row-head">
-            <span className="bankprofil-label">Räntemodell <span className="card-en">· Charge basis</span></span>
-            {effective && <span className="bankprofil-source">{SOURCE_LABELS[effective.charge_basis.source]}</span>}
+            <span className="bankprofil-label">{p.chargeBasis}</span>
+            {effective && <span className="bankprofil-source">{sourceLabel(effective.charge_basis.source, t)}</span>}
           </div>
           <Segmented<ChargeBasisChoice>
             value={chargeBasis}
-            ariaLabel="Räntemodell"
+            ariaLabel={p.chargeBasis}
             onChange={setChargeBasis}
             options={[
-              { v: 'auto', label: 'Auto' },
-              { v: 'days', label: 'Ränta per dag' },
-              { v: 'monthly', label: 'Fast månad' },
+              { v: 'auto', label: p.auto },
+              { v: 'days', label: p.perDay },
+              { v: 'monthly', label: p.fixedMonth },
             ]}
           />
         </div>
@@ -214,27 +214,27 @@ export default function BankProfileDialog({
         {fit && (
           <p className="bankprofil-evidence">
             {fit.proven
-              ? `Modellen återskapar bankens ${fit.covered} senaste debiteringar inom ${money(fit.residual)}.`
-              : `${fit.covered} debiteringar i historiken, ${money(fit.residual)} avvikelse — inte tillräckligt för att fastställas automatiskt.`}
+              ? p.proven(fit.covered, money(fit.residual))
+              : p.unproven(fit.covered, money(fit.residual))}
           </p>
         )}
 
         {effective && effective.drift.length > 0 && (
           <div className="bankprofil-drift" role="status">
-            {effective.drift.map((d, i) => <p key={i}>⚠ {driftLabel(d)}</p>)}
+            {effective.drift.map((d, i) => <p key={i}>⚠ {driftLabel(d, t)}</p>)}
           </div>
         )}
 
         <p className="form-hint">
-          Profilen styr hur prognosen för räntor och aviseringar räknas fram. Katalogvärden är gemensamma och kan inte redigeras här.
+          {p.hint}
         </p>
 
         {error && <p className="dialog-error" role="alert">{error}</p>}
 
         <div className="dialog-actions">
           <span style={{ flex: 1 }} />
-          <button type="button" className="btn btn-ghost" onClick={onClose}>Avbryt</button>
-          <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Sparar…' : 'Spara'}</button>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>{t.common.cancel}</button>
+          <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? t.common.saving : t.common.save}</button>
         </div>
       </form>
     </DialogShell>

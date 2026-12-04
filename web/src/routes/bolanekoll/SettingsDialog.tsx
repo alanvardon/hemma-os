@@ -4,6 +4,8 @@ import FormField from '../../components/FormField'
 import Segmented from '../../components/Segmented'
 import { usePersonNames } from '../../components/usePersonNames'
 import type { MortgageSettings, Owner } from '../../lib/mortgage'
+import { useMessages } from '../../components/LanguageProvider'
+import { m } from './messages'
 
 interface SetDlgProps {
   open: boolean; settings: MortgageSettings
@@ -16,6 +18,8 @@ interface SetDlgProps {
   onExportJSON: () => void; onExportCSV: () => void; onImportJSON: (e: React.ChangeEvent<HTMLInputElement>) => void
 }
 export default function SettingsDialog({ open, settings, bound, mapped, boundNames, onManagePeople, onSave, onClose, onExportJSON, onExportCSV, onImportJSON }: SetDlgProps) {
+  const t = useMessages(m)
+  const d = t.settingsDlg
   const [form, setForm] = useState({ ...settings })
   useEffect(() => { if (open) setForm({ ...settings }) }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
   const f = (k: keyof MortgageSettings) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
@@ -29,65 +33,65 @@ export default function SettingsDialog({ open, settings, bound, mapped, boundNam
   return (
     <DialogShell open={open} onClose={onClose} className="bk-dialog">
       <form className="dialog-body" onSubmit={submit}>
-        <h3 className="dialog-title">Settings</h3>
+        <h3 className="dialog-title">{d.title}</h3>
         <div className="form-grid">
-          <FormField label="Property name (optional)" wide><input type="text" placeholder="e.g. Storgatan 4" value={form.property_name} onChange={f('property_name')} /></FormField>
+          <FormField label={d.propertyName} wide><input type="text" placeholder={d.propertyPlaceholder} value={form.property_name} onChange={f('property_name')} /></FormField>
           {bound ? (
             <div className="form-field form-wide">
-              <span>Ägare</span>
-              <p className="config-note">{aName} &amp; {bName} — hämtas från hushållet.</p>
-              <button type="button" className="link-btn" onClick={() => { onClose(); onManagePeople?.() }}>Hantera personer i Hushåll →</button>
+              <span>{d.owners}</span>
+              <p className="config-note">{d.ownersFromHousehold(aName, bName)}</p>
+              <button type="button" className="link-btn" onClick={() => { onClose(); onManagePeople?.() }}>{d.managePeople}</button>
             </div>
           ) : (
             <>
-              <FormField label="Owner A name"><input type="text" value={form.owner_a_name} onChange={f('owner_a_name')} /></FormField>
-              <FormField label="Owner B name"><input type="text" value={form.owner_b_name} onChange={f('owner_b_name')} /></FormField>
+              <FormField label={d.ownerA}><input type="text" value={form.owner_a_name} onChange={f('owner_a_name')} /></FormField>
+              <FormField label={d.ownerB}><input type="text" value={form.owner_b_name} onChange={f('owner_b_name')} /></FormField>
             </>
           )}
           {/* The ownership split is a person-independent financial fact (plan
               111): the control names owner A explicitly instead of "my
               ownership", and owner B is always the exact complement. */}
-          <FormField label={`${aName} ägarandel (%)`}><input type="text" inputMode="decimal" placeholder="50" value={form.owner_a_ownership_pct} onChange={f('owner_a_ownership_pct')} /></FormField>
+          <FormField label={d.ownership(aName)}><input type="text" inputMode="decimal" placeholder="50" value={form.owner_a_ownership_pct} onChange={f('owner_a_ownership_pct')} /></FormField>
           {/* The account's household-person mapping decides "me" once bound; the
               legacy i_am toggle stays only as the unmapped fallback. */}
           {!mapped && (
             <div className="form-field">
-              <span>Which owner am I?</span>
+              <span>{d.whichOwner}</span>
               <Segmented value={(form.i_am as Owner) || 'a'} onChange={v => setForm(p => ({ ...p, i_am: v }))}
                 options={[{ v: 'a' as Owner, label: aName }, { v: 'b' as Owner, label: bName }]} />
             </div>
           )}
-          <FormField label="Currency">
+          <FormField label={d.currency}>
             <select className="select" value={form.currency} onChange={f('currency')}>
               <option value="SEK">SEK · kr</option><option value="NOK">NOK · kr</option><option value="DKK">DKK · kr</option>
               <option value="EUR">EUR · €</option><option value="USD">USD · $</option><option value="GBP">GBP · £</option>
             </select>
           </FormField>
-          <FormField label="Household income / year (optional)"><input type="text" inputMode="decimal" placeholder="e.g. 720000" value={form.household_income_yearly ?? ''} onChange={f('household_income_yearly')} /></FormField>
+          <FormField label={d.income}><input type="text" inputMode="decimal" placeholder={d.incomePlaceholder} value={form.household_income_yearly ?? ''} onChange={f('household_income_yearly')} /></FormField>
           <label className="form-field checkbox-field form-wide">
             <input type="checkbox" checked={form.ranteavdrag} onChange={f('ranteavdrag')} />
-            <span>Show estimated ränteavdrag (interest tax deduction)</span>
+            <span>{d.ranteavdrag}</span>
           </label>
           <label className="form-field checkbox-field form-wide">
             <input type="checkbox" checked={form.track_contributions} onChange={f('track_contributions')} />
-            <span>Track contributions — per-owner amortering &amp; lump sums for contribution-based ownership</span>
+            <span>{d.track}</span>
           </label>
           <div className="form-field form-wide">
-            <span>Backup</span>
+            <span>{d.backup}</span>
             <div className="settings-data-row">
-              <button type="button" className="btn btn-ghost" onClick={onExportJSON}>Export JSON</button>
-              <button type="button" className="btn btn-ghost" onClick={onExportCSV}>Export CSV</button>
-              <label className="btn btn-ghost" style={{ cursor: 'pointer' }}>Import JSON
+              <button type="button" className="btn btn-ghost" onClick={onExportJSON}>{d.exportJson}</button>
+              <button type="button" className="btn btn-ghost" onClick={onExportCSV}>{d.exportCsv}</button>
+              <label className="btn btn-ghost" style={{ cursor: 'pointer' }}>{d.importJson}
                 <input type="file" accept=".json,application/json" hidden onChange={onImportJSON} />
               </label>
             </div>
-            <p className="config-note">Download everything as JSON — loan parts, payments, valuations and settings — or restore a backup (merges by id, so re-importing is safe). Export CSV writes the payment ledger for Excel/Sheets or your tax return.</p>
+            <p className="config-note">{d.backupNote}</p>
           </div>
         </div>
         <div className="dialog-actions">
           <span style={{ flex: 1 }} />
-          <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn btn-primary">Save</button>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>{t.common.cancel}</button>
+          <button type="submit" className="btn btn-primary">{d.save}</button>
         </div>
       </form>
     </DialogShell>
