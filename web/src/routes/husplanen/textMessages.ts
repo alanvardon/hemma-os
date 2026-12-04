@@ -9,7 +9,7 @@
 // Building vocabulary (sv): takfönster (roof window), knäväst (knee wall),
 // mellanvägg (partition wall), sparre (rafter), fack (bay between rafters),
 // gavel (gable), nock (ridge), ståhöjd (standing height), fri höjd (headroom /
-// free height), stighöjd (rise), ansats (going), trapphus (stairwell),
+// free height), stighöjd (rise), stegdjup (going), trapphus (stairwell),
 // vindsbjälklag (attic floor).
 
 import { defineMessages, type Messages } from '../../lib/i18n/lang'
@@ -52,8 +52,8 @@ export const mt = defineMessages({
       'sky-overlap': () => 'Överlappar ett annat takfönster. Flytta det ena.',
       'stairs-outside': () => 'Öppningen går förbi en knäväst eller gavel.',
       'stairs-steep-rise': (p, n) => `Varje steg är ${n(p.rise)} cm högt, vilket är brant. Sikta på cirka 18 cm.`,
-      'stairs-too-steep': (p, n) => `För brant för daglig användning (2 × stighöjd + ansats = ${n(p.blondel)} cm; 60–65 cm är bekvämt). Gör trappan längre.`,
-      'stairs-shallow': (p, n) => `Mycket flacka steg (2 × stighöjd + ansats = ${n(p.blondel)} cm). Trappan kan göras kortare.`,
+      'stairs-too-steep': (p, n) => `För brant för daglig användning (2 × stighöjd + stegdjup = ${n(p.blondel)} cm; 60–65 cm är bekvämt). Gör trappan längre.`,
+      'stairs-shallow': (p, n) => `Mycket flacka steg (2 × stighöjd + stegdjup = ${n(p.blondel)} cm). Trappan kan göras kortare.`,
       'stairs-low-head': (p, n) => `Låg fri höjd i trappan: ${n(p.head)} cm på det trängsta stället. Flytta den mot mitten av vinden.`,
       'up-walkway-narrow': (p, n) => `Lämnar bara ${n(p.free)} cm att gå förbi i hallen under (cirka 80 cm behövs), vilket skulle blockera vägen till den befintliga trappan.`,
       'up-outside-hall': () => 'Trappan går utanför hallen under, genom en vägg. Flytta eller vrid den.',
@@ -90,9 +90,9 @@ export const mt = defineMessages({
       'sky-reaches-ridge': 'Fönstrets överkant mot nocken',
       'sky-overlap': 'Fönstren som krockar',
       'stairs-outside': 'Där öppningen går förbi',
-      'stairs-steep-rise': 'Ett steg: stighöjd och ansats',
-      'stairs-too-steep': 'Ett steg: stighöjd och ansats',
-      'stairs-shallow': 'Ett steg: stighöjd och ansats',
+      'stairs-steep-rise': 'Ett steg: stighöjd och stegdjup',
+      'stairs-too-steep': 'Ett steg: stighöjd och stegdjup',
+      'stairs-shallow': 'Ett steg: stighöjd och stegdjup',
       'stairs-low-head': 'Lägsta fria höjd i trappan',
       'up-walkway-narrow': 'Smalaste passagen i hallen',
       'up-outside-hall': 'Steg utanför hallen',
@@ -102,8 +102,8 @@ export const mt = defineMessages({
       'up-knee-wall': 'Öppning bakom knävästen',
       'up-hole-clash': 'Där öppningarna överlappar',
       'spiral-landing-head': 'Fri höjd under vilplanet',
-      'spiral-shallow': 'Ett steg: ansats på gånglinjen',
-      'up-steep-rise': 'Ett steg: stighöjd och ansats',
+      'spiral-shallow': 'Ett steg: stegdjup på gånglinjen',
+      'up-steep-rise': 'Ett steg: stighöjd och stegdjup',
       'up-door-blocked': 'Steg framför dörren',
       'door-swing-blocked': 'Där dörren slår i den',
       'storage-hole-overlap': 'Där det överlappar trappöppningen',
@@ -114,7 +114,7 @@ export const mt = defineMessages({
     } satisfies Record<WarningCode, string>,
     ruleCaption: {
       'stair-free-height': 'Fri höjd i trappan',
-      'stair-geometry': 'Ett steg: stighöjd och ansats',
+      'stair-geometry': 'Ett steg: stighöjd och stegdjup',
       'escape-window-sill': 'Fönstrets bröstningshöjd',
       'escape-window-size': 'Fönstrets karmmått',
     } as Partial<Record<RuleId, string>>,
@@ -171,7 +171,7 @@ export const mt = defineMessages({
         landing: 'Fri höjd under vilplanet',
         going: 'Stegdjup',
         rise: 'Stighöjd',
-        blondel: '2 × stighöjd + ansats',
+        blondel: '2 × stighöjd + stegdjup',
         door: 'Dörrhöjd',
         front: 'Höjd vid framkanten',
         depth: 'Djup invändigt',
@@ -224,13 +224,13 @@ export const mt = defineMessages({
         `Golvyta ${area} m²${ext ? ' inklusive hörnet vid trappan' : ''}${eaves ? ` plus ${eaves} m² lågt förvaringsutrymme vid takfoten bakom` : ''}`,
       storageFront: (h: number, w: number, dh: number) => `Höjd vid framkanten ${h} cm · dörr ${w} × ${dh} cm`,
       upStairSteps: (n: number, rise: string, going: string, spiral: boolean, blondel: string) =>
-        `${n} steg · stighöjd ${rise} cm · ansats ${going} cm${spiral ? ' längs gånglinjen' : ''} · 2 × stighöjd + ansats = ${blondel} cm`,
+        `${n} steg · stighöjd ${rise} cm · stegdjup ${going} cm${spiral ? ' längs gånglinjen' : ''} · 2 × stighöjd + stegdjup = ${blondel} cm`,
       floorToFloor: (cm: number) => `Våningshöjd ${cm} cm (ställs in under Rum → Våningen under)`,
       tightestHead: (cm: number) => `Lägsta fria höjd under taket: ${cm} cm`,
       aboveExisting: (cm: number) => `Över den befintliga trappan: ${cm} cm`,
       narrowestWalkway: (cm: number) => `Smalaste passagen kvar i hallen under: ${cm} cm`,
-      stairSteps: (n: number, rise: string, going: string) => `${n} steg · stighöjd ${rise} cm · ansats ${going} cm`,
-      blondel: (v: string) => `2 × stighöjd + ansats = ${v} cm (bekvämt 60–65)`,
+      stairSteps: (n: number, rise: string, going: string) => `${n} steg · stighöjd ${rise} cm · stegdjup ${going} cm`,
+      blondel: (v: string) => `2 × stighöjd + stegdjup = ${v} cm (bekvämt 60–65)`,
       tightestFlight: (cm: number) => `Lägsta fria höjd i trapplöpet: ${cm} cm`,
       skyGap: (v: string) => `Avstånd mellan sparrarna här: ${v} cm`,
       skyTop: (cm: number) => `Överkant ${cm} cm över golvet`,
@@ -301,7 +301,7 @@ export const mt = defineMessages({
       treadGaps: ((r, f) => `Springor mellan trappstegen får vara högst ${f.n(Number(r.need) * 1000)} mm. Modellen saknar data om öppna sättsteg, så detta kan inte kontrolleras.`) as RuleFn,
       geometry: ((r, f) => {
         const p = r.params ?? {}
-        return `Stighöjd ${f.n(Number(p.rise) * 100)} cm, ansats ${f.n(Number(p.going) * 100)} cm, ${f.n(p.risers)} sättsteg. Reglerna kräver bara att trappor ska kunna användas säkert; det finns inga fasta mått.`
+        return `Stighöjd ${f.n(Number(p.rise) * 100)} cm, stegdjup ${f.n(Number(p.going) * 100)} cm, ${f.n(p.risers)} sättsteg. Reglerna kräver bara att trappor ska kunna användas säkert; det finns inga fasta mått.`
       }) as RuleFn,
       handrails: 'Handledare på båda sidor (en räcker där båda är onödiga), lätta att greppa och sammanhängande. Modelleras inte; bedöms på den färdiga trappan.',
       guards: ((r, f) => {
