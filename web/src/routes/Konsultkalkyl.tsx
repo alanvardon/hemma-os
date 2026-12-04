@@ -11,6 +11,8 @@ import PageHeader from '../components/PageHeader'
 import ThemeToggle from '../components/ThemeToggle'
 import { useSaveFlash } from '../components/useSaveFlash'
 import { reportPersistenceError } from '../lib/persistence-error'
+import { useMessages } from '../components/LanguageProvider'
+import { konsultMessages } from './Konsultkalkyl.messages'
 
 // NOTE: uses U+00A0 no-break space (not lib/format's plain space) so amounts
 // don't wrap mid-number; no Math.round — every call site pre-rounds.
@@ -36,6 +38,7 @@ type FieldKind = 'cur' | 'num'
 
 export default function Konsultkalkyl() {
   const { theme } = useTheme()
+  const t = useMessages(konsultMessages)
   const active = useToolPageActive('/konsultkalkyl')
   const [inputs, setInputs] = useState<KonsultInputs>(defaultInputs)
 
@@ -63,8 +66,8 @@ export default function Konsultkalkyl() {
       const paper = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim()
       meta.setAttribute('content', paper)
     }
-    document.title = 'Konsultkalkyl — Hemma·OS'
-  }, [theme])
+    document.title = t.documentTitle
+  }, [theme, t])
 
   const result = useMemo(() => computeContracting(inputs), [inputs])
 
@@ -88,7 +91,6 @@ export default function Konsultkalkyl() {
   function field(
     id: string,
     label: string,
-    en: string,
     key: keyof KonsultInputs,
     kind: FieldKind,
     unit: string,
@@ -110,7 +112,6 @@ export default function Konsultkalkyl() {
           />
           <span className="unit">{unit}</span>
         </div>
-        <span className="field-en">{en}</span>
       </div>
     )
   }
@@ -122,12 +123,12 @@ export default function Konsultkalkyl() {
     <div className={'kk-root' + (active ? ' vt-page' : '')}>
       <PageHeader
         backTo="/konsultkalkyl"
-        title="Konsultkalkyl"
-        tagline="What contracting through your own AB could pay — Sweden, 2026"
+        title={t.title}
+        tagline={t.tagline}
         saveVisible={saveVisible}
         actions={<>
           <ThemeToggle />
-          <button className="btn btn-ghost" onClick={handleReset}>Reset</button>
+          <button className="btn btn-ghost" onClick={handleReset}>{t.reset}</button>
         </>}
       />
 
@@ -139,22 +140,22 @@ export default function Konsultkalkyl() {
           <div className="section">
             <div className="section-label">
               <span className="section-num">1</span>
-              <span className="section-title">Debitering · Billing</span>
+              <span className="section-title">{t.s1Title}</span>
             </div>
             <div className="field-grid">
-              {field('in-rate',     'Timpris',          'Rate',        'rate',          'cur', 'kr/h')}
-              {field('in-hours',    'Timmar / vecka',   'Hours/week',  'hoursPerWeek',  'num', 'h')}
-              {field('in-weeks',    'Veckor / år',      'Weeks/year',  'weeksPerYear',  'num', 'v')}
-              {field('in-holidays', 'Semester',         'Holiday',     'holidayWeeks',  'num', 'v')}
-              {field('in-sick',     'Sjuk / VAB',       'Sick',        'sickWeeks',     'num', 'v')}
+              {field('in-rate', t.rate, 'rate',          'cur', t.unitHourRate)}
+              {field('in-hours', t.hoursPerWeek, 'hoursPerWeek', 'num', t.unitHour)}
+              {field('in-weeks', t.weeksPerYear, 'weeksPerYear', 'num', t.unitWeek)}
+              {field('in-holidays', t.holiday, 'holidayWeeks', 'num', t.unitWeek)}
+              {field('in-sick', t.sick, 'sickWeeks', 'num', t.unitWeek)}
             </div>
             <div className="mini-readout">
               <div className="mini-stat">
-                <span className="mini-stat-label">Debiterbara timmar</span>
+                <span className="mini-stat-label">{t.billableHours}</span>
                 <span className="mini-stat-val"><Num value={result.billableHours} suffix={' h'} /></span>
               </div>
               <div className="mini-stat">
-                <span className="mini-stat-label">Omsättning / år</span>
+                <span className="mini-stat-label">{t.revenuePerYear}</span>
                 <span className="mini-stat-val">{money(result.revenue)}</span>
               </div>
             </div>
@@ -163,36 +164,34 @@ export default function Konsultkalkyl() {
           <div className="section">
             <div className="section-label">
               <span className="section-num">2</span>
-              <span className="section-title">Lön · Salary</span>
+              <span className="section-title">{t.s2Title}</span>
             </div>
             <p className="section-note">
-              The gross salary you draw each month. <strong>Löneväxling</strong> swaps part
-              of it into a pension premium (lower tax), so cash salary = gross − löneväxling.
+              {t.salaryNoteA}<strong>{t.salaryNoteStrong}</strong>{t.salaryNoteB}
             </p>
             <div className="field-grid">
-              {field('in-gross',       'Bruttolön / mån',    'Gross/month', 'grossSalaryMonthly', 'cur', 'kr')}
-              {field('in-lonevaxling', 'Löneväxling / mån',  'To pension',  'lonevaxlingMonthly', 'cur', 'kr')}
+              {field('in-gross', t.grossMonthly, 'grossSalaryMonthly', 'cur', 'kr')}
+              {field('in-lonevaxling', t.lonevaxlingMonthly, 'lonevaxlingMonthly', 'cur', 'kr')}
             </div>
           </div>
 
           <div className="section">
             <div className="section-label">
               <span className="section-num">3</span>
-              <span className="section-title">Företagskostnader · Costs</span>
+              <span className="section-title">{t.s3Title}</span>
             </div>
             <p className="section-note">
-              Accountant, insurance, work computer, phone — everything the company pays for
-              besides your salary.
+              {t.costsNote}
             </p>
             <div className="field-grid">
-              {field('in-other', 'Övriga kostnader / mån', 'Other costs/month', 'otherCostMonthly', 'cur', 'kr', true)}
+              {field('in-other', t.otherMonthly, 'otherCostMonthly', 'cur', 'kr', true)}
             </div>
           </div>
 
           <div className={'section section-rates' + (ratesOpen ? ' is-open' : '')}>
             <button type="button" className="section-label section-label-summary rates-toggle" aria-expanded={ratesOpen} onClick={() => setRatesOpen(v => !v)}>
               <span className="section-num">4</span>
-              <span className="section-title">Skattesatser · Rates 2026</span>
+              <span className="section-title">{t.s4Title}</span>
               <motion.span
                 className="summary-caret"
                 aria-hidden="true"
@@ -202,16 +201,15 @@ export default function Konsultkalkyl() {
             </button>
             <Collapse open={ratesOpen}>
               <p className="section-note">
-                Pre-filled with the correct 2026 figures. Adjust your <strong>kommunalskatt</strong>
-                to your municipality — the rest rarely change.
+                {t.ratesNoteA}<strong>{t.ratesNoteStrong}</strong>{t.ratesNoteB}
               </p>
               <div className="field-grid">
-                {field('in-employerFee',       'Arbetsgivaravgift', 'Employer fee',   'employerFeePct',       'num', '%')}
-                {field('in-sarskild',          'Särskild löneskatt','On pension',     'sarskildLoneskattPct', 'num', '%')}
-                {field('in-corpTax',           'Bolagsskatt',       'Corporate',      'corporateTaxPct',      'num', '%')}
-                {field('in-municipalTax',      'Kommunalskatt',     'Municipal',      'municipalTaxPct',      'num', '%')}
-                {field('in-dividendAllowance', 'Gränsbelopp',       '3:12 allowance', 'dividendAllowance',    'cur', 'kr')}
-                {field('in-dividendTax',       'Utdelningsskatt',   'Dividend tax',   'dividendTaxPct',       'num', '%')}
+                {field('in-employerFee', t.employerFee, 'employerFeePct',       'num', '%')}
+                {field('in-sarskild', t.sarskild, 'sarskildLoneskattPct', 'num', '%')}
+                {field('in-corpTax', t.corpTax, 'corporateTaxPct',      'num', '%')}
+                {field('in-municipalTax', t.municipalTax, 'municipalTaxPct',      'num', '%')}
+                {field('in-dividendAllowance', t.dividendAllowance, 'dividendAllowance',    'cur', 'kr')}
+                {field('in-dividendTax', t.dividendTax, 'dividendTaxPct',       'num', '%')}
               </div>
             </Collapse>
           </div>
@@ -222,164 +220,162 @@ export default function Konsultkalkyl() {
         <div className="ledger-col">
 
           <div className="hero-card">
-            <div className="hero-label">Total nettoinkomst · in your pocket</div>
+            <div className="hero-label">{t.heroLabel}</div>
             <div className="hero-big">{money(result.totalNetIncome / 12, true)}</div>
-            <div className="hero-sub">per month · <span>{money(result.totalNetIncome)}</span> per year</div>
-            <div className="hero-split" role="img" aria-label="Salary vs dividend split">
+            <div className="hero-sub">{t.perMonthDot}<span>{money(result.totalNetIncome)}</span>{t.perYear}</div>
+            <div className="hero-split" role="img" aria-label={t.splitAria}>
               <span className="hero-seg hero-salary" style={{ width: `${salShare.toFixed(1)}%` }} />
               <span className="hero-seg hero-dividend" style={{ width: `${(100 - salShare).toFixed(1)}%` }} />
             </div>
             <div className="hero-legend">
               <span className="hero-key">
                 <span className="hero-dot hero-salary" />
-                Nettolön <em>{money(result.netSalary / 12)}</em>
+                {t.legendSalary} <em>{money(result.netSalary / 12)}</em>
               </span>
               <span className="hero-key">
                 <span className="hero-dot hero-dividend" />
-                Utdelning <em>{money(result.netDividend / 12)}</em>
+                {t.legendDividend} <em>{money(result.netDividend / 12)}</em>
               </span>
             </div>
             <div className="hero-stats">
               <div className="hero-stat">
                 <span className="hero-stat-val">{pct0(result.takeHomeRate * 100)}</span>
-                <span className="hero-stat-label">av omsättningen<br />to you</span>
+                <span className="hero-stat-label">{t.statTakeHomeA}<br />{t.statTakeHomeB}</span>
               </div>
               <div className="hero-stat">
                 <span className="hero-stat-val">{money(result.retainedProfit / 12)}</span>
-                <span className="hero-stat-label">kvar i bolaget<br />retained/month</span>
+                <span className="hero-stat-label">{t.statRetainedA}<br />{t.statRetainedB}</span>
               </div>
               <div className="hero-stat">
                 <span className="hero-stat-val">{pct0(result.effectiveTaxRate * 100)}</span>
-                <span className="hero-stat-label">effektiv skatt<br />effective tax</span>
+                <span className="hero-stat-label">{t.statTaxA}<br />{t.statTaxB}</span>
               </div>
             </div>
           </div>
 
           <div className="ledger">
             <div className="ledger-head">
-              <span className="ledger-head-item">Line item</span>
-              <span className="ledger-head-num">Per månad</span>
-              <span className="ledger-head-num">Per år</span>
+              <span className="ledger-head-item">{t.headItem}</span>
+              <span className="ledger-head-num">{t.headMonth}</span>
+              <span className="ledger-head-num">{t.headYear}</span>
             </div>
 
-            <div className="ledger-group">Intäkter</div>
+            <div className="ledger-group">{t.gIncome}</div>
             <div className="lr lr-strong">
-              <span className="lr-label">Omsättning <span className="lr-en">Revenue</span></span>
+              <span className="lr-label">{t.revenue}</span>
               <span className="lr-num">{money(result.revenue / 12)}</span>
               <span className="lr-num">{money(result.revenue)}</span>
             </div>
 
-            <div className="ledger-group">Lön</div>
+            <div className="ledger-group">{t.gSalary}</div>
             <div className="lr">
-              <span className="lr-label">Bruttolön <span className="lr-en">Gross salary</span></span>
+              <span className="lr-label">{t.grossSalary}</span>
               <span className="lr-num">{money(result.grossSalary / 12)}</span>
               <span className="lr-num">{money(result.grossSalary)}</span>
             </div>
             <div className="lr lr-minus">
-              <span className="lr-label">Löneväxling <span className="lr-en">to pension</span></span>
+              <span className="lr-label">{t.lonevaxling}</span>
               <span className="lr-num">{money(result.lonevaxling / 12)}</span>
               <span className="lr-num">{money(result.lonevaxling)}</span>
             </div>
             <div className="lr lr-sub">
-              <span className="lr-label">Kontant lön <span className="lr-en">Cash salary</span></span>
+              <span className="lr-label">{t.cashSalary}</span>
               <span className="lr-num">{money(result.cashSalary / 12)}</span>
               <span className="lr-num">{money(result.cashSalary)}</span>
             </div>
 
-            <div className="ledger-group">Företagets kostnader</div>
+            <div className="ledger-group">{t.gCompany}</div>
             <div className="lr">
-              <span className="lr-label">Arbetsgivaravgift <span className="lr-en">{numStr(inputs.employerFeePct)}&nbsp;%</span></span>
+              <span className="lr-label">{t.employerFee} <span className="lr-en">{numStr(inputs.employerFeePct)}&nbsp;%</span></span>
               <span className="lr-num">{money(result.employerFee / 12)}</span>
               <span className="lr-num">{money(result.employerFee)}</span>
             </div>
             <div className="lr">
-              <span className="lr-label">Särskild löneskatt <span className="lr-en">{numStr(inputs.sarskildLoneskattPct)}&nbsp;%</span></span>
+              <span className="lr-label">{t.sarskild} <span className="lr-en">{numStr(inputs.sarskildLoneskattPct)}&nbsp;%</span></span>
               <span className="lr-num">{money(result.sarskildLoneskatt / 12)}</span>
               <span className="lr-num">{money(result.sarskildLoneskatt)}</span>
             </div>
             <div className="lr">
-              <span className="lr-label">Övriga kostnader <span className="lr-en">Other costs</span></span>
+              <span className="lr-label">{t.otherCosts}</span>
               <span className="lr-num">{money(result.otherCost / 12)}</span>
               <span className="lr-num">{money(result.otherCost)}</span>
             </div>
             <div className="lr lr-sub">
-              <span className="lr-label">Total lönekostnad <span className="lr-en">Total salary cost</span></span>
+              <span className="lr-label">{t.totalSalaryCost}</span>
               <span className="lr-num">{money(result.totalSalaryCost / 12)}</span>
               <span className="lr-num">{money(result.totalSalaryCost)}</span>
             </div>
 
-            <div className="ledger-group">Resultat &amp; bolagsskatt</div>
+            <div className="ledger-group">{t.gResult}</div>
             <div className="lr lr-strong">
-              <span className="lr-label">Resultat före skatt <span className="lr-en">Profit before tax</span></span>
+              <span className="lr-label">{t.profitBeforeTax}</span>
               <span className="lr-num">{money(result.profitBeforeTax / 12)}</span>
               <span className="lr-num">{money(result.profitBeforeTax)}</span>
             </div>
             <div className="lr">
-              <span className="lr-label">Bolagsskatt <span className="lr-en">{numStr(inputs.corporateTaxPct)}&nbsp;%</span></span>
+              <span className="lr-label">{t.corpTax} <span className="lr-en">{numStr(inputs.corporateTaxPct)}&nbsp;%</span></span>
               <span className="lr-num">{money(result.corporateTax / 12)}</span>
               <span className="lr-num">{money(result.corporateTax)}</span>
             </div>
             <div className="lr lr-sub">
-              <span className="lr-label">Resultat efter skatt <span className="lr-en">Profit after tax</span></span>
+              <span className="lr-label">{t.profitAfterTax}</span>
               <span className="lr-num">{money(result.profitAfterTax / 12)}</span>
               <span className="lr-num">{money(result.profitAfterTax)}</span>
             </div>
 
-            <div className="ledger-group">Utdelning · 3:12</div>
+            <div className="ledger-group">{t.gDividend}</div>
             <div className="lr">
-              <span className="lr-label">Utdelning inom gränsbelopp <span className="lr-en">Dividend</span></span>
+              <span className="lr-label">{t.dividendWithin}</span>
               <span className="lr-num">{money(result.dividend / 12)}</span>
               <span className="lr-num">{money(result.dividend)}</span>
             </div>
             <div className="lr">
-              <span className="lr-label">Skatt på utdelning <span className="lr-en">{numStr(inputs.dividendTaxPct)}&nbsp;%</span></span>
+              <span className="lr-label">{t.taxOnDividend} <span className="lr-en">{numStr(inputs.dividendTaxPct)}&nbsp;%</span></span>
               <span className="lr-num">{money(result.dividendTax / 12)}</span>
               <span className="lr-num">{money(result.dividendTax)}</span>
             </div>
             <div className="lr lr-sub lr-good">
-              <span className="lr-label">Netto utdelning <span className="lr-en">Net dividend</span></span>
+              <span className="lr-label">{t.netDividend}</span>
               <span className="lr-num">{money(result.netDividend / 12)}</span>
               <span className="lr-num">{money(result.netDividend)}</span>
             </div>
             <div className="lr lr-muted">
-              <span className="lr-label">Kvar i bolaget <span className="lr-en">Retained profit</span></span>
+              <span className="lr-label">{t.retained}</span>
               <span className="lr-num">{money(result.retainedProfit / 12)}</span>
               <span className="lr-num">{money(result.retainedProfit)}</span>
             </div>
 
-            <div className="ledger-group">Lön till dig</div>
+            <div className="ledger-group">{t.gToYou}</div>
             <div className="lr">
-              <span className="lr-label">Kommunalskatt <span className="lr-en">{numStr(inputs.municipalTaxPct)}&nbsp;%</span></span>
+              <span className="lr-label">{t.municipalTax} <span className="lr-en">{numStr(inputs.municipalTaxPct)}&nbsp;%</span></span>
               <span className="lr-num">{money(result.municipalTax / 12)}</span>
               <span className="lr-num">{money(result.municipalTax)}</span>
             </div>
             <div className="lr">
-              <span className="lr-label">Statlig skatt <span className="lr-en">State 20&nbsp;% over 643&nbsp;000</span></span>
+              <span className="lr-label">{t.stateTax} <span className="lr-en">{t.stateTaxGloss}</span></span>
               <span className="lr-num">{money(result.stateTax / 12)}</span>
               <span className="lr-num">{money(result.stateTax)}</span>
             </div>
             <div className="lr lr-plus">
-              <span className="lr-label">Jobbskatteavdrag <span className="lr-en">Work tax credit</span></span>
+              <span className="lr-label">{t.workTaxCredit}</span>
               <span className="lr-num">{money(result.workTaxCredit / 12)}</span>
               <span className="lr-num">{money(result.workTaxCredit)}</span>
             </div>
             <div className="lr lr-sub lr-good">
-              <span className="lr-label">Nettolön <span className="lr-en">Net salary</span></span>
+              <span className="lr-label">{t.netSalary}</span>
               <span className="lr-num">{money(result.netSalary / 12)}</span>
               <span className="lr-num">{money(result.netSalary)}</span>
             </div>
 
             <div className="lr lr-total">
-              <span className="lr-label">Total nettoinkomst <span className="lr-en">Net salary + dividend</span></span>
+              <span className="lr-label">{t.totalNetIncome} <span className="lr-en">{t.totalNetIncomeGloss}</span></span>
               <span className="lr-num">{money(result.totalNetIncome / 12)}</span>
               <span className="lr-num">{money(result.totalNetIncome)}</span>
             </div>
           </div>
 
           <p className="ledger-foot">
-            Estimate for a single-owner AB, owner under 66, income year 2026. Uses the new
-            unified 3:12 rule (grundbelopp 4&nbsp;×&nbsp;inkomstbasbelopp). Pension (löneväxling) is
-            deducted from profit and carries särskild löneskatt. Not tax advice.
+            {t.foot}
           </p>
         </div>
       </div>
@@ -387,11 +383,11 @@ export default function Konsultkalkyl() {
       <div className="mobile-bar">
         <div className="mobile-bar-inner">
           <div className="mobile-stat">
-            <span className="mobile-stat-label">Netto / mån</span>
+            <span className="mobile-stat-label">{t.mobileNet}</span>
             <span className="mobile-stat-val">{money(result.totalNetIncome / 12)}</span>
           </div>
           <div className="mobile-stat">
-            <span className="mobile-stat-label">Av omsättning</span>
+            <span className="mobile-stat-label">{t.mobileShare}</span>
             <span className="mobile-stat-val">{pct0(result.takeHomeRate * 100)}</span>
           </div>
         </div>

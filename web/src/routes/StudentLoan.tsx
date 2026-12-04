@@ -18,11 +18,12 @@ import PageHeader from '../components/PageHeader'
 import ThemeToggle from '../components/ThemeToggle'
 import { useSaveFlash } from '../components/useSaveFlash'
 import { reportPersistenceError } from '../lib/persistence-error'
+import { useMessages } from '../components/LanguageProvider'
+import { studentLoanMessages } from './StudentLoan.messages'
 
 // NOTE: uses U+00A0 no-break space so amounts don't wrap mid-number; no
 // Math.round in the helper — every call site pre-rounds. Comma decimals kept
-// for consistency with the app's other numeric inputs even though this
-// route's copy is English (the UK-loan exception to the Swedish-copy rule).
+// for consistency with the app's other numeric inputs in both languages.
 function formatWithSpaces(n: number): string {
   return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
 }
@@ -93,6 +94,7 @@ function HydratedTextInput({ id, display, disabled, placeholder, onChange }: Hyd
 
 export default function StudentLoan() {
   const { theme } = useTheme()
+  const t = useMessages(studentLoanMessages)
   const active = useToolPageActive('/student-loan')
   const [inputs, setInputs] = useState<StudentLoanInputs>(defaultStudentLoanInputs)
   const [hydrated, setHydrated] = useState(false)
@@ -128,8 +130,8 @@ export default function StudentLoan() {
       const paper = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim()
       meta.setAttribute('content', paper)
     }
-    document.title = 'Student Loan — Hemma·OS'
-  }, [theme])
+    document.title = t.documentTitle
+  }, [theme, t])
 
   const result = useMemo(() => computeStudentLoan(inputs), [inputs])
 
@@ -187,7 +189,7 @@ export default function StudentLoan() {
             id={id}
             display={hydrated ? display : ''}
             disabled={!hydrated}
-            placeholder={hydrated ? undefined : 'Loading…'}
+            placeholder={hydrated ? undefined : t.loading}
             onChange={(value) => handleChange(key, value)}
           />
           <span className="unit">{unit}</span>
@@ -203,52 +205,41 @@ export default function StudentLoan() {
     if (result.recommendation === 'never') {
       return (
         <>
-          Don't pay it off — written off <strong>{result.writeoff_year}</strong>. Clearing it now would waste{' '}
-          {gbp(result.savings_gbp)} ({sek(result.savings_sek)}) in present-value terms.
+          {t.verdictNeverA}<strong>{result.writeoff_year}</strong>{t.verdictNeverB}
+          {gbp(result.savings_gbp)}{t.verdictNeverC}{sek(result.savings_sek)}{t.verdictNeverD}
         </>
       )
     }
     if (result.recommendation === 'pay_now') {
       return (
         <>
-          Clear it now — you'll pay it off before write-off, saving {gbp(result.savings_gbp)} ({sek(result.savings_sek)}
-          ) versus riding it out.
+          {t.verdictNowA}{gbp(result.savings_gbp)}{t.verdictNowC}{sek(result.savings_sek)}{t.verdictNowD}
         </>
       )
     }
     return (
       <>
-        Clear it in <strong>{result.optimal_year}</strong> — saving {gbp(result.savings_gbp)} ({sek(result.savings_sek)}
-        ) versus riding it out to write-off in {result.writeoff_year}.
+        {t.verdictAtA}<strong>{result.optimal_year}</strong>{t.verdictAtB}{gbp(result.savings_gbp)}{t.verdictAtC}{sek(result.savings_sek)}{t.verdictAtD}{result.writeoff_year}{t.verdictAtE}
       </>
     )
   })()
 
-  const heroLabel =
-    result.recommendation === 'never' ? "Don't pay off — at stake" : 'Pay off — savings at stake'
+  const heroLabel = result.recommendation === 'never' ? t.heroNever : t.heroPay
 
   const showPvNominalInsight = result.nominal_winner !== result.recommendation
-  const nominalWinnerLabel: Record<typeof result.nominal_winner, string> = {
-    never: 'riding it out',
-    pay_now: 'paying off now',
-    pay_at: 'paying off at a later date',
-  }
-  const recommendationLabel: Record<typeof result.recommendation, string> = {
-    never: 'riding it out',
-    pay_now: 'paying off now',
-    pay_at: 'paying off at the optimal date',
-  }
+  const nominalWinnerLabel = t.nominalWinner
+  const recommendationLabel = t.recommendation
 
   return (
     <div className={'sl-root' + (active ? ' vt-page' : '')}>
       <PageHeader
         backTo="/student-loan"
-        title="Student Loan"
-        tagline="When, if ever, is it worth clearing your UK Plan 1 loan? — Sweden overseas repayment"
+        title={t.title}
+        tagline={t.tagline}
         saveVisible={saveVisible}
         actions={<>
           <ThemeToggle />
-          <button className="btn btn-ghost" onClick={handleReset} disabled={!hydrated}>Reset</button>
+          <button className="btn btn-ghost" onClick={handleReset} disabled={!hydrated}>{t.reset}</button>
         </>}
       />
 
@@ -260,20 +251,20 @@ export default function StudentLoan() {
           <div className="section">
             <div className="section-label">
               <span className="section-num">1</span>
-              <span className="section-title">Loan</span>
+              <span className="section-title">{t.s1Title}</span>
             </div>
             <div className="field-grid">
-              {field('in-balance', 'Current balance', 'balance_gbp', 'gbp', '£')}
-              {field('in-firstdue', 'First due (April)', 'first_due_year', 'year', 'yr')}
-              {field('in-rate', 'Base interest rate', 'interest_rate', 'num', '%')}
+              {field('in-balance', t.balance, 'balance_gbp', 'gbp', '£')}
+              {field('in-firstdue', t.firstDue, 'first_due_year', 'year', t.unitYear)}
+              {field('in-rate', t.baseRate, 'interest_rate', 'num', '%')}
             </div>
             <div className="mini-readout">
               <div className="mini-stat">
-                <span className="mini-stat-label">Written off</span>
+                <span className="mini-stat-label">{t.writtenOff}</span>
                 <span className="mini-stat-val">{hydrated ? <Num value={result.writeoff_year} /> : '—'}</span>
               </div>
               <div className="mini-stat">
-                <span className="mini-stat-label">Effective rate</span>
+                <span className="mini-stat-label">{t.effectiveRate}</span>
                 <span className="mini-stat-val">{hydrated ? <>{numStr(effectiveRate)}&nbsp;%</> : '—'}</span>
               </div>
             </div>
@@ -282,15 +273,14 @@ export default function StudentLoan() {
           <div className="section">
             <div className="section-label">
               <span className="section-num">2</span>
-              <span className="section-title">Interest rate stress test</span>
+              <span className="section-title">{t.s2Title}</span>
             </div>
             <p className="section-note">
-              Plan 1 interest is the lower of RPI or (BoE base + 1{' '}%). Stress-test a higher rate on top of
-              the base rate above.
+              {t.s2Note}
             </p>
             <div className="stress-slider-wrap">
               <div className="stress-slider-header">
-                <span className="stress-slider-label">Rate stress</span>
+                <span className="stress-slider-label">{t.rateStress}</span>
                 <span className="stress-slider-rate">+{inputs.rate_stress.toFixed(2)}%</span>
               </div>
               <input
@@ -303,7 +293,7 @@ export default function StudentLoan() {
                 disabled={!hydrated}
                 style={{ '--fill': stressFill } as CSSProperties}
                 onChange={(e) => handleRateStress(parseFloat(e.target.value))}
-                aria-label="Interest rate stress"
+                aria-label={t.rateStressAria}
               />
               <div className="stress-slider-bounds">
                 <span>{RATE_STRESS_MIN}%</span>
@@ -315,24 +305,23 @@ export default function StudentLoan() {
           <div className="section">
             <div className="section-label">
               <span className="section-num">3</span>
-              <span className="section-title">Income &amp; FX</span>
+              <span className="section-title">{t.s3Title}</span>
             </div>
             <p className="section-note">
-              Overseas repayment is assessed on GBP income against a Sweden-adjusted threshold. The projection
-              assumes a <strong>flat FX rate</strong> — SEK weakening would raise the true GBP cost of riding it out.
+              {t.s3NoteA}<strong>{t.s3NoteStrong}</strong>{t.s3NoteB}
             </p>
             <div className="field-grid">
-              {field('in-income', 'Gross income', 'income_sek', 'sek', 'kr/yr')}
-              {field('in-fx', 'FX rate', 'fx_sek_per_gbp', 'num', 'kr/£')}
-              {field('in-growth', 'Salary growth', 'salary_growth_pct', 'num', '%/yr')}
+              {field('in-income', t.grossIncome, 'income_sek', 'sek', t.unitKrYear)}
+              {field('in-fx', t.fx, 'fx_sek_per_gbp', 'num', t.unitKrPerGbp)}
+              {field('in-growth', t.salaryGrowth, 'salary_growth_pct', 'num', t.unitPctYear)}
             </div>
             <div className="mini-readout">
               <div className="mini-stat">
-                <span className="mini-stat-label">Income in £</span>
+                <span className="mini-stat-label">{t.incomeGbp}</span>
                 <span className="mini-stat-val">{hydrated ? gbp(result.income_gbp) : '—'}</span>
               </div>
               <div className="mini-stat">
-                <span className="mini-stat-label">Mandated monthly</span>
+                <span className="mini-stat-label">{t.mandatedMonthly}</span>
                 <span className="mini-stat-val">{hydrated ? gbp(result.monthly_repayment_gbp) : '—'}</span>
               </div>
             </div>
@@ -341,24 +330,23 @@ export default function StudentLoan() {
           <div className="section">
             <div className="section-label">
               <span className="section-num">4</span>
-              <span className="section-title">Sweden overseas threshold</span>
+              <span className="section-title">{t.s4Title}</span>
             </div>
             <p className="section-note">
-              SLC sets this per country, yearly — verify the exact figure on your own overseas income-assessment
-              letter.
+              {t.s4Note}
             </p>
             <div className="field-grid">
-              {field('in-threshold', 'Threshold', 'se_threshold_gbp', 'gbp', '£/yr')}
+              {field('in-threshold', t.threshold, 'se_threshold_gbp', 'gbp', t.unitGbpYear)}
             </div>
             <div className="toggle-row">
-              <span className="toggle-row-label">Hold threshold flat <span className="toggle-row-sub">(pessimistic — normally it uprates with salary)</span></span>
+              <span className="toggle-row-label">{t.holdFlat} <span className="toggle-row-sub">{t.holdFlatSub}</span></span>
               <label className="toggle">
                 <input
                   type="checkbox"
                   checked={inputs.hold_threshold_flat}
                   disabled={!hydrated}
                   onChange={(e) => handleToggleFlat(e.target.checked)}
-                  aria-label="Hold Sweden threshold flat instead of growing with salary"
+                  aria-label={t.holdFlatAria}
                 />
                 <span className="toggle-slider" />
               </label>
@@ -368,7 +356,7 @@ export default function StudentLoan() {
           <div className={'section section-rates' + (advancedOpen ? ' is-open' : '')}>
             <button type="button" className="section-label section-label-summary rates-toggle" aria-expanded={advancedOpen} disabled={!hydrated} onClick={() => setAdvancedOpen(v => !v)}>
               <span className="section-num">5</span>
-              <span className="section-title">Advanced</span>
+              <span className="section-title">{t.s5Title}</span>
               <motion.span
                 className="summary-caret"
                 aria-hidden="true"
@@ -378,23 +366,21 @@ export default function StudentLoan() {
             </button>
             <Collapse open={advancedOpen}>
               <p className="section-note">
-                The opportunity rate discounts future repayments to present value — what a lump sum would earn
-                instead (savings, investments, mortgage offset). Optionally enter the fixed monthly figure from your
-                SLC assessment letter for a sanity check against the model.
+                {t.s5Note}
               </p>
               <div className="field-grid">
-                {field('in-opportunity', 'Opportunity rate', 'opportunity_rate_pct', 'num', '%')}
+                {field('in-opportunity', t.opportunityRate, 'opportunity_rate_pct', 'num', '%')}
                 <div className="field" key="in-slc">
-                  <label htmlFor="in-slc">SLC letter monthly (optional)</label>
+                  <label htmlFor="in-slc">{t.slcMonthly}</label>
                   <div className="input-wrap">
                     <HydratedTextInput
                       id="in-slc"
                       display={hydrated && inputs.slc_monthly_gbp != null ? curStr(inputs.slc_monthly_gbp) : ''}
                       disabled={!hydrated}
-                      placeholder={hydrated ? '—' : 'Loading…'}
+                      placeholder={hydrated ? '—' : t.loading}
                       onChange={handleSlcChange}
                     />
-                    <span className="unit">£/mo</span>
+                    <span className="unit">{t.unitGbpMonth}</span>
                   </div>
                 </div>
               </div>
@@ -406,7 +392,7 @@ export default function StudentLoan() {
         {/* ── VERDICT + CHART (right) ───────────────── */}
         <div className="ledger-col">
           {!hydrated ? (
-            <div className="hero-card" style={{ minHeight: 340 }} role="status">Loading saved loan…</div>
+            <div className="hero-card" style={{ minHeight: 340 }} role="status">{t.loadingLoan}</div>
           ) : <>
           <div className="hero-card">
             <div className={`verdict ${result.recommendation === 'never' ? 'verdict-good' : 'verdict-warn'}`}>
@@ -415,47 +401,46 @@ export default function StudentLoan() {
             </div>
             <div className="hero-label">{heroLabel}</div>
             <div className="hero-big">{gbp(result.savings_gbp, true)}</div>
-            <div className="hero-sub"><span>{sek(result.savings_sek)}</span> present value</div>
+            <div className="hero-sub"><span>{sek(result.savings_sek)}</span>{t.pvSuffix}</div>
 
             <div className="hero-stats">
               <div className="hero-stat">
                 <span className="hero-stat-val">{gbp(result.ride_it_out.nominal_gbp)}</span>
-                <span className="hero-stat-label">Ride it out<br />nominal total</span>
+                <span className="hero-stat-label">{t.ride}<br />{t.statNominal}</span>
               </div>
               <div className="hero-stat">
                 <span className="hero-stat-val">{gbp(result.pay_off_now.nominal_gbp)}</span>
-                <span className="hero-stat-label">Pay off now<br />nominal total</span>
+                <span className="hero-stat-label">{t.now}<br />{t.statNominal}</span>
               </div>
               <div className="hero-stat">
                 <span className="hero-stat-val">
                   {result.pay_off_at_optimal.payoff_year ?? '—'}
                 </span>
-                <span className="hero-stat-label">Optimal payoff<br />year</span>
+                <span className="hero-stat-label">{t.statOptimalA}<br />{t.statOptimalB}</span>
               </div>
             </div>
 
             {showPvNominalInsight && (
               <p className="sl-insight">
-                Comparing nominal totals alone would favour <strong>{nominalWinnerLabel[result.nominal_winner]}</strong>
-                {' '}— but discounted to today's money, <strong>{recommendationLabel[result.recommendation]}</strong>{' '}
-                actually costs less. Later pounds are cheaper than today's, which is why the verdict runs on present
-                value, not the raw nominal sum.
+                {t.insightA}<strong>{nominalWinnerLabel[result.nominal_winner]}</strong>
+                {t.insightB}<strong>{recommendationLabel[result.recommendation]}</strong>
+                {t.insightC}
               </p>
             )}
 
             {inputs.slc_monthly_gbp != null && (
               <p className="sl-sanity">
-                Model predicts {gbp(result.monthly_repayment_gbp)}/mo · your SLC letter says {gbp(inputs.slc_monthly_gbp)}/mo
+                {t.sanityA}{gbp(result.monthly_repayment_gbp)}{t.sanityB}{gbp(inputs.slc_monthly_gbp)}{t.sanityC}
                 {Math.abs(result.monthly_repayment_gbp - inputs.slc_monthly_gbp) > inputs.slc_monthly_gbp * 0.15
-                  ? ' — that gap is large; double-check the threshold and income inputs above.'
+                  ? t.sanityGap
                   : '.'}
               </p>
             )}
           </div>
 
           <ExpandableChartCard
-            title="Balance over time"
-            subtitle="Ride it out vs pay off now vs pay off at the optimal date · write-off year marked"
+            title={t.chartTitle}
+            subtitle={t.chartSubtitle}
             preview={<StudentLoanChart inputs={inputs} result={result} compact />}
           >
             <div className="chart-overlay-chart">
@@ -463,33 +448,33 @@ export default function StudentLoan() {
             </div>
             <ChartLegend
               items={[
-                { label: 'Ride it out', token: 'accent' },
-                { label: 'Pay off now', token: 'warn', dashed: true },
-                { label: 'Pay off at optimal date', token: 'accentLight', dashed: true },
+                { label: t.ride, token: 'accent' },
+                { label: t.now, token: 'warn', dashed: true },
+                { label: t.optimal, token: 'accentLight', dashed: true },
               ]}
             />
           </ExpandableChartCard>
 
           <div className="ledger">
             <div className="ledger-head">
-              <span className="ledger-head-item">Strategy</span>
-              <span className="ledger-head-num">Nominal</span>
-              <span className="ledger-head-num">Present value</span>
+              <span className="ledger-head-item">{t.headStrategy}</span>
+              <span className="ledger-head-num">{t.headNominal}</span>
+              <span className="ledger-head-num">{t.headPv}</span>
             </div>
 
             <div className="lr">
-              <span className="lr-label">Ride it out <span className="lr-en">{result.outcome === 'written_off' ? 'written off' : 'clears naturally'}</span></span>
+              <span className="lr-label">{t.ride} <span className="lr-en">{result.outcome === 'written_off' ? t.writtenOffGloss : t.clearsNaturallyGloss}</span></span>
               <span className="lr-num">{gbp(result.ride_it_out.nominal_gbp)}</span>
               <span className="lr-num">{gbp(result.ride_it_out.pv_gbp)}</span>
             </div>
             <div className="lr">
-              <span className="lr-label">Pay off now</span>
+              <span className="lr-label">{t.now}</span>
               <span className="lr-num">{gbp(result.pay_off_now.nominal_gbp)}</span>
               <span className="lr-num">{gbp(result.pay_off_now.pv_gbp)}</span>
             </div>
             <div className={'lr' + (result.recommendation !== 'never' ? ' lr-sub lr-good' : '')}>
               <span className="lr-label">
-                Pay off at optimal date{' '}
+                {t.optimal}{' '}
                 <span className="lr-en">{result.pay_off_at_optimal.payoff_year ?? '—'}</span>
               </span>
               <span className="lr-num">{gbp(result.pay_off_at_optimal.nominal_gbp)}</span>
@@ -498,8 +483,7 @@ export default function StudentLoan() {
           </div>
 
           <p className="ledger-foot">
-            UK Plan 1 (Post-2006, England/Wales), overseas Sweden-resident repayment. Write-off = first due
-            (April) + 25 years, no age-65 path. FX rate held flat for the projection. Not financial advice.
+            {t.foot}
           </p>
           </>}
         </div>
@@ -508,11 +492,11 @@ export default function StudentLoan() {
       <div className="mobile-bar">
         <div className="mobile-bar-inner">
           <div className="mobile-stat">
-            <span className="mobile-stat-label">{hydrated ? heroLabel : 'Loading saved loan…'}</span>
+            <span className="mobile-stat-label">{hydrated ? heroLabel : t.loadingLoan}</span>
             <span className="mobile-stat-val">{hydrated ? gbp(result.savings_gbp) : '—'}</span>
           </div>
           <div className="mobile-stat">
-            <span className="mobile-stat-label">Written off</span>
+            <span className="mobile-stat-label">{t.writtenOff}</span>
             <span className="mobile-stat-val">{hydrated ? <Num value={result.writeoff_year} /> : '—'}</span>
           </div>
         </div>

@@ -16,6 +16,10 @@ import {
 } from '../lib/lonevaxling'
 import * as lonevaxlingStore from '../lib/lonevaxling-store'
 import { parseFormatted } from '../lib/format'
+import { useMessages } from '../components/LanguageProvider'
+import { lonevaxlingMessages } from './Lonevaxling.messages'
+
+type LvMessages = ReturnType<typeof useMessages<typeof lonevaxlingMessages.sv>>
 
 // NOTE: uses U+202F narrow no-break space (not lib/format's plain space) so
 // amounts in prose don't wrap mid-number.
@@ -27,52 +31,27 @@ function numStr(n: number): string { return (Math.round(n * 100) / 100).toString
 function money(n: number): string { return formatWithSpaces(Math.round(n)) + ' kr' }
 function pct0(x: number): string { return Math.round(x) + ' %' }
 
-function buildWarnings(r: LonevaxlingResult): Array<{ cls: string; text: string }> {
+function buildWarnings(r: LonevaxlingResult, t: LvMessages): Array<{ cls: string; text: string }> {
   const items: Array<{ cls: string; text: string }> = []
   const f = r.flags
+  const w = t.warnings
   if (f.notEligible) {
-    items.push({
-      cls: 'warn-amber',
-      text:
-        `Din lön (${money(r.grossSalary / 12)}/mån) ligger under pensionstaket ` +
-        `${money(r.ceilingMonthly)}/mån. Löneväxling minskar då din allmänna pension — växla helst inte.`,
-    })
+    items.push({ cls: 'warn-amber', text: w.notEligible(money(r.grossSalary / 12), money(r.ceilingMonthly)) })
   } else if (f.overSacrificed) {
-    items.push({
-      cls: 'warn-amber',
-      text:
-        `Du växlar ner under pensionstaket. Sänk växlingen till ` +
-        `${money(r.suggestedSacrifice)}/mån för att behålla full allmän pension.`,
-    })
+    items.push({ cls: 'warn-amber', text: w.overSacrificed(money(r.suggestedSacrifice)) })
   } else {
-    items.push({
-      cls: 'warn-good',
-      text: `Lönen efter växling håller sig över pensionstaket ${money(r.ceilingMonthly)}/mån.`,
-    })
+    items.push({ cls: 'warn-good', text: w.good(money(r.ceilingMonthly)) })
   }
   if (f.belowSgi) {
-    items.push({
-      cls: 'warn-amber',
-      text:
-        `Lönen efter växling understiger taket för sjuk- och föräldrapenning ` +
-        `(${money(r.sgiCeilingMonthly)}/mån) — det kan sänka de ersättningarna.`,
-    })
+    items.push({ cls: 'warn-amber', text: w.belowSgi(money(r.sgiCeilingMonthly)) })
   }
   if (f.belowBrytpunkt) {
-    items.push({
-      cls: 'warn-info',
-      text:
-        `En del av växlingen ligger under brytpunkten (${money(r.brytpunktMonthly)}/mån) — ` +
-        `där sparar du bara kommunalskatt, inte den statliga skatten på 20 %.`,
-    })
+    items.push({ cls: 'warn-info', text: w.belowBrytpunkt(money(r.brytpunktMonthly)) })
   }
   if (f.withdrawalNotBelowMarginal) {
     items.push({
       cls: 'warn-amber',
-      text:
-        `Skatten vid uttag (${pct0(r.withdrawalRate * 100)}) är minst lika hög som din ` +
-        `marginalskatt nu (${pct0(r.marginalRateNow * 100)}). Vinsten kommer då bara från ` +
-        `uppräkningen, inte skatteskillnaden.`,
+      text: w.withdrawalNotBelowMarginal(pct0(r.withdrawalRate * 100), pct0(r.marginalRateNow * 100)),
     })
   }
   return items
@@ -80,6 +59,7 @@ function buildWarnings(r: LonevaxlingResult): Array<{ cls: string; text: string 
 
 export default function Lonevaxling() {
   const { theme } = useTheme()
+  const t = useMessages(lonevaxlingMessages)
   const active = useToolPageActive('/lonevaxling')
   const [inputs, setInputs] = useState<LonevaxlingInputs>(defaultInputs)
   const { saveVisible, flashSaved } = useSaveFlash()
@@ -107,8 +87,8 @@ export default function Lonevaxling() {
       const paper = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim()
       meta.setAttribute('content', paper)
     }
-    document.title = 'Löneväxling — Hemma·OS'
-  }, [theme])
+    document.title = t.documentTitle
+  }, [theme, t])
 
   const result = useMemo(() => computeLonevaxling(inputs), [inputs])
 
@@ -148,7 +128,6 @@ export default function Lonevaxling() {
   function field(
     id: string,
     label: string,
-    en: string,
     key: keyof LonevaxlingInputs,
     kind: 'cur' | 'num',
     unit: string,
@@ -170,12 +149,11 @@ export default function Lonevaxling() {
           />
           <span className="unit">{unit}</span>
         </div>
-        <span className="field-en">{en}</span>
       </div>
     )
   }
 
-  const warnings = buildWarnings(result)
+  const warnings = buildWarnings(result, t)
   const spread = (result.marginalRateNow - result.withdrawalRate) * 100
   const spreadStr = (Math.round(Math.abs(spread) * 10) / 10).toString().replace('.', ',')
   const spreadFormatted = (spread >= 0 ? '+' : '−') + spreadStr + ' pp'
@@ -184,13 +162,13 @@ export default function Lonevaxling() {
     <div className={'lv-root' + (active ? ' vt-page' : '')}>
       <PageHeader
         backTo="/lonevaxling"
-        title="Löneväxling"
-        tagline="Is it worth swapping salary for pension — and how much? Sweden, 2026"
+        title={t.title}
+        tagline={t.tagline}
         saveVisible={saveVisible}
         actions={<>
           <ThemeToggle />
-          <button className="btn btn-ghost" title="Reset to the example" onClick={handleReset}>
-            Reset
+          <button className="btn btn-ghost" title={t.resetTitle} onClick={handleReset}>
+            {t.reset}
           </button>
         </>}
       />
@@ -202,27 +180,26 @@ export default function Lonevaxling() {
           <div className="section">
             <div className="section-label">
               <span className="section-num">1</span>
-              <span className="section-title">Lön · Salary</span>
+              <span className="section-title">{t.s1Title}</span>
             </div>
             <p className="section-note">
-              Your monthly gross salary, and how much of it you want to{' '}
-              <strong>löneväxla</strong> — swap into a pension premium each month.
+              {t.s1NoteA}<strong>{t.s1NoteStrong}</strong>{t.s1NoteB}
             </p>
             <div className="field-grid">
-              {field('in-gross', 'Bruttolön / mån', 'Gross/month', 'grossSalaryMonthly', 'cur', 'kr')}
-              {field('in-sacrifice', 'Löneväxling / mån', 'Sacrifice', 'sacrificeMonthly', 'cur', 'kr')}
+              {field('in-gross', t.grossMonthly, 'grossSalaryMonthly', 'cur', 'kr')}
+              {field('in-sacrifice', t.sacrificeMonthly, 'sacrificeMonthly', 'cur', 'kr')}
             </div>
             <button className="btn btn-suggest" type="button" onClick={handleSuggest}>
-              Föreslå optimalt belopp ✦
+              {t.suggest}
             </button>
             <div className="mini-readout">
               <div className="mini-stat">
-                <span className="mini-stat-label">Pensionstak / mån</span>
+                <span className="mini-stat-label">{t.ceilingMonthly}</span>
                 <span className="mini-stat-val"><Money value={result.ceilingMonthly} /></span>
               </div>
               <div className="mini-stat">
-                <span className="mini-stat-label">Växla max utan att tappa pension</span>
-                <span className="mini-stat-val"><Money value={result.maxSafeSacrifice} suffix="/mån" /></span>
+                <span className="mini-stat-label">{t.maxSafe}</span>
+                <span className="mini-stat-val"><Money value={result.maxSafeSacrifice} suffix={t.perMonthSuffix} /></span>
               </div>
             </div>
           </div>
@@ -230,23 +207,21 @@ export default function Lonevaxling() {
           <div className="section">
             <div className="section-label">
               <span className="section-num">2</span>
-              <span className="section-title">Pension &amp; uttag · Payout</span>
+              <span className="section-title">{t.s2Title}</span>
             </div>
             <p className="section-note">
-              The employer swaps 31,42{' '}% arbetsgivaravgift for 24,26{' '}% löneskatt — a{' '}
-              <strong>~5,76{' '}% uppräkning</strong> good employers add to your premium. Tax at
-              withdrawal is usually your future kommunalskatt as a pensioner.
+              {t.s2NoteA}<strong>{t.s2NoteStrong}</strong>{t.s2NoteB}
             </p>
             <div className="field-grid">
-              {field('in-uplift', 'Uppräkning', 'Employer uplift', 'upliftPct', 'num', '%')}
-              {field('in-withdrawalTax', 'Skatt vid uttag', 'At payout', 'withdrawalTaxPct', 'num', '%')}
+              {field('in-uplift', t.uplift, 'upliftPct', 'num', '%')}
+              {field('in-withdrawalTax', t.withdrawalTax, 'withdrawalTaxPct', 'num', '%')}
             </div>
           </div>
 
           <div className={'section section-rates' + (ratesOpen ? ' is-open' : '')}>
             <button type="button" className="section-label section-label-summary rates-toggle" aria-expanded={ratesOpen} onClick={() => setRatesOpen(v => !v)}>
               <span className="section-num">3</span>
-              <span className="section-title">Skattesats · Rate 2026</span>
+              <span className="section-title">{t.s3Title}</span>
               <motion.span
                 className="summary-caret"
                 aria-hidden="true"
@@ -256,11 +231,11 @@ export default function Lonevaxling() {
             </button>
             <Collapse open={ratesOpen}>
             <p className="section-note">
-              Set your <strong>kommunalskatt</strong> to your municipality. The state tax
-              (20{' '}% over the 643{' '}000{' '}kr brytpunkt) is fixed for 2026.
+              {/* TODO(owner): 643 000 kr is the skiktgräns, not the brytpunkt — wording pending owner decision */}
+              {t.s3NoteA}<strong>{t.s3NoteStrong}</strong>{t.s3NoteB}
             </p>
             <div className="field-grid">
-              {field('in-municipalTax', 'Kommunalskatt', 'Municipal', 'municipalTaxPct', 'num', '%')}
+              {field('in-municipalTax', t.municipalTax, 'municipalTaxPct', 'num', '%')}
             </div>
             </Collapse>
           </div>
@@ -275,29 +250,25 @@ export default function Lonevaxling() {
               <span className="verdict-icon">{result.eligible ? '✓' : '⚠'}</span>
               <span>
                 {result.eligible
-                  ? `Du är över pensionstaket — du kan växla upp till ${money(result.maxSafeSacrifice)}/mån.`
-                  : `Du behöver tjäna minst ${money(result.ceilingMonthly)}/mån innan löneväxling lönar sig.`}
+                  ? t.verdictOk(money(result.maxSafeSacrifice))
+                  : t.verdictNo(money(result.ceilingMonthly))}
               </span>
             </div>
-            <div className="hero-label">Hävstång · what you give up vs get</div>
+            <div className="hero-label">{t.heroLabel}</div>
             <div className="hero-big">{result.leverage > 0 ? <Percent value={result.leveragePct} decimals={0} space signed rollIn /> : '—'}</div>
             <div className="hero-sub">
               {result.netGivenUp > 0
-                ? <>
-                    Du avstår {money(result.netGivenUp / 12)} netto/mån och får{' '}
-                    {money(result.netPensionValue / 12)} (efter skatt) till pension —{' '}
-                    en nettovinst på {money(result.netBenefit)}/år i dagens kronor.
-                  </>
-                : 'Ange en löneväxling för att se hävstången.'}
+                ? t.heroSub(money(result.netGivenUp / 12), money(result.netPensionValue / 12), money(result.netBenefit))
+                : t.heroSubEmpty}
             </div>
             <div className="hero-flow">
               <div className="flow-stat flow-give">
-                <span className="flow-label">Du avstår netto/mån</span>
+                <span className="flow-label">{t.flowGive}</span>
                 <span className="flow-val"><Money value={result.netGivenUp / 12} /></span>
               </div>
               <span className="flow-arrow" aria-hidden="true">→</span>
               <div className="flow-stat flow-get">
-                <span className="flow-label">Till pension netto/mån</span>
+                <span className="flow-label">{t.flowGet}</span>
                 <span className="flow-val"><Money value={result.netPensionValue / 12} /></span>
               </div>
             </div>
@@ -305,67 +276,67 @@ export default function Lonevaxling() {
 
           <div className="ledger">
             <div className="ledger-head">
-              <span className="ledger-head-item">Line item</span>
-              <span className="ledger-head-num">Per månad</span>
-              <span className="ledger-head-num">Per år</span>
+              <span className="ledger-head-item">{t.headItem}</span>
+              <span className="ledger-head-num">{t.headMonth}</span>
+              <span className="ledger-head-num">{t.headYear}</span>
             </div>
 
-            <div className="ledger-group">Nu · varje månad</div>
+            <div className="ledger-group">{t.gNow}</div>
             <div className="lr lr-strong">
-              <span className="lr-label">Löneväxling <span className="lr-en">Gross sacrificed</span></span>
+              <span className="lr-label">{t.sacrificed}</span>
               <span className="lr-num"><Money value={result.sacrifice / 12} /></span>
               <span className="lr-num"><Money value={result.sacrifice} /></span>
             </div>
             <div className="lr lr-minus">
-              <span className="lr-label">Nettolön du avstår <span className="lr-en">Net salary given up</span></span>
+              <span className="lr-label">{t.netGivenUp}</span>
               <span className="lr-num"><Money value={result.netGivenUp / 12} /></span>
               <span className="lr-num"><Money value={result.netGivenUp} /></span>
             </div>
             <div className="lr lr-plus">
-              <span className="lr-label">Skatt du slipper nu <span className="lr-en">Tax saved now</span></span>
+              <span className="lr-label">{t.taxSavedNow}</span>
               <span className="lr-num"><Money value={result.taxSavedNow / 12} /></span>
               <span className="lr-num"><Money value={result.taxSavedNow} /></span>
             </div>
             <div className="lr lr-rate">
-              <span className="lr-label">Marginalskatt nu <span className="lr-en">Marginal rate</span></span>
+              <span className="lr-label">{t.marginalNow}</span>
               <span className="lr-num lr-num-wide"><Percent value={result.marginalRateNow * 100} decimals={0} space /></span>
             </div>
 
-            <div className="ledger-group">Till pensionen</div>
+            <div className="ledger-group">{t.gPension}</div>
             <div className="lr">
-              <span className="lr-label">Premie till pension <span className="lr-en">incl. uplift</span></span>
+              <span className="lr-label">{t.premium} <span className="lr-en">{t.premiumGloss}</span></span>
               <span className="lr-num"><Money value={result.premiumToPension / 12} /></span>
               <span className="lr-num"><Money value={result.premiumToPension} /></span>
             </div>
             <div className="lr lr-muted">
-              <span className="lr-label">varav uppräkning <span className="lr-en">Employer uplift</span></span>
+              <span className="lr-label">{t.ofWhichUplift}</span>
               <span className="lr-num"><Money value={result.upliftAmount / 12} /></span>
               <span className="lr-num"><Money value={result.upliftAmount} /></span>
             </div>
 
-            <div className="ledger-group">Vid uttag · today's kronor</div>
+            <div className="ledger-group">{t.gPayout}</div>
             <div className="lr lr-rate">
-              <span className="lr-label">Skatt vid uttag <span className="lr-en">Withdrawal tax</span></span>
+              <span className="lr-label">{t.withdrawalRate}</span>
               <span className="lr-num lr-num-wide"><Percent value={result.withdrawalRate * 100} decimals={0} space /></span>
             </div>
             <div className="lr lr-rate">
-              <span className="lr-label">Skatteskillnad <span className="lr-en">Marginal now − payout</span></span>
+              <span className="lr-label">{t.taxDifference} <span className="lr-en">{t.taxDifferenceGloss}</span></span>
               <span className="lr-num lr-num-wide">{spreadFormatted}</span>
             </div>
             <div className="lr lr-sub lr-good">
-              <span className="lr-label">Netto till pension <span className="lr-en">Net pension value</span></span>
+              <span className="lr-label">{t.netPension}</span>
               <span className="lr-num"><Money value={result.netPensionValue / 12} /></span>
               <span className="lr-num"><Money value={result.netPensionValue} /></span>
             </div>
             <div className="lr lr-total">
-              <span className="lr-label">Nettovinst vs kontant lön <span className="lr-en">Net gain, today's kronor</span></span>
+              <span className="lr-label">{t.netGain} <span className="lr-en">{t.netGainGloss}</span></span>
               <span className="lr-num"><Money value={result.netBenefit / 12} /></span>
               <span className="lr-num"><Money value={result.netBenefit} /></span>
             </div>
           </div>
 
           <div className="warn-card">
-            <div className="warn-card-label">Att tänka på · before you decide</div>
+            <div className="warn-card-label">{t.warnLabel}</div>
             <ul className="warn-list">
               {warnings.map((w, i) => (
                 <li key={i} className={`warn-item ${w.cls}`}>
@@ -377,9 +348,7 @@ export default function Lonevaxling() {
           </div>
 
           <p className="ledger-foot">
-            Estimate for an employee under 66, income year 2026. The eligibility floor is the
-            income-pension ceiling (8,07 × inkomstbasbelopp ÷ 12 ≈ 56{' '}087{' '}kr/mån).
-            "Vid uttag" figures are in today's kronor — no investment growth is assumed. Not tax advice.
+            {t.foot}
           </p>
 
         </div>
@@ -388,11 +357,11 @@ export default function Lonevaxling() {
       <div className="mobile-bar">
         <div className="mobile-bar-inner">
           <div className="mobile-stat">
-            <span className="mobile-stat-label">Avstår netto/mån</span>
+            <span className="mobile-stat-label">{t.mobileGive}</span>
             <span className="mobile-stat-val"><Money value={result.netGivenUp / 12} /></span>
           </div>
           <div className="mobile-stat">
-            <span className="mobile-stat-label">Hävstång</span>
+            <span className="mobile-stat-label">{t.mobileLeverage}</span>
             <span className="mobile-stat-val">
               {result.leverage > 0 ? <Percent value={result.leveragePct} decimals={0} space signed /> : '—'}
             </span>
