@@ -37,7 +37,7 @@ import HouseholdPeopleSection from './HouseholdPeopleSetup'
 import { usePersonIdentity } from './usePersonIdentity'
 import { setMyProfileName, identityErrorMessage } from '../lib/person-identity'
 import { PersonAvatar, PersonLabel, personInitials } from './PersonBadge'
-import { useMessages } from './LanguageProvider'
+import { useLang, useMessages } from './LanguageProvider'
 import { m } from './messages'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -95,6 +95,7 @@ export default function HouseholdMenu() {
 function HouseholdPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { myPerson, identity, refresh: refreshIdentity } = usePersonIdentity()
   const tm = useMessages(m)
+  const { lang } = useLang()
   const t = tm.household
   const roleLabel = (role: string) => (role === 'owner' ? t.roleOwner : t.roleMember)
   const [email, setEmail] = useState<string | null>(null)
@@ -147,7 +148,7 @@ function HouseholdPanel({ open, onClose }: { open: boolean; onClose: () => void 
       await refreshMembers()
       setNameDirty(false)
     } catch (err) {
-      setNameError(identityErrorMessage(err))
+      setNameError(identityErrorMessage(err, lang))
     } finally {
       setNameSaving(false)
     }
@@ -168,7 +169,7 @@ function HouseholdPanel({ open, onClose }: { open: boolean; onClose: () => void 
     } catch (error) {
       if (snapshot) restoreSyncAfterFailedHouseholdTransition(snapshot)
       setBusy(false)
-      setActionError(persistenceErrorMessage(error))
+      setActionError(persistenceErrorMessage(error, lang))
     }
   }
 
@@ -227,7 +228,7 @@ function HouseholdPanel({ open, onClose }: { open: boolean; onClose: () => void 
       await removeInvite(addr)
       await refreshInvites()
     } catch (error) {
-      setActionError(persistenceErrorMessage(error))
+      setActionError(persistenceErrorMessage(error, lang))
     } finally {
       setBusy(false)
     }
@@ -251,7 +252,7 @@ function HouseholdPanel({ open, onClose }: { open: boolean; onClose: () => void 
       setBusy(false)
       setActionError(serverSignedOut
         ? t.signedOutLocalFailed
-        : persistenceErrorMessage(error))
+        : persistenceErrorMessage(error, lang))
     }
   }
 

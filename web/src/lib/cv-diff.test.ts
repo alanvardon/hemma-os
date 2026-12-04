@@ -173,4 +173,19 @@ describe('diffCv', () => {
     diffCv(master, copy)
     expect({ master, copy }).toEqual(before)
   })
+
+  it('labels untitled items and the page header in the requested language', () => {
+    const { master, copy } = setup()
+    copy.header.name = 'Someone Else'
+    const role = experience(copy).employers[0].roles[0]
+    role.bullets[0].text = [{ text: '' }]
+    role.bullets[0].hidden = true
+    const sv = diffCv(master, copy)
+    const en = diffCv(master, copy, 'en')
+    expect(sv[0]).toMatchObject({ type: 'edited', label: 'Sidtopp', id: 'header' })
+    expect(en[0]).toMatchObject({ type: 'edited', label: 'Page header', id: 'header' })
+    expect(sv.map((change) => change.label)).toContain('Punkt')
+    expect(en.map((change) => change.label)).toContain('Bullet')
+    expect(en.map((change) => change.type)).toEqual(sv.map((change) => change.type))
+  })
 })

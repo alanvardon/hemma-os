@@ -15,6 +15,9 @@ import { useToast } from '../components/useToast'
 import { useConfirm } from '../components/useConfirm'
 import { useSaveFlash } from '../components/useSaveFlash'
 import { persistenceErrorMessage } from '../lib/persistence-error'
+import { useLang, useMessages } from '../components/LanguageProvider'
+import { m } from './huskalendern/messages'
+import type { Lang, Messages } from '../lib/i18n/lang'
 import ItemDialog, { type ItemDraft } from './huskalendern/ItemDialog'
 
 // ── Display helpers ───────────────────────────────────────────────────────────
@@ -23,41 +26,50 @@ const CATEGORY_ICON: Record<string, LucideIcon> = {
 }
 function categoryIcon(cat: string): LucideIcon { return CATEGORY_ICON[cat] || House }
 
-function fmtDate(iso: string): string {
+const dateLocale = (lang: Lang) => (lang === 'en' ? 'en-GB' : 'sv-SE')
+function fmtDate(iso: string, lang: Lang): string {
   const d = new Date(iso + 'T00:00:00')
   if (isNaN(d.getTime())) return iso
-  return d.toLocaleDateString('sv-SE', { day: 'numeric', month: 'short', year: 'numeric' }).replace(/\.$/, '')
+  return d.toLocaleDateString(dateLocale(lang), { day: 'numeric', month: 'short', year: 'numeric' }).replace(/\.$/, '')
 }
-function fmtMonth(iso: string): string {
+function fmtMonth(iso: string, lang: Lang): string {
   const d = new Date(iso + 'T00:00:00')
   if (isNaN(d.getTime())) return iso
-  return d.toLocaleDateString('sv-SE', { month: 'short', year: 'numeric' }).replace(/\.$/, '')
+  return d.toLocaleDateString(dateLocale(lang), { month: 'short', year: 'numeric' }).replace(/\.$/, '')
 }
 function fmtKr(n: number): string {
   return new Intl.NumberFormat('sv-SE', { style: 'currency', currency: 'SEK', maximumFractionDigits: 0 }).format(n)
 }
 
-// Relative Swedish phrasing for the attention strip / status pill.
-function dueLabel(item: HouseItem, today: string): string {
+type T = Messages<typeof m.sv>
+
+// Relative phrasing for the attention strip / status pill.
+function dueLabel(item: HouseItem, today: string, t: T): string {
   const due = nextDue(item)
   if (!due) return ''
   const days = Math.round((new Date(due + 'T00:00:00').getTime() - new Date(today + 'T00:00:00').getTime()) / 86400000)
   const soft = item.type === 'log' ? '≈ ' : ''
-  if (days < 0) return `Försenad ${-days} ${-days === 1 ? 'dag' : 'dagar'}`
-  if (days === 0) return 'Idag'
-  if (days <= 31) return `${soft}om ${days} ${days === 1 ? 'dag' : 'dagar'}`
+  if (days < 0) return t.due.overdue(-days)
+  if (days === 0) return t.due.today
+  if (days <= 31) return `${soft}${t.due.inDays(days)}`
   const months = Math.round(days / 30)
-  return `${soft}om ${months} mån`
+  return `${soft}${t.due.inMonths(months)}`
 }
 
 // One-tap seed examples for the empty state (plan 62).
-const EXAMPLES: Array<Omit<ItemDraft, 'notes'> & { notes: string | null }> = [
-  { type: 'log', title: 'Avloppsspolning', category: 'underhåll', date: '', cost: null, vendor: null, interval_years: 3, remind_days: 60, notes: null },
-  { type: 'contract', title: 'Elavtal', category: 'avtal', date: '', cost: null, vendor: null, interval_years: null, remind_days: 60, notes: null },
-  { type: 'log', title: 'Besiktning', category: 'besiktning', date: '', cost: null, vendor: null, interval_years: null, remind_days: 60, notes: null },
-]
+type Example = Omit<ItemDraft, 'notes'> & { notes: string | null }
+function examples(t: T): Example[] {
+  return [
+    { type: 'log', title: t.examples.drain, category: 'underhåll', date: '', cost: null, vendor: null, interval_years: 3, remind_days: 60, notes: null },
+    { type: 'contract', title: t.examples.electricity, category: 'avtal', date: '', cost: null, vendor: null, interval_years: null, remind_days: 60, notes: null },
+    { type: 'log', title: t.examples.inspection, category: 'besiktning', date: '', cost: null, vendor: null, interval_years: null, remind_days: 60, notes: null },
+  ]
+}
 
 export default function Huskalendern() {
+  const { lang } = useLang()
+  const t = useMessages(m)
+  const EXAMPLES = useMemo(() => examples(t), [t])
   const active = useToolPageActive('/huskalendern')
   useLayoutEffect(() => { document.documentElement.classList.remove('calc-layout') }, [])
 
@@ -73,7 +85,7 @@ export default function Huskalendern() {
 
   const refresh = useCallback(async () => { setItems(await Store.listItems()) }, [])
   useEffect(() => { refresh() }, [refresh])
-  useEffect(() => { document.title = 'Huskalendern — Hemma·OS' }, [])
+  useEffect(() => { document.title = t.docTitle }, [t])
 
   // Auto-scroll so "Idag" sits in view once the timeline has data. Runs after
   // the buckets render; instant (no animation) so the page doesn't visibly jump.
@@ -85,7 +97,7 @@ export default function Huskalendern() {
     if (el) { el.scrollIntoView({ block: 'center', behavior: 'auto' }); scrolledRef.current = true }
   }, [items, buckets])
 
-  function saveErr(err: unknown) { showToast(persistenceErrorMessage(err)) }
+  function saveErr(err: unknown) { showToast(persistenceErrorMessage(err, lang)) }
 
   async function handleSave(draft: ItemDraft) {
     // A seeded example (id === '') is an ADD, not an edit — only a real row id
@@ -95,17 +107,17 @@ export default function Huskalendern() {
       if (editId) await Store.updateItem(editId, draft)
       else await Store.addItem({ ...draft } as Omit<HouseItem, 'id' | 'created_at'>)
       await refresh(); flashSaved(); setDlg({ open: false, item: null })
-      showToast(editId ? 'Sparad.' : 'Tillagd.')
+      showToast(editId ? t.saved : t.added)
     } catch (err) { saveErr(err) }
   }
   async function handleDelete(item: HouseItem) {
-    if (!(await confirm({ title: `Ta bort "${item.title}"?`, message: 'Det går inte att ångra.' }))) return
-    try { await Store.removeItem(item.id); await refresh(); flashSaved(); showToast('Borttagen.') }
+    if (!(await confirm({ title: t.confirmDeleteTitle(item.title), message: t.confirmDeleteMessage }))) return
+    try { await Store.removeItem(item.id); await refresh(); flashSaved(); showToast(t.removed) }
     catch (err) { saveErr(err) }
   }
   // Seed a one-tap example: open the dialog pre-filled with today's date so the
   // owner just confirms (never writes a bare/empty rail).
-  function seedExample(ex: typeof EXAMPLES[number]) {
+  function seedExample(ex: Example) {
     setDlg({ open: true, item: { id: '', created_at: '', ...ex, date: today } as HouseItem })
   }
 
@@ -113,11 +125,11 @@ export default function Huskalendern() {
     <div className={'hk-root' + (active ? ' vt-page' : '')}>
       <PageHeader
         backTo="/huskalendern"
-        title="Huskalendern"
-        tagline="Husets minne — vad som gjorts och vad som snart går ut"
+        title={t.title}
+        tagline={t.tagline}
         saveVisible={saved}
         actions={<>
-          <button className="btn btn-primary" onClick={() => setDlg({ open: true, item: null })}>+ Lägg till</button>
+          <button className="btn btn-primary" onClick={() => setDlg({ open: true, item: null })}>{t.add}</button>
           <ThemeToggle />
         </>}
       />
@@ -125,17 +137,17 @@ export default function Huskalendern() {
       <main className="wrap hk-wrap">
         {/* ── Attention strip (plan 61/63) ── */}
         {attention.length > 0 && (
-          <section className="hk-attention" aria-label="Behöver ses över">
+          <section className="hk-attention" aria-label={t.attention}>
             <div className="hk-attention-head">
               <Icon icon={AlertTriangle} size={16} />
-              <span>Behöver ses över ({attention.length})</span>
+              <span>{t.attentionHead(attention.length)}</span>
             </div>
             <ul className="hk-attention-list">
               {attention.map((it) => (
                 <li key={it.id} className={'hk-att-item is-' + status(it, today)}>
                   <button type="button" className="hk-att-btn" onClick={() => setDlg({ open: true, item: it })}>
                     <span className="hk-att-title">{it.title}</span>
-                    <span className="hk-att-due">{dueLabel(it, today)}</span>
+                    <span className="hk-att-due">{dueLabel(it, today, t)}</span>
                   </button>
                 </li>
               ))}
@@ -146,13 +158,11 @@ export default function Huskalendern() {
         {items.length === 0 ? (
           // ── Empty state (plan 62) ──
           <section className="card hk-empty">
-            <h2>Husets minne, på ett ställe</h2>
+            <h2>{t.empty.title}</h2>
             <p className="hk-empty-lead">
-              Två sorters poster: <strong>loggar</strong> (något som gjorts — t.ex. avloppsspolning,
-              med ett valfritt intervall) och <strong>avtal</strong> (något som går ut — t.ex. elavtal).
-              Allt visas som en tidslinje runt idag, med flaggor när något närmar sig.
+              {t.empty.leadBefore}<strong>{t.empty.logs}</strong>{t.empty.leadMid}<strong>{t.empty.contracts}</strong>{t.empty.leadAfter}
             </p>
-            <p className="hk-empty-cta">Lägg till:</p>
+            <p className="hk-empty-cta">{t.empty.cta}</p>
             <div className="hk-example-row">
               {EXAMPLES.map((ex) => (
                 <button key={ex.title} type="button" className="hk-example" onClick={() => seedExample(ex)}>
@@ -161,13 +171,13 @@ export default function Huskalendern() {
                 </button>
               ))}
               <button type="button" className="btn btn-ghost hk-example-manual" onClick={() => setDlg({ open: true, item: null })}>
-                + Egen post
+                {t.empty.manual}
               </button>
             </div>
           </section>
         ) : (
           // ── Timeline ──
-          <section className="hk-timeline" aria-label="Tidslinje">
+          <section className="hk-timeline" aria-label={t.timelineAria}>
             {buckets.map((bucket) => (
               <div key={bucket.year} className="hk-year">
                 <div className="hk-year-marker"><span>{bucket.year}</span></div>
@@ -177,11 +187,11 @@ export default function Huskalendern() {
                       return (
                         <li key="today" ref={dividerRef} className="hk-node hk-today">
                           <span className="hk-today-dot" aria-hidden />
-                          <span className="hk-today-label">Idag · {fmtDate(node.date)}</span>
+                          <span className="hk-today-label">{t.todayLabel(fmtDate(node.date, lang))}</span>
                         </li>
                       )
                     }
-                    return <TimelineRow key={node.id} entry={node} today={today}
+                    return <TimelineRow key={node.id} entry={node} today={today} t={t} lang={lang}
                       onEdit={() => setDlg({ open: true, item: node.item })}
                       onDelete={() => handleDelete(node.item)} />
                   })}
@@ -200,8 +210,8 @@ export default function Huskalendern() {
 }
 
 // ── One node on the rail ──────────────────────────────────────────────────────
-function TimelineRow({ entry, today, onEdit, onDelete }: {
-  entry: TimelineEntry; today: string; onEdit: () => void; onDelete: () => void
+function TimelineRow({ entry, today, t, lang, onEdit, onDelete }: {
+  entry: TimelineEntry; today: string; t: T; lang: Lang; onEdit: () => void; onDelete: () => void
 }) {
   const st: ItemStatus = entry.status
   const isFutureFlag = !entry.past && (st === 'soon' || st === 'overdue')
@@ -209,8 +219,8 @@ function TimelineRow({ entry, today, onEdit, onDelete }: {
     + (entry.past ? ' is-past' : ' is-future')
     + (entry.soft ? ' is-soft' : '')
     + (isFutureFlag ? ' is-' + st : '')
-  const dateLabel = entry.soft ? '≈ ' + fmtMonth(entry.date) : fmtDate(entry.date)
-  const kindLabel = entry.kind === 'expiry' ? 'Går ut' : entry.kind === 'interval' ? 'Åter' : null
+  const dateLabel = entry.soft ? '≈ ' + fmtMonth(entry.date, lang) : fmtDate(entry.date, lang)
+  const kindLabel = entry.kind === 'expiry' ? t.expires : entry.kind === 'interval' ? t.recurs : null
   return (
     <li className={cls}>
       <span className="hk-dot" aria-hidden><Icon icon={categoryIcon(entry.category)} size={13} /></span>
@@ -218,19 +228,19 @@ function TimelineRow({ entry, today, onEdit, onDelete }: {
         <div className="hk-card-top">
           <span className="hk-date">{dateLabel}</span>
           {kindLabel && <span className="hk-kind">{kindLabel}</span>}
-          {isFutureFlag && <span className={'hk-flag is-' + st}>{st === 'overdue' ? 'Försenad' : 'Snart'}</span>}
+          {isFutureFlag && <span className={'hk-flag is-' + st}>{st === 'overdue' ? t.overdue : t.soon}</span>}
         </div>
         <span className="hk-title">{entry.title}</span>
         <div className="hk-meta">
           {entry.vendor && <span className="hk-vendor">{entry.vendor}</span>}
           {entry.cost != null && <span className="hk-cost">{fmtKr(entry.cost)}</span>}
-          {!entry.past && <span className="hk-rel">{dueLabel(entry.item, today)}</span>}
+          {!entry.past && <span className="hk-rel">{dueLabel(entry.item, today, t)}</span>}
         </div>
         {entry.notes && <p className="hk-notes">{entry.notes}</p>}
       </div>
       <div className="hk-actions">
-        <button type="button" className="icon-btn" title="Redigera" aria-label="Redigera" onClick={onEdit}><Icon icon={Pencil} /></button>
-        <button type="button" className="icon-btn" data-del title="Ta bort" aria-label="Ta bort" onClick={onDelete}><Icon icon={X} /></button>
+        <button type="button" className="icon-btn" title={t.edit} aria-label={t.edit} onClick={onEdit}><Icon icon={Pencil} /></button>
+        <button type="button" className="icon-btn" data-del title={t.remove} aria-label={t.remove} onClick={onDelete}><Icon icon={X} /></button>
       </div>
     </li>
   )
