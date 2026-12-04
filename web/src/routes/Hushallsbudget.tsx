@@ -27,7 +27,37 @@ import { useConfirm } from '../components/useConfirm'
 import { usePersonIdentity } from '../components/usePersonIdentity'
 import { PersonLabel } from '../components/PersonBadge'
 import { openHouseholdDialog } from '../components/HouseholdMenu'
-import { currentMonth, monthLabel, monthStatusText } from './loner-labels'
+import { currentMonth, monthLabel } from './loner-labels'
+import { useLang, useMessages } from '../components/LanguageProvider'
+import type { Lang } from '../lib/i18n/lang'
+import { m } from './Hushallsbudget.messages'
+import { defaultLabel } from './hushallsbudgetDefaults'
+
+type HbMessages = ReturnType<typeof useMessages<typeof m.sv>>
+
+// "oktober 2026" / "October 2026" — the month name follows the language; the
+// numeric ISO month key itself is never shown.
+function salaryMonthLabel(ym: string, lang: Lang): string {
+  if (lang !== 'en') return monthLabel(ym)
+  const d = /^(\d{4})-(\d{2})$/.exec(ym)
+  if (!d) return ym || '—'
+  return new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+    .format(new Date(Date.UTC(Number(d[1]), Number(d[2]) - 1, 1)))
+}
+
+// Same four outcomes (and the same Swedish strings) as loner-labels'
+// monthStatusText, routed through the page's messages so EN mode is not mixed.
+function salaryStatus(view: MonthView, nameOf: (slot: 'a' | 'b') => string, t: HbMessages['salaryRow']): string {
+  switch (view.status) {
+    case 'complete': return t.complete
+    case 'zero_total': return t.zeroTotal
+    case 'waiting': {
+      const missing = (['a', 'b'] as const).filter((slot) => !view.halves[slot])
+      return missing.length === 1 ? t.waitingFor(nameOf(missing[0])) : t.waitingMonth
+    }
+    default: return t.notSubmitted
+  }
+}
 
 // ── Module helpers (faithful to budget.js) ───────────────────────────────────
 
@@ -49,15 +79,15 @@ function Pct1(value: number) {
 // Slices for the "where the pot goes" donut, in the same order/colours as the
 // legacy Chart.js doughnut (joint categories first, then each person's costs,
 // savings and the leftover). Zero-value slices are dropped.
-function buildDonutSegments(result: BudgetResult, nameA: string, nameB: string): DonutSegment[] {
+function buildDonutSegments(result: BudgetResult, nameA: string, nameB: string, t: HbMessages['chart'], lang: Lang): DonutSegment[] {
   const segs: DonutSegment[] = []
   ;(result.jointCategories || []).forEach((c, i) => {
-    segs.push({ label: c.name || 'Category', value: c.amount, token: CAT_TOKENS[i % CAT_TOKENS.length] })
+    segs.push({ label: c.id === '_bolan' ? t.mortgage : defaultLabel(c.name, lang) || t.category, value: c.amount, token: CAT_TOKENS[i % CAT_TOKENS.length] })
   })
-  segs.push({ label: nameA + ' costs', value: result.costsA, token: '--accent-light' })
-  segs.push({ label: nameB + ' costs', value: result.costsB, token: '--copper' })
-  segs.push({ label: 'Savings', value: result.totalSavings, token: '--warn-light' })
-  segs.push({ label: 'Left over', value: Math.max(0, result.surplus), token: '--ink-faint' })
+  segs.push({ label: t.costsOf(nameA), value: result.costsA, token: '--accent-light' })
+  segs.push({ label: t.costsOf(nameB), value: result.costsB, token: '--copper' })
+  segs.push({ label: t.savings, value: result.totalSavings, token: '--warn-light' })
+  segs.push({ label: t.leftOver, value: Math.max(0, result.surplus), token: '--ink-faint' })
   // Sort largest-first so the arc order and the legend table both read
   // top-down by size — you can scan it (plan 63). pieSortValues is null in the
   // chart, so the arc order follows this array 1:1.
@@ -99,17 +129,22 @@ function EditableRow({ row, draggable, dragging, autoFocusLabel, onLabel, onAmou
   onLabel: (v: string) => void; onAmount: (n: number) => void; onRemove: () => void
   onDragStart?: (e: React.DragEvent) => void; onDragEnd?: () => void
 }) {
+  const t = useMessages(m).row
+  const { lang } = useLang()
+  // System-default labels display translated; committing the unchanged display
+  // text must not overwrite the persisted default with its translation.
+  const shown = defaultLabel(row.label, lang)
   return (
     <div className={'b-row' + (draggable ? ' b-draggable' : '') + (dragging ? ' dragging' : '')}>
       {draggable && (
         <span className="b-drag-handle" draggable aria-hidden="true" onDragStart={onDragStart} onDragEnd={onDragEnd}>⠿</span>
       )}
       <EditableName
-        value={row.label} placeholder="What is it?" ariaLabel="Name" inputClassName="b-row-label"
-        autoEdit={autoFocusLabel} onCommit={onLabel}
+        value={shown} placeholder={t.placeholder} ariaLabel={t.nameAria} inputClassName="b-row-label"
+        autoEdit={autoFocusLabel} onCommit={(v) => { if (v !== shown) onLabel(v) }}
       />
-      <AmountInput value={row.amount || 0} onChange={onAmount} className="b-row-amount" ariaLabel="Amount, kr per month" />
-      <button type="button" className="b-row-remove" aria-label="Remove row" onClick={onRemove}>×</button>
+      <AmountInput value={row.amount || 0} onChange={onAmount} className="b-row-amount" ariaLabel={t.amountAria} />
+      <button type="button" className="b-row-remove" aria-label={t.removeAria} onClick={onRemove}>×</button>
     </div>
   )
 }
@@ -124,17 +159,19 @@ function ChartOverlay({ open, onClose, segments, totalIncome }: {
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [open, onClose])
+  const t = useMessages(m).chart
+  const ts = useMessages(m).summary
   if (!open) return null
   return (
-    <div className="chart-overlay" role="dialog" aria-modal="true" aria-label="Where the pot goes — full screen"
+    <div className="chart-overlay" role="dialog" aria-modal="true" aria-label={t.overlayAria}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div className="chart-overlay-inner">
         <div className="chart-overlay-head">
-          <span className="chart-overlay-title">Where the pot goes</span>
-          <button type="button" className="chart-expand-btn chart-overlay-close" title="Close" aria-label="Close full screen" onClick={onClose}>×</button>
+          <span className="chart-overlay-title">{ts.whereGoes}</span>
+          <button type="button" className="chart-expand-btn chart-overlay-close" title={t.close} aria-label={t.closeAria} onClick={onClose}>×</button>
         </div>
         <div className="chart-overlay-stage">
-          <BudgetDonutChart segments={segments} formatMoney={fmt} centerLabel="In the pot" centerValue={totalIncome} variant="full" />
+          <BudgetDonutChart segments={segments} formatMoney={fmt} centerLabel={t.inThePot} centerValue={totalIncome} variant="full" />
         </div>
       </div>
     </div>
@@ -143,6 +180,8 @@ function ChartOverlay({ open, onClose, segments, totalIncome }: {
 
 // ── Main component ───────────────────────────────────────────────────────────
 export default function Hushallsbudget() {
+  const { lang } = useLang()
+  const t = useMessages(m)
   const active = useToolPageActive('/hushallsbudget')
   useLayoutEffect(() => { document.documentElement.classList.remove('calc-layout') }, [])
 
@@ -223,7 +262,7 @@ export default function Hushallsbudget() {
     return () => clearTimeout(t)
   }, [state, flashSaved])
 
-  useEffect(() => { document.title = 'Hushållsbudget — Hemma·OS' }, [])
+  useEffect(() => { document.title = t.docTitle }, [t])
 
   const r = useMemo(() => computeBudget(state), [state])
   // Plan 111: once the household binds Hushållsbudget's A/B slots to its canonical
@@ -239,7 +278,7 @@ export default function Hushallsbudget() {
   const isOther = (o: 'a' | 'b') => mySlot != null && mySlot !== o
   const nameA = toolBound ? boundA.display_name : (state.people[0] || 'A')
   const nameB = toolBound ? boundB.display_name : (state.people[1] || 'B')
-  const personName = (owner: Owner) => owner === 'a' ? nameA : owner === 'b' ? nameB : 'Together'
+  const personName = (owner: Owner) => owner === 'a' ? nameA : owner === 'b' ? nameB : t.together
   const personHead = (owner: 'a' | 'b') => (
     <PersonLabel name={owner === 'a' ? nameA : nameB} self={isSelf(owner)} other={isOther(owner)} />
   )
@@ -301,12 +340,17 @@ export default function Hushallsbudget() {
   }
   async function removeCategory(catId: string) {
     const cats = state.categories || []
-    if (cats.length <= 1) { showToast('Keep at least one category.'); return }
+    if (cats.length <= 1) { showToast(t.costs.keepOne); return }
     const idx = cats.findIndex((c) => c.id === catId)
     if (idx < 0) return
     const fallback = cats[idx === 0 ? 1 : 0]
     const count = state.costs.filter((rw) => rw.owner === 'joint' && rw.category === catId).length
-    if (count > 0 && !(await confirm({ title: 'Remove "' + (cats[idx].name || 'this category') + '"?', message: 'Its ' + count + ' row(s) move to "' + (fallback.name || 'another category') + '".', confirmLabel: 'Ta bort' }))) return
+    const catLabel = (c: { id: string; name: string }) => defaultLabel(c.name, lang)
+    if (count > 0 && !(await confirm({
+      title: t.costs.removeCategoryTitle(catLabel(cats[idx]) || t.costs.thisCategory),
+      message: t.costs.removeCategoryMessage(count, catLabel(fallback) || t.costs.anotherCategory),
+      confirmLabel: t.remove,
+    }))) return
     mutate((s) => {
       s.costs.forEach((rw) => { if (rw.owner === 'joint' && rw.category === catId) rw.category = fallback.id })
       const i = s.categories.findIndex((c) => c.id === catId)
@@ -354,7 +398,7 @@ export default function Hushallsbudget() {
 
   // ── Reset ──────────────────────────────────────────────────────────────────
   async function reset() {
-    if (!(await confirm({ title: 'Reset the budget to the example data?', message: 'Your current rows will be replaced.', confirmLabel: 'Reset' }))) return
+    if (!(await confirm({ title: t.resetConfirmTitle, message: t.resetConfirmMessage, confirmLabel: t.resetConfirmLabel }))) return
     setState(defaultState())
   }
 
@@ -374,18 +418,18 @@ export default function Hushallsbudget() {
   const ownRows = (rows: Row[], owner: 'a' | 'b') => rows.filter((rw) => rw.owner === owner)
   const incomeRows = (owner: 'a' | 'b') => state.incomes.filter((rw) => (owner === 'b' ? rw.owner === 'b' : rw.owner !== 'b'))
   const catAmount = (catId: string) => (r.jointCategories.find((c) => c.id === catId)?.amount) ?? 0
-  const donutSegments = buildDonutSegments(r, nameA, nameB)
+  const donutSegments = buildDonutSegments(r, nameA, nameB, t.chart, lang)
 
   return (
     <div className={'hb-root' + (active ? ' vt-page' : '')}>
       <PageHeader
         backTo="/hushallsbudget"
-        title="Hushållsbudget"
-        tagline={<>One pot, split evenly — joint &amp; individual costs for two</>}
+        title={t.toolName}
+        tagline={t.tagline}
         saveVisible={saveVisible}
         actions={<>
           <ThemeToggle />
-          <button className="btn btn-ghost" title="Reset to the example budget" onClick={reset}>Reset</button>
+          <button className="btn btn-ghost" title={t.resetTitle} onClick={reset}>{t.reset}</button>
         </>}
       />
 
@@ -397,13 +441,9 @@ export default function Hushallsbudget() {
           <div className="section">
             <div className="section-label">
               <span className="section-num">1</span>
-              <span className="section-title">The pot — pool &amp; split</span>
+              <span className="section-title">{t.pot.title}</span>
             </div>
-            <p className="section-note">
-              Every krona you both earn goes into one pot. It's split evenly so you each
-              end the month with the same income, then joint costs come off 50/50 and your
-              own costs come off your own share.
-            </p>
+            <p className="section-note">{t.pot.note}</p>
 
             {toolBound ? (
               <div className="who-row who-row-bound">
@@ -413,7 +453,7 @@ export default function Hushallsbudget() {
                   <span className="who-bound-name">{personHead('b')}</span>
                 </div>
                 <button type="button" className="link-btn who-manage" onClick={openHouseholdDialog}>
-                  Hantera personer i Hushåll →
+                  {t.pot.manage}
                 </button>
               </div>
             ) : (
@@ -449,7 +489,7 @@ export default function Hushallsbudget() {
                         onRemove={() => removeRow('income', row.id)} />
                     ))}
                   </div>
-                  <button type="button" className="btn btn-ghost row-add-btn" onClick={() => addRow('income', owner)}>+ Add income</button>
+                  <button type="button" className="btn btn-ghost row-add-btn" onClick={() => addRow('income', owner)}>{t.pot.addIncome}</button>
                 </div>
               ))}
             </div>
@@ -457,43 +497,43 @@ export default function Hushallsbudget() {
             <div className="pot-box">
               <div className="pot-flow">
                 <div className="pot-flow-item">
-                  <span className="pot-flow-label">{personName('a')} pays in</span>
+                  <span className="pot-flow-label">{t.pot.paysIn(personName('a'))}</span>
                   <span className="pot-flow-val">{M(r.incomeA)}</span>
                 </div>
                 <span className="pot-plus">+</span>
                 <div className="pot-flow-item">
-                  <span className="pot-flow-label">{personName('b')} pays in</span>
+                  <span className="pot-flow-label">{t.pot.paysIn(personName('b'))}</span>
                   <span className="pot-flow-val">{M(r.incomeB)}</span>
                 </div>
               </div>
               <div className="pot-total-row">
-                <span className="pot-total-label">In the pot</span>
+                <span className="pot-total-label">{t.pot.inThePot}</span>
                 <span className="pot-total-val">{M(r.totalIncome)}</span>
               </div>
               <div className="pot-split-row">
-                <span className="pot-split-label">Split evenly, you each take home</span>
+                <span className="pot-split-label">{t.pot.splitEvenly}</span>
                 <span className="pot-split-val">{M(r.equalShare)}</span>
               </div>
               <div className={'pot-transfer' + (r.transfer.amount < 0.5 ? ' even' : '')}>
                 <span className="pot-transfer-icon" aria-hidden="true">⇄</span>
                 <span className="pot-transfer-text">
                   {r.transfer.amount < 0.5
-                    ? 'Incomes are already even — nothing to transfer'
+                    ? t.pot.even
                     : <>
-                        <strong>{personName(r.transfer.from)}</strong> pays <strong>{personName(r.transfer.to)}</strong>{' '}
+                        <strong>{personName(r.transfer.from)}</strong> {t.pot.pays} <strong>{personName(r.transfer.to)}</strong>{' '}
                         <strong className="pot-transfer-amount">{M(r.transfer.amount)}</strong>
                       </>}
                 </span>
               </div>
               {r.incomeJoint > 0 && (
-                <p className="pot-transfer-note">Joint income ({fmt(r.incomeJoint)}) is then shared 50/50 on top — you each take home {fmt(r.equalShare)}.</p>
+                <p className="pot-transfer-note">{t.pot.jointIncomeNote(fmt(r.incomeJoint), fmt(r.equalShare))}</p>
               )}
             </div>
 
             {salaryMonth && (
               <div className="salary-link-row">
-                <span>Löner för {monthLabel(currentMonth())}: <strong>{monthStatusText(salaryMonth, (slot) => (slot === 'a' ? nameA : nameB))}</strong></span>
-                <Link className="link-btn" to="/loner">Öppna Löner</Link>
+                <span>{t.salaryRow.label}{salaryMonthLabel(currentMonth(), lang)}: <strong>{salaryStatus(salaryMonth, (slot) => (slot === 'a' ? nameA : nameB), t.salaryRow)}</strong></span>
+                <Link className="link-btn" to="/loner">{t.salaryRow.open}</Link>
               </div>
             )}
           </div>
@@ -502,16 +542,14 @@ export default function Hushallsbudget() {
           <div className="section">
             <div className="section-label">
               <span className="section-num">2</span>
-              <span className="section-title">Costs</span>
+              <span className="section-title">{t.costs.title}</span>
               <span className="section-total">{fmt(r.totalCosts)}</span>
             </div>
             <p className="section-note">
-              <strong>Joint</strong> costs are split 50/50 from the pot — sort them into
-              categories and drag rows between them. Each person's <strong>own</strong>
-              costs come out of their own share.
+              <strong>{t.costs.noteJoint}</strong>{t.costs.noteMid}<strong>{t.costs.noteOwn}</strong>{t.costs.noteEnd}
             </p>
 
-            <p className="owner-split-label">Joint costs <span className="owner-block-tag">split 50/50</span></p>
+            <p className="owner-split-label">{t.costs.jointTitle} <span className="owner-block-tag">{t.costs.jointTag}</span></p>
             {/* Plan 126 §7 — the synk was skipped because no ränteperiod covers
                 today for at least one funded lånedel. Say what did NOT happen
                 and that the figures below are the previous ones, so nobody
@@ -520,39 +558,39 @@ export default function Hushallsbudget() {
             {mortgageRateGapParts > 0 && !state.mortgageSyncOff && (
               <div className="bolan-warn" role="status">
                 <span>
-                  <b>Bolånesiffrorna kunde inte uppdateras.</b>{' '}
-                  {mortgageRateGapParts === 1 ? 'En lånedel' : mortgageRateGapParts + ' lånedelar'} saknar räntevillkor för idag — tidigare värden behålls.
+                  <b>{t.mortgage.gapTitle}</b>{' '}
+                  {t.mortgage.gapParts(mortgageRateGapParts)}
                 </span>
-                <a className="link-btn" href="#/bolanekoll">Öppna Bolånekoll</a>
+                <a className="link-btn" href="#/bolanekoll">{t.mortgage.openTool}</a>
               </div>
             )}
             {state.costs.some((row) => row.source === 'bolanekoll') && (
               <div className="cat-card bolan-card">
                 <div className="cat-head">
-                  <span className="cat-name-static">Bolån <span className="bolan-src">· från <a href="#/bolanekoll">Bolånekoll</a> →</span></span>
+                  <span className="cat-name-static">{t.mortgage.cardTitle} <span className="bolan-src">{t.mortgage.from.trimStart()}<a href="#/bolanekoll">{t.mortgage.toolName}</a> →</span></span>
                   <span className="cat-sub">{fmt(r.jointCategories.find((category) => category.id === '_bolan')?.amount ?? 0)}</span>
                 </div>
                 <div className="b-list">
                   {state.costs.filter((row) => row.source === 'bolanekoll').map((row) => (
                     <div key={row.id} className="b-row bolan-row">
-                      <span className="b-label-static">{row.label}</span>
+                      <span className="b-label-static">{defaultLabel(row.label, lang)}</span>
                       <span className="b-amount-static">{fmt(row.amount)}</span>
                     </div>
                   ))}
                 </div>
-                <button type="button" className="link-btn bolan-off" onClick={disableMortgageSync}>Stäng av synk</button>
+                <button type="button" className="link-btn bolan-off" onClick={disableMortgageSync}>{t.mortgage.turnOff}</button>
               </div>
             )}
             {state.mortgageSyncOff && mortgageFiguresRef.current && (
               <div className="bolan-ghost">
-                <span>Bolån-synk är avstängd</span>
-                <button type="button" className="link-btn" onClick={enableMortgageSync}>Slå på igen</button>
+                <span>{t.mortgage.syncOff}</span>
+                <button type="button" className="link-btn" onClick={enableMortgageSync}>{t.mortgage.turnOn}</button>
               </div>
             )}
             {state.costs.some((row) => row.source === 'bolanekoll') && !state.bolanHintDismissed && state.costs.some((row) => row.owner === 'joint' && !row.source && /bolån|mortgage/i.test(row.label)) && (
               <div className="bolan-hint">
-                <span>Din manuella bolånerad räknas också med i totalen — ta bort den om den nu dubblas.</span>
-                <button type="button" className="link-btn" onClick={() => mutate((s) => { s.bolanHintDismissed = true })}>Ok, göm</button>
+                <span>{t.mortgage.hint}</span>
+                <button type="button" className="link-btn" onClick={() => mutate((s) => { s.bolanHintDismissed = true })}>{t.mortgage.hintDismiss}</button>
               </div>
             )}
             <div className="cat-cards">
@@ -560,10 +598,10 @@ export default function Hushallsbudget() {
                 <div key={cat.id} className={'cat-card' + (dragOverCatId === cat.id ? ' drag-over' : '')}
                   onDragOver={(e) => onCatDragOver(e, cat.id)} onDragLeave={() => setDragOverCatId((c) => (c === cat.id ? null : c))}>
                   <div className="cat-head">
-                    <EditableName value={cat.name} placeholder="Category name" ariaLabel="Category name" inputClassName="cat-name"
-                      autoEdit={cat.id === justAddedCatId} onCommit={(v) => setCategoryName(cat.id, v)} />
+                    <EditableName value={defaultLabel(cat.name, lang)} placeholder={t.costs.categoryPlaceholder} ariaLabel={t.costs.categoryAria} inputClassName="cat-name"
+                      autoEdit={cat.id === justAddedCatId} onCommit={(v) => { if (v !== defaultLabel(cat.name, lang)) setCategoryName(cat.id, v) }} />
                     <span className="cat-sub">{fmt(catAmount(cat.id))}</span>
-                    <button type="button" className="cat-remove" aria-label="Remove category" onClick={() => removeCategory(cat.id)}>×</button>
+                    <button type="button" className="cat-remove" aria-label={t.costs.removeCategoryAria} onClick={() => removeCategory(cat.id)}>×</button>
                   </div>
                   <div className="b-list cat-list" data-cat-id={cat.id}
                     onDragOver={(e) => onCatDragOver(e, cat.id)} onDrop={(e) => onCatDrop(e, cat.id)}>
@@ -575,13 +613,13 @@ export default function Hushallsbudget() {
                         onDragStart={(e) => onRowDragStart(e, row.id)} onDragEnd={onRowDragEnd} />
                     ))}
                   </div>
-                  <button type="button" className="btn btn-ghost row-add-btn" onClick={() => addRow('cost', 'joint', cat.id)}>+ Add cost</button>
+                  <button type="button" className="btn btn-ghost row-add-btn" onClick={() => addRow('cost', 'joint', cat.id)}>{t.costs.addCost}</button>
                 </div>
               ))}
             </div>
-            <button type="button" className="btn btn-ghost row-add-btn add-cat-btn" onClick={addCategory}>+ Add category</button>
+            <button type="button" className="btn btn-ghost row-add-btn add-cat-btn" onClick={addCategory}>{t.costs.addCategory}</button>
 
-            <p className="owner-split-label">Individual costs</p>
+            <p className="owner-split-label">{t.costs.individualTitle}</p>
             <div className="owner-cols">
               {(['a', 'b'] as const).map((owner) => (
                 <div className="owner-col" key={owner}>
@@ -597,7 +635,7 @@ export default function Hushallsbudget() {
                         onRemove={() => removeRow('cost', row.id)} />
                     ))}
                   </div>
-                  <button type="button" className="btn btn-ghost row-add-btn" onClick={() => addRow('cost', owner)}>+ Add</button>
+                  <button type="button" className="btn btn-ghost row-add-btn" onClick={() => addRow('cost', owner)}>{t.costs.add}</button>
                 </div>
               ))}
             </div>
@@ -607,13 +645,10 @@ export default function Hushallsbudget() {
           <div className="section">
             <div className="section-label">
               <span className="section-num">3</span>
-              <span className="section-title">Savings &amp; pension</span>
+              <span className="section-title">{t.savings.title}</span>
               <span className="section-total">{fmt(r.totalSavings)}</span>
             </div>
-            <p className="section-note">
-              What each of you sets aside every month — pension, ISK and buffer.
-              These come out of your own take-home share.
-            </p>
+            <p className="section-note">{t.savings.note}</p>
 
             <div className="owner-cols">
               {(['a', 'b'] as const).map((owner) => (
@@ -630,7 +665,7 @@ export default function Hushallsbudget() {
                         onRemove={() => removeRow('saving', row.id)} />
                     ))}
                   </div>
-                  <button type="button" className="btn btn-ghost row-add-btn" onClick={() => addRow('saving', owner)}>+ Add</button>
+                  <button type="button" className="btn btn-ghost row-add-btn" onClick={() => addRow('saving', owner)}>{t.costs.add}</button>
                 </div>
               ))}
             </div>
@@ -640,60 +675,60 @@ export default function Hushallsbudget() {
 
         {/* ── SUMMARY ── */}
         <div className="summary-col">
-          <p className="summary-title">Summary</p>
+          <p className="summary-title">{t.summary.title}</p>
 
           <div className="sum-card sum-card-hero">
-            <div className="sum-card-title">Left over after everything</div>
+            <div className="sum-card-title">{t.summary.leftOverAfterAll}</div>
             <div className={'sum-big' + posNeg(r.surplus)}>{M(r.surplus, { signed: true })}</div>
-            <div className="sum-card-subtitle">across the whole household, each month</div>
-            <div className="flow-bar" role="img" aria-label="How the pot is spent">
+            <div className="sum-card-subtitle">{t.summary.acrossHousehold}</div>
+            <div className="flow-bar" role="img" aria-label={t.summary.flowAria}>
               <span className="flow-seg flow-joint" style={{ width: pctW(flowPcts.joint) }} />
               <span className="flow-seg flow-own" style={{ width: pctW(flowPcts.own) }} />
               <span className="flow-seg flow-sav" style={{ width: pctW(flowPcts.sav) }} />
               <span className="flow-seg flow-left" style={{ width: pctW(flowPcts.left) }} />
             </div>
             <div className="flow-legend">
-              <span className="flow-key"><span className="flow-dot flow-joint" />Joint <em>{M(r.costsJoint)}</em></span>
-              <span className="flow-key"><span className="flow-dot flow-own" />Own <em>{M(r.costsA + r.costsB)}</em></span>
-              <span className="flow-key"><span className="flow-dot flow-sav" />Savings <em>{M(r.totalSavings)}</em></span>
-              <span className="flow-key"><span className="flow-dot flow-left" />Left <em>{M(Math.max(0, r.surplus))}</em></span>
+              <span className="flow-key"><span className="flow-dot flow-joint" />{t.summary.joint} <em>{M(r.costsJoint)}</em></span>
+              <span className="flow-key"><span className="flow-dot flow-own" />{t.summary.own} <em>{M(r.costsA + r.costsB)}</em></span>
+              <span className="flow-key"><span className="flow-dot flow-sav" />{t.summary.savings} <em>{M(r.totalSavings)}</em></span>
+              <span className="flow-key"><span className="flow-dot flow-left" />{t.summary.left} <em>{M(Math.max(0, r.surplus))}</em></span>
             </div>
             <div className="sum-rows">
-              <div className="sum-row"><span className="sum-row-label">Total income</span><span className="sum-row-val">{M(r.totalIncome)}</span></div>
-              <div className="sum-row"><span className="sum-row-label">Total costs</span><span className="sum-row-val">{M(r.totalCosts)}</span></div>
-              <div className="sum-row"><span className="sum-row-label">Total savings</span><span className="sum-row-val">{M(r.totalSavings)}</span></div>
+              <div className="sum-row"><span className="sum-row-label">{t.summary.totalIncome}</span><span className="sum-row-val">{M(r.totalIncome)}</span></div>
+              <div className="sum-row"><span className="sum-row-label">{t.summary.totalCosts}</span><span className="sum-row-val">{M(r.totalCosts)}</span></div>
+              <div className="sum-row"><span className="sum-row-label">{t.summary.totalSavings}</span><span className="sum-row-val">{M(r.totalSavings)}</span></div>
             </div>
           </div>
 
           <div className="sum-card">
-            <div className="sum-card-title">Each of you, after the split</div>
+            <div className="sum-card-title">{t.summary.eachAfterSplit}</div>
             <div className="compare-grid">
               <span className="compare-corner" aria-hidden="true" />
               <span className={'compare-head' + (isSelf('a') ? ' is-self' : '')}>{personHead('a')}</span>
               <span className={'compare-head' + (isSelf('b') ? ' is-self' : '')}>{personHead('b')}</span>
 
-              <span className="compare-label">Take-home</span>
+              <span className="compare-label">{t.summary.afterSplit}</span>
               <span className="compare-val">{M(r.personA.ownIncome + r.personA.potNet)}</span>
               <span className="compare-val">{M(r.personB.ownIncome + r.personB.potNet)}</span>
 
-              <span className="compare-label">Joint costs ½</span>
+              <span className="compare-label">{t.summary.jointHalf}</span>
               <span className="compare-val">{M(r.personA.jointCostShare, { prefix: '−' })}</span>
               <span className="compare-val">{M(r.personB.jointCostShare, { prefix: '−' })}</span>
 
-              <span className="compare-label">Own costs</span>
+              <span className="compare-label">{t.summary.ownCosts}</span>
               <span className="compare-val">{M(r.personA.ownCosts, { prefix: '−' })}</span>
               <span className="compare-val">{M(r.personB.ownCosts, { prefix: '−' })}</span>
 
-              <span className="compare-label">Savings</span>
+              <span className="compare-label">{t.summary.savings}</span>
               <span className="compare-val">{M(r.personA.jointSavingsShare + r.personA.ownSavings, { prefix: '−' })}</span>
               <span className="compare-val">{M(r.personB.jointSavingsShare + r.personB.ownSavings, { prefix: '−' })}</span>
 
-              <span className="compare-label compare-foot-label">Left to spend</span>
+              <span className="compare-label compare-foot-label">{t.summary.leftToSpend}</span>
               <span className={'compare-val compare-foot' + posNeg(r.personA.leftover)}>{M(r.personA.leftover, { signed: true })}</span>
               <span className={'compare-val compare-foot' + posNeg(r.personB.leftover)}>{M(r.personB.leftover, { signed: true })}</span>
             </div>
             <div className="compare-household">
-              <span className="compare-household-label">Household cashflow</span>
+              <span className="compare-household-label">{t.summary.householdCashflow}</span>
               <span className={'compare-household-val' + posNeg(householdLeft)}>{M(householdLeft, { signed: true })}</span>
             </div>
           </div>
@@ -701,9 +736,9 @@ export default function Hushallsbudget() {
           <hr className="sum-divider" />
 
           <div className="sum-card">
-            <div className="sum-card-title">The pot</div>
+            <div className="sum-card-title">{t.summary.thePot}</div>
             <div className="sum-big">{M(r.equalShare)}</div>
-            <div className="sum-card-subtitle">take-home each, after the split</div>
+            <div className="sum-card-subtitle">{t.summary.eachAfterSplitSub}</div>
             <div className="sum-rows">
               <div className="sum-row"><span className="sum-row-label">{personHead("a")}</span><span className="sum-row-val">{M(r.incomeA)}</span></div>
               <div className="sum-row"><span className="sum-row-label">{personHead("b")}</span><span className="sum-row-val">{M(r.incomeB)}</span></div>
@@ -712,18 +747,18 @@ export default function Hushallsbudget() {
 
           <div className="sum-card">
             <div className="sum-card-title chart-head">
-              Where the pot goes
-              <button type="button" className="chart-expand-btn" title="View full screen" aria-label="View chart full screen" onClick={() => setChartOpen(true)}><Icon icon={Maximize2} size={15} /></button>
+              {t.summary.whereGoes}
+              <button type="button" className="chart-expand-btn" title={t.summary.viewFullTitle} aria-label={t.summary.viewFullAria} onClick={() => setChartOpen(true)}><Icon icon={Maximize2} size={15} /></button>
             </div>
             <div className="chart-wrap">
-              <BudgetDonutChart segments={donutSegments} formatMoney={fmt} centerLabel="In the pot" centerValue={r.totalIncome} />
+              <BudgetDonutChart segments={donutSegments} formatMoney={fmt} centerLabel={t.chart.inThePot} centerValue={r.totalIncome} />
             </div>
           </div>
 
           <div className="sum-card">
-            <div className="sum-card-title">Savings rate</div>
+            <div className="sum-card-title">{t.summary.savingsRate}</div>
             <div className="sum-big positive">{Pct1(r.savingsRate * 100)}</div>
-            <div className="sum-card-subtitle">of total household income</div>
+            <div className="sum-card-subtitle">{t.summary.ofHouseholdIncome}</div>
             <div className="sum-rows">
               <div className="sum-row"><span className="sum-row-label">{personHead("a")}</span><span className="sum-row-val">{M(r.savingsA)}</span></div>
               <div className="sum-row"><span className="sum-row-label">{personHead("b")}</span><span className="sum-row-val">{M(r.savingsB)}</span></div>
@@ -737,11 +772,11 @@ export default function Hushallsbudget() {
       <div className="mobile-bar">
         <div className="mobile-bar-inner">
           <div className="mobile-stat">
-            <span className="mobile-stat-label">Take-home each</span>
+            <span className="mobile-stat-label">{t.summary.eachShort}</span>
             <span className="mobile-stat-val">{M(r.equalShare)}</span>
           </div>
           <div className="mobile-stat">
-            <span className="mobile-stat-label">Left over</span>
+            <span className="mobile-stat-label">{t.summary.leftOver}</span>
             <span className={'mobile-stat-val' + posNeg(r.surplus)}>{M(r.surplus, { signed: true })}</span>
           </div>
         </div>

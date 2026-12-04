@@ -62,7 +62,7 @@ describe('SalarySubmitPage', () => {
     expect(screen.getByText('Alex · October 2026')).toBeInTheDocument()
     const labelInput = screen.getByDisplayValue('Lön') as HTMLInputElement
     expect(labelInput).toBeInTheDocument()
-    const amountInput = screen.getByLabelText('Amount, kr') as HTMLInputElement
+    const amountInput = screen.getByLabelText('Belopp, kr') as HTMLInputElement
     expect(amountInput.value).toContain('42')
   })
 

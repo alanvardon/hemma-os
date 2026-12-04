@@ -6,11 +6,13 @@
 import { useEffect, useState } from 'react'
 import { formatWithSpaces, parseFormatted, money as fmt } from '../lib/hushallsbudget'
 import { PersonLabel } from '../components/PersonBadge'
+import { useMessages } from '../components/LanguageProvider'
+import { m } from './Hushallsbudget.messages'
 
 export interface SalaryItem { uid: number; label: string; amount: number }
 
-/** The column's fixed UI strings. English by default (the public #/lon page);
-    Löner (plan 139) passes Swedish. */
+/** The column's fixed UI strings. When no `copy` prop is passed the column
+    follows the site language (messages: `salaryColumn`); Löner passes its own. */
 export interface SalaryColumnCopy {
   emailTag: string
   labelPlaceholder: string
@@ -18,14 +20,6 @@ export interface SalaryColumnCopy {
   amountAria: string
   removeAria: string
   add: string
-}
-const SALARY_COLUMN_COPY_EN: SalaryColumnCopy = {
-  emailTag: 'Submitted via email',
-  labelPlaceholder: 'e.g. Lön, Barnbidrag, skatt',
-  labelAria: 'Income name',
-  amountAria: 'Amount, kr',
-  removeAria: 'Remove income',
-  add: '+ Add income',
 }
 
 // AmountInput variant that exposes a ref to the underlying input (for focus).
@@ -56,7 +50,7 @@ export function AmountInputRef({ value, onChange, className, ariaLabel, inputRef
  * avoid).
  */
 export function SalaryItemColumn({
-  name, self, other, total, items, firstAmountRef, onItemChange, onRemoveItem, onAddItem, emailTag, copy = SALARY_COLUMN_COPY_EN,
+  name, self, other, total, items, firstAmountRef, onItemChange, onRemoveItem, onAddItem, emailTag, copy: copyProp,
 }: {
   name: string
   self?: boolean
@@ -73,6 +67,8 @@ export function SalaryItemColumn({
   emailTag?: boolean
   copy?: SalaryColumnCopy
 }) {
+  const ownCopy = useMessages(m).salaryColumn
+  const copy = copyProp ?? ownCopy
   return (
     <div className="income-col">
       <div className="income-col-head">
