@@ -9,10 +9,13 @@
 import { LocateFixed } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { Item } from '../../lib/husplanen/plan'
-import { RULES_SOURCE, type RuleResult, type RuleStatus } from '../../lib/husplanen/rules'
+import type { RuleResult, RuleStatus } from '../../lib/husplanen/rules'
+import { useMessages } from '../../components/LanguageProvider'
 import { ruleLocatable } from '../../lib/husplanen/warningFocus'
-import { TYPE_LABEL } from './itemText'
-import { ruleKey, ruleText, rulesSummary, STATUS_LABEL } from './rulesText'
+import { typeLabel } from './itemText'
+import { m } from './messages'
+import { ruleKey, ruleText, rulesSummary, statusLabel } from './rulesText'
+import { mt } from './textMessages'
 
 const ICON: Record<RuleStatus, string> = { ok: '✓', fail: '✕', unknown: '?', info: 'i' }
 
@@ -27,16 +30,19 @@ function Row({
   located: boolean
   fixList?: ReactNode
 }) {
-  const text = `${item ? `${TYPE_LABEL[item.type]}. ` : ''}${ruleText(r)}`
+  const t = useMessages(m).rulesPanel
+  const tt = useMessages(mt)
+  const status = statusLabel(r.status, tt)
+  const text = `${item ? `${typeLabel(item.type, tt)}. ` : ''}${ruleText(r, tt)}`
   const locate = onLocate && ruleLocatable(r) && (!r.itemId || item)
   const body = (
     <>
       <span className={`vp-rule-status is-${r.status}`}>
-        <span aria-hidden="true">{ICON[r.status]}</span> {STATUS_LABEL[r.status]}
+        <span aria-hidden="true">{ICON[r.status]}</span> {status}
       </span>
       <span className="vp-rule-text">
-        {item && <b>{TYPE_LABEL[item.type]}. </b>}
-        {ruleText(r)}
+        {item && <b>{typeLabel(item.type, tt)}. </b>}
+        {ruleText(r, tt)}
       </span>
       <span className="vp-rule-ref">{r.ref}</span>
       {locate && <LocateFixed className="vp-locate-icon vp-rule-locate" size={16} strokeWidth={1.75} aria-hidden />}
@@ -50,8 +56,8 @@ function Row({
           className="vp-rule vp-rule-locatable"
           aria-current={!!item && item.id === selectedId}
           aria-pressed={located}
-          aria-label={`Show where: ${STATUS_LABEL[r.status]}. ${text} ${r.ref}`}
-          title="Show where in 3D"
+          aria-label={t.showWhere(status, text, r.ref)}
+          title={t.showWhereTitle}
           onClick={() => onLocate(r)}
         >
           {body}
@@ -82,6 +88,8 @@ export default function RulesPanel({
   /** Suggested fixes for the row shown now (plan 152), under it. */
   fixList?: ReactNode
 }) {
+  const t = useMessages(m).rulesPanel
+  const tt = useMessages(mt)
   const byId = new Map(items.map((i) => [i.id, i]))
   const checked = rules.filter((r) => r.status !== 'info')
   const caseByCase = rules.filter((r) => r.status === 'info')
@@ -104,15 +112,15 @@ export default function RulesPanel({
   return (
     <details className="vp-group vp-rules">
       <summary>
-        <span className="vp-rules-title">Rules check</span>
-        <span className="vp-rules-tally">{rulesSummary(rules)}</span>
+        <span className="vp-rules-title">{t.title}</span>
+        <span className="vp-rules-tally">{rulesSummary(rules, tt)}</span>
       </summary>
       <div className="vp-rules-body">
-        <h3 className="vp-sub">Can be checked</h3>
+        <h3 className="vp-sub">{t.checkable}</h3>
         {list(checked)}
-        <h3 className="vp-sub">Assessed case by case</h3>
+        <h3 className="vp-sub">{t.caseByCase}</h3>
         {list(caseByCase)}
-        <p className="vp-note">{RULES_SOURCE}</p>
+        <p className="vp-note">{t.source}</p>
       </div>
     </details>
   )

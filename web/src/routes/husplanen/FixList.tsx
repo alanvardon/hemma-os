@@ -6,7 +6,10 @@
 
 import type { Fix } from '../../lib/husplanen/fixes'
 import type { PlanV2 } from '../../lib/husplanen/plan'
-import { fixDescription, fixEffect, NO_FIX_TEXT } from './fixText'
+import { useMessages } from '../../components/LanguageProvider'
+import { fixDescription, fixEffect } from './fixText'
+import { m } from './messages'
+import { mt } from './textMessages'
 import type { FixState } from './useFixes'
 
 export interface FixListProps {
@@ -22,20 +25,22 @@ export interface FixListProps {
 }
 
 export default function FixList({ state, plan, previewKey, onPreview, onApply, idPrefix }: FixListProps) {
+  const t = useMessages(m).fixList
+  const tt = useMessages(mt)
   if (state.status === 'idle' || (state.status === 'done' && !state.present)) return null
   const head = `${idPrefix}-fixes-h`
   return (
     <section className="vp-fixes" aria-labelledby={head}>
-      <h4 id={head} className="vp-fixes-title">Suggested fixes</h4>
+      <h4 id={head} className="vp-fixes-title">{t.title}</h4>
       {state.status === 'searching' ? (
-        <p className="vp-note" role="status">Looking for a fix…</p>
+        <p className="vp-note" role="status">{t.searching}</p>
       ) : state.fixes.length === 0 ? (
-        <p className="vp-note" role="status">{NO_FIX_TEXT}</p>
+        <p className="vp-note" role="status">{tt.fix.noFix}</p>
       ) : (
         <ol className="vp-fix-list">
           {state.fixes.map((f, i) => {
-            const text = fixDescription(f, plan)
-            const effect = fixEffect(f)
+            const text = fixDescription(f, plan, tt)
+            const effect = fixEffect(f, tt)
             const on = previewKey === f.key
             const id = `${idPrefix}-fix-${i}`
             return (
@@ -48,20 +53,20 @@ export default function FixList({ state, plan, previewKey, onPreview, onApply, i
                     className="btn btn-ghost"
                     aria-pressed={on}
                     aria-describedby={`${id} ${id}-e`}
-                    aria-label={`Preview fix ${i + 1}`}
-                    title="Show it in 3D without changing the plan"
+                    aria-label={t.previewAria(i + 1)}
+                    title={t.previewTitle}
                     onClick={() => onPreview(on ? null : f)}
                   >
-                    Preview
+                    {t.preview}
                   </button>
                   <button
                     type="button"
                     className="btn btn-primary"
                     aria-describedby={`${id} ${id}-e`}
-                    aria-label={`Apply fix ${i + 1}`}
+                    aria-label={t.applyAria(i + 1)}
                     onClick={() => onApply(f)}
                   >
-                    Apply
+                    {t.apply}
                   </button>
                 </div>
               </li>

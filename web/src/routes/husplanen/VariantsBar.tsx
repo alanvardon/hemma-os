@@ -5,8 +5,8 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 import { MAX_PLAN_NAME, normalizePlanName } from '../../lib/husplanen-store'
-
-export const NAME_INVALID_TEXT = `Give the plan a name of 1–${MAX_PLAN_NAME} characters.`
+import { useMessages } from '../../components/LanguageProvider'
+import { m } from './messages'
 
 export default function VariantsBar({
   variants, openId, busy, canDelete, invalid, onSwitch, onDuplicate, onRename, onDelete,
@@ -23,6 +23,7 @@ export default function VariantsBar({
   onRename: (name: string) => boolean
   onDelete: () => void
 }) {
+  const t = useMessages(m).variants
   const id = useId()
   const open = variants.find((v) => v.id === openId) ?? null
   const [editing, setEditing] = useState(false)
@@ -54,17 +55,17 @@ export default function VariantsBar({
   function save() {
     if (ended.current) return
     if (!normalizePlanName(draft) || !onRename(draft)) {
-      setError(NAME_INVALID_TEXT)
+      setError(t.nameInvalid(MAX_PLAN_NAME))
       return
     }
     stop()
   }
 
   return (
-    <section className="vp-variants" aria-label="Plan variants">
+    <section className="vp-variants" aria-label={t.aria}>
       {editing ? (
         <div className="vp-variant-rename">
-          <label htmlFor={`${id}-name`}>Plan name</label>
+          <label htmlFor={`${id}-name`}>{t.planName}</label>
           <input
             ref={input}
             id={`${id}-name`}
@@ -95,7 +96,7 @@ export default function VariantsBar({
         </div>
       ) : (
         <div className="vp-variant-pick">
-          <label htmlFor={`${id}-pick`}>Plan</label>
+          <label htmlFor={`${id}-pick`}>{t.plan}</label>
           <select id={`${id}-pick`} value={openId ?? ''} disabled={busy} onChange={(e) => onSwitch(e.target.value)}>
             {variants.map((v) => (
               <option key={v.id} value={v.id}>
@@ -107,22 +108,20 @@ export default function VariantsBar({
       )}
       <div className="vp-variant-acts" hidden={editing}>
         <button type="button" className="btn btn-ghost" onClick={onDuplicate} disabled={busy || !open}>
-          New copy
+          {t.newCopy}
         </button>
         <button ref={renameBtn} type="button" className="btn btn-ghost" onClick={startRename} disabled={busy || !open}>
-          Rename
+          {t.rename}
         </button>
         {canDelete && (
           <button type="button" className="btn btn-ghost vp-danger" onClick={onDelete} disabled={busy || !open}>
-            Delete
+            {t.delete}
           </button>
         )}
       </div>
       {invalid > 0 && (
         <p className="vp-note">
-          {invalid === 1
-            ? '1 saved plan can’t be read and is left untouched.'
-            : `${invalid} saved plans can’t be read and are left untouched.`}
+          {t.unreadable(invalid)}
         </p>
       )}
     </section>

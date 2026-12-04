@@ -8,9 +8,12 @@ import type { Item, ItemType, PlanV2 } from '../../lib/husplanen/plan'
 import type { Zones } from '../../lib/husplanen/zones'
 import type { RuleResult } from '../../lib/husplanen/rules'
 import { realWarnings, type Warning } from '../../lib/husplanen/warnings'
+import { useMessages } from '../../components/LanguageProvider'
 import { fmt } from './fmt'
 import ItemEditor from './ItemEditor'
-import { TYPE_LABEL, describeItem } from './itemText'
+import { typeLabel, describeItem } from './itemText'
+import { m } from './messages'
+import { mt } from './textMessages'
 import RulesPanel from './RulesPanel'
 
 export default function LayoutPanel({
@@ -38,16 +41,18 @@ export default function LayoutPanel({
   /** Suggested fixes for what is shown now (plan 152): under its warning, or its rules row. */
   fixList?: ReactNode
 }) {
+  const t = useMessages(m).layout
+  const tt = useMessages(mt)
   const selected: Item | undefined = plan.items.find((i) => i.id === selectedId)
   const area = (n: number) => fmt(n * zones.cellArea, 1)
   return (
     <div className="vp-pane">
       <div className="vp-group">
-        <h2>Add</h2>
+        <h2>{t.add}</h2>
         <div className="vp-adds">
-          {ADD_ORDER.map((t) => (
-            <button key={t} type="button" className="btn btn-ghost" onClick={() => onAdd(t)}>
-              + {TYPE_LABEL[t]}
+          {ADD_ORDER.map((type) => (
+            <button key={type} type="button" className="btn btn-ghost" onClick={() => onAdd(type)}>
+              + {typeLabel(type, tt)}
             </button>
           ))}
         </div>
@@ -72,9 +77,9 @@ export default function LayoutPanel({
       )}
 
       <div className="vp-group">
-        <h2>In the plan</h2>
+        <h2>{t.inPlan}</h2>
         {plan.items.length === 0 ? (
-          <p className="vp-note">Nothing in the plan yet. Add something above.</p>
+          <p className="vp-note">{t.empty}</p>
         ) : (
           <ul className="vp-list">
             {plan.items.map((it) => {
@@ -82,11 +87,11 @@ export default function LayoutPanel({
               return (
                 <li key={it.id}>
                   <button type="button" aria-current={it.id === selectedId} onClick={() => onSelect(it.id)}>
-                    <span className="vp-list-name">{TYPE_LABEL[it.type]}</span>
-                    <span className="vp-list-meta">{describeItem(geo, plan, it)}</span>
+                    <span className="vp-list-name">{typeLabel(it.type, tt)}</span>
+                    <span className="vp-list-meta">{describeItem(geo, plan, it, tt)}</span>
                     {n > 0 && (
-                      <span className="vp-badge" title="Has warnings">
-                        {n} {n === 1 ? 'warning' : 'warnings'}
+                      <span className="vp-badge" title={t.hasWarnings}>
+                        {t.warnings(n)}
                       </span>
                     )}
                   </button>
@@ -98,15 +103,15 @@ export default function LayoutPanel({
       </div>
 
       <div className="vp-group">
-        <h2>Rooms, split by partition walls</h2>
+        <h2>{t.rooms}</h2>
         <div className="vp-rooms">
           {zones.segs.map((s, i) => (
             <div key={i}>
               <span>
-                Room {i + 1} · {fmt(s.a)}–{fmt(s.b)} m
+                {t.room(i + 1, fmt(s.a), fmt(s.b))}
               </span>
               <span>
-                {area(s.boa)} m² · {area(s.stand)} m² standing
+                {t.roomArea(area(s.boa), area(s.stand))}
               </span>
             </div>
           ))}
