@@ -20,9 +20,10 @@ type LibraryState = { status: 'loading' } | { status: 'failed'; message: string;
 
 const IMPORT_LIMIT_BYTES = 1024 * 1024
 
-function newCv(): CvDocument {
+/** `title` is the new-document default in the current language (it is stored, so it never changes later). */
+export function newCv(title = 'Nytt CV'): CvDocument {
   return {
-    schemaVersion: CV_SCHEMA_VERSION, id: crypto.randomUUID(), revision: 0, title: 'Nytt CV',
+    schemaVersion: CV_SCHEMA_VERSION, id: crypto.randomUUID(), revision: 0, title,
     kind: 'master', header: { name: '', title: '' }, sections: [],
     theme: structuredClone(NAVY_GOLD), layout: { zoom: 1 },
   }
@@ -94,7 +95,7 @@ export function LibraryScreen({ documents, onSave, onDelete }: {
       return
     }
     const { sourceId: _source, ...imported } = document
-    await start({ ...imported, kind: 'master', id: crypto.randomUUID(), revision: 0, title: imported.title.trim() || 'Importerat CV' })
+    await start({ ...imported, kind: 'master', id: crypto.randomUUID(), revision: 0, title: imported.title.trim() || tl.importedTitle })
   }
 
   async function remove(document: CvDocument) {
@@ -163,7 +164,7 @@ export function LibraryScreen({ documents, onSave, onDelete }: {
           {documents.length === 0 && <p>{tl.emptyHint}</p>}
         </div>
         <div className="cv-actions">
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void start(newCv())}>
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void start(newCv(tl.newCv))}>
             <FilePlus2 size={16} aria-hidden /> {tl.newCv}
           </button>
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => importField.current?.click()}>

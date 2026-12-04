@@ -41,7 +41,7 @@ function CopyDialog({ source, onClose, onCopy }: {
 }) {
   const t = useMessages(m)
   const tc = t.copyDialog
-  const [title, setTitle] = useState(`${source.title} – kopia`)
+  const [title, setTitle] = useState(`${source.title}${tc.suffix}`)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const copyId = useRef(crypto.randomUUID())

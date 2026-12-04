@@ -57,10 +57,10 @@ export function cvContentLabel(row: CvContentItem, lang: Lang = 'sv') {
   return cvItemLabel(row, lang)
 }
 
-export function makeCvSection(kind: CvSection['kind']): CvSection {
+export function makeCvSection(kind: CvSection['kind'], lang: Lang = 'sv'): CvSection {
   const base = {
     id: crypto.randomUUID(),
-    heading: sectionLabels[kind],
+    heading: sectionLabelsFor(lang)[kind],
     column: kind === 'profile' || kind === 'experience' ? 'main' as const : 'sidebar' as const,
   }
   switch (kind) {

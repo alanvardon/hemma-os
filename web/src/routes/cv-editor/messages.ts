@@ -35,6 +35,7 @@ export const m = defineMessages({
       heading: 'Mina CV:n',
       emptyHint: 'Importera ditt master-CV eller börja med ett tomt dokument.',
       newCv: 'Nytt CV',
+      importedTitle: 'Importerat CV',
       importCv: 'Importera CV',
       importFileLabel: 'Importera CV-fil',
       createExample: 'Skapa exempel-CV',
@@ -108,6 +109,7 @@ export const m = defineMessages({
       saving: 'Sparar…',
       create: 'Skapa kopia',
       failed: 'Kopian kunde inte sparas. Försök igen.',
+      suffix: ' – kopia',
     },
     diff: {
       title: 'Jämför med master',
@@ -303,6 +305,7 @@ export const m = defineMessages({
       heading: 'My CVs',
       emptyHint: 'Import your master CV or start with an empty document.',
       newCv: 'New CV',
+      importedTitle: 'Imported CV',
       importCv: 'Import CV',
       importFileLabel: 'Import CV file',
       createExample: 'Create example CV',
@@ -376,6 +379,7 @@ export const m = defineMessages({
       saving: 'Saving…',
       create: 'Create copy',
       failed: 'The copy could not be saved. Try again.',
+      suffix: ' – copy',
     },
     diff: {
       title: 'Compare with master',

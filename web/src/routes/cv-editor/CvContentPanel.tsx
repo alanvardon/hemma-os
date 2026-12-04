@@ -309,7 +309,7 @@ export default function CvContentPanel({ document, selection, onSelect, onEdit, 
   }
 
   function addSection() {
-    const section = makeCvSection(kind)
+    const section = makeCvSection(kind, lang)
     onEdit((draft) => { draft.sections.push(section) })
     onSelect({ type: 'section', id: section.id })
   }
