@@ -314,6 +314,9 @@ export default function CvEditor() {
   // cv-store re-checks the identity on every request (assertAccount).
   const [userId] = useState(() => syncCoordinator.getActiveIdentity()?.userId ?? null)
   const active = useToolPageActive('/cv')
+  // Every other route sets the tab title; without this the CV editor kept the
+  // previous page's title (in whatever language it was set).
+  useEffect(() => { document.title = `${t.title} — Hemma·OS` }, [t.title])
   return (
     <div className={`cv-editor${active ? ' vt-tool-active' : ''}`}>
       <PageHeader backTo="/cv" title={t.title} tagline={t.tagline} actions={<ThemeToggle />} />
