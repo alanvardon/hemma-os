@@ -1,20 +1,19 @@
 // Plan 144: the real sun's text and inputs, pure. The time control's readout
 // ("21 Dec 12:00 · sun 7° high", sunrise and sunset) and the compass label of
-// the house orientation. English copy, Swedish clock time (Europe/Stockholm).
+// the house orientation. Copy from ./textMessages.ts (sv + en), Swedish clock time (Europe/Stockholm).
 
 import type { Site } from '../../lib/husplanen/plan'
 import { daylight, solarPosition, stockholmWallTimeToUtc } from '../../lib/husplanen/sun'
+import type { TextMessages } from './textMessages'
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
-const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const
 const DEG = 180 / Math.PI
 
 const pad = (n: number): string => String(n).padStart(2, '0')
 
-/** Compass label (N, NE, E, SE, S, SW, W, NW) for a bearing in degrees; 8 sectors of 45° centred on each point. */
-export function compassLabel(bearing: number): string {
+/** Compass label (N, NE, E, SE, S, SW, W, NW; N, NÖ, Ö, SÖ, S, SV, V, NV in Swedish) for a bearing in degrees; 8 sectors of 45° centred on each point. */
+export function compassLabel(bearing: number, t: TextMessages): string {
   const b = ((bearing % 360) + 360) % 360
-  return COMPASS[Math.round(b / 45) % 8]
+  return t.sun.compass.split('\n')[Math.round(b / 45) % 8]
 }
 
 /** The current year on Swedish clocks. */
@@ -55,21 +54,21 @@ export interface SunReadout {
 }
 
 /** The control's text for a date, clock time and site. A malformed date falls back to 21 Jun. */
-export function sunReadout(year: number, monthDay: string, minutes: number, site: Site): SunReadout {
+export function sunReadout(year: number, monthDay: string, minutes: number, site: Site, t: TextMessages): SunReadout {
   const [mo, d] = parseMonthDay(monthDay, year) ?? [6, 21]
   const md = `${pad(mo)}-${pad(d)}`
-  const when = `${d} ${MONTHS[mo - 1]} ${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`
+  const when = `${d} ${t.sun.months.split('\n')[mo - 1]} ${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`
   const alt = sunAt(year, md, minutes, site).altitude * DEG
   const up = alt > 0
-  const label = up ? `${when} · sun ${Math.round(alt)}° high` : `${when} · The sun is down`
+  const label = up ? `${when} · ${t.sun.high(Math.round(alt))}` : `${when} · ${t.sun.down}`
 
   const { sunrise, sunset } = daylight(`${year}-${md}`, site.lat, site.lon)
   let text: string
-  if (sunrise && sunset) text = `Sunrise ${hhmm(sunrise)} · Sunset ${hhmm(sunset)}`
+  if (sunrise && sunset) text = t.sun.rise(hhmm(sunrise), hhmm(sunset))
   else {
     // no crossing: polar day (up at midnight or noon) or polar night
     const high = Math.max(sunAt(year, md, 0, site).altitude, sunAt(year, md, 720, site).altitude)
-    text = high > 0 ? 'The sun doesn’t set' : 'The sun doesn’t rise'
+    text = high > 0 ? t.sun.neverSets : t.sun.neverRises
   }
   return { label, daylight: text, up }
 }
