@@ -1,7 +1,8 @@
 import type {
   CvBullet, CvContact, CvDocument, CvEmployer, CvEntry, CvParagraph, CvRole, CvSection,
 } from '../../lib/cv'
-import { contactLabels, cvItemLabel, sectionLabels } from '../../lib/cv-labels'
+import { contactLabels, contactLabelsFor, cvItemLabel, sectionLabels, sectionLabelsFor } from '../../lib/cv-labels'
+import type { Lang } from '../../lib/i18n/lang'
 
 interface ContentItem<Type, Item> {
   type: Type
@@ -50,10 +51,10 @@ export function cvContentItems({ sections }: CvDocument): CvContentItem[] {
   return rows
 }
 
-export { sectionLabels, contactLabels }
+export { sectionLabels, contactLabels, sectionLabelsFor, contactLabelsFor }
 
-export function cvContentLabel(row: CvContentItem) {
-  return cvItemLabel(row)
+export function cvContentLabel(row: CvContentItem, lang: Lang = 'sv') {
+  return cvItemLabel(row, lang)
 }
 
 export function makeCvSection(kind: CvSection['kind']): CvSection {

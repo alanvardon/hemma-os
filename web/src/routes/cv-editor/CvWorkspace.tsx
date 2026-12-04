@@ -3,6 +3,7 @@ import { Link, useBlocker, useNavigate } from 'react-router-dom'
 import { Copy, FileText, GitCompare, Trash2, Undo2 } from 'lucide-react'
 import DialogShell from '../../components/DialogShell'
 import UndoToast from '../../components/UndoToast'
+import { useMessages } from '../../components/LanguageProvider'
 import { useConfirm } from '../../components/useConfirm'
 import { cloneCv, type CvDocument, type CvThemePreset } from '../../lib/cv'
 import type { CvPageData } from '../../lib/cv-pagination'
@@ -14,6 +15,7 @@ import CvExportActions from './CvExportActions'
 import CvTailorPanel from './CvTailorPanel'
 import CvPreview, { type CvPreviewSelection } from './CvPreview'
 import { useCvDraft } from './useCvDraft'
+import { m } from './messages'
 
 interface CvWorkspaceProps {
   initial: CvDocument
@@ -28,11 +30,7 @@ interface CvWorkspaceProps {
 }
 
 type EditTab = 'content' | 'tailor' | 'design'
-const tabs: { id: EditTab; label: string }[] = [
-  { id: 'content', label: 'Innehåll' },
-  { id: 'tailor', label: 'Anpassa' },
-  { id: 'design', label: 'Design' },
-]
+const tabs: { id: EditTab }[] = [{ id: 'content' }, { id: 'tailor' }, { id: 'design' }]
 const UNDO_TOAST_MS = 8000
 const headerSelection = { type: 'header', field: 'name' } as const
 
@@ -41,6 +39,8 @@ function CopyDialog({ source, onClose, onCopy }: {
   onClose: () => void
   onCopy: (copy: CvDocument) => Promise<void>
 }) {
+  const t = useMessages(m)
+  const tc = t.copyDialog
   const [title, setTitle] = useState(`${source.title} – kopia`)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -59,22 +59,22 @@ function CopyDialog({ source, onClose, onCopy }: {
     try {
       await onCopy(cloneCv(source, copyId.current, name))
     } catch (error) {
-      setError(error instanceof CvStoreError ? error.message : 'Kopian kunde inte sparas. Försök igen.')
+      setError(error instanceof CvStoreError ? t.storeError[error.kind] : tc.failed)
       setBusy(false)
     }
   }
   return (
-    <DialogShell open onClose={() => { if (!busy) onClose() }} className="cv-dialog" ariaLabel="Skapa anpassad kopia">
+    <DialogShell open onClose={() => { if (!busy) onClose() }} className="cv-dialog" ariaLabel={tc.title}>
       <form className="cv-dialog-body" onSubmit={(event) => void submit(event)}>
-        <h2>Skapa anpassad kopia</h2>
+        <h2>{tc.title}</h2>
         <label className="cv-field">
-          Kopians namn
+          {tc.nameLabel}
           <input autoFocus required type="text" value={title} disabled={busy} onChange={(event) => setTitle(event.currentTarget.value)} />
         </label>
         {error && <p className="cv-error" role="alert">{error}</p>}
         <div className="cv-actions">
-          <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>Avbryt</button>
-          <button type="submit" className="btn btn-primary" disabled={!title.trim() || busy}>{busy ? 'Sparar…' : 'Skapa kopia'}</button>
+          <button type="button" className="btn btn-ghost" disabled={busy} onClick={onClose}>{tc.cancel}</button>
+          <button type="submit" className="btn btn-primary" disabled={!title.trim() || busy}>{busy ? tc.saving : tc.create}</button>
         </div>
       </form>
     </DialogShell>
@@ -82,6 +82,8 @@ function CopyDialog({ source, onClose, onCopy }: {
 }
 
 export default function CvWorkspace({ initial, master = null, presets, onSave, onReload, onSavePreset, onDelete, onDeletePreset }: CvWorkspaceProps) {
+  const t = useMessages(m)
+  const tw = t.workspace
   // While a delete is in flight a pending autosave must not write the document back.
   const deleting = useRef(false)
   const persist = useCallback((snapshot: CvDocument) => {
@@ -180,17 +182,17 @@ export default function CvWorkspace({ initial, master = null, presets, onSave, o
 
   async function reload() {
     if (reloading || !await confirm({
-      title: 'Öppna den sparade versionen?',
-      message: 'Dina ändringar i den här redigeraren försvinner.',
-      confirmLabel: 'Öppna sparad version',
+      title: tw.reloadTitle,
+      message: tw.reloadMessage,
+      confirmLabel: tw.reloadConfirm,
     })) return
     setReloading(true)
     setReloadError('')
     try {
       if (draft.replace(await onReload(document.id), document)) setSelection(headerSelection)
-      else setReloadError('CV:t redigerades under hämtningen. Dina ändringar finns kvar här.')
+      else setReloadError(tw.reloadRaced)
     } catch (error) {
-      setReloadError(error instanceof CvStoreError ? error.message : 'Den sparade versionen kunde inte hämtas.')
+      setReloadError(error instanceof CvStoreError ? t.storeError[error.kind] : tw.reloadFailed)
     } finally {
       setReloading(false)
     }
@@ -198,11 +200,11 @@ export default function CvWorkspace({ initial, master = null, presets, onSave, o
 
   async function remove() {
     if (removing) return
-    const title = draft.latest().document.title.trim() || 'Namnlöst CV'
+    const title = draft.latest().document.title.trim() || tw.untitled
     if (!await confirm({
-      title: `Ta bort CV:t "${title}"?`,
-      message: `Det går inte att ångra. Exportera CV:t som JSON först om du vill spara en kopia.${dirty ? '\nOsparade ändringar försvinner också.' : ''}`,
-      confirmLabel: 'Ta bort',
+      title: tw.removeTitle(title),
+      message: tw.removeMessage(dirty),
+      confirmLabel: tw.removeConfirm,
     })) return
     setRemoving(true)
     setRemoveError('')
@@ -221,9 +223,9 @@ export default function CvWorkspace({ initial, master = null, presets, onSave, o
       if (draft.latest().phase === 'failed') void draft.save()
       setRemoveError(error instanceof CvStoreError
         ? error.kind === 'conflict'
-          ? 'CV:t har ändrats i en annan flik eller enhet och togs inte bort. Öppna den sparade versionen och försök igen.'
-          : error.message
-        : 'CV:t kunde inte tas bort. Försök igen.')
+          ? tw.removeConflict
+          : t.storeError[error.kind]
+        : tw.removeFailed)
     } finally {
       setRemoving(false)
     }
@@ -241,54 +243,48 @@ export default function CvWorkspace({ initial, master = null, presets, onSave, o
     void navigate(`/cv/${newDocument.id}`)
   }
 
-  let saveStatus: string
-  switch (draft.phase) {
-    case 'saved': saveStatus = 'Ändringar sparade'; break
-    case 'saving': saveStatus = 'Sparar ändringar…'; break
-    case 'pending': saveStatus = 'Ändringar väntar på att sparas'; break
-    default: saveStatus = 'Ändringar är osparade'
-  }
+  const saveStatus = draft.phase === 'failed' || draft.phase === 'conflict' ? tw.saveStatus.failed : tw.saveStatus[draft.phase]
 
   return (
     <div className="cv-workspace">
       <header className="cv-workspace-bar">
         <div className="cv-workspace-meta">
-          <Link className="cv-library-back" to="/cv">‹ Mina CV:n</Link>
+          <Link className="cv-library-back" to="/cv">{tw.back}</Link>
           <label className="cv-field cv-document-title">
-            Dokumentnamn
+            {tw.docName}
             <input type="text" value={document.title} onChange={(event) => {
               const title = event.currentTarget.value
               draft.update((record) => ({ ...record, title }), 'document-title')
             }} />
           </label>
           <div className="cv-meta-line">
-            <span>{document.kind === 'master' ? 'Master-CV' : 'Anpassad kopia'}</span>
+            <span>{document.kind === 'master' ? tw.master : tw.tailored}</span>
             <span className="cv-save-status" data-save-phase={draft.phase} role="status">{saveStatus}</span>
           </div>
         </div>
         <div className="cv-actions cv-workspace-actions">
-          <button className="btn btn-ghost" type="button" disabled={!draft.canUndo} onClick={draft.undo}><Undo2 size={16} aria-hidden />Ångra</button>
-          <button className="btn btn-ghost" type="button" onClick={() => setCopy('regular')}><Copy size={16} aria-hidden />Skapa anpassad kopia</button>
+          <button className="btn btn-ghost" type="button" disabled={!draft.canUndo} onClick={draft.undo}><Undo2 size={16} aria-hidden />{tw.undo}</button>
+          <button className="btn btn-ghost" type="button" onClick={() => setCopy('regular')}><Copy size={16} aria-hidden />{tw.createCopy}</button>
           {document.kind === 'tailored' && (master
-            ? <button className="btn btn-ghost" type="button" onClick={() => setComparing(true)}><GitCompare size={16} aria-hidden />Jämför med master</button>
+            ? <button className="btn btn-ghost" type="button" onClick={() => setComparing(true)}><GitCompare size={16} aria-hidden />{tw.compare}</button>
             : <>
-              <button className="btn btn-ghost" type="button" disabled aria-describedby="cv-compare-missing"><GitCompare size={16} aria-hidden />Jämför med master</button>
-              <span id="cv-compare-missing" className="cv-compare-missing">Mastern finns inte längre</span>
+              <button className="btn btn-ghost" type="button" disabled aria-describedby="cv-compare-missing"><GitCompare size={16} aria-hidden />{tw.compare}</button>
+              <span id="cv-compare-missing" className="cv-compare-missing">{tw.masterMissing}</span>
             </>)}
           <CvExportActions document={document} pages={pages} />
           <button className="btn btn-ghost cv-delete-action" type="button" disabled={removing || draft.phase === 'saving'}
-            onClick={() => void remove()}><Trash2 size={16} aria-hidden />Ta bort CV</button>
+            onClick={() => void remove()}><Trash2 size={16} aria-hidden />{tw.removeCv}</button>
         </div>
       </header>
       {removeError && <div className="cv-notice"><p role="alert">{removeError}</p></div>}
       {draft.error && (
         <div className="cv-notice">
-          <p role="alert">{draft.error}</p>
+          <p role="alert">{draft.errorKind ? t.storeError[draft.errorKind] : draft.error}</p>
           <div className="cv-actions">
-            {draft.phase === 'failed' && <button type="button" className="btn btn-primary" onClick={() => void draft.save()}>Försök spara igen</button>}
+            {draft.phase === 'failed' && <button type="button" className="btn btn-primary" onClick={() => void draft.save()}>{tw.saveRetry}</button>}
             {draft.phase === 'conflict' && <>
-              <button type="button" className="btn btn-ghost" disabled={reloading} onClick={() => void reload()}>Öppna sparad version</button>
-              <button type="button" className="btn btn-primary" disabled={reloading} onClick={() => setCopy('conflict')}>Spara utkast som kopia</button>
+              <button type="button" className="btn btn-ghost" disabled={reloading} onClick={() => void reload()}>{tw.openSaved}</button>
+              <button type="button" className="btn btn-primary" disabled={reloading} onClick={() => setCopy('conflict')}>{tw.saveAsCopy}</button>
             </>}
           </div>
           {reloadError && <p className="cv-error" role="alert">{reloadError}</p>}
@@ -296,22 +292,22 @@ export default function CvWorkspace({ initial, master = null, presets, onSave, o
       )}
       {blocker.state === 'blocked' && dirty && (
         <div className="cv-notice">
-          <p role="status">Det finns ändringar som ännu inte är sparade.</p>
+          <p role="status">{tw.unsavedNotice}</p>
           <div className="cv-actions">
-            <button className="btn btn-primary" type="button" onClick={blocker.reset}>Stanna i redigeraren</button>
+            <button className="btn btn-primary" type="button" onClick={blocker.reset}>{tw.stay}</button>
             {draft.phase !== 'saving' &&
-              <button className="btn btn-ghost" type="button" onClick={blocker.proceed}>Lämna utan att spara</button>}
+              <button className="btn btn-ghost" type="button" onClick={blocker.proceed}>{tw.leave}</button>}
           </div>
         </div>
       )}
       <div className="cv-workspace-grid">
-        <section className="cv-preview-card" aria-label="Förhandsvisning">
+        <section className="cv-preview-card" aria-label={tw.preview}>
           <header className="cv-preview-toolbar">
-            <h2><FileText size={16} aria-hidden /> Förhandsvisning</h2>
+            <h2><FileText size={16} aria-hidden /> {tw.preview}</h2>
             <div className="cv-actions">
-              <span className="cv-page-count">{pages ? `${pages.length} ${pages.length === 1 ? 'sida' : 'sidor'}` : 'Beräknar sidor…'}</span>
+              <span className="cv-page-count">{pages ? tw.pages(pages.length) : tw.measuring}</span>
               <label className="cv-zoom-control">
-                <span className="cv-visually-hidden">Zoom</span>
+                <span className="cv-visually-hidden">{tw.zoom}</span>
                 <select value={document.layout.zoom} onChange={(event) => {
                   const zoom = Number(event.currentTarget.value)
                   draft.update((record) => ({ ...record, layout: { ...record.layout, zoom } }), 'zoom')
@@ -321,7 +317,7 @@ export default function CvWorkspace({ initial, master = null, presets, onSave, o
                   ))}
                 </select>
               </label>
-              <button type="button" className="btn btn-ghost cv-mobile-edit" onClick={() => revealPanel('[aria-selected="true"]')}>Redigera</button>
+              <button type="button" className="btn btn-ghost cv-mobile-edit" onClick={() => revealPanel('[aria-selected="true"]')}>{tw.edit}</button>
             </div>
           </header>
           <div className="cv-preview-scroll">
@@ -329,11 +325,11 @@ export default function CvWorkspace({ initial, master = null, presets, onSave, o
           </div>
         </section>
         <div className="cv-edit-panel" ref={editPanel}>
-          <div className="cv-tabs" role="tablist" aria-label="Redigeringspanel">
-            {tabs.map(({ id, label }) => (
+          <div className="cv-tabs" role="tablist" aria-label={tw.tabListLabel}>
+            {tabs.map(({ id }) => (
               <button key={id} type="button" role="tab" id={`cv-tab-${id}`} aria-selected={tab === id}
                 aria-controls="cv-tab-panel" tabIndex={tab === id ? 0 : -1}
-                onClick={() => selectTab(id)} onKeyDown={handleTabKey}>{label}</button>
+                onClick={() => selectTab(id)} onKeyDown={handleTabKey}>{tw.tabs[id]}</button>
             ))}
           </div>
           <div id="cv-tab-panel" className="cv-tab-content" role="tabpanel" aria-labelledby={`cv-tab-${tab}`}>
@@ -348,7 +344,7 @@ export default function CvWorkspace({ initial, master = null, presets, onSave, o
           </div>
         </div>
       </div>
-      <UndoToast open={toastOpen} message={deleted?.message ?? ''} actionLabel="Ångra"
+      <UndoToast open={toastOpen} message={deleted?.message ?? ''} actionLabel={tw.undoToast}
         onUndo={() => { draft.undo(); setDeleted(null) }} />
       {comparing && master && <CvDiffDialog master={master} copy={document} onClose={() => setComparing(false)} onSelect={selectContent} />}
       {copy && <CopyDialog source={document} onClose={() => setCopy(null)} onCopy={saveCopy} />}
