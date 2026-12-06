@@ -3,7 +3,10 @@
 This function connects a household member's card or bank account through
 Enable Banking (BankID redirect). It fetches booked transactions into that
 user's private `bank_inbox`. The API contract, error codes and logging rule
-are in the header comment of `index.ts`. The Enable Banking client and sync
+are in the header comment of `../_shared/bank-feed-handler.ts`, which holds the
+request handler (auth, dispatch, actions) and is tested by
+`web/src/lib/bank-feed-handler.test.ts`; `index.ts` only wires the real Deno
+env, Supabase clients and Enable Banking client into it. The Enable Banking client and sync
 logic are in `../_shared/bank-feed-api.ts`, tested by
 `web/src/lib/bank-feed-api.test.ts`. The transaction mapping is in
 `../_shared/bank-feed-logic.ts`, tested by `web/src/lib/bank-feed-logic.test.ts`.

@@ -1,0 +1,838 @@
+// Tests plan 169's bank-feed request handler (auth, dispatch, actions, error
+// vocabulary, logging) by importing the Edge Function's shared module directly
+// (Web APIs only, same pattern as bank-feed-api.test.ts). Plan 170 F7: this is
+// the safety net that would catch a refactor reading the user id from the
+// body, skipping the Auth check or logging a secret.
+//
+// Every dependency is injected: env, Auth (getUser), the service-role RPC
+// caller and the Enable Banking client. No network, no real keys; all
+// fixtures are fictional. Sentinel values are distinctive strings so a leak
+// into any console argument is detectable.
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
+import {
+  handleRequest,
+  type GetUserResult,
+  type HandlerDeps,
+  type RpcError,
+  type RpcFn,
+} from '../../../supabase/functions/_shared/bank-feed-handler.ts'
+import {
+  BankFeedError,
+  type Aspsp,
+  type EbClient,
+  type EbSession,
+} from '../../../supabase/functions/_shared/bank-feed-api.ts'
+
+// ── Sentinels and fixtures ──────────────────────────────────────────────────
+
+const USER_ID = '11111111-1111-4111-8111-111111111111'
+const OTHER_USER_ID = '99999999-9999-4999-8999-999999999999'
+const HOUSEHOLD_ID = '22222222-2222-4222-8222-222222222222'
+const ACCOUNT_ID = '33333333-3333-4333-8333-333333333333'
+const OTHER_ACCOUNT_ID = '44444444-4444-4444-8444-444444444444'
+
+const APP_ORIGIN = 'https://hemma.example.test'
+const SUPABASE_URL = 'https://project.example.test'
+const SENTINEL_JWT = 'eyJSENTINELJWT.eyJzdWIiOiJTRU5USU5FTCJ9.SENTINELSIG'
+const SENTINEL_ANON_KEY = 'sb_publishable_SENTINEL_ANON_KEY'
+const SENTINEL_SECRET_KEY = 'sb_secret_SENTINEL_SECRET_KEY'
+const SENTINEL_SERVICE_ROLE = 'eyJSENTINELSERVICEROLE'
+const SENTINEL_APP_ID = 'SENTINEL-APP-ID-0000'
+const SENTINEL_PRIVATE_KEY = '-----BEGIN PRIVATE KEY-----\nSENTINELPRIVATEKEYMATERIAL\n-----END PRIVATE KEY-----'
+const SENTINEL_CODE = 'SENTINEL-AUTH-CODE-7f3a'
+const SENTINEL_STATE = 'feedface'.repeat(8) // matches the handler's 64-hex rule
+const SENTINEL_SESSION_ID = 'SENTINEL-SESSION-ID-aa11'
+const SENTINEL_STALE_SESSION_ID = 'SENTINEL-STALE-SESSION-bb22'
+const SENTINEL_ACCOUNT_UID = 'SENTINEL-EB-ACCOUNT-UID-cc33'
+const SENTINEL_REDIRECT = 'https://auth.example.test/SENTINEL-REDIRECT'
+
+const BANK: Aspsp = { name: 'Exempelbanken', country: 'SE', max_validity_days: 180, max_validity_seconds: 180 * 86400 }
+
+type Env = Record<string, string | undefined>
+const BASE_ENV: Env = {
+  APP_ORIGIN: `${APP_ORIGIN}/`, // trailing slash is stripped by the handler
+  SUPABASE_URL,
+  SUPABASE_ANON_KEY: SENTINEL_ANON_KEY,
+  SUPABASE_SECRET_KEYS: JSON.stringify({ default: SENTINEL_SECRET_KEY }),
+  ENABLE_BANKING_APP_ID: SENTINEL_APP_ID,
+  ENABLE_BANKING_PRIVATE_KEY: SENTINEL_PRIVATE_KEY,
+}
+
+function session(over: Partial<EbSession> = {}): EbSession {
+  return {
+    sessionId: SENTINEL_SESSION_ID,
+    validUntil: '2027-06-01T00:00:00.000Z',
+    accounts: [
+      { uid: SENTINEL_ACCOUNT_UID, currency: 'SEK', label: 'Kreditkort', identification: 'SE4550000000058398257466', identificationHash: 'hash-1' },
+      { uid: 'eb-nok', currency: 'NOK', label: 'NOK-konto', identification: null, identificationHash: null },
+    ],
+    ...over,
+  }
+}
+
+function bookedTx(ref: string) {
+  return {
+    entry_reference: ref,
+    transaction_amount: { amount: '249.00', currency: 'SEK' },
+    credit_debit_indicator: 'DBIT',
+    status: 'BOOK',
+    booking_date: '2026-12-02',
+    transaction_date: '2026-11-30',
+    creditor: { name: 'Exempelbutiken AB' },
+  }
+}
+
+// ── Mock dependencies ───────────────────────────────────────────────────────
+
+type RpcResult = { data: unknown; error: RpcError | null }
+type RpcHandler = (args: Record<string, unknown>) => RpcResult | Promise<RpcResult>
+
+/** Default RPC answers: the caller owns ACCOUNT_ID and nothing else. */
+function defaultRpc(): Record<string, RpcHandler> {
+  return {
+    bank_feed_create_auth_state: () => ({ data: null, error: null }),
+    bank_feed_consume_auth_state: () => ({
+      data: [{ household_id: HOUSEHOLD_ID, aspsp_name: BANK.name, aspsp_country: 'SE', fronted_by: 'a' }],
+      error: null,
+    }),
+    bank_feed_create_session: () => ({
+      data: { linked_new: 1, renewed: 0, stale_eb_session_ids: [SENTINEL_STALE_SESSION_ID] },
+      error: null,
+    }),
+    bank_feed_syncable_accounts: (a) => ({
+      data:
+        a.p_account_id === null || a.p_account_id === ACCOUNT_ID
+          ? [{
+              id: ACCOUNT_ID,
+              eb_account_uid: SENTINEL_ACCOUNT_UID,
+              eb_session_id: SENTINEL_SESSION_ID,
+              currency: 'SEK',
+              synced_through: '2026-11-30',
+              valid_until: '2099-01-01T00:00:00.000Z',
+            }]
+          : [],
+      error: null,
+    }),
+    bank_feed_insert_inbox: (a) => ({ data: (a.p_rows as unknown[]).length, error: null }),
+    bank_feed_record_sync: () => ({ data: null, error: null }),
+    bank_feed_disconnect: (a) => ({
+      data: a.p_account_id === ACCOUNT_ID ? [{ eb_session_id: SENTINEL_SESSION_ID, removed_accounts: 2 }] : [],
+      error: null,
+    }),
+  }
+}
+
+interface Harness {
+  deps: HandlerDeps
+  env: Env
+  getUser: MockInstance<HandlerDeps['getUser']>
+  rpcFactory: MockInstance<HandlerDeps['rpc']>
+  rpc: MockInstance<RpcFn>
+  ebFactory: MockInstance<HandlerDeps['eb']>
+  eb: { [K in keyof EbClient]: MockInstance<EbClient[K]> }
+  rpcAnswers: Record<string, RpcHandler>
+}
+
+function harness(): Harness {
+  const env: Env = { ...BASE_ENV }
+  const rpcAnswers = defaultRpc()
+  const rpc = vi.fn<RpcFn>(async (fn, args) => {
+    const answer = rpcAnswers[fn]
+    if (!answer) throw new Error(`unexpected rpc ${fn}`)
+    return answer(args)
+  })
+  const eb = {
+    listAspsps: vi.fn<EbClient['listAspsps']>(async () => [BANK, { ...BANK, name: 'Annan bank' }]),
+    startAuth: vi.fn<EbClient['startAuth']>(async () => ({ url: SENTINEL_REDIRECT, validUntil: '2027-06-01T00:00:00.000Z' })),
+    createSession: vi.fn<EbClient['createSession']>(async () => session()),
+    fetchTransactionsAllPages: vi.fn<EbClient['fetchTransactionsAllPages']>(async () => [bookedTx('r-1'), bookedTx('r-2')]),
+    deleteSession: vi.fn<EbClient['deleteSession']>(async () => {}),
+  }
+  const getUser = vi.fn<HandlerDeps['getUser']>(async (): Promise<GetUserResult> => ({ data: { user: { id: USER_ID } }, error: null }))
+  const rpcFactory = vi.fn<HandlerDeps['rpc']>(() => rpc)
+  const ebFactory = vi.fn<HandlerDeps['eb']>(() => eb)
+  return {
+    deps: { env: (name) => env[name], getUser, rpc: rpcFactory, eb: ebFactory },
+    env,
+    getUser,
+    rpcFactory,
+    rpc,
+    ebFactory,
+    eb,
+    rpcAnswers,
+  }
+}
+
+interface CallOpts {
+  method?: string
+  auth?: string | null
+  headers?: Record<string, string>
+  rawBody?: BodyInit | null
+}
+
+function makeRequest(body: unknown, opts: CallOpts = {}): Request {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', ...opts.headers }
+  const auth = opts.auth === undefined ? `Bearer ${SENTINEL_JWT}` : opts.auth
+  if (auth !== null) headers.Authorization = auth
+  const method = opts.method ?? 'POST'
+  const hasBody = method !== 'GET' && method !== 'HEAD'
+  return new Request('https://project.example.test/functions/v1/bank-feed', {
+    method,
+    headers,
+    body: hasBody ? (opts.rawBody !== undefined ? opts.rawBody : JSON.stringify(body)) : undefined,
+  })
+}
+
+async function call(h: Harness, body: unknown, opts: CallOpts = {}) {
+  const res = await handleRequest(makeRequest(body, opts), h.deps)
+  const text = await res.text()
+  return { res, status: res.status, json: text ? (JSON.parse(text) as Record<string, unknown>) : null }
+}
+
+let consoleSpies: MockInstance[] = []
+beforeEach(() => {
+  consoleSpies = (['log', 'error', 'warn', 'info', 'debug', 'trace'] as const).map((m) =>
+    vi.spyOn(console, m).mockImplementation(() => {}),
+  )
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+function loggedText(): string {
+  return consoleSpies
+    .flatMap((s) => s.mock.calls.flat())
+    .map((a) => (typeof a === 'string' ? a : a instanceof Error ? `${a.name} ${a.message} ${a.stack}` : JSON.stringify(a)))
+    .join('\n')
+}
+
+// ── CORS, method, config ────────────────────────────────────────────────────
+
+describe('bank-feed handler — CORS, method and config', () => {
+  it('answers an OPTIONS preflight with 204 and the CORS headers, without auth', async () => {
+    const h = harness()
+    const res = await handleRequest(makeRequest(null, { method: 'OPTIONS', auth: null, rawBody: null }), h.deps)
+    expect(res.status).toBe(204)
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(APP_ORIGIN)
+    expect(res.headers.get('Access-Control-Allow-Methods')).toBe('POST, OPTIONS')
+    expect(res.headers.get('Access-Control-Allow-Headers')).toBe('authorization, x-client-info, apikey, content-type')
+    expect(res.headers.get('Access-Control-Max-Age')).toBe('600')
+    expect(res.headers.get('Vary')).toBe('Origin')
+    expect(await res.text()).toBe('')
+    expect(h.getUser).not.toHaveBeenCalled()
+    expect(h.rpcFactory).not.toHaveBeenCalled()
+  })
+
+  it('always allows only APP_ORIGIN (trailing slash stripped), whatever Origin the request sends', async () => {
+    const h = harness()
+    const { res, status } = await call(h, { action: 'list_banks', country: 'SE' }, { headers: { Origin: 'https://evil.example.test' } })
+    expect(status).toBe(200)
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(APP_ORIGIN)
+    expect(res.headers.get('Vary')).toBe('Origin')
+    expect(res.headers.get('Content-Type')).toBe('application/json')
+    expect(res.headers.get('Cache-Control')).toBe('no-store')
+  })
+
+  it('carries the CORS headers on error responses too', async () => {
+    const h = harness()
+    const { res, status } = await call(h, { action: 'list_banks', country: 'SE' }, { auth: null })
+    expect(status).toBe(401)
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(APP_ORIGIN)
+    expect(res.headers.get('Cache-Control')).toBe('no-store')
+  })
+
+  it('returns 500 server_error without CORS headers when APP_ORIGIN is missing', async () => {
+    const h = harness()
+    h.env.APP_ORIGIN = undefined
+    const { res, status, json } = await call(h, { action: 'list_banks', country: 'SE' })
+    expect(status).toBe(500)
+    expect(json).toEqual({ error: 'server_error' })
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBeNull()
+    expect(res.headers.get('Cache-Control')).toBe('no-store')
+    expect(h.getUser).not.toHaveBeenCalled()
+  })
+
+  it('rejects a non-POST method with 405 before checking auth', async () => {
+    const h = harness()
+    const { status, json } = await call(h, null, { method: 'GET' })
+    expect(status).toBe(405)
+    expect(json).toEqual({ error: 'method_not_allowed' })
+    expect(h.getUser).not.toHaveBeenCalled()
+  })
+
+  it.each(['SUPABASE_URL', 'SUPABASE_ANON_KEY'])('returns 500 when %s is missing, before calling Auth', async (name) => {
+    const h = harness()
+    h.env[name] = undefined
+    const { status, json } = await call(h, { action: 'list_banks', country: 'SE' })
+    expect(status).toBe(500)
+    expect(json).toEqual({ error: 'server_error' })
+    expect(h.getUser).not.toHaveBeenCalled()
+    expect(h.rpc).not.toHaveBeenCalled()
+  })
+
+  it.each(['ENABLE_BANKING_APP_ID', 'ENABLE_BANKING_PRIVATE_KEY'])('returns 500 when %s is missing', async (name) => {
+    const h = harness()
+    h.env[name] = undefined
+    const { status, json } = await call(h, { action: 'list_banks', country: 'SE' })
+    expect(status).toBe(500)
+    expect(json).toEqual({ error: 'server_error' })
+    expect(h.ebFactory).not.toHaveBeenCalled()
+  })
+
+  it('returns 500 when no service key is configured', async () => {
+    const h = harness()
+    h.env.SUPABASE_SECRET_KEYS = undefined
+    const { status, json } = await call(h, { action: 'list_banks', country: 'SE' })
+    expect(status).toBe(500)
+    expect(json).toEqual({ error: 'server_error' })
+    expect(h.rpcFactory).not.toHaveBeenCalled()
+  })
+
+  it('binds the service-role RPC client with the secret key, falling back to the legacy service_role key', async () => {
+    const h = harness()
+    await call(h, { action: 'list_banks', country: 'SE' })
+    expect(h.rpcFactory).toHaveBeenCalledWith({ supabaseUrl: SUPABASE_URL, serviceKey: SENTINEL_SECRET_KEY })
+    expect(h.ebFactory).toHaveBeenCalledWith({ appId: SENTINEL_APP_ID, privateKeyPem: SENTINEL_PRIVATE_KEY })
+
+    const legacy = harness()
+    legacy.env.SUPABASE_SECRET_KEYS = undefined
+    legacy.env.SUPABASE_SERVICE_ROLE_KEY = SENTINEL_SERVICE_ROLE
+    expect((await call(legacy, { action: 'list_banks', country: 'SE' })).status).toBe(200)
+    expect(legacy.rpcFactory).toHaveBeenCalledWith({ supabaseUrl: SUPABASE_URL, serviceKey: SENTINEL_SERVICE_ROLE })
+  })
+})
+
+// ── Authentication ──────────────────────────────────────────────────────────
+
+describe('bank-feed handler — authentication', () => {
+  it('returns 401 without an Authorization header and never calls Auth or an RPC', async () => {
+    const h = harness()
+    const { status, json } = await call(h, { action: 'sync', user_id: USER_ID }, { auth: null })
+    expect(status).toBe(401)
+    expect(json).toEqual({ error: 'unauthorized' })
+    expect(h.getUser).not.toHaveBeenCalled()
+    expect(h.rpcFactory).not.toHaveBeenCalled()
+    expect(h.rpc).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a non-Bearer scheme', `Basic ${SENTINEL_JWT}`],
+    ['an empty Bearer token', 'Bearer '],
+    ['a bare token', SENTINEL_JWT],
+  ])('returns 401 for %s and never calls an RPC', async (_label, auth) => {
+    const h = harness()
+    const { status, json } = await call(h, { action: 'sync' }, { auth })
+    expect(status).toBe(401)
+    expect(json).toEqual({ error: 'unauthorized' })
+    expect(h.getUser).not.toHaveBeenCalled()
+    expect(h.rpc).not.toHaveBeenCalled()
+  })
+
+  it('passes the bearer token (case-insensitive scheme) and the anon config to Auth', async () => {
+    const h = harness()
+    await call(h, { action: 'list_banks', country: 'SE' }, { auth: `bearer   ${SENTINEL_JWT}` })
+    expect(h.getUser).toHaveBeenCalledWith(SENTINEL_JWT, { supabaseUrl: SUPABASE_URL, anonKey: SENTINEL_ANON_KEY })
+  })
+
+  it.each([
+    ['the anon key as bearer', { data: { user: null }, error: { name: 'AuthApiError', message: 'invalid claim: missing sub claim', status: 403 } }],
+    ['an expired token', { data: { user: null }, error: { name: 'AuthApiError', message: 'token is expired', status: 401 } }],
+    ['a forged token', { data: { user: null }, error: { name: 'AuthApiError', message: 'invalid JWT: signature is invalid', status: 401 } }],
+    ['no user and no error', { data: { user: null }, error: null }],
+    ['a user without an id', { data: { user: { id: '' } }, error: null }],
+    ['no data at all', { data: null, error: null }],
+  ] as [string, GetUserResult][])('returns 401 for %s and never calls an RPC', async (_label, result) => {
+    for (const action of ['list_banks', 'start', 'complete', 'sync', 'disconnect']) {
+      const h = harness()
+      h.getUser.mockResolvedValue(result)
+      const { status, json } = await call(h, { action, country: 'SE', account_id: ACCOUNT_ID, user_id: USER_ID })
+      expect(status).toBe(401)
+      expect(json).toEqual({ error: 'unauthorized' })
+      expect(h.rpcFactory).not.toHaveBeenCalled()
+      expect(h.rpc).not.toHaveBeenCalled()
+      expect(h.ebFactory).not.toHaveBeenCalled()
+    }
+  })
+
+  it('returns 500 (not 401, not 200) when Auth itself throws, and never calls an RPC', async () => {
+    const h = harness()
+    h.getUser.mockRejectedValue(new TypeError('fetch failed'))
+    const { status, json } = await call(h, { action: 'sync' })
+    expect(status).toBe(500)
+    expect(json).toEqual({ error: 'server_error' })
+    expect(h.rpc).not.toHaveBeenCalled()
+  })
+})
+
+// ── Body parsing and dispatch ───────────────────────────────────────────────
+
+describe('bank-feed handler — body and dispatch', () => {
+  it.each([
+    ['invalid JSON', '{"action":'],
+    ['an empty body', ''],
+    ['a JSON array', '[{"action":"sync"}]'],
+    ['JSON null', 'null'],
+    ['a JSON string', '"sync"'],
+    ['no action', '{"country":"SE"}'],
+    ['a non-string action', '{"action":1}'],
+    ['an unknown action', '{"action":"delete_everything"}'],
+    ['an inherited property as action', '{"action":"constructor"}'],
+  ])('returns 400 bad_request for %s', async (_label, rawBody) => {
+    const h = harness()
+    const { status, json } = await call(h, null, { rawBody })
+    expect(status).toBe(400)
+    expect(json).toEqual({ error: 'bad_request' })
+    expect(h.rpc).not.toHaveBeenCalled()
+  })
+
+  it('returns 413 when the streamed body exceeds 16 KiB', async () => {
+    const h = harness()
+    const big = JSON.stringify({ action: 'list_banks', country: 'SE', pad: 'x'.repeat(16 * 1024) })
+    const { status, json } = await call(h, null, { rawBody: big })
+    expect(status).toBe(413)
+    expect(json).toEqual({ error: 'too_large' })
+    expect(h.rpc).not.toHaveBeenCalled()
+  })
+
+  it('returns 413 when the streamed body exceeds 16 KiB across several chunks', async () => {
+    const h = harness()
+    const chunk = new TextEncoder().encode('x'.repeat(4096))
+    let sent = 0
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (sent++ < 10) controller.enqueue(chunk)
+        else controller.close()
+      },
+    })
+    const req = new Request('https://project.example.test/functions/v1/bank-feed', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${SENTINEL_JWT}` },
+      body: stream,
+      duplex: 'half',
+    } as RequestInit)
+    const res = await handleRequest(req, h.deps)
+    expect(res.status).toBe(413)
+    expect(await res.json()).toEqual({ error: 'too_large' })
+  })
+
+  it('accepts a body exactly at the 16 KiB cap', async () => {
+    const h = harness()
+    const base = JSON.stringify({ action: 'list_banks', country: 'SE', pad: '' })
+    const body = JSON.stringify({ action: 'list_banks', country: 'SE', pad: 'x'.repeat(16 * 1024 - base.length) })
+    expect(new TextEncoder().encode(body).byteLength).toBe(16 * 1024)
+    const { status } = await call(h, null, { rawBody: body })
+    expect(status).toBe(200)
+  })
+
+  it('returns 413 when Content-Length declares more than 16 KiB', async () => {
+    const h = harness()
+    const req = makeRequest({ action: 'list_banks', country: 'SE' })
+    // Request normally owns Content-Length; a Headers-backed wrapper lets the
+    // test present a lying header, as a raw HTTP client could.
+    const lying = new Proxy(req, {
+      get(target, prop) {
+        if (prop === 'headers') {
+          const hs = new Headers(target.headers)
+          hs.set('Content-Length', String(16 * 1024 + 1))
+          return hs
+        }
+        const v = Reflect.get(target, prop, target)
+        return typeof v === 'function' ? v.bind(target) : v
+      },
+    })
+    const res = await handleRequest(lying, h.deps)
+    expect(res.status).toBe(413)
+    expect(await res.json()).toEqual({ error: 'too_large' })
+  })
+
+  it('maps an unexpected Enable Banking failure to 502 bank_unavailable or 500 server_error', async () => {
+    const h = harness()
+    h.eb.listAspsps.mockRejectedValueOnce(new BankFeedError('bank_unavailable', 'http 503'))
+    expect(await call(h, { action: 'list_banks', country: 'SE' })).toMatchObject({ status: 502, json: { error: 'bank_unavailable' } })
+    h.eb.listAspsps.mockRejectedValueOnce(new BankFeedError('server_error', 'invalid response'))
+    expect(await call(h, { action: 'list_banks', country: 'SE' })).toMatchObject({ status: 500, json: { error: 'server_error' } })
+    h.eb.listAspsps.mockRejectedValueOnce(new Error('boom'))
+    expect(await call(h, { action: 'list_banks', country: 'SE' })).toMatchObject({ status: 500, json: { error: 'server_error' } })
+  })
+})
+
+// ── Actions: happy paths and validation ─────────────────────────────────────
+
+describe('bank-feed handler — list_banks', () => {
+  it('returns the banks with only name, country and max_validity_days', async () => {
+    const h = harness()
+    const { status, json } = await call(h, { action: 'list_banks', country: 'SE' })
+    expect(status).toBe(200)
+    expect(json).toEqual({
+      banks: [
+        { name: BANK.name, country: 'SE', max_validity_days: 180 },
+        { name: 'Annan bank', country: 'SE', max_validity_days: 180 },
+      ],
+    })
+    expect(h.eb.listAspsps).toHaveBeenCalledWith('SE')
+    expect(h.rpc).not.toHaveBeenCalled()
+  })
+
+  it.each([undefined, 'DK', 'se', 1])('rejects country %s with 400', async (country) => {
+    const h = harness()
+    const { status, json } = await call(h, { action: 'list_banks', country })
+    expect(status).toBe(400)
+    expect(json).toEqual({ error: 'bad_request' })
+    expect(h.eb.listAspsps).not.toHaveBeenCalled()
+  })
+})
+
+describe('bank-feed handler — start', () => {
+  it('stores a fresh 64-hex state for the caller and returns the bank redirect', async () => {
+    const h = harness()
+    const { status, json } = await call(h, { action: 'start', aspsp_name: BANK.name, country: 'SE', fronted_by: 'b' })
+    expect(status).toBe(200)
+    expect(json).toEqual({ url: SENTINEL_REDIRECT })
+
+    expect(h.rpc).toHaveBeenCalledTimes(1)
+    const [fn, args] = h.rpc.mock.calls[0]
+    expect(fn).toBe('bank_feed_create_auth_state')
+    expect(args).toEqual({
+      p_user_id: USER_ID,
+      p_state: expect.stringMatching(/^[0-9a-f]{64}$/),
+      p_aspsp_name: BANK.name,
+      p_aspsp_country: 'SE',
+      p_fronted_by: 'b',
+    })
+    expect(h.eb.startAuth).toHaveBeenCalledWith({
+      aspspName: BANK.name,
+      country: 'SE',
+      state: args.p_state,
+      redirectUrl: `${APP_ORIGIN}/`,
+      maxConsentSeconds: BANK.max_validity_seconds,
+    })
+  })
+
+  it.each([
+    ['an unknown bank', { aspsp_name: 'Påhittad bank', country: 'SE', fronted_by: 'a' }],
+    ['a missing bank name', { country: 'SE', fronted_by: 'a' }],
+    ['a bad country', { aspsp_name: BANK.name, country: 'DK', fronted_by: 'a' }],
+    ['a bad fronted_by', { aspsp_name: BANK.name, country: 'SE', fronted_by: 'c' }],
+  ])('rejects %s with 400 and stores no state', async (_label, p) => {
+    const h = harness()
+    const { status, json } = await call(h, { action: 'start', ...p })
+    expect(status).toBe(400)
+    expect(json).toEqual({ error: 'bad_request' })
+    expect(h.rpc).not.toHaveBeenCalled()
+    expect(h.eb.startAuth).not.toHaveBeenCalled()
+  })
+
+  it('returns 500 and does not start auth when storing the state fails', async () => {
+    const h = harness()
+    h.rpcAnswers.bank_feed_create_auth_state = () => ({ data: null, error: { code: '23514' } })
+    const { status, json } = await call(h, { action: 'start', aspsp_name: BANK.name, country: 'SE', fronted_by: 'a' })
+    expect(status).toBe(500)
+    expect(json).toEqual({ error: 'server_error' })
+    expect(h.eb.startAuth).not.toHaveBeenCalled()
+  })
+})
+
+describe('bank-feed handler — complete', () => {
+  const body = { action: 'complete', code: SENTINEL_CODE, state: SENTINEL_STATE }
+
+  it('consumes the state, links the SEK accounts and revokes stale sessions', async () => {
+    const h = harness()
+    const { status, json } = await call(h, body)
+    expect(status).toBe(200)
+    expect(json).toEqual({ linked: 1, renewed: 0, skipped: [{ name: 'NOK-konto', currency: 'NOK', reason: 'currency' }] })
+
+    expect(h.rpc.mock.calls.map(([fn]) => fn)).toEqual(['bank_feed_consume_auth_state', 'bank_feed_create_session'])
+    expect(h.rpc.mock.calls[0][1]).toEqual({ p_user_id: USER_ID, p_state: SENTINEL_STATE })
+    expect(h.rpc.mock.calls[1][1]).toEqual({
+      p_user_id: USER_ID,
+      p_eb_session_id: SENTINEL_SESSION_ID,
+      p_aspsp_name: BANK.name,
+      p_aspsp_country: 'SE',
+      p_valid_until: '2027-06-01T00:00:00.000Z',
+      p_fronted_by: 'a',
+      p_accounts: [{
+        eb_account_uid: SENTINEL_ACCOUNT_UID,
+        display_name: 'Kreditkort',
+        masked_identifier: expect.any(String),
+        currency: 'SEK',
+        identification_hash: 'hash-1',
+      }],
+    })
+    expect(h.eb.createSession).toHaveBeenCalledWith(SENTINEL_CODE)
+    expect(h.eb.deleteSession.mock.calls).toEqual([[SENTINEL_STALE_SESSION_ID]])
+  })
+
+  it('returns 400 invalid_state when the state is not the caller\'s (no row), without creating a session', async () => {
+    const h = harness()
+    h.rpcAnswers.bank_feed_consume_auth_state = () => ({ data: [], error: null })
+    const { status, json } = await call(h, body)
+    expect(status).toBe(400)
+    expect(json).toEqual({ error: 'invalid_state' })
+    expect(h.eb.createSession).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a missing code', { state: SENTINEL_STATE }],
+    ['a non-hex state', { code: SENTINEL_CODE, state: 'Z'.repeat(64) }],
+    ['a short state', { code: SENTINEL_CODE, state: 'ab' }],
+    ['an oversized code', { code: 'c'.repeat(2049), state: SENTINEL_STATE }],
+  ])('rejects %s with 400 bad_request and calls no RPC', async (_label, p) => {
+    const h = harness()
+    const { status, json } = await call(h, { action: 'complete', ...p })
+    expect(status).toBe(400)
+    expect(json).toEqual({ error: 'bad_request' })
+    expect(h.rpc).not.toHaveBeenCalled()
+  })
+
+  it('returns 500 when the consumed state row is incomplete', async () => {
+    const h = harness()
+    h.rpcAnswers.bank_feed_consume_auth_state = () => ({
+      data: [{ household_id: HOUSEHOLD_ID, aspsp_name: null, aspsp_country: 'SE', fronted_by: 'a' }],
+      error: null,
+    })
+    expect(await call(h, body)).toMatchObject({ status: 500, json: { error: 'server_error' } })
+    expect(h.eb.createSession).not.toHaveBeenCalled()
+  })
+
+  it('stores nothing and deletes the new session when no SEK account is offered', async () => {
+    const h = harness()
+    h.eb.createSession.mockResolvedValue(session({ accounts: [{ uid: 'eb-nok', currency: 'NOK', label: null, identification: null, identificationHash: null }] }))
+    const { status, json } = await call(h, body)
+    expect(status).toBe(200)
+    expect(json).toEqual({ linked: 0, renewed: 0, skipped: [{ name: BANK.name, currency: 'NOK', reason: 'currency' }] })
+    expect(h.rpc.mock.calls.map(([fn]) => fn)).toEqual(['bank_feed_consume_auth_state'])
+    expect(h.eb.deleteSession.mock.calls).toEqual([[SENTINEL_SESSION_ID]])
+  })
+
+  it('revokes the new session and returns 500 when storing it fails', async () => {
+    const h = harness()
+    h.rpcAnswers.bank_feed_create_session = () => ({ data: null, error: { code: '23505' } })
+    expect(await call(h, body)).toMatchObject({ status: 500, json: { error: 'server_error' } })
+    expect(h.eb.deleteSession.mock.calls).toEqual([[SENTINEL_SESSION_ID]])
+  })
+
+  it('returns 500 when create_session answers an unexpected shape', async () => {
+    const h = harness()
+    h.rpcAnswers.bank_feed_create_session = () => ({ data: { linked_new: '1' }, error: null })
+    expect(await call(h, body)).toMatchObject({ status: 500, json: { error: 'server_error' } })
+  })
+
+  it('still answers 200 when the best-effort remote revoke fails', async () => {
+    const h = harness()
+    h.eb.deleteSession.mockRejectedValue(new BankFeedError('bank_unavailable', 'timeout'))
+    expect(await call(h, body)).toMatchObject({ status: 200, json: { linked: 1, renewed: 0 } })
+  })
+
+  it('maps a bank_unavailable session exchange to 502', async () => {
+    const h = harness()
+    h.eb.createSession.mockRejectedValue(new BankFeedError('bank_unavailable', 'http 503'))
+    expect(await call(h, body)).toMatchObject({ status: 502, json: { error: 'bank_unavailable' } })
+  })
+})
+
+describe('bank-feed handler — sync', () => {
+  it('syncs every syncable account of the caller', async () => {
+    const h = harness()
+    const { status, json } = await call(h, { action: 'sync' })
+    expect(status).toBe(200)
+    expect(json).toEqual({ accounts: [{ id: ACCOUNT_ID, inserted: 2, pending: 0, skipped: 0 }] })
+    expect(h.rpc.mock.calls.map(([fn]) => fn)).toEqual([
+      'bank_feed_syncable_accounts',
+      'bank_feed_insert_inbox',
+      'bank_feed_record_sync',
+    ])
+    expect(h.rpc.mock.calls[0][1]).toEqual({ p_user_id: USER_ID, p_account_id: null })
+    expect(h.rpc.mock.calls[1][1]).toMatchObject({ p_user_id: USER_ID, p_account_id: ACCOUNT_ID })
+    expect(h.rpc.mock.calls[2][1]).toMatchObject({ p_user_id: USER_ID, p_account_id: ACCOUNT_ID, p_error: null })
+    expect(h.eb.fetchTransactionsAllPages).toHaveBeenCalledWith(SENTINEL_ACCOUNT_UID, expect.any(String))
+  })
+
+  it('syncs one account of the caller when account_id is given', async () => {
+    const h = harness()
+    const { status } = await call(h, { action: 'sync', account_id: ACCOUNT_ID })
+    expect(status).toBe(200)
+    expect(h.rpc.mock.calls[0][1]).toEqual({ p_user_id: USER_ID, p_account_id: ACCOUNT_ID })
+  })
+
+  it('returns 404 for another user\'s account_id (the RPC returns no row) and fetches nothing', async () => {
+    const h = harness()
+    const { status, json } = await call(h, { action: 'sync', account_id: OTHER_ACCOUNT_ID })
+    expect(status).toBe(404)
+    expect(json).toEqual({ error: 'not_found' })
+    expect(h.rpc.mock.calls).toEqual([['bank_feed_syncable_accounts', { p_user_id: USER_ID, p_account_id: OTHER_ACCOUNT_ID }]])
+    expect(h.eb.fetchTransactionsAllPages).not.toHaveBeenCalled()
+  })
+
+  it.each(['not-a-uuid', 42, ''])('rejects account_id %s with 400', async (account_id) => {
+    const h = harness()
+    expect(await call(h, { action: 'sync', account_id })).toMatchObject({ status: 400, json: { error: 'bad_request' } })
+    expect(h.rpc).not.toHaveBeenCalled()
+  })
+
+  it('reports a per-account error without failing the request', async () => {
+    const h = harness()
+    h.eb.fetchTransactionsAllPages.mockRejectedValue(new BankFeedError('consent_expired', 'http 401'))
+    const { status, json } = await call(h, { action: 'sync' })
+    expect(status).toBe(200)
+    expect(json).toEqual({ accounts: [{ id: ACCOUNT_ID, inserted: 0, pending: 0, skipped: 0, error: 'consent_expired' }] })
+  })
+
+  it('reports server_error for an account whose inbox insert fails', async () => {
+    const h = harness()
+    h.rpcAnswers.bank_feed_insert_inbox = () => ({ data: null, error: { code: '42501' } })
+    const { status, json } = await call(h, { action: 'sync' })
+    expect(status).toBe(200)
+    expect(json).toEqual({ accounts: [{ id: ACCOUNT_ID, inserted: 0, pending: 0, skipped: 0, error: 'server_error' }] })
+  })
+
+  it('returns 500 when listing syncable accounts fails', async () => {
+    const h = harness()
+    h.rpcAnswers.bank_feed_syncable_accounts = () => ({ data: null, error: { code: '42501' } })
+    expect(await call(h, { action: 'sync' })).toMatchObject({ status: 500, json: { error: 'server_error' } })
+  })
+})
+
+describe('bank-feed handler — disconnect', () => {
+  it('revokes the caller\'s session locally, then remotely', async () => {
+    const h = harness()
+    const { status, json } = await call(h, { action: 'disconnect', account_id: ACCOUNT_ID })
+    expect(status).toBe(200)
+    expect(json).toEqual({ removed_accounts: 2 })
+    expect(h.rpc.mock.calls).toEqual([['bank_feed_disconnect', { p_user_id: USER_ID, p_account_id: ACCOUNT_ID }]])
+    expect(h.eb.deleteSession.mock.calls).toEqual([[SENTINEL_SESSION_ID]])
+  })
+
+  it('returns 404 for another user\'s account_id (the RPC returns no row) and revokes nothing remotely', async () => {
+    const h = harness()
+    const { status, json } = await call(h, { action: 'disconnect', account_id: OTHER_ACCOUNT_ID })
+    expect(status).toBe(404)
+    expect(json).toEqual({ error: 'not_found' })
+    expect(h.eb.deleteSession).not.toHaveBeenCalled()
+  })
+
+  it.each([undefined, 'not-a-uuid', 7])('rejects account_id %s with 400', async (account_id) => {
+    const h = harness()
+    expect(await call(h, { action: 'disconnect', account_id })).toMatchObject({ status: 400, json: { error: 'bad_request' } })
+    expect(h.rpc).not.toHaveBeenCalled()
+  })
+
+  it('returns 500 when the disconnect RPC fails', async () => {
+    const h = harness()
+    h.rpcAnswers.bank_feed_disconnect = () => ({ data: null, error: { code: '40001' } })
+    expect(await call(h, { action: 'disconnect', account_id: ACCOUNT_ID })).toMatchObject({ status: 500, json: { error: 'server_error' } })
+    expect(h.eb.deleteSession).not.toHaveBeenCalled()
+  })
+})
+
+// ── The caller's identity comes only from Auth ──────────────────────────────
+
+describe('bank-feed handler — user id comes only from Auth', () => {
+  const spoof = { user_id: OTHER_USER_ID, p_user_id: OTHER_USER_ID, userId: OTHER_USER_ID }
+  const actions: [string, Record<string, unknown>][] = [
+    ['start', { action: 'start', aspsp_name: BANK.name, country: 'SE', fronted_by: 'a' }],
+    ['complete', { action: 'complete', code: SENTINEL_CODE, state: SENTINEL_STATE }],
+    ['sync (all)', { action: 'sync' }],
+    ['sync (one)', { action: 'sync', account_id: ACCOUNT_ID }],
+    ['disconnect', { action: 'disconnect', account_id: ACCOUNT_ID }],
+  ]
+
+  it.each(actions)('%s ignores user_id/p_user_id in the body: every RPC gets the Auth user id', async (_label, body) => {
+    const h = harness()
+    const { status } = await call(h, { ...body, ...spoof })
+    expect(status).toBe(200)
+    expect(h.rpc).toHaveBeenCalled()
+    for (const [, args] of h.rpc.mock.calls) {
+      expect(args.p_user_id).toBe(USER_ID)
+      expect(Object.values(args)).not.toContain(OTHER_USER_ID)
+    }
+  })
+
+  it('follows whichever user Auth resolves, not the body', async () => {
+    const h = harness()
+    h.getUser.mockResolvedValue({ data: { user: { id: OTHER_USER_ID } }, error: null })
+    await call(h, { action: 'sync', user_id: USER_ID, p_user_id: USER_ID })
+    expect(h.rpc.mock.calls.length).toBeGreaterThan(0)
+    for (const [, args] of h.rpc.mock.calls) expect(args.p_user_id).toBe(OTHER_USER_ID)
+  })
+})
+
+// ── Logging never carries secrets ───────────────────────────────────────────
+
+describe('bank-feed handler — logging', () => {
+  type Scenario = [string, (h: Harness) => void, unknown, CallOpts?]
+  const startBody = { action: 'start', aspsp_name: BANK.name, country: 'SE', fronted_by: 'a' }
+  const completeBody = { action: 'complete', code: SENTINEL_CODE, state: SENTINEL_STATE }
+  const dbError = (code: string): RpcHandler => () => ({ data: null, error: { code, message: `${SENTINEL_CODE} ${SENTINEL_STATE}`, details: SENTINEL_SESSION_ID } as RpcError })
+  const ebLeak = () => new Error(`${SENTINEL_SESSION_ID} ${SENTINEL_CODE} ${SENTINEL_PRIVATE_KEY}`)
+
+  const scenarios: Scenario[] = [
+    ['list_banks ok', () => {}, { action: 'list_banks', country: 'SE' }],
+    ['list_banks eb down', (h) => { h.eb.listAspsps.mockRejectedValue(new BankFeedError('bank_unavailable', 'http 503')) }, { action: 'list_banks', country: 'SE' }],
+    ['list_banks eb raw error', (h) => { h.eb.listAspsps.mockRejectedValue(ebLeak()) }, { action: 'list_banks', country: 'SE' }],
+    ['start ok', () => {}, startBody],
+    ['start db error', (h) => { h.rpcAnswers.bank_feed_create_auth_state = dbError('23514') }, startBody],
+    ['start eb error', (h) => { h.eb.startAuth.mockRejectedValue(new BankFeedError('server_error', 'http 400')) }, startBody],
+    ['complete ok', () => {}, completeBody],
+    ['complete invalid state', (h) => { h.rpcAnswers.bank_feed_consume_auth_state = () => ({ data: [], error: null }) }, completeBody],
+    ['complete consume db error', (h) => { h.rpcAnswers.bank_feed_consume_auth_state = dbError('40001') }, completeBody],
+    ['complete session eb error', (h) => { h.eb.createSession.mockRejectedValue(new BankFeedError('server_error', 'invalid response')) }, completeBody],
+    ['complete session raw error', (h) => { h.eb.createSession.mockRejectedValue(ebLeak()) }, completeBody],
+    ['complete no SEK + delete fails', (h) => {
+      h.eb.createSession.mockResolvedValue(session({ accounts: [] }))
+      h.eb.deleteSession.mockRejectedValue(ebLeak())
+    }, completeBody],
+    ['complete store fails', (h) => { h.rpcAnswers.bank_feed_create_session = dbError('23505') }, completeBody],
+    ['complete bad shape', (h) => { h.rpcAnswers.bank_feed_create_session = () => ({ data: { stale_eb_session_ids: [SENTINEL_STALE_SESSION_ID] }, error: null }) }, completeBody],
+    ['complete stale delete fails', (h) => { h.eb.deleteSession.mockRejectedValue(new BankFeedError('bank_unavailable', 'timeout')) }, completeBody],
+    ['sync ok', () => {}, { action: 'sync' }],
+    ['sync list db error', (h) => { h.rpcAnswers.bank_feed_syncable_accounts = dbError('42501') }, { action: 'sync' }],
+    ['sync fetch error', (h) => { h.eb.fetchTransactionsAllPages.mockRejectedValue(ebLeak()) }, { action: 'sync' }],
+    ['sync insert error', (h) => { h.rpcAnswers.bank_feed_insert_inbox = dbError('42501') }, { action: 'sync' }],
+    ['sync record error', (h) => { h.rpcAnswers.bank_feed_record_sync = dbError('42501') }, { action: 'sync' }],
+    ['sync not found', () => {}, { action: 'sync', account_id: OTHER_ACCOUNT_ID }],
+    ['disconnect ok', () => {}, { action: 'disconnect', account_id: ACCOUNT_ID }],
+    ['disconnect remote fails', (h) => { h.eb.deleteSession.mockRejectedValue(ebLeak()) }, { action: 'disconnect', account_id: ACCOUNT_ID }],
+    ['disconnect db error', (h) => { h.rpcAnswers.bank_feed_disconnect = dbError('40001') }, { action: 'disconnect', account_id: ACCOUNT_ID }],
+    ['disconnect not found', () => {}, { action: 'disconnect', account_id: OTHER_ACCOUNT_ID }],
+    ['no auth', () => {}, completeBody, { auth: null }],
+    ['auth rejected', (h) => { h.getUser.mockResolvedValue({ data: { user: null }, error: { message: SENTINEL_JWT } }) }, completeBody],
+    ['auth throws', (h) => { h.getUser.mockRejectedValue(new Error(SENTINEL_JWT)) }, completeBody],
+    ['missing private key', (h) => { h.env.ENABLE_BANKING_PRIVATE_KEY = undefined }, completeBody],
+    ['missing service key', (h) => { h.env.SUPABASE_SECRET_KEYS = undefined }, completeBody],
+    ['missing app origin', (h) => { h.env.APP_ORIGIN = undefined }, completeBody],
+    ['bad json', () => {}, null, { rawBody: `{"code":"${SENTINEL_CODE}"` }],
+    ['too large', () => {}, { ...completeBody, pad: 'x'.repeat(17 * 1024) }],
+  ]
+
+  it('never logs the code, state, session id, JWT, keys or redirect in any action or error path', async () => {
+    const generatedStates: string[] = []
+    for (const [, setup, body, opts] of scenarios) {
+      const h = harness()
+      setup(h)
+      await call(h, body, opts)
+      for (const [fn, args] of h.rpc.mock.calls) {
+        if (fn === 'bank_feed_create_auth_state') generatedStates.push(String(args.p_state))
+      }
+    }
+    expect(generatedStates.length).toBeGreaterThan(0)
+
+    const logged = loggedText()
+    // The sentinels must be absent while the log is non-empty (the spies work).
+    expect(logged).toContain('bank-feed:')
+    const sentinels = [
+      SENTINEL_JWT,
+      SENTINEL_ANON_KEY,
+      SENTINEL_SECRET_KEY,
+      SENTINEL_APP_ID,
+      'SENTINELPRIVATEKEYMATERIAL',
+      SENTINEL_CODE,
+      SENTINEL_STATE,
+      SENTINEL_SESSION_ID,
+      SENTINEL_STALE_SESSION_ID,
+      SENTINEL_ACCOUNT_UID,
+      SENTINEL_REDIRECT,
+      ...generatedStates,
+    ]
+    for (const s of sentinels) expect(logged).not.toContain(s)
+  })
+})
