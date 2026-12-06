@@ -650,7 +650,7 @@ test('an extra amortering is one canonical payment and one linked Extra amorteri
 
   await expect(page.locator('.bk-toast.show')).toHaveText('Betalning sparad.')
   await expect(paymentDialog).not.toBeVisible()
-  const remainingDebt = page.locator('.metric-chip', { hasText: 'Remaining debt' })
+  const remainingDebt = page.locator('.metric-chip', { hasText: 'Kvarvarande skuld' })
   // NumberFlow exposes each rolling digit to the DOM, so visible text is not a
   // stable financial assertion. The metric's canonical current-debt attribute
   // is the exact resolved value used for the hero/KPI.
@@ -659,7 +659,7 @@ test('an extra amortering is one canonical payment and one linked Extra amorteri
   await expect(page.locator('#extra-amorteringar')).toContainText(/20\s*000 kr/)
 
   await page.reload()
-  await expect(page.locator('.metric-chip', { hasText: 'Remaining debt' })).toHaveAttribute('data-current-debt', '980000')
+  await expect(page.locator('.metric-chip', { hasText: 'Kvarvarande skuld' })).toHaveAttribute('data-current-debt', '980000')
   await expect(page.locator('#betalningar').locator('..')).toContainText(/20\s*000 kr/)
   await expect(page.locator('#extra-amorteringar')).toContainText(/20\s*000 kr/)
   expect(errors).toEqual([])
@@ -784,7 +784,7 @@ test('a bank switch survives reload with clean parts and a missing-rate prompt',
   // the part's own `!archived` flag and rendered both parts / a doubled balance.
   await expect(page.locator('tr.ld-member')).toHaveCount(1)
   await expect(page.locator('tr.ld-member .ld-name')).toHaveText(/Del 1 \(ny bank\)/)
-  await expect(page.locator('.metric-chip', { hasText: 'Remaining debt' }))
+  await expect(page.locator('.metric-chip', { hasText: 'Kvarvarande skuld' }))
     .toHaveAttribute('data-current-debt', '500000')
 
   await page.getByRole('button', { name: 'Tidigare avtal' }).click()
