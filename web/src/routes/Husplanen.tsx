@@ -5,7 +5,7 @@
 // saves and the read/empty/error states. Geometry and advice come from the
 // pure core in lib/husplanen; nothing here computes them.
 
-import { Check, LocateFixed } from 'lucide-react'
+import { Check, LocateFixed, Lock, LockOpen, Maximize, Minimize } from 'lucide-react'
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useToolPageActive } from '../lib/toolTransition'
 import PageHeader from '../components/PageHeader'
@@ -96,6 +96,10 @@ export default function Husplanen() {
   const photoBtn = useRef<HTMLButtonElement>(null)
   const photoExit = useRef<HTMLButtonElement>(null)
   const stageRef = useRef<HTMLElement>(null)
+  /** Full screen: the 3D view fills the window (and the screen, where the browser allows it). */
+  const [full, setFull] = useState(false)
+  /** The browser's own fullscreen is on because we asked for it (iPhone Safari has none: the view then only fills the window). */
+  const nativeFull = useRef(false)
 
   // Everything derived comes from the pure core. The heavy parts follow a
   // deferred copy so dragging stays smooth.
@@ -223,6 +227,46 @@ export default function Husplanen() {
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [photoOn])
+
+  function enterFull() {
+    setFull(true)
+    const el = document.documentElement
+    if (typeof el.requestFullscreen !== 'function' || document.fullscreenElement) return
+    el.requestFullscreen().then(
+      () => { nativeFull.current = true },
+      () => { /* refused (no user gesture, iframe, …): filling the window is enough */ },
+    )
+  }
+  function exitFull() {
+    setFull(false)
+    if (!nativeFull.current) return
+    nativeFull.current = false
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+  }
+  // Leaving the browser's fullscreen (Esc, a system gesture) leaves ours too; leaving the page leaves both
+  useEffect(() => {
+    const onChange = () => {
+      if (document.fullscreenElement || !nativeFull.current) return
+      nativeFull.current = false
+      setFull(false)
+    }
+    document.addEventListener('fullscreenchange', onChange)
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange)
+      if (nativeFull.current && document.fullscreenElement) document.exitFullscreen().catch(() => {})
+    }
+  }, [])
+  // Without the browser's fullscreen, Esc leaves ours — unless Esc already means something else right now
+  const escElsewhere = walking || photoOn || measuring || !!where.focus || sheetOpen
+  useEffect(() => {
+    if (!full || escElsewhere) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || document.fullscreenElement) return
+      setFull(false)
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [full, escElsewhere])
 
   const changeTab = (t: Tab) => { if (t !== tab) hideWhere(); setTab(t); if (t !== 'measure') setActiveStep(null) }
   // opening a measuring step leaves walk mode, and starting a walk closes the step (v41 openStep / fpStart)
@@ -389,7 +433,7 @@ export default function Husplanen() {
             view={view}
             selectedId={selectedId}
             onSelect={(id) => { if (walking) return; selectItem(id); if (id) changeTab('plan') }}
-            onMoveItem={(id, patch: MovePatch) => update((p) => patchItem(p, id, patch))}
+            onMoveItem={(id, patch: MovePatch) => { if (!view.locked) update((p) => patchItem(p, id, patch)) }}
             onDragEnd={editor.commit}
             camera={cam}
             onCameraDone={() => setCam(null)}
@@ -412,6 +456,29 @@ export default function Husplanen() {
             </button>
             <button type="button" className="btn btn-ghost" aria-pressed={view.dims} onClick={() => setView({ ...view, dims: !view.dims })} title="Show measurements on the model">
               Measurements
+            </button>
+          </div>
+          <div className="vp-viewtools" role="group" aria-label="View" hidden={photoOn}>
+            <button
+              type="button"
+              className="btn btn-ghost vp-icon-btn"
+              aria-pressed={full}
+              aria-label="Full screen"
+              title={full ? 'Leave full screen (Esc)' : 'Full screen'}
+              onClick={full ? exitFull : enterFull}
+            >
+              {full ? <Minimize size={16} strokeWidth={1.9} aria-hidden /> : <Maximize size={16} strokeWidth={1.9} aria-hidden />}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost vp-icon-btn"
+              aria-pressed={view.locked}
+              aria-label="Lock items in place"
+              title={view.locked ? 'Items are locked: they can’t be dragged. Click to unlock.' : 'Lock items so they can’t be dragged by accident'}
+              onClick={() => setView({ ...view, locked: !view.locked })}
+              hidden={walking}
+            >
+              {view.locked ? <Lock size={16} strokeWidth={1.9} aria-hidden /> : <LockOpen size={16} strokeWidth={1.9} aria-hidden />}
             </button>
           </div>
           <div className="vp-cams" role="group" aria-label="Camera" hidden={walking || photoOn}>
@@ -556,7 +623,7 @@ export default function Husplanen() {
   }
 
   return (
-    <div className={'vp-root' + (ready ? ' vp-ready' : '') + (active ? ' vt-page' : '')}>
+    <div className={'vp-root' + (ready ? ' vp-ready' : '') + (ready && full ? ' vp-full' : '') + (active ? ' vt-page' : '')}>
       <PageHeader backTo="/husplanen" title="Husplanen" tagline="Plan the house in 3D" saveVisible={saved} actions={<ThemeToggle />} />
       {body}
       <div className={'vp-toast' + (toast.show ? ' show' : '') + (toast.msg === FIX_APPLIED ? ' has-action' : '')} role="status" aria-live="polite">

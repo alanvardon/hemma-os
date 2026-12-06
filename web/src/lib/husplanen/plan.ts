@@ -309,6 +309,12 @@ export interface ViewPrefs {
   belowLamp: number
   /** Draw every hinged door open at 90° with its swing on the floor (plan: door swings). Default off. */
   doorSwings: boolean
+  /**
+   * Lock: items cannot be dragged in the 3D view, so looking around never
+   * moves anything by accident. Clicking still selects; the panels still edit.
+   * Per device, like every view preference. Default off.
+   */
+  locked: boolean
 }
 
 /**
@@ -336,7 +342,7 @@ export function defaultViewPrefs(coarse = false, sunDate: string = SUN_DATE_DEF)
   return {
     zones: true, rafters: true, cutaway: true, sun: 'morning', quality: coarse ? 'fast' : 'nice', dims: false,
     sunMode: 'preset', sunDate: isMonthDay(sunDate) ? sunDate : SUN_DATE_DEF, sunMinutes: SUN_MINUTES_DEF,
-    belowLamp: BELOW_LAMP_DEF, doorSwings: false,
+    belowLamp: BELOW_LAMP_DEF, doorSwings: false, locked: false,
   }
 }
 
@@ -360,6 +366,7 @@ export function sanitizeViewPrefs(raw: unknown, coarse = false, sunDate: string 
   // A view preference, not financial input: clamping to the slider's range is fine.
   if (typeof raw.belowLamp === 'number' && Number.isFinite(raw.belowLamp)) out.belowLamp = Math.min(1, Math.max(0, raw.belowLamp))
   out.doorSwings = raw.doorSwings === true
+  out.locked = raw.locked === true
   return out
 }
 
