@@ -3,6 +3,7 @@ import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import StudentLoan from './StudentLoan'
+import { LanguageProvider } from '../components/LanguageProvider'
 import * as Store from '../lib/studentloan-store'
 import { computeStudentLoan, defaultStudentLoanInputs, type StudentLoanInputs } from '../lib/studentloan'
 
@@ -59,7 +60,7 @@ describe('StudentLoan hydration', () => {
     const load = deferred<StudentLoanInputs | null>()
     vi.mocked(Store.load).mockReturnValue(load.promise)
     const user = userEvent.setup()
-    render(<StudentLoan />)
+    render(<LanguageProvider initial="en"><StudentLoan /></LanguageProvider>)
 
     expect(screen.getByLabelText('Current balance')).toHaveValue('')
     expect(screen.getByLabelText('Current balance')).toBeDisabled()
@@ -89,7 +90,7 @@ describe('StudentLoan hydration', () => {
   it('shows defaults only after a null load resolves and does not save them', async () => {
     const load = deferred<StudentLoanInputs | null>()
     vi.mocked(Store.load).mockReturnValue(load.promise)
-    render(<StudentLoan />)
+    render(<LanguageProvider initial="en"><StudentLoan /></LanguageProvider>)
 
     expect(screen.getByLabelText('Current balance')).toHaveValue('')
     await act(async () => { load.resolve(null) })
@@ -102,7 +103,7 @@ describe('StudentLoan hydration', () => {
   it('keeps incomplete decimal text while editing and formats the committed value on blur', async () => {
     vi.mocked(Store.load).mockResolvedValue(null)
     const user = userEvent.setup()
-    render(<StudentLoan />)
+    render(<LanguageProvider initial="en"><StudentLoan /></LanguageProvider>)
     const input = await screen.findByLabelText('Base interest rate')
     await waitFor(() => expect(input).not.toBeDisabled())
 
@@ -116,14 +117,14 @@ describe('StudentLoan hydration', () => {
   it('hydrates both the empty and populated optional SLC repayment states', async () => {
     vi.mocked(Store.load).mockResolvedValue({ ...savedInputs, slc_monthly_gbp: undefined })
     const user = userEvent.setup()
-    const { unmount } = render(<StudentLoan />)
+    const { unmount } = render(<LanguageProvider initial="en"><StudentLoan /></LanguageProvider>)
     await screen.findByDisplayValue('12 345')
     await openAdvanced(user)
     expect(screen.getByLabelText('SLC letter monthly (optional)')).toHaveValue('')
     unmount()
 
     vi.mocked(Store.load).mockResolvedValue({ ...savedInputs, slc_monthly_gbp: 456 })
-    render(<StudentLoan />)
+    render(<LanguageProvider initial="en"><StudentLoan /></LanguageProvider>)
     await screen.findByDisplayValue('12 345')
     await openAdvanced(user)
     expect(screen.getByLabelText('SLC letter monthly (optional)')).toHaveValue('456')
@@ -132,7 +133,7 @@ describe('StudentLoan hydration', () => {
   it('resets every visible field and saves exactly once through the existing path', async () => {
     vi.mocked(Store.load).mockResolvedValue(savedInputs)
     const user = userEvent.setup()
-    render(<StudentLoan />)
+    render(<LanguageProvider initial="en"><StudentLoan /></LanguageProvider>)
     await screen.findByDisplayValue('12 345')
     await user.click(screen.getByRole('button', { name: 'Reset' }))
 
@@ -145,7 +146,7 @@ describe('StudentLoan hydration', () => {
   it('does not update after a rejected late load once unmounted', async () => {
     const load = deferred<StudentLoanInputs | null>()
     vi.mocked(Store.load).mockReturnValue(load.promise)
-    const { unmount } = render(<StudentLoan />)
+    const { unmount } = render(<LanguageProvider initial="en"><StudentLoan /></LanguageProvider>)
     unmount()
 
     await act(async () => { load.reject(new Error('read failed')) })

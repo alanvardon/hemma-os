@@ -7,31 +7,33 @@ import type { Scenario } from './storage'
 
 export type SortKey = 'recent' | 'name' | 'price' | 'monthly'
 
-export const SORT_OPTIONS: { key: SortKey; label: string }[] = [
-  { key: 'recent', label: 'Recently saved' },
-  { key: 'name', label: 'Name' },
-  { key: 'price', label: 'Price' },
-  { key: 'monthly', label: 'Monthly cost' },
-]
+// Display order of the sort dropdown. Labels live in the route's messages
+// (`sortLabels`), so only the keys are defined here.
+export const SORT_KEYS: readonly SortKey[] = ['recent', 'name', 'price', 'monthly']
 
-/** Case-insensitive filter by name. Blank query → every scenario (a fresh copy). */
-export function filterScenarios(scenarios: Scenario[], query: string): Scenario[] {
+/**
+ * Case-insensitive filter by name. Blank query → every scenario (a fresh copy).
+ * `untitled` is the label the card shows for an unnamed scenario in the current
+ * language, so searching matches what the user sees.
+ */
+export function filterScenarios(scenarios: Scenario[], query: string, untitled: string): Scenario[] {
   const q = query.trim().toLowerCase()
   if (!q) return [...scenarios]
-  return scenarios.filter((s) => (s.name || 'Untitled').toLowerCase().includes(q))
+  return scenarios.filter((s) => (s.name || untitled).toLowerCase().includes(q))
 }
 
 /**
  * Non-mutating sort. `recent` = newest `savedAt` first (the previous default),
  * `name` A→Z (sv collation), `price`/`monthly` high→low. The money keys derive
  * each scenario with its own constants, falling back to the global defaults for
- * scenarios saved before per-scenario constants existed.
+ * scenarios saved before per-scenario constants existed. `untitled` is the
+ * displayed label for unnamed scenarios (see filterScenarios).
  */
-export function sortScenarios(scenarios: Scenario[], key: SortKey, fallback: Constants): Scenario[] {
+export function sortScenarios(scenarios: Scenario[], key: SortKey, fallback: Constants, untitled: string): Scenario[] {
   const out = [...scenarios]
   switch (key) {
     case 'name':
-      return out.sort((a, b) => (a.name || 'Untitled').localeCompare(b.name || 'Untitled', 'sv'))
+      return out.sort((a, b) => (a.name || untitled).localeCompare(b.name || untitled, 'sv'))
     case 'price':
       return out.sort((a, b) => (b.inputs.newPrice || 0) - (a.inputs.newPrice || 0))
     case 'monthly':

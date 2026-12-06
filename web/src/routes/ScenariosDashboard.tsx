@@ -7,7 +7,10 @@ import { useTheme } from '../App'
 import Icon from '../components/Icon'
 import LanguageToggle from '../components/LanguageToggle'
 import { derive } from '../lib/calc'
-import { filterScenarios, sortScenarios, SORT_OPTIONS, type SortKey } from '../lib/scenarioList'
+import { filterScenarios, sortScenarios, SORT_KEYS, type SortKey } from '../lib/scenarioList'
+import { useLang, useMessages } from '../components/LanguageProvider'
+import { m as sharedMessages } from '../components/messages'
+import { dashboardMessages } from './Bostadskalkyl.messages'
 import ScenarioCard from '../components/ScenarioCard'
 import UndoToast from '../components/UndoToast'
 import ConstantsModal from '../components/ConstantsModal'
@@ -32,6 +35,10 @@ const cardVariants = (reduce: boolean): Variants =>
 export default function ScenariosDashboard() {
   const { theme, toggleTheme } = useTheme()
   const navigate = useNavigate()
+  const { lang } = useLang()
+  const t = useMessages(dashboardMessages)
+  const shared = useMessages(sharedMessages)
+  const untitled = shared.scenarioCard.untitled
   const reduce = useReducedMotion() ?? false
 
   const scenarios = useStore((s) => s.scenarios)
@@ -60,12 +67,11 @@ export default function ScenariosDashboard() {
     if (meta) {
       meta.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--paper').trim())
     }
-    document.title = 'Bostadskalkyl — Hemma·OS'
-  }, [theme])
+    document.title = t.documentTitle
+  }, [theme, t])
 
-  const [undo, setUndo] = useState<{ open: boolean; message: string; info: DeletedInfo | null }>({
+  const [undo, setUndo] = useState<{ open: boolean; info: DeletedInfo | null }>({
     open: false,
-    message: '',
     info: null,
   })
   const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -77,7 +83,7 @@ export default function ScenariosDashboard() {
     const info = deleteScenario(id)
     if (!info) return
     if (undoTimer.current) clearTimeout(undoTimer.current)
-    setUndo({ open: true, message: `Deleted “${info.deleted.name}”`, info })
+    setUndo({ open: true, info })
     undoTimer.current = setTimeout(() => setUndo((u) => ({ ...u, open: false })), 6000)
   }
   const handleUndo = () => {
@@ -88,7 +94,7 @@ export default function ScenariosDashboard() {
 
   // Add-tile + draft are pinned and excluded from sort/filter; only saved cards
   // are sorted and name-filtered.
-  const visible = sortScenarios(filterScenarios(scenarios, query), sortKey, globalConstants)
+  const visible = sortScenarios(filterScenarios(scenarios, query, untitled), sortKey, globalConstants, untitled)
   const draftFigures = draftInputs ? derive(draftInputs, draftConstants ?? globalConstants) : null
   const noMatches = scenarios.length > 0 && visible.length === 0
   const isEmpty = scenarios.length === 0 && !draftFigures
@@ -121,23 +127,23 @@ export default function ScenariosDashboard() {
           <div className="header-brand">
             <Link className="hub-link" to="/" viewTransition onClick={() => markVtTransition('/bostadskalkyl', 'back')}>‹ Hemma</Link>
             <div>
-              <h1>Bostadskalkyl</h1>
-              <p className="tagline">Your saved scenarios — open one to edit, or start a new calculation</p>
+              <h1>{t.title}</h1>
+              <p className="tagline">{t.tagline}</p>
             </div>
           </div>
           <div className="header-actions">
             <button
               className="btn btn-ghost"
-              title="Default calculation settings"
-              aria-label="Default calculation settings"
+              title={t.defaultSettings}
+              aria-label={t.defaultSettings}
               onClick={() => setSettingsOpen(true)}
             >
               <Icon icon={Settings2} size={18} />
             </button>
             <button
               className="btn btn-ghost theme-toggle-btn"
-              title="Toggle dark mode"
-              aria-label="Toggle dark mode"
+              title={shared.themeToggle.label}
+              aria-label={shared.themeToggle.label}
               onClick={toggleTheme}
             >
               <Icon icon={theme === 'dark' ? Moon : Sun} size={18} />
@@ -145,7 +151,7 @@ export default function ScenariosDashboard() {
             <LanguageToggle />
             {!isEmpty && (
               <button className="btn btn-primary" onClick={() => navigate('/bostadskalkyl/new')}>
-                + New<span className="hide-sm"> scenario</span>
+                {t.newPrefix}<span className="hide-sm">{t.newSuffix}</span>
               </button>
             )}
           </div>
@@ -158,34 +164,34 @@ export default function ScenariosDashboard() {
               className="dashboard-search"
               type="search"
               value={query}
-              placeholder="Search scenarios…"
-              aria-label="Search scenarios by name"
+              placeholder={t.searchPlaceholder}
+              aria-label={t.searchAria}
               onChange={(e) => setQuery(e.target.value)}
             />
             <label className="dashboard-sort">
-              <span>Sort</span>
-              <select value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} aria-label="Sort scenarios">
-                {SORT_OPTIONS.map((o) => (
-                  <option key={o.key} value={o.key}>
-                    {o.label}
+              <span>{t.sort}</span>
+              <select value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} aria-label={t.sortAria}>
+                {SORT_KEYS.map((key) => (
+                  <option key={key} value={key}>
+                    {t.sortLabels[key]}
                   </option>
                 ))}
               </select>
             </label>
             <span className="dashboard-count">
               {noMatches
-                ? 'No matches'
-                : `${visible.length} ${visible.length === 1 ? 'scenario' : 'scenarios'}`}
+                ? t.noMatches
+                : t.count(visible.length)}
             </span>
           </div>
           )}
 
           {isEmpty ? (
             <div className="empty-hero dashboard-empty">
-              <h2 className="empty-hero-title">Model your first home purchase</h2>
-              <p className="empty-hero-text">A scenario captures a property’s price, your mortgage and interest, the running costs and the cash you put in — then shows the true monthly cost and what it takes to break even. Save as many as you like to compare side by side.</p>
+              <h2 className="empty-hero-title">{t.emptyTitle}</h2>
+              <p className="empty-hero-text">{t.emptyText}</p>
               <div className="empty-hero-actions">
-                <button type="button" className="btn btn-primary" onClick={() => navigate('/bostadskalkyl/new')}>+ New scenario</button>
+                <button type="button" className="btn btn-primary" onClick={() => navigate('/bostadskalkyl/new')}>{t.addNew}</button>
               </div>
             </div>
           ) : (
@@ -197,14 +203,14 @@ export default function ScenariosDashboard() {
               onClick={() => navigate('/bostadskalkyl/new')}
             >
               <span className="add-plus" aria-hidden="true">+</span>
-              <span>New scenario</span>
+              <span>{t.newScenario}</span>
             </motion.button>
 
             {draftFigures && draftInputs && (
               <ScenarioCard
                 draft
-                name="Unsaved draft"
-                dateLabel="Not saved yet"
+                name={t.unsavedDraft}
+                dateLabel={t.notSaved}
                 inputs={draftInputs}
                 figures={draftFigures}
                 reduce={reduce}
@@ -218,7 +224,7 @@ export default function ScenariosDashboard() {
 
             <AnimatePresence>
               {visible.map((s) => {
-                const dateStr = new Date(s.savedAt).toLocaleDateString('sv-SE', {
+                const dateStr = new Date(s.savedAt).toLocaleDateString(lang === 'en' ? 'en-GB' : 'sv-SE', {
                   day: 'numeric',
                   month: 'short',
                   year: 'numeric',
@@ -227,7 +233,7 @@ export default function ScenariosDashboard() {
                   <ScenarioCard
                     key={s.id}
                     name={s.name}
-                    dateLabel={`Saved ${dateStr}`}
+                    dateLabel={t.saved(dateStr)}
                     inputs={s.inputs}
                     figures={derive(s.inputs, s.constants ?? globalConstants)}
                     reduce={reduce}
@@ -244,19 +250,19 @@ export default function ScenariosDashboard() {
           </motion.div>
           )}
 
-          {noMatches && <p className="dashboard-hint">No scenarios match “{query.trim()}”.</p>}
+          {noMatches && <p className="dashboard-hint">{t.noScenariosMatch(query.trim())}</p>}
         </div>
       </div>
 
-      <UndoToast open={undo.open} message={undo.message} onUndo={handleUndo} />
+      <UndoToast open={undo.open} message={undo.info ? t.deleted(undo.info.deleted.name) : ''} onUndo={handleUndo} />
 
       <ConstantsModal
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
         value={globalConstants}
         onChange={setGlobalConstants}
-        title="Default calculation settings"
-        subtitle="Seeds new scenarios — existing ones keep their own values"
+        title={t.defaultSettings}
+        subtitle={t.defaultSettingsSubtitle}
       />
     </>
   )

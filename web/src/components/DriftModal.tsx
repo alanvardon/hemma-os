@@ -1,14 +1,18 @@
+import { useState } from 'react'
 import { Dialog } from 'radix-ui'
 import { useStore } from '../store/useStore'
 import { fmt } from '../lib/format'
 import type { LineItem } from '../lib/storage'
 import AnimatedDialog from './AnimatedDialog'
 import LineItemRow from './LineItemRow'
-import { useMessages } from './LanguageProvider'
+import { useLang, useMessages } from './LanguageProvider'
+import { driftLabelFor } from '../lib/i18n/driftLabels'
 import { m } from './messages'
 
 // Default categories shown the first time the breakdown is opened (all 0, so
 // opening never clobbers a set driftkostnad — only amount edits / removes do).
+// These exact labels get persisted, so never change them: the display language
+// comes from driftLabelFor (lib/i18n/driftLabels.ts) at render time.
 const DEFAULT_DRIFT: LineItem[] = [
   { id: 'drift_0', label: 'Electricity', amount: 0 },
   { id: 'drift_1', label: 'Vatten / avlopp', amount: 0 },
@@ -28,6 +32,10 @@ export default function DriftModal({ open, onOpenChange }: { open: boolean; onOp
   const setDriftYearly = useStore((s) => s.setDriftYearly)
   const tm = useMessages(m)
   const t = tm.drift
+  const { lang } = useLang()
+  // Rows the user has typed in this session show their raw text, so a label
+  // that happens to match a default is never swapped mid-typing.
+  const [typedIds, setTypedIds] = useState<ReadonlySet<string>>(() => new Set())
 
   const items = stored.length ? stored : DEFAULT_DRIFT
   const monthlyTotal = sum(items)
@@ -35,7 +43,11 @@ export default function DriftModal({ open, onOpenChange }: { open: boolean; onOp
 
   // amount edits / removes write the monthly total back to driftkostnad (apply);
   // label edits / adds only persist the list (set).
-  const editLabel = (id: string, label: string) => setDriftItems(items.map((i) => (i.id === id ? { ...i, label } : i)))
+  const editLabel = (id: string, label: string) => {
+    if (!typedIds.has(id)) setTypedIds(new Set(typedIds).add(id))
+    setDriftItems(items.map((i) => (i.id === id ? { ...i, label } : i)))
+  }
+  const shownLabel = (it: LineItem) => (typedIds.has(it.id) ? it.label : driftLabelFor(it.label, lang))
   const editAmount = (id: string, shown: number) =>
     applyDriftItems(items.map((i) => (i.id === id ? { ...i, amount: yearly ? shown / 12 : shown } : i)))
   const remove = (id: string) => applyDriftItems(items.filter((i) => i.id !== id))
@@ -71,7 +83,7 @@ export default function DriftModal({ open, onOpenChange }: { open: boolean; onOp
           {items.map((it, n) => (
             <LineItemRow
               key={it.id}
-              label={it.label}
+              label={shownLabel(it)}
               amount={Math.round(it.amount * factor)}
               onLabel={(v) => editLabel(it.id, v)}
               onAmount={(v) => editAmount(it.id, v)}
@@ -79,7 +91,7 @@ export default function DriftModal({ open, onOpenChange }: { open: boolean; onOp
               suffix={yearly ? t.perYear : t.perMonth}
               labelAriaLabel={t.categoryName(n + 1)}
               amountAriaLabel={t.categoryAmount(n + 1)}
-              removeAriaLabel={t.removeItem(it.label || t.fallbackItem)}
+              removeAriaLabel={t.removeItem(shownLabel(it) || t.fallbackItem)}
             />
           ))}
         </div>
