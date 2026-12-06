@@ -3,24 +3,27 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ChevronRight, FilePlus2, FileText, Trash2, Upload } from 'lucide-react'
 import PageHeader from '../components/PageHeader'
 import ThemeToggle from '../components/ThemeToggle'
+import { useLang, useMessages } from '../components/LanguageProvider'
 import { useConfirm } from '../components/useConfirm'
 import { CV_SCHEMA_VERSION, decodeCv, NAVY_GOLD, type CvDocument, type CvThemePreset } from '../lib/cv'
 import { createExampleCv } from '../lib/cv-example'
 import { formatCvChangedDate, groupCvLibrary } from '../lib/cv-library'
-import { createCvStore, CvStoreError, type SavedCvDocument, type SavedCvTheme } from '../lib/cv-store'
+import { createCvStore, CvStoreError, type CvStoreErrorKind, type SavedCvDocument, type SavedCvTheme } from '../lib/cv-store'
 import { syncCoordinator } from '../lib/sync'
 import { useToolPageActive } from '../lib/toolTransition'
 import CvWorkspace from './cv-editor/CvWorkspace'
+import { m } from './cv-editor/messages'
 import './cv-editor/cv-editor.css'
 
 type Library = Awaited<ReturnType<ReturnType<typeof createCvStore>['load']>>
-type LibraryState = { status: 'loading' } | { status: 'failed'; message: string } | { status: 'ready'; records: Library }
+type LibraryState = { status: 'loading' } | { status: 'failed'; message: string; kind?: CvStoreErrorKind } | { status: 'ready'; records: Library }
 
 const IMPORT_LIMIT_BYTES = 1024 * 1024
 
-function newCv(): CvDocument {
+/** `title` is the new-document default in the current language (it is stored, so it never changes later). */
+export function newCv(title = 'Nytt CV'): CvDocument {
   return {
-    schemaVersion: CV_SCHEMA_VERSION, id: crypto.randomUUID(), revision: 0, title: 'Nytt CV',
+    schemaVersion: CV_SCHEMA_VERSION, id: crypto.randomUUID(), revision: 0, title,
     kind: 'master', header: { name: '', title: '' }, sections: [],
     theme: structuredClone(NAVY_GOLD), layout: { zoom: 1 },
   }
@@ -30,17 +33,15 @@ function upsert<Item extends { id: string }>(items: Item[], record: Item) {
   return [record, ...items.filter((item) => item.id !== record.id)]
 }
 
-function copiesMessage(count: number) {
-  if (count === 0) return ''
-  return count === 1 ? '\nDess anpassade kopia finns kvar.' : `\nDess ${count} anpassade kopior finns kvar.`
-}
-
 export function LibraryScreen({ documents, onSave, onDelete }: {
   documents: SavedCvDocument[]
   onSave: (draft: CvDocument) => Promise<CvDocument>
   onDelete: (document: CvDocument) => Promise<void>
 }) {
   const navigate = useNavigate()
+  const { lang } = useLang()
+  const t = useMessages(m)
+  const tl = t.library
   const confirm = useConfirm()
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState('')
@@ -61,7 +62,7 @@ export function LibraryScreen({ documents, onSave, onDelete }: {
       setCandidate(null)
       void navigate(`/cv/${saved.id}`)
     } catch (error) {
-      setError(error instanceof CvStoreError ? error.message : 'CV:t kunde inte sparas. Försök igen.')
+      setError(error instanceof CvStoreError ? t.storeError[error.kind] : tl.saveFailed)
     } finally {
       running.current = false
       setBusy(false)
@@ -75,7 +76,7 @@ export function LibraryScreen({ documents, onSave, onDelete }: {
     setCandidate(null)
     setError('')
     if (file.size > IMPORT_LIMIT_BYTES) {
-      setError('CV-filen är för stor. Välj en JSON-fil på högst 1 MB.')
+      setError(tl.fileTooLarge)
       return
     }
     running.current = true
@@ -90,22 +91,22 @@ export function LibraryScreen({ documents, onSave, onDelete }: {
       setBusy(false)
     }
     if (!document) {
-      setError('Filen är inte ett giltigt CV. Välj en JSON-fil för CV-redigeraren.')
+      setError(tl.fileInvalid)
       return
     }
     const { sourceId: _source, ...imported } = document
-    await start({ ...imported, kind: 'master', id: crypto.randomUUID(), revision: 0, title: imported.title.trim() || 'Importerat CV' })
+    await start({ ...imported, kind: 'master', id: crypto.randomUUID(), revision: 0, title: imported.title.trim() || tl.importedTitle })
   }
 
   async function remove(document: CvDocument) {
     if (running.current || deletingId) return
-    const title = document.title.trim() || 'Namnlöst CV'
+    const title = document.title.trim() || tl.untitled
     const copies = document.kind === 'master'
       ? documents.filter((item) => item.sourceId === document.id).length : 0
     const ok = await confirm({
-      title: `Ta bort CV:t "${title}"?`,
-      message: `Det går inte att ångra. Exportera CV:t som JSON först om du vill spara en kopia.${copiesMessage(copies)}`,
-      confirmLabel: 'Ta bort',
+      title: tl.deleteTitle(title),
+      message: tl.deleteMessage(copies),
+      confirmLabel: tl.deleteConfirm,
     })
     if (!ok) return
     setDeletingId(document.id)
@@ -115,9 +116,9 @@ export function LibraryScreen({ documents, onSave, onDelete }: {
     } catch (error) {
       setDeleteError(error instanceof CvStoreError
         ? error.kind === 'conflict'
-          ? `"${title}" har ändrats i en annan flik eller enhet och togs inte bort. Öppna CV:t igen och försök på nytt.`
-          : error.message
-        : 'CV:t kunde inte tas bort. Försök igen.')
+          ? tl.deleteConflict(title)
+          : t.storeError[error.kind]
+        : tl.deleteFailed)
     } finally {
       setDeletingId(null)
     }
@@ -135,19 +136,19 @@ export function LibraryScreen({ documents, onSave, onDelete }: {
 
   const groups = groupCvLibrary(documents)
   function documentRow(document: SavedCvDocument) {
-    const changed = formatCvChangedDate(document.updatedAt)
+    const changed = formatCvChangedDate(document.updatedAt, new Date(), lang)
     return (
       <div className="cv-document-row">
         <Link className="cv-document-link" to={`/cv/${document.id}`}>
           <span className="cv-document-icon"><FileText size={21} aria-hidden /></span>
           <div className="cv-document-info">
-            <strong>{document.title.trim() || 'Namnlöst CV'}</strong>
-            <small>{document.kind === 'master' ? 'Master-CV' : 'Anpassad kopia'}{changed && ` · ändrad ${changed}`}</small>
+            <strong>{document.title.trim() || tl.untitled}</strong>
+            <small>{document.kind === 'master' ? tl.master : tl.tailored}{changed && tl.changed(changed)}</small>
           </div>
           <ChevronRight size={18} aria-hidden />
         </Link>
         <button type="button" className="btn btn-ghost cv-document-delete" disabled={deletingId !== null}
-          aria-label={`Ta bort ${document.title.trim() || 'Namnlöst CV'}`}
+          aria-label={tl.removeAria(document.title.trim() || tl.untitled)}
           onClick={() => void remove(document)}>
           <Trash2 size={18} aria-hidden />
         </button>
@@ -159,28 +160,28 @@ export function LibraryScreen({ documents, onSave, onDelete }: {
     <section className="cv-library" aria-labelledby="cv-library-title">
       <div className="cv-library-header">
         <div>
-          <h2 id="cv-library-title">Mina CV:n</h2>
-          {documents.length === 0 && <p>Importera ditt master-CV eller börja med ett tomt dokument.</p>}
+          <h2 id="cv-library-title">{tl.heading}</h2>
+          {documents.length === 0 && <p>{tl.emptyHint}</p>}
         </div>
         <div className="cv-actions">
-          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void start(newCv())}>
-            <FilePlus2 size={16} aria-hidden /> Nytt CV
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void start(newCv(tl.newCv))}>
+            <FilePlus2 size={16} aria-hidden /> {tl.newCv}
           </button>
           <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => importField.current?.click()}>
-            <Upload size={16} aria-hidden /> Importera CV
+            <Upload size={16} aria-hidden /> {tl.importCv}
           </button>
-          <input type="file" accept=".json,application/json" aria-label="Importera CV-fil" ref={importField}
+          <input type="file" accept=".json,application/json" aria-label={tl.importFileLabel} ref={importField}
             className="cv-file-input" tabIndex={-1} onChange={(event) => void importFile(event)} />
           <button type="button" className="btn btn-ghost" disabled={busy}
-            onClick={() => void start(createExampleCv(crypto.randomUUID()))}>Skapa exempel-CV</button>
+            onClick={() => void start(createExampleCv(crypto.randomUUID()))}>{tl.createExample}</button>
         </div>
       </div>
-      {busy && <p role="status">Sparar CV…</p>}
+      {busy && <p role="status">{tl.saving}</p>}
       {error && (
         <div className="cv-notice">
           <p role="alert">{error}</p>
           {candidate && <button className="btn btn-primary" type="button" disabled={busy}
-            onClick={() => void start(candidate)}>Försök spara igen</button>}
+            onClick={() => void start(candidate)}>{tl.saveRetry}</button>}
         </div>
       )}
       {deleteError && <div className="cv-notice"><p role="alert">{deleteError}</p></div>}
@@ -188,14 +189,14 @@ export function LibraryScreen({ documents, onSave, onDelete }: {
         {groups.masters.map(({ master, copies }) => (
           <li key={master.id}>
             {documentRow(master)}
-            {copies.length > 0 && <ul className="cv-document-copies" aria-label={`Anpassade kopior av ${master.title.trim() || 'Namnlöst CV'}`}>
+            {copies.length > 0 && <ul className="cv-document-copies" aria-label={tl.copiesOf(master.title.trim() || tl.untitled)}>
               {copies.map((copy) => <li key={copy.id}>{documentRow(copy)}</li>)}
             </ul>}
           </li>
         ))}
         {groups.orphans.length > 0 && (
           <li key="orphans" className="cv-document-orphans">
-            <h3>Kopior utan master</h3>
+            <h3>{tl.orphans}</h3>
             <ul className="cv-document-copies">
               {groups.orphans.map((copy) => <li key={copy.id}>{documentRow(copy)}</li>)}
             </ul>
@@ -207,6 +208,7 @@ export function LibraryScreen({ documents, onSave, onDelete }: {
 }
 
 function AccountCvEditor({ userId }: { userId: string }) {
+  const t = useMessages(m)
   const { id } = useParams()
   const store = useMemo(() => createCvStore(userId), [userId])
   const [library, setLibrary] = useState<LibraryState>({ status: 'loading' })
@@ -217,7 +219,7 @@ function AccountCvEditor({ userId }: { userId: string }) {
     void store.load().then((records) => {
       if (active) setLibrary({ status: 'ready', records })
     }, (error: unknown) => {
-      if (active) setLibrary({ status: 'failed', message: error instanceof CvStoreError ? error.message : 'Dina CV:n kunde inte hämtas.' })
+      if (active) setLibrary({ status: 'failed', message: '', kind: error instanceof CvStoreError ? error.kind : undefined })
     })
     return () => { active = false }
   }, [store, attempt])
@@ -231,7 +233,7 @@ function AccountCvEditor({ userId }: { userId: string }) {
   }, [store])
 
   // Documents deleted from an open workspace stay resolvable until the workspace
-  // has navigated away, so the route never flashes "CV:t kunde inte hittas".
+  // has navigated away, so the route never flashes "CV not found".
   const deleted = useRef(new Map<string, CvDocument>())
 
   useEffect(() => {
@@ -277,14 +279,14 @@ function AccountCvEditor({ userId }: { userId: string }) {
     return saved
   }
 
-  if (library.status === 'loading') return <p className="cv-state" role="status">Hämtar dina CV:n…</p>
+  if (library.status === 'loading') return <p className="cv-state" role="status">{t.page.loading}</p>
   if (library.status === 'failed') return (
     <div className="cv-state">
-      <p role="alert">{library.message}</p>
+      <p role="alert">{library.kind ? t.storeError[library.kind] : t.page.loadFailed}</p>
       <button className="btn btn-primary" type="button" onClick={() => {
         setLibrary({ status: 'loading' })
         setAttempt((value) => value + 1)
-      }}>Försök igen</button>
+      }}>{t.page.retry}</button>
     </div>
   )
 
@@ -294,30 +296,34 @@ function AccountCvEditor({ userId }: { userId: string }) {
     ? documents.find((document) => document.id === initial.sourceId) ?? null : null
   return (
     <>
-      {invalidCount > 0 && <p className="cv-notice" role="status">Vissa sparade CV:n eller teman kunde inte öppnas.</p>}
+      {invalidCount > 0 && <p className="cv-notice" role="status">{t.page.invalid}</p>}
       {initial
         ? <CvWorkspace key={initial.id} initial={initial} master={master} presets={themes} onSave={saveDocument} onReload={reload} onSavePreset={savePreset}
           onDelete={deleteDocument} onDeletePreset={deletePreset} />
         : id
-          ? <div className="cv-state"><p>CV:t kunde inte hittas.</p><Link to="/cv">Till mina CV:n</Link></div>
+          ? <div className="cv-state"><p>{t.page.notFound}</p><Link to="/cv">{t.page.toLibrary}</Link></div>
           : <LibraryScreen documents={documents} onSave={saveDocument} onDelete={deleteDocument} />}
     </>
   )
 }
 
 export default function CvEditor() {
+  const t = useMessages(m).page
   // AuthGate renders the app only after it has activated this identity, and it
   // unmounts the app on sign-out or account switch, so a mount-time read is enough.
   // cv-store re-checks the identity on every request (assertAccount).
   const [userId] = useState(() => syncCoordinator.getActiveIdentity()?.userId ?? null)
   const active = useToolPageActive('/cv')
+  // Every other route sets the tab title; without this the CV editor kept the
+  // previous page's title (in whatever language it was set).
+  useEffect(() => { document.title = `${t.title} — Hemma·OS` }, [t.title])
   return (
     <div className={`cv-editor${active ? ' vt-tool-active' : ''}`}>
-      <PageHeader backTo="/cv" title="CV-redigerare" tagline="Master-CV och anpassade kopior" actions={<ThemeToggle />} />
+      <PageHeader backTo="/cv" title={t.title} tagline={t.tagline} actions={<ThemeToggle />} />
       <main className="cv-editor-main">
         {userId
           ? <AccountCvEditor userId={userId} key={userId} />
-          : <p className="cv-state" role="alert">Logga in igen för att se dina CV:n.</p>}
+          : <p className="cv-state" role="alert">{t.signInAgain}</p>}
       </main>
     </div>
   )

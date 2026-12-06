@@ -1,3 +1,4 @@
+import type { Lang } from './i18n/lang'
 import type { SavedCvDocument } from './cv-store'
 
 export interface CvLibraryGroups {
@@ -35,12 +36,12 @@ export function groupCvLibrary(documents: SavedCvDocument[]): CvLibraryGroups {
   }
 }
 
-/** "28 nov", or "28 nov 2025" outside the current year. Empty for missing or invalid dates. */
-export function formatCvChangedDate(updatedAt: string | undefined, now = new Date()) {
+/** "28 nov", or "28 nov 2025" outside the current year ("28 Nov" in English). Empty for missing or invalid dates. */
+export function formatCvChangedDate(updatedAt: string | undefined, now = new Date(), lang: Lang = 'sv') {
   const date = updatedAt ? new Date(updatedAt) : null
   if (!date || Number.isNaN(date.getTime())) return ''
   const options: Intl.DateTimeFormatOptions = date.getFullYear() === now.getFullYear()
     ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' }
   // sv-SE abbreviates months with a trailing dot ("nov."); drop it for a cleaner line.
-  return date.toLocaleDateString('sv-SE', options).replace(/\./g, '')
+  return date.toLocaleDateString(lang === 'en' ? 'en-GB' : 'sv-SE', options).replace(/\./g, '')
 }

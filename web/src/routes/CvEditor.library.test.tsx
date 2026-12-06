@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { ConfirmProvider } from '../components/useConfirm'
+import { LanguageProvider } from '../components/LanguageProvider'
 import type { CvDocument } from '../lib/cv'
 import { createExampleCv } from '../lib/cv-example'
 import { CvStoreError } from '../lib/cv-store'
@@ -101,5 +102,27 @@ describe('CV library grouping', () => {
     expect(link.textContent).toContain('Anpassad kopia')
     expect(link.textContent).not.toContain('ändrad')
     expect(within(group).getByRole('button', { name: 'Ta bort Hemlös kopia' })).toBeEnabled()
+  })
+})
+
+describe('CV library in English', () => {
+  it('translates the chrome but not the CV titles', async () => {
+    const stamped = { ...copy, updatedAt: '2025-03-02T12:00:00Z' }
+    render(<MemoryRouter><LanguageProvider initial="en"><ConfirmProvider>
+      <LibraryScreen documents={[master, stamped]} onSave={async (draft) => draft} onDelete={async () => undefined} />
+    </ConfirmProvider></LanguageProvider></MemoryRouter>)
+    expect(screen.getByRole('heading', { name: 'My CVs' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /New CV/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Import CV/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Create example CV' })).toBeTruthy()
+    expect(screen.getByLabelText('Import CV file')).toBeTruthy()
+    expect(screen.getByRole('link', { name: /Huvud-CV/ })).toHaveTextContent('Master CV')
+    expect(screen.getByRole('list', { name: 'Tailored copies of Huvud-CV' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: /Kopia A/ })).toHaveTextContent('Tailored copy · changed 2 Mar 2025')
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Delete Huvud-CV' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveTextContent('Delete the CV "Huvud-CV"?')
+    expect(dialog).toHaveTextContent('Its tailored copy is kept.')
   })
 })

@@ -15,7 +15,7 @@ import {
   type CanonicalSlot,
 } from '../lib/person-identity'
 import { usePersonIdentity } from './usePersonIdentity'
-import { useMessages } from './LanguageProvider'
+import { useLang, useMessages } from './LanguageProvider'
 import { m } from './messages'
 
 type EditorPhase = 'closed' | 'open'
@@ -35,6 +35,7 @@ export default function HouseholdPeopleSection({ members, invites, myEmail, onSa
   const { identity, configured } = identityView
   const idPrefix = useId()
   const tm = useMessages(m)
+  const { lang } = useLang()
   const t = tm.householdPeople
 
   const [editor, setEditor] = useState<EditorPhase>('closed')
@@ -98,7 +99,7 @@ export default function HouseholdPeopleSection({ members, invites, myEmail, onSa
       setEditor('closed')
       onSaved()
     } catch (error) {
-      setSaveError(identityErrorMessage(error))
+      setSaveError(identityErrorMessage(error, lang))
     } finally {
       setSaving(false)
     }
