@@ -16,10 +16,12 @@ interface LangCtx {
   enabled: boolean
 }
 
+// Without a provider (isolated component tests) there is nothing to switch,
+// so no toggle renders and the copy is Swedish.
 const LanguageContext = createContext<LangCtx>({
   lang: 'sv',
   setLang: () => {},
-  enabled: LANGUAGE_SWITCH_ENABLED,
+  enabled: false,
 })
 
 export const useLang = () => useContext(LanguageContext)

@@ -23,6 +23,7 @@ import { cachedTombstoneIds, loadTombstoneIds, queueTableDelete, queueTableUpser
 import { legacyImportAssignedToActive } from './legacy-data'
 import { parseFiniteJson, parseMortgageEnvelope, parseISODate, parseLoanPartId, salvageMortgageEnvelope, salvageMortgageRows } from './persistence-schema'
 import { PersistenceError, reportPersistenceWarning } from './persistence-error'
+import type { WarningSource } from './i18n/errors'
 import {
   receiptRpc, rejectLegacyToolOperation, rememberRowRevisions,
   rememberToolRevision, revisionKey, syncRpcResult,
@@ -108,8 +109,8 @@ function mergedSettings(...layers: Array<Partial<MortgageSettings> | undefined>)
   return migrateOwnershipSettings(merged)
 }
 
-function warning(source: string): void {
-  reportPersistenceWarning(`Några sparade bolåneuppgifter kunde inte läsas från ${source}. Övriga sparade uppgifter finns kvar.`)
+function warning(source: WarningSource): void {
+  reportPersistenceWarning((w) => w.mortgage(source))
 }
 
 // ── Pure helpers (unchanged from the localStorage store) ─────────────────────
@@ -293,13 +294,13 @@ function _readCacheFrom(scope: ReturnType<typeof syncCoordinator.captureScope>):
     const raw = scope.read(CACHE_KEY)
     if (!raw) return _emptyEnvelope()
     const data = JSON.parse(raw)
-    if (!data || typeof data !== 'object') { warning('cachen'); return _emptyEnvelope() }
-    if (!parseFiniteJson(data).ok) { warning('cachen'); return _emptyEnvelope() }
+    if (!data || typeof data !== 'object') { warning('cache'); return _emptyEnvelope() }
+    if (!parseFiniteJson(data).ok) { warning('cache'); return _emptyEnvelope() }
     const parsed = salvageMortgageEnvelope(data)
     const canonical = canonicalizeEnvelope(parsed.value)
-    if (parsed.rejected.length || canonical.rejectedContributions) warning('cachen')
+    if (parsed.rejected.length || canonical.rejectedContributions) warning('cache')
     return canonical.value
-  } catch { warning('cachen'); return _emptyEnvelope() }
+  } catch { warning('cache'); return _emptyEnvelope() }
 }
 
 function _writeCache(env: StoreEnvelope): void {
@@ -371,8 +372,8 @@ function _readLegacy(scope: ReturnType<typeof syncCoordinator.captureScope>): Le
   let data: unknown
   try {
     data = JSON.parse(raw)
-    if (!data || typeof data !== 'object' || !parseFiniteJson(data).ok || !validLegacyEnvelopeShape(data as Record<string, unknown>) || !validLegacyRateFields(data as Record<string, unknown>)) { warning('säkerhetskopian'); return { status: 'invalid' } }
-  } catch { warning('säkerhetskopian'); return { status: 'invalid' } }
+    if (!data || typeof data !== 'object' || !parseFiniteJson(data).ok || !validLegacyEnvelopeShape(data as Record<string, unknown>) || !validLegacyRateFields(data as Record<string, unknown>)) { warning('backup'); return { status: 'invalid' } }
+  } catch { warning('backup'); return { status: 'invalid' } }
   const candidate = materializeImport('mortgage-legacy', raw, () => {
     const env = _envelope(data as unknown as Record<string, unknown>, true)
     env.banks = env.banks.map(r => stamp({ label: '', year_basis: null, year_basis_source: null, billing: null, billing_source: null, charge_basis: null, charge_basis_source: null, catalog_id: null, ...(r as unknown as Record<string, unknown>) }, 'bank') as Bank)
@@ -392,11 +393,11 @@ function _readLegacy(scope: ReturnType<typeof syncCoordinator.captureScope>): Le
       settings: mergedSettings(env.settings),
     }
     const canonical = canonicalizeEnvelope(normalized as StoreEnvelope)
-    if (canonical.rejectedContributions) warning('säkerhetskopian')
+    if (canonical.rejectedContributions) warning('backup')
     return canonical.value
   })
   const parsed = parseMortgageEnvelope(candidate)
-  if (!parsed.ok) { warning('säkerhetskopian'); return { status: 'invalid' } }
+  if (!parsed.ok) { warning('backup'); return { status: 'invalid' } }
   return { status: 'valid', value: parsed.value }
 }
 
@@ -623,7 +624,7 @@ export async function loadMortgageSyncSnapshot(): Promise<MortgageSyncSnapshot |
   const parsedParts = salvageMortgageRows(partsResult.data, 'loan_parts')
   const parsedPeriods = salvageMortgageRows(periodsResult.data, 'rate_periods')
   const parsedPayments = salvageMortgageRows(paymentsResult.data, 'payments')
-  if (parsedParts.rejected.length || parsedPeriods.rejected.length || parsedPayments.rejected.length) warning('molnet')
+  if (parsedParts.rejected.length || parsedPeriods.rejected.length || parsedPayments.rejected.length) warning('cloud')
   const snapshot: MortgageSyncSnapshot = {
     parts: withoutTombstones(parsedParts.value as LoanPart[], partTombstones),
     periods: withoutTombstones(parsedPeriods.value as RatePeriod[], periodTombstones),
@@ -704,7 +705,7 @@ async function loadActiveMortgageResources(includePeriods: boolean): Promise<Act
     ? salvageMortgageRows(periodsResult.data, 'rate_periods')
     : { value: [] as RatePeriod[], rejected: [] as unknown[] }
   const parsedPayments = salvageMortgageRows(paymentsResult.data, 'payments')
-  if (parsedMortgages.rejected.length || parsedParts.rejected.length || parsedPeriods.rejected.length || parsedPayments.rejected.length) warning('molnet')
+  if (parsedMortgages.rejected.length || parsedParts.rejected.length || parsedPeriods.rejected.length || parsedPayments.rejected.length) warning('cloud')
   const snapshot: ActiveMortgageResourceSnapshot = {
     mortgages: withoutTombstones(parsedMortgages.value as Mortgage[], mortgageTombstones),
     parts: withoutTombstones(parsedParts.value as LoanPart[], partTombstones),
@@ -748,7 +749,7 @@ export async function listLoanParts(): Promise<LoanPart[]> {
   if (!scope.isActive() || syncCoordinator.isDirty(RESOURCES.parts) || syncCoordinator.isDirty(CASCADE_RESOURCE) || AGREEMENT_RESOURCES.some((resource) => syncCoordinator.isDirty(resource))) return fallback()
   if (result.error || !result.data) return fallback()
   rememberRowRevisions(RESOURCES.parts, result.data as unknown as Record<string, unknown>[])
-  const parsed = salvageMortgageRows(result.data, 'loan_parts'); if (parsed.rejected.length) warning('molnet')
+  const parsed = salvageMortgageRows(result.data, 'loan_parts'); if (parsed.rejected.length) warning('cloud')
   const rows = withoutTombstones(parsed.value as LoanPart[], tombstones)
   const cache = _readCacheFrom(scope); cache.loan_parts = rows; scope.write(CACHE_KEY, JSON.stringify(cache))
   return rows.slice()
@@ -813,7 +814,7 @@ export async function listBanks(): Promise<Bank[]> {
   if (!scope.isActive() || syncCoordinator.isDirty(RESOURCES.banks)) return fallback()
   if (result.error || !result.data) return fallback()
   rememberRowRevisions(RESOURCES.banks, result.data as unknown as Record<string, unknown>[])
-  const parsed = salvageMortgageRows(result.data, 'banks'); if (parsed.rejected.length) warning('molnet')
+  const parsed = salvageMortgageRows(result.data, 'banks'); if (parsed.rejected.length) warning('cloud')
   const rows = withoutTombstones(parsed.value as Bank[], tombstones)
   const cache = _readCacheFrom(scope); cache.banks = rows; scope.write(CACHE_KEY, JSON.stringify(cache))
   return rows.slice()
@@ -990,7 +991,7 @@ export async function listMortgages(): Promise<Mortgage[]> {
   if (!scope.isActive() || syncCoordinator.isDirty(RESOURCES.mortgages) || AGREEMENT_RESOURCES.some((resource) => syncCoordinator.isDirty(resource))) return fallback()
   if (result.error || !result.data) return fallback()
   rememberRowRevisions(RESOURCES.mortgages, result.data as unknown as Record<string, unknown>[])
-  const parsed = salvageMortgageRows(result.data, 'mortgages'); if (parsed.rejected.length) warning('molnet')
+  const parsed = salvageMortgageRows(result.data, 'mortgages'); if (parsed.rejected.length) warning('cloud')
   const rows = withoutTombstones(parsed.value as Mortgage[], tombstones)
   const cache = _readCacheFrom(scope); cache.mortgages = rows; scope.write(CACHE_KEY, JSON.stringify(cache))
   return rows.slice()
@@ -1122,7 +1123,7 @@ export async function listPayments(): Promise<Payment[]> {
   if (!scope.isActive() || syncCoordinator.isDirty(RESOURCES.payments) || syncCoordinator.isDirty(CASCADE_RESOURCE)) return fallback()
   if (result.error || !result.data) return fallback()
   rememberRowRevisions(RESOURCES.payments, result.data as unknown as Record<string, unknown>[])
-  const parsed = salvageMortgageRows(result.data, 'payments'); if (parsed.rejected.length) warning('molnet')
+  const parsed = salvageMortgageRows(result.data, 'payments'); if (parsed.rejected.length) warning('cloud')
   const rows = withoutTombstones(parsed.value as Payment[], tombstones).map(canonicalPayment)
   const cache = _readCacheFrom(scope); cache.payments = rows; scope.write(CACHE_KEY, JSON.stringify(cache))
   return byDateDesc(rows)
@@ -1197,7 +1198,7 @@ export async function listValuations(): Promise<Valuation[]> {
   if (!scope.isActive() || syncCoordinator.isDirty(RESOURCES.valuations)) return fallback()
   if (result.error || !result.data) return fallback()
   rememberRowRevisions(RESOURCES.valuations, result.data as unknown as Record<string, unknown>[])
-  const parsed = salvageMortgageRows(result.data, 'valuations'); if (parsed.rejected.length) warning('molnet')
+  const parsed = salvageMortgageRows(result.data, 'valuations'); if (parsed.rejected.length) warning('cloud')
   const rows = withoutTombstones(parsed.value as Valuation[], tombstones)
   const cache = _readCacheFrom(scope); cache.valuations = rows; scope.write(CACHE_KEY, JSON.stringify(cache))
   return byDateDesc(rows)
@@ -1233,7 +1234,7 @@ export async function listRatePeriods(): Promise<RatePeriod[]> {
   if (!scope.isActive() || syncCoordinator.isDirty(RESOURCES.periods) || syncCoordinator.isDirty(CASCADE_RESOURCE)) return fallback()
   if (result.error || !result.data) return fallback()
   rememberRowRevisions(RESOURCES.periods, result.data as unknown as Record<string, unknown>[])
-  const parsed = salvageMortgageRows(result.data, 'rate_periods'); if (parsed.rejected.length) warning('molnet')
+  const parsed = salvageMortgageRows(result.data, 'rate_periods'); if (parsed.rejected.length) warning('cloud')
   const rows = withoutTombstones(parsed.value as RatePeriod[], tombstones)
   const cache = _readCacheFrom(scope); cache.rate_periods = rows; scope.write(CACHE_KEY, JSON.stringify(cache))
   return byStartDesc(rows)
@@ -1354,7 +1355,7 @@ export async function importJSON(text: string): Promise<Record<string, number>> 
     if (!payment) { rejectedContributions++; continue }
     if (!incomingIds.has(payment.id)) { incomingIds.add(payment.id); incomingPayments.push(payment) }
   }
-  if (rejectedContributions) warning('säkerhetskopian')
+  if (rejectedContributions) warning('backup')
 
   const scope = syncCoordinator.captureScope()
   const normalized = materializeImport('mortgage-backup', text, () => ({

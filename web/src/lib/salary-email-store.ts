@@ -35,7 +35,7 @@ export async function listResultsEmailStatus(): Promise<Map<string, ResultsEmail
   const result = new Map<string, ResultsEmailStatus>()
   const { data, error } = await supabase.rpc('salary_results_email_status')
   if (error || !Array.isArray(data)) {
-    reportPersistenceWarning('Kunde inte läsa mejlstatus för månaderna.')
+    reportPersistenceWarning((w) => w.emailStatus)
     return result
   }
   for (const row of data as Record<string, unknown>[]) {

@@ -8,11 +8,11 @@
 //
 // Never translated here: bank CSV/XLSX column headers the importer parses
 // (Specifikation, Belopp, Saldo — quoted literally in the mapping labels),
-// persisted defaults ('Lånedel', 'Bolån', 'Egen bank', 'Godkänd prognos'),
-// user data, file names. Number/percent formatting stays sv-SE in both.
+// stored names already saved (user data), file names. New records get their
+// default name (`defaults` below) in the current language. Number/percent formatting stays sv-SE in both.
 import { defineMessages, type Lang } from '../../lib/i18n/lang'
 import { TERMS, toolNames } from '../../lib/i18n/terms'
-import { persistenceErrorMessage, toPersistenceError, type PersistenceErrorCategory } from '../../lib/persistence-error'
+import { persistenceErrorMessage } from '../../lib/persistence-error'
 import { UnsupportedFileError } from '../../lib/tabular'
 
 const T = TERMS
@@ -20,6 +20,13 @@ const s = (n: number, one: string, many: string) => (n === 1 ? one : many)
 
 export const m = defineMessages({
   sv: {
+    /** Names given to new records left unnamed; stored as written. */
+    defaults: {
+      loanPart: 'Lånedel',
+      mortgage: 'Bolån',
+      ownBank: 'Egen bank',
+      approvedForecast: 'Godkänd prognos',
+    },
     toolName: 'Bolånekoll',
     tagline: 'Följ ditt bolån — hur mycket av bostaden du äger jämfört med banken',
     settings: 'Inställningar',
@@ -614,6 +621,12 @@ export const m = defineMessages({
     },
   },
   en: {
+    defaults: {
+      loanPart: 'Loan part',
+      mortgage: 'Mortgage',
+      ownBank: 'Own bank',
+      approvedForecast: 'Approved forecast',
+    },
     toolName: toolNames.Bolånekoll,
     tagline: 'Track your mortgage — how much of the home you own vs the bank',
     settings: 'Settings',
@@ -970,7 +983,7 @@ export const m = defineMessages({
       add: 'Add loan part',
       save: 'Save',
       label: 'Label',
-      labelPlaceholder: 'e.g. Lånedel 1 (rörlig)',
+      labelPlaceholder: 'e.g. Loan part 1 (variable)',
       loanNo: 'Loan # (optional)',
       loanNoPlaceholder: 'e.g. 9021 33 12345',
       startBalance: 'Start balance',
@@ -1216,22 +1229,9 @@ export type BolanekollMessages = typeof m.en
 /** Locale for date WORDS (month/weekday names). Numbers stay sv-SE in both. */
 export const dateLocale = (lang: Lang): string => (lang === 'en' ? 'en-GB' : 'sv-SE')
 
-// English renderings of lib/persistence-error's user messages, keyed by the
-// same category. Swedish reuses persistenceErrorMessage() itself so the sv
-// text can never drift from the shared source.
-const PERSISTENCE_EN: Record<PersistenceErrorCategory, string> = {
-  offline: 'No connection. The change wasn’t saved to the cloud.',
-  auth: 'Your session has expired. Sign in again.',
-  conflict: 'The change clashed with a newer version. Reload and try again.',
-  validation: 'The change couldn’t be saved. Check the details and try again.',
-  invite_ambiguous: 'Several households have invited you. Ask one household to remove its invitation before you continue.',
-  household_has_data: 'You can’t join another household while you’re alone in a household with saved data.',
-  unknown: 'Couldn’t save the change. Try again.',
-}
-
 /** The user-facing save-failure text in the current language. */
 export function saveErrorText(error: unknown, lang: Lang): string {
-  return lang === 'en' ? PERSISTENCE_EN[toPersistenceError(error).category] : persistenceErrorMessage(error)
+  return persistenceErrorMessage(error, lang)
 }
 
 /** The user-facing text for a failed statement read. Swedish keeps the

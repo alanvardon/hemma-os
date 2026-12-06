@@ -24,6 +24,7 @@ import { legacyImportAssignedToActive } from './legacy-data'
 import { normalizeMonthEndItemDate, parseFiniteJson, parseMonthEndEnvelope, salvageMonthEndEnvelope, salvageMonthEndRows } from './persistence-schema'
 import type { RejectedRecord } from './persistence-schema'
 import { reportPersistenceWarning } from './persistence-error'
+import type { WarningSource } from './i18n/errors'
 import {
   receiptRpc, rejectLegacyToolOperation, rememberRowRevisions, rememberToolRevision,
   revisionKey, syncRpcResult,
@@ -45,8 +46,8 @@ const VERSION = 1
 
 interface Envelope { version: number; items: Item[]; payments: Payment[]; settings: MonthEndSettings }
 
-function warning(source: string): void {
-  reportPersistenceWarning(`Några sparade månadsavslut kunde inte läsas från ${source}. Övriga sparade uppgifter finns kvar.`)
+function warning(source: WarningSource): void {
+  reportPersistenceWarning((w) => w.monthEnd(source))
 }
 
 // Normalize a loaded item so older localStorage data and JSON backups gain the
@@ -125,8 +126,8 @@ function _readCacheFrom(scope: ReturnType<typeof syncCoordinator.captureScope>):
     const raw = scope.read(CACHE_KEY)
     if (!raw) return empty
     const d = JSON.parse(raw) as unknown as Record<string, unknown>
-    if (!d || typeof d !== 'object') { warning('cachen'); return empty }
-    if (!parseFiniteJson(d).ok) { warning('cachen'); return empty }
+    if (!d || typeof d !== 'object') { warning('cache'); return empty }
+    if (!parseFiniteJson(d).ok) { warning('cache'); return empty }
     const parsed = salvageMonthEndEnvelope(d)
     // A cross-reference gap — a settlement whose item_ids point at an item that
     // isn't present, or an item whose payment_id has no matching settlement — is
@@ -134,9 +135,9 @@ function _readCacheFrom(scope: ReturnType<typeof syncCoordinator.captureScope>):
     // isolation, only this envelope read cross-checks). The cache itself is not
     // corrupt in that case, so it must not raise a "cache read failed" warning on
     // every single load. Warn only for genuine per-row/JSON corruption.
-    if (parsed.rejected.some((entry) => !entry.reason.includes('references an unknown'))) warning('cachen')
+    if (parsed.rejected.some((entry) => !entry.reason.includes('references an unknown'))) warning('cache')
     return { ...parsed.value, version: VERSION, items: parsed.value.items.map(normalizeItem) }
-  } catch { warning('cachen'); return empty }
+  } catch { warning('cache'); return empty }
 }
 
 // Parse the cache envelope WITHOUT cross-reference salvage. Write-base ONLY.
@@ -209,8 +210,8 @@ function _readLegacy(scope: ReturnType<typeof syncCoordinator.captureScope>): Le
     if (!d || typeof d !== 'object' || !parseFiniteJson(d).ok
       || (d.items !== undefined && !Array.isArray(d.items))
       || (d.payments !== undefined && !Array.isArray(d.payments))
-      || (d.settings !== undefined && d.settings !== null && (typeof d.settings !== 'object' || Array.isArray(d.settings)))) { warning('säkerhetskopian'); return { status: 'invalid' } }
-  } catch { warning('säkerhetskopian'); return { status: 'invalid' } }
+      || (d.settings !== undefined && d.settings !== null && (typeof d.settings !== 'object' || Array.isArray(d.settings)))) { warning('backup'); return { status: 'invalid' } }
+  } catch { warning('backup'); return { status: 'invalid' } }
   const candidate = materializeImport('monthend-legacy', raw, () => {
     const items = ((d.items as unknown[] | undefined) ?? []).map((r) => {
       if (!r || typeof r !== 'object' || Array.isArray(r)) return r
@@ -230,7 +231,7 @@ function _readLegacy(scope: ReturnType<typeof syncCoordinator.captureScope>): Le
     return { version: d.version ?? VERSION, items, payments, settings }
   })
   const parsed = parseMonthEndEnvelope(candidate)
-  if (!parsed.ok) { warning('säkerhetskopian'); return { status: 'invalid' } }
+  if (!parsed.ok) { warning('backup'); return { status: 'invalid' } }
   return { status: 'valid', value: { ...parsed.value, items: parsed.value.items.map(normalizeItem) } }
 }
 
@@ -463,7 +464,7 @@ export async function listItemsDetailed(): Promise<MonthEndItemReadResult> {
   if (result.error || !result.data) return fallback()
   rememberRowRevisions(ITEMS_RESOURCE, result.data as unknown as Record<string, unknown>[])
   const parsed = salvageMonthEndRows(result.data, 'items')
-  if (parsed.rejected.length) warning('molnet')
+  if (parsed.rejected.length) warning('cloud')
   const rows = withoutTombstones((parsed.value as unknown as Item[]).map(normalizeItem), tombstones)
   const allCloudRowsRejected = result.data.length > 0 && parsed.value.length === 0 && parsed.rejected.length > 0
   if (allCloudRowsRejected) return fallback(parsed.rejected, true)
@@ -564,7 +565,7 @@ export async function listPayments(): Promise<Payment[]> {
   if (result.error || !result.data) return fallback()
   rememberRowRevisions(PAYMENTS_RESOURCE, result.data as unknown as Record<string, unknown>[])
   const parsed = salvageMonthEndRows(result.data, 'payments')
-  if (parsed.rejected.length) warning('molnet')
+  if (parsed.rejected.length) warning('cloud')
   const rows = withoutTombstones(parsed.value as unknown as Payment[], tombstones)
   const cache = _readCacheRaw(scope); cache.payments = rows; scope.write(CACHE_KEY, JSON.stringify(cache))
   return rows

@@ -22,10 +22,11 @@ import { legacyImportAssignedToActive } from './legacy-data'
 import { receiptRpc, rejectLegacyToolOperation, rememberToolRevision, revisionKey, syncRpcResult } from './sync-rpc'
 import { parseFiniteJson } from './persistence-schema'
 import { PersistenceError, reportPersistenceWarning } from './persistence-error'
+import type { WarningSource, WarningTool } from './i18n/errors'
 
 export interface ToolStateStoreConfig<T> {
   /** `tool_state.tool` discriminator, e.g. 'konsultkalkyl'. */
-  tool: string
+  tool: WarningTool
   /** Pre-Supabase localStorage blob — read-only import source + backup. */
   storageKey: string
   /** Write-through offline cache key (kept distinct from storageKey so the
@@ -53,19 +54,19 @@ export function createToolStateStore<T>(cfg: ToolStateStoreConfig<T>): ToolState
   const table = cfg.table ?? 'tool_state'
   const { tool, storageKey, cacheKey, importFlag, merge } = cfg
   const resource = `tool_state:${tool}`
-  const warnInvalid = (source: string): void => reportPersistenceWarning(`Sparade uppgifter för ${tool} kunde inte läsas från ${source}. Övriga sparade uppgifter finns kvar.`)
+  const warnInvalid = (source: WarningSource): void => reportPersistenceWarning((w) => w.toolInvalid(tool, source))
 
   function readCache(): T | null {
-    try { const raw = syncCoordinator.readScoped(cacheKey); if (!raw) return null; const data = JSON.parse(raw); if (!parseFiniteJson(data).ok) { warnInvalid('cachen'); return null }; const value = merge(data); if (!value) warnInvalid('cachen'); return value } catch { warnInvalid('cachen'); return null }
+    try { const raw = syncCoordinator.readScoped(cacheKey); if (!raw) return null; const data = JSON.parse(raw); if (!parseFiniteJson(data).ok) { warnInvalid('cache'); return null }; const value = merge(data); if (!value) warnInvalid('cache'); return value } catch { warnInvalid('cache'); return null }
   }
   function readCapturedCache(scope: ReturnType<typeof syncCoordinator.captureScope>): T | null | undefined {
-    try { const raw = scope.read(cacheKey); if (raw === null) return undefined; const data = JSON.parse(raw); if (!parseFiniteJson(data).ok) { warnInvalid('cachen'); return null }; const value = merge(data); if (!value) { warnInvalid('cachen'); return null }; return value } catch { warnInvalid('cachen'); return null }
+    try { const raw = scope.read(cacheKey); if (raw === null) return undefined; const data = JSON.parse(raw); if (!parseFiniteJson(data).ok) { warnInvalid('cache'); return null }; const value = merge(data); if (!value) { warnInvalid('cache'); return null }; return value } catch { warnInvalid('cache'); return null }
   }
   function writeCache(data: T): void {
     syncCoordinator.writeScoped(cacheKey, JSON.stringify(data))
   }
   function readLegacy(): T | null {
-    try { const raw = syncCoordinator.readScoped(storageKey); if (!raw) return null; const data = JSON.parse(raw); if (!parseFiniteJson(data).ok) { warnInvalid('säkerhetskopian'); return null }; const value = merge(data); if (!value) warnInvalid('säkerhetskopian'); return value } catch { warnInvalid('säkerhetskopian'); return null }
+    try { const raw = syncCoordinator.readScoped(storageKey); if (!raw) return null; const data = JSON.parse(raw); if (!parseFiniteJson(data).ok) { warnInvalid('backup'); return null }; const value = merge(data); if (!value) warnInvalid('backup'); return value } catch { warnInvalid('backup'); return null }
   }
 
   const importLocalOnce = makeImportOnce(() => syncCoordinator.scopedStorageKey(importFlag), async () => {
@@ -76,7 +77,7 @@ export function createToolStateStore<T>(cfg: ToolStateStoreConfig<T>): ToolState
     const cached = readCapturedCache(scope)
     if (cached === null) return false
     const legacy = cached === undefined ? (() => {
-      try { const raw = scope.read(storageKey); if (raw === null) return undefined; const data = JSON.parse(raw); if (!parseFiniteJson(data).ok) { warnInvalid('säkerhetskopian'); return null }; const value = merge(data); if (!value) { warnInvalid('säkerhetskopian'); return null }; return value } catch { warnInvalid('säkerhetskopian'); return null }
+      try { const raw = scope.read(storageKey); if (raw === null) return undefined; const data = JSON.parse(raw); if (!parseFiniteJson(data).ok) { warnInvalid('backup'); return null }; const value = merge(data); if (!value) { warnInvalid('backup'); return null }; return value } catch { warnInvalid('backup'); return null }
     })() : cached
     if (legacy === null) return false
     if (legacy === undefined) return true
@@ -127,9 +128,9 @@ export function createToolStateStore<T>(cfg: ToolStateStoreConfig<T>): ToolState
     if (error) return readCapturedCache(scope) ?? null
     if (!data) return null
     rememberToolRevision(tool, data)
-    if (!parseFiniteJson(data.data).ok) { warnInvalid('molnet'); return readCapturedCache(scope) ?? null }
+    if (!parseFiniteJson(data.data).ok) { warnInvalid('cloud'); return readCapturedCache(scope) ?? null }
     const merged = merge(data.data)
-    if (!merged) { warnInvalid('molnet'); return readCapturedCache(scope) ?? null }
+    if (!merged) { warnInvalid('cloud'); return readCapturedCache(scope) ?? null }
     if (merged && scope.isActive()) scope.write(cacheKey, JSON.stringify(merged))
     return merged
   }

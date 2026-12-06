@@ -140,7 +140,7 @@ export default function BankChangeWizard({
         effective_date: effectiveDate.trim(),
         label: label.trim(),
         parts: drafts.map(d => ({
-          label: d.label.trim() || 'Lånedel',
+          label: d.label.trim() || t.defaults.loanPart,
           balance: parseAmount(d.balance) || 0,
           planned_amortization: d.amort.trim() === '' ? null : (parseAmount(d.amort) || 0),
         })),

@@ -100,8 +100,8 @@ export const studentLoanMessages = defineMessages({
     foot: 'Brittiskt Plan 1-lån (efter 2006, England/Wales), återbetalning från Sverige som bosatt utomlands. Avskrivning = första förfallodag (april) + 25 år, ingen avskrivning vid 65 års ålder. Växelkursen hålls fast i prognosen. Ingen finansiell rådgivning.',
   },
   en: {
-    documentTitle: 'Student Loan — Hemma·OS',
-    title: 'Student Loan',
+    documentTitle: 'Student loan — Hemma·OS',
+    title: 'Student loan',
     tagline: 'When, if ever, is it worth clearing your UK Plan 1 loan? — Sweden overseas repayment',
     reset: 'Reset',
     loading: 'Loading…',
