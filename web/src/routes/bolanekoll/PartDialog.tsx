@@ -42,7 +42,7 @@ export default function PartDialog({ open, id, parts, periods, payments, onSave,
   function submit(e: React.FormEvent) {
     e.preventDefault()
     onSave(makeLoanPart({
-      label: form.label.trim() || 'Lånedel', loan_number: form.loan_number.trim(),
+      label: form.label.trim() || t.defaults.loanPart, loan_number: form.loan_number.trim(),
       start_balance: form.start_balance.trim() === '' ? 0 : parseAmount(form.start_balance), start_date: form.start_date.trim(),
       // Plan 105 — an empty declared amortering means "detect from history"; the
       // normaliser turns '' into null. A "Gäller från" without an amount is inert.

@@ -207,7 +207,7 @@ export function useMortgageWorkspace() {
       const created = await Store.addBank(makeBank({ label: selection.label, catalog_id: selection.catalogId }))
       return created.id
     }
-    const created = await Store.addBank(makeBank({ label: selection.label.trim() || 'Egen bank' }))
+    const created = await Store.addBank(makeBank({ label: selection.label.trim() || t.defaults.ownBank }))
     return created.id
   }
 
@@ -240,7 +240,7 @@ export function useMortgageWorkspace() {
     const bankId = await resolveBankSelection(input.selection, null)
     await Store.addMortgage({
       bank_id: bankId,
-      label: input.label || 'Bolån',
+      label: input.label || t.defaults.mortgage,
       start_date: input.start_date || null,
       archived: false,
       end_date: null,
@@ -501,7 +501,7 @@ export function useMortgageWorkspace() {
         loan_part_id: entry.charge.loan_part_id,
         date: entry.charge.next_date,
         kind: entry.kind,
-        description: 'Godkänd prognos',
+        description: t.defaults.approvedForecast,
         amount: entry.amount,
         balance_after: entry.charge.balance - entry.charge.amortization,
         source: 'predicted',

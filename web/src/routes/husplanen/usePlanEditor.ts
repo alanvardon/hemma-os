@@ -30,7 +30,8 @@ import {
   copyName, deletePlan, duplicatePlanRow, loadPlans, newPlanRow, normalizePlanName, onConflictChange, pendingConflict, savePlan,
   type AtticPlanRow,
 } from '../../lib/husplanen-store'
-import { useMessages } from '../../components/LanguageProvider'
+import { useLang, useMessages } from '../../components/LanguageProvider'
+import type { Lang } from '../../lib/i18n/lang'
 import { m } from './messages'
 import { activePlanId, resolveActivePlan, setActivePlanId } from './activePlan'
 
@@ -62,11 +63,11 @@ export interface Variants {
 type VariantText = { deleteConflict: string; deleteValidation: string }
 
 /** Toast text for a failed variant delete (messages.ts `variants`, sv + en). */
-export function deleteErrorMessage(err: unknown, t: VariantText): string {
+export function deleteErrorMessage(err: unknown, t: VariantText, lang: Lang = 'sv'): string {
   const category = toPersistenceError(err).category
   if (category === 'conflict') return t.deleteConflict
   if (category === 'validation') return t.deleteValidation
-  return persistenceErrorMessage(err)
+  return persistenceErrorMessage(err, lang)
 }
 
 /** Cmd/Ctrl-Z must not steal undo from a field being typed in. */
@@ -110,8 +111,11 @@ export function usePlanEditor(cb: { onSaved(): void; onError(message: string): v
   const persistRef = useRef<() => Promise<void>>(async () => {})
   const vt = useMessages(m).variants
   const vtRef = useRef(vt)
+  const { lang } = useLang()
+  const langRef = useRef(lang)
   useEffect(() => {
     vtRef.current = vt
+    langRef.current = lang
   })
   const cbRef = useRef(cb)
   useEffect(() => {
@@ -179,7 +183,7 @@ export function usePlanEditor(cb: { onSaved(): void; onError(message: string): v
           return false
         }
         if (mounted.current) setSaveState(toPersistenceError(err).category === 'conflict' ? 'conflict' : 'failed')
-        cbRef.current.onError(persistenceErrorMessage(err))
+        cbRef.current.onError(persistenceErrorMessage(err, langRef.current))
         return false
       }
       if (rev.current === startRev) dirty.current = false
@@ -411,7 +415,7 @@ export function usePlanEditor(cb: { onSaved(): void; onError(message: string): v
         try {
           await savePlan(copy)
         } catch (err) {
-          cbRef.current.onError(persistenceErrorMessage(err))
+          cbRef.current.onError(persistenceErrorMessage(err, langRef.current))
           // The copy may still be queued for replay: list what the store now holds.
           try {
             const res = await loadPlans()
@@ -474,7 +478,7 @@ export function usePlanEditor(cb: { onSaved(): void; onError(message: string): v
           await deletePlan(id)
         } catch (err) {
           deleted.current.delete(id)
-          cbRef.current.onError(deleteErrorMessage(err, vtRef.current))
+          cbRef.current.onError(deleteErrorMessage(err, vtRef.current, langRef.current))
           return false
         }
         if (!mounted.current) return true

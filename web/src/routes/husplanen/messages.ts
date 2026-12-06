@@ -513,7 +513,7 @@ export const m = defineMessages({
     tabs: {
       aria: 'Section',
       plan: 'Plan',
-      material: 'Material',
+      material: 'Materials',
       room: 'Room',
       measure: 'Measure',
       save: 'Save',

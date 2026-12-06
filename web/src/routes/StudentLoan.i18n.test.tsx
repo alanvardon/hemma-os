@@ -32,12 +32,12 @@ describe('StudentLoan copy', () => {
   it('keeps the original English', async () => {
     renderPage('en')
     expect(await screen.findByLabelText('Current balance')).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Student Loan' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Student loan' })).toBeTruthy()
     expect(screen.getByText('Sweden overseas threshold')).toBeTruthy()
     expect(screen.getByText('Interest rate stress test')).toBeTruthy()
     expect(screen.getAllByText('Ride it out').length).toBeGreaterThan(0)
     expect(screen.queryByText('Studielån')).toBeNull()
-    await waitFor(() => expect(document.title).toBe('Student Loan — Hemma·OS'))
+    await waitFor(() => expect(document.title).toBe('Student loan — Hemma·OS'))
   })
 
   it('renders Swedish with the glossary UK-loan terms', async () => {

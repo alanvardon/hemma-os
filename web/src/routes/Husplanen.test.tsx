@@ -105,7 +105,7 @@ describe('Husplanen route', () => {
     dragBed(2.05, 0.5)
     hide()
 
-    expect(await screen.findByText('Ingen anslutning. Ändringen sparades inte i molnet.')).toBeTruthy()
+    expect(await screen.findByText('No connection. The change wasn’t saved to the cloud.')).toBeTruthy()
     expect(savePlan).toHaveBeenCalledTimes(1)
     // the edit is still in the document the user sees
     expect(bed()).toMatchObject({ x: 2.05, z: 0.5 })
@@ -490,7 +490,7 @@ describe('Plan variants (plan 149)', () => {
     await waitFor(() => expect(picker().value).toBe('row-b'))
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Delete plan' }))
-    expect(await screen.findByText('Ingen anslutning. Ändringen sparades inte i molnet.')).toBeTruthy()
+    expect(await screen.findByText('No connection. The change wasn’t saved to the cloud.')).toBeTruthy()
     expect(deletePlan).toHaveBeenCalledWith('row-b')
     expect(optionNames()).toEqual(['Plan A', 'Plan B'])
     expect(screen.getByRole('button', { name: 'Delete' })).toBeTruthy()
