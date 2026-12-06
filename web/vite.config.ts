@@ -4,7 +4,21 @@ import { writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import { LANGUAGE_SWITCH_ENABLED } from './src/lib/i18n/lang.ts'
 import { buildCsp, buildHeadersFile } from './src/lib/security-headers.ts'
+
+// Substitutes the language-switch flag into index.html's pre-paint script so
+// the flag has one source of truth (src/lib/i18n/lang.ts). Runs before the CSP
+// plugin, whose hash therefore covers the substituted body.
+function languageSwitchFlag(): Plugin {
+  return {
+    name: 'hemma-language-switch-flag',
+    transformIndexHtml: {
+      order: 'pre',
+      handler: (html) => html.replace('__LANGUAGE_SWITCH_ENABLED__', String(LANGUAGE_SWITCH_ENABLED)),
+    },
+  }
+}
 
 // Injects a Content-Security-Policy <meta> as the first element after the
 // <meta charset> in <head> (plan 54), and in a build also emits the Cloudflare
@@ -101,7 +115,7 @@ export default defineConfig(({ mode, command }) => {
   })()
 
   return {
-    plugins: [react(), cspMeta(isDev, supabaseOrigin), emitVersion(buildSha)],
+    plugins: [react(), languageSwitchFlag(), cspMeta(isDev, supabaseOrigin), emitVersion(buildSha)],
     // Served as bostadskalkyl.html alongside the hub + the other 5 calculators in
     // the Hemma site. Relative base ('./') makes every asset URL relative to the
     // html file, so the build works whether the site is published at the domain
