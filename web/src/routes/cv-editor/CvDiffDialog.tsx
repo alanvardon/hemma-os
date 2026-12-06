@@ -1,22 +1,15 @@
 import { useMemo } from 'react'
 import DialogShell from '../../components/DialogShell'
+import { useLang, useMessages } from '../../components/LanguageProvider'
 import type { CvDocument } from '../../lib/cv'
 import { diffCv, type CvChange } from '../../lib/cv-diff'
+import type { Messages } from '../../lib/i18n/lang'
 import { cvContentItems } from './cv-content'
 import type { CvPreviewSelection } from './CvPreview'
+import { m } from './messages'
 
-const badges: Record<CvChange['type'], string> = {
-  added: 'Tillagd', removed: 'Borttagen', edited: 'Ändrad', hidden: 'Dold', shown: 'Visas',
-}
-
-const fieldNames: Record<string, string> = {
-  title: 'Titel', location: 'Ort', dates: 'Datum', name: 'Namn', heading: 'Rubrik', organization: 'Organisation',
-  text: 'Text', kind: 'Typ', href: 'Länk', column: 'Kolumn', pageBreakBefore: 'Sidbrytning',
-}
-const headerFieldNames: Record<string, string> = { name: 'Namn', title: 'Yrkesrubrik' }
-
-function fieldList(change: CvChange & { type: 'edited' }) {
-  const names = change.id === 'header' ? headerFieldNames : fieldNames
+function fieldList(change: CvChange & { type: 'edited' }, t: Messages<typeof m.sv>['diff']) {
+  const names = change.id === 'header' ? t.headerFields : t.fields
   return change.fields.map((field) => names[field] ?? field).join(', ')
 }
 
@@ -36,7 +29,9 @@ export default function CvDiffDialog({ master, copy, onClose, onSelect }: {
   onClose: () => void
   onSelect: (selection: CvPreviewSelection) => void
 }) {
-  const changes = useMemo(() => diffCv(master, copy), [master, copy])
+  const { lang } = useLang()
+  const t = useMessages(m).diff
+  const changes = useMemo(() => diffCv(master, copy, lang), [master, copy, lang])
   const groups = useMemo(() => {
     const result: { heading: string; changes: CvChange[] }[] = []
     for (const change of changes) {
@@ -47,14 +42,13 @@ export default function CvDiffDialog({ master, copy, onClose, onSelect }: {
     }
     return result
   }, [changes])
-  const masterTitle = master.title.trim() || 'Namnlöst CV'
-  const summary = changes.length === 0 ? `Inga skillnader mot ${masterTitle}.`
-    : `${changes.length} ${changes.length === 1 ? 'ändring' : 'ändringar'} jämfört med ${masterTitle}`
+  const masterTitle = master.title.trim() || t.untitled
+  const summary = changes.length === 0 ? t.none(masterTitle) : t.summary(changes.length, masterTitle)
 
   return (
-    <DialogShell open onClose={onClose} className="cv-dialog cv-diff-dialog" ariaLabel="Jämför med master">
+    <DialogShell open onClose={onClose} className="cv-dialog cv-diff-dialog" ariaLabel={t.title}>
       <div className="cv-dialog-body">
-        <h2>Jämför med master</h2>
+        <h2>{t.title}</h2>
         <p className="cv-diff-summary">{summary}</p>
         {groups.length > 0 && (
           <div className="cv-diff-groups">
@@ -66,9 +60,9 @@ export default function CvDiffDialog({ master, copy, onClose, onSelect }: {
                     const target = selectionForChange(change, copy)
                     const body = (
                       <>
-                        <span className="cv-diff-badge" data-change={change.type}>{badges[change.type]}</span>
+                        <span className="cv-diff-badge" data-change={change.type}>{t.badges[change.type]}</span>
                         <span className="cv-diff-label">{change.label}</span>
-                        {change.type === 'edited' && <small className="cv-diff-fields">{fieldList(change)}</small>}
+                        {change.type === 'edited' && <small className="cv-diff-fields">{fieldList(change, t)}</small>}
                       </>
                     )
                     return (
@@ -85,7 +79,7 @@ export default function CvDiffDialog({ master, copy, onClose, onSelect }: {
           </div>
         )}
         <div className="cv-actions">
-          <button type="button" className="btn btn-primary" onClick={onClose}>Stäng</button>
+          <button type="button" className="btn btn-primary" onClick={onClose}>{t.close}</button>
         </div>
       </div>
     </DialogShell>

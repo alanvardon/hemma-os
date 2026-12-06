@@ -14,6 +14,7 @@
    that have no modal equivalent. */
 
 .salary-submit-page {
+  position: relative;
   min-height: 100svh;
   display: flex;
   align-items: center;
@@ -75,4 +76,12 @@
 
 @media (max-width: 480px) {
   .salary-submit-card.hb-root { width: 100%; }
+}
+
+/* SV / EN switch (plan 157): pinned top-right of the public page. */
+.salary-submit-lang {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 2;
 }

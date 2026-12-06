@@ -574,7 +574,8 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
       const it = rp.items.find((i) => i.id === id)
       if (!it) return
       p.onSelect(id)
-      if (it.type === 'skylight') return
+      // locked: the press selects and then orbits, like a press on empty space
+      if (it.type === 'skylight' || p.view.locked) return
       if (ray.ray.intersectPlane(floorPlane, hit)) {
         const ix = 'x' in it ? it.x : 0
         const iz = 'z' in it ? it.z : 0

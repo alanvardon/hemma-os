@@ -3,13 +3,16 @@ import { Pencil, RotateCcw, Trash2, Undo2 } from 'lucide-react'
 import {
   CV_BUILT_IN_PRESETS, CV_COLOR_KEYS, CV_FONTS, CV_ICON_SYMBOLS, CV_THEME_LIMITS, NAVY_GOLD,
   defaultCvIcon, resolveCvIcon,
-  type CvColorKey, type CvContact, type CvDocument, type CvIcon, type CvIconSymbol,
+  type CvContact, type CvDocument, type CvIcon, type CvIconSymbol,
   type CvSection, type CvTheme, type CvThemeNumber, type CvThemePreset,
 } from '../../lib/cv'
+import type { Lang } from '../../lib/i18n/lang'
 import { CvStoreError, type SavedCvTheme } from '../../lib/cv-store'
 import { useConfirm } from '../../components/useConfirm'
+import { useLang, useMessages } from '../../components/LanguageProvider'
 import { CvIconMark, type CvPreviewSelection } from './CvPage'
-import { contactLabels, sectionLabels } from './cv-content'
+import { contactLabelsFor, sectionLabelsFor } from './cv-content'
+import { m } from './messages'
 import './cv-design.css'
 
 interface CvDesignPanelProps {
@@ -23,36 +26,18 @@ interface CvDesignPanelProps {
   canUndo: boolean
 }
 
-const COLOR_LABELS: Record<CvColorKey, string> = {
-  banner: 'Banner',
-  bannerText: 'Namn i bannern',
-  sidebar: 'Sidokolumn',
-  employer: 'Arbetsgivarnas rubriker',
-  body: 'Brödtext',
-  timeline: 'Tidslinje',
-  divider: 'Skiljelinjer och underrubrik',
-  accent: 'Accent runt tidslinjens markörer',
-  bullet: 'Punktmarkörer',
-}
-
-const NUMBER_FIELDS: { key: CvThemeNumber; label: string; unit: 'pt' | 'mm' }[] = [
-  { key: 'nameSize', label: 'Namnstorlek', unit: 'pt' },
-  { key: 'titleSize', label: 'Underrubrikens storlek', unit: 'pt' },
-  { key: 'headingSize', label: 'Rubrikstorlek', unit: 'pt' },
-  { key: 'bodySize', label: 'Brödtextens storlek', unit: 'pt' },
-  { key: 'bulletSpacing', label: 'Punktavstånd', unit: 'mm' },
-  { key: 'sidebarWidth', label: 'Sidokolumnens bredd', unit: 'mm' },
-  { key: 'cornerRadius', label: 'Hörnradie', unit: 'mm' },
+const NUMBER_FIELDS: { key: CvThemeNumber; unit: 'pt' | 'mm' }[] = [
+  { key: 'nameSize', unit: 'pt' },
+  { key: 'titleSize', unit: 'pt' },
+  { key: 'headingSize', unit: 'pt' },
+  { key: 'bodySize', unit: 'pt' },
+  { key: 'bulletSpacing', unit: 'mm' },
+  { key: 'sidebarWidth', unit: 'mm' },
+  { key: 'cornerRadius', unit: 'mm' },
 ]
 
-const ICON_LABELS: Record<CvIconSymbol, string> = {
-  linkedin: 'LinkedIn', envelope: 'Kuvert', phone: 'Telefon', pin: 'Kartnål', link: 'Länk',
-  profile: 'Profil', briefcase: 'Portfölj', graduation: 'Utbildning', tools: 'Verktyg',
-  history: 'Historik', compass: 'Kompass',
-}
-
 function ResetSetting({ label, disabled, onReset }: { label: string; disabled: boolean; onReset: () => void }) {
-  const action = `Återställ ${label.toLocaleLowerCase('sv-SE')}`
+  const action = useMessages(m).design.resetAction(label)
   return (
     <button className="btn btn-ghost cv-design-reset" type="button" aria-label={action} title={action}
       disabled={disabled} onClick={onReset}>
@@ -75,6 +60,7 @@ function ColorField({ label, value, defaultValue, onChange, control, disabled = 
   disabled?: boolean
   help?: string
 }) {
+  const t = useMessages(m).design
   const id = useId()
   const [draft, setDraft] = useState<{ input: string; value: string } | null>(null)
   const input = draft?.value === value ? draft.input : value.toUpperCase()
@@ -91,7 +77,7 @@ function ColorField({ label, value, defaultValue, onChange, control, disabled = 
       <label className="cv-design-label" htmlFor={id}>{label}</label>
       <div className="cv-design-color">
         <input className="cv-design-swatch" type="color" value={value} disabled={disabled}
-          aria-label={`Välj färg för ${label.toLocaleLowerCase('sv-SE')}`}
+          aria-label={t.pickColor(label)}
           onChange={(event) => {
             setDraft(null)
             onChange(event.currentTarget.value.toUpperCase())
@@ -110,7 +96,7 @@ function ColorField({ label, value, defaultValue, onChange, control, disabled = 
           }} />
       </div>
       {help && <p id={`${id}-help`} className="cv-design-help">{help}</p>}
-      {invalid && <p id={`${id}-error`} className="cv-error">Ange sex tecken, till exempel #365E70.</p>}
+      {invalid && <p id={`${id}-error`} className="cv-error">{t.hexInvalid}</p>}
     </div>
   )
 }
@@ -121,6 +107,8 @@ function NumberField({ field, value, defaultValue, onChange }: {
   defaultValue: number
   onChange: (value: number) => void
 }) {
+  const t = useMessages(m).design
+  const label = t.numbers[field.key]
   const id = useId()
   const limits = CV_THEME_LIMITS[field.key]
   const [draft, setDraft] = useState<{ input: string; value: number } | null>(null)
@@ -130,7 +118,7 @@ function NumberField({ field, value, defaultValue, onChange }: {
 
   return (
     <div className="cv-design-field">
-      <label className="cv-design-label" htmlFor={id}>{field.label}</label>
+      <label className="cv-design-label" htmlFor={id}>{label}</label>
       <div className="cv-design-value">
         <div className="cv-field">
           <input id={id} type="number" inputMode="decimal" {...limits} value={input}
@@ -145,12 +133,12 @@ function NumberField({ field, value, defaultValue, onChange }: {
             }} onBlur={() => setDraft(null)} />
         </div>
         <span className="cv-design-unit" id={`${id}-unit`}>{field.unit}</span>
-        <ResetSetting label={field.label} disabled={value === defaultValue} onReset={() => {
+        <ResetSetting label={label} disabled={value === defaultValue} onReset={() => {
           setDraft(null)
           onChange(defaultValue)
         }} />
       </div>
-      {invalid && <p id={`${id}-error`} className="cv-error">Ange ett värde mellan {limits.min} och {limits.max} {field.unit}.</p>}
+      {invalid && <p id={`${id}-error`} className="cv-error">{t.rangeInvalid(limits.min, limits.max, field.unit)}</p>}
     </div>
   )
 }
@@ -178,8 +166,8 @@ function storedIcon(theme: CvTheme, item: IconItem) {
   return Object.hasOwn(theme.icons, item.id) ? theme.icons[item.id] : defaultCvIcon(theme, item)
 }
 
-function iconLabel(item: IconItem) {
-  return 'column' in item ? item.heading || sectionLabels[item.kind] : item.text || contactLabels[item.kind]
+function iconLabel(item: IconItem, lang: Lang) {
+  return 'column' in item ? item.heading || sectionLabelsFor(lang)[item.kind] : item.text || contactLabelsFor(lang)[item.kind]
 }
 
 function IconSettings({ document, selection, baseline, onChangeTheme }: {
@@ -188,6 +176,9 @@ function IconSettings({ document, selection, baseline, onChangeTheme }: {
   baseline: CvTheme
   onChangeTheme: CvDesignPanelProps['onChangeTheme']
 }) {
+  const { lang } = useLang()
+  const t = useMessages(m).design
+  const ti = t.icon
   const { sections, theme } = document
   const contacts = sections.flatMap((section) => section.kind === 'contacts' ? section.contacts : [])
   const requested = selection.type === 'icon' ? selection.id : undefined
@@ -218,25 +209,25 @@ function IconSettings({ document, selection, baseline, onChangeTheme }: {
 
   return (
     <details className="cv-design-group">
-      <summary>Ikoner</summary>
+      <summary>{ti.summary}</summary>
       <div className="cv-design-group-body">
-        <ToggleSetting label="Matcha sektionsikoner med arbetsgivarnas rubriker"
+        <ToggleSetting label={ti.matchSections}
           checked={theme.matchSectionIcons} defaultChecked={baseline.matchSectionIcons} onChange={matchSections} />
         {item && local && defaults && resolved ? (
           <>
             <div className="cv-field">
-              <label htmlFor={slotId}>Ikonplats</label>
+              <label htmlFor={slotId}>{ti.slot}</label>
               <select id={slotId} value={item.id} onChange={(event) => setPicked({ selection, id: event.currentTarget.value })}>
-                {contacts.length > 0 && <optgroup label="Kontaktuppgifter">
-                  {contacts.map((contact) => <option key={contact.id} value={contact.id}>{iconLabel(contact)}</option>)}
+                {contacts.length > 0 && <optgroup label={ti.contacts}>
+                  {contacts.map((contact) => <option key={contact.id} value={contact.id}>{iconLabel(contact, lang)}</option>)}
                 </optgroup>}
-                {sections.length > 0 && <optgroup label="Sektioner">
-                  {sections.map((section) => <option key={section.id} value={section.id}>{iconLabel(section)}</option>)}
+                {sections.length > 0 && <optgroup label={ti.sections}>
+                  {sections.map((section) => <option key={section.id} value={section.id}>{iconLabel(section, lang)}</option>)}
                 </optgroup>}
               </select>
             </div>
             <div className="cv-design-field">
-              <label className="cv-design-label" htmlFor={symbolId}>Symbol</label>
+              <label className="cv-design-label" htmlFor={symbolId}>{ti.symbol}</label>
               <div className="cv-design-color">
                 <span className="cv-design-icon-preview" aria-hidden="true">
                   <CvIconMark symbol={local.symbol} />
@@ -244,23 +235,23 @@ function IconSettings({ document, selection, baseline, onChangeTheme }: {
                 <div className="cv-field">
                   <select id={symbolId} value={local.symbol} data-cv-design-control="icon"
                     onChange={(event) => patchIcon({ symbol: event.currentTarget.value as CvIconSymbol })}>
-                    {CV_ICON_SYMBOLS.map((symbol) => <option key={symbol} value={symbol}>{ICON_LABELS[symbol]}</option>)}
+                    {CV_ICON_SYMBOLS.map((symbol) => <option key={symbol} value={symbol}>{t.icons[symbol]}</option>)}
                   </select>
                 </div>
-                <ResetSetting label="Symbol" disabled={local.symbol === defaults.symbol}
+                <ResetSetting label={ti.symbol} disabled={local.symbol === defaults.symbol}
                   onReset={() => patchIcon({ symbol: defaults.symbol })} />
               </div>
             </div>
-            <ToggleSetting label="Visa ikonen" checked={local.visible} defaultChecked={defaults.visible}
+            <ToggleSetting label={ti.show} checked={local.visible} defaultChecked={defaults.visible}
               onChange={(visible) => patchIcon({ visible })} />
-            <ToggleSetting label="Använd arbetsgivarnas rubrikfärg"
+            <ToggleSetting label={ti.inheritEmployer}
               checked={local.inheritEmployer} defaultChecked={defaults.inheritEmployer}
               onChange={(inheritEmployer) => patchIcon({ inheritEmployer })} />
-            <ColorField key={item.id} label="Ikonfärg" value={resolved.color} defaultValue={defaults.color}
+            <ColorField key={item.id} label={ti.color} value={resolved.color} defaultValue={defaults.color}
               disabled={local.inheritEmployer} onChange={(color) => patchIcon({ color })}
-              help={local.inheritEmployer ? 'Ikonen följer färgen för arbetsgivarnas rubriker.' : undefined} />
+              help={local.inheritEmployer ? ti.followsEmployer : undefined} />
           </>
-        ) : <p className="cv-design-help">Lägg till en sektion eller kontaktuppgift för att redigera dess ikon.</p>}
+        ) : <p className="cv-design-help">{ti.empty}</p>}
       </div>
     </details>
   )
@@ -277,6 +268,7 @@ function PresetControls({ theme, presets, activeId, onApply, onSavePreset, onDel
   onDeletePreset: CvDesignPanelProps['onDeletePreset']
   onSaved: (preset: SavedCvTheme) => void
 }) {
+  const t = useMessages(m).design.presets
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState<PresetWrite>()
@@ -305,8 +297,8 @@ function PresetControls({ theme, presets, activeId, onApply, onSavePreset, onDel
       setRenaming(undefined)
     } catch (error) {
       setManageError(error instanceof CvStoreError && error.kind === 'conflict'
-        ? 'En nyare version av temat finns. Öppna om redigeraren och försök igen.'
-        : 'Temat kunde inte byta namn. Försök igen.')
+        ? t.renameConflict
+        : t.renameFailed)
     } finally {
       setManaging(false)
     }
@@ -315,9 +307,9 @@ function PresetControls({ theme, presets, activeId, onApply, onSavePreset, onDel
   async function removePreset() {
     if (!selected || managing) return
     if (!await confirm({
-      title: `Ta bort temat "${selected.name}"?`,
-      message: 'Det går inte att ångra. CV:n som redan använder temat behåller sin design.',
-      confirmLabel: 'Ta bort',
+      title: t.deleteTitle(selected.name),
+      message: t.deleteMessage,
+      confirmLabel: t.deleteConfirm,
     })) return
     setManaging(true)
     setManageError('')
@@ -327,8 +319,8 @@ function PresetControls({ theme, presets, activeId, onApply, onSavePreset, onDel
       setRenaming(undefined)
     } catch (error) {
       setManageError(error instanceof CvStoreError && error.kind === 'conflict'
-        ? 'Temat har ändrats i en annan flik eller enhet och togs inte bort. Öppna om redigeraren och försök igen.'
-        : 'Temat kunde inte tas bort. Försök igen.')
+        ? t.deleteConflict
+        : t.deleteFailed)
     } finally {
       setManaging(false)
     }
@@ -345,14 +337,14 @@ function PresetControls({ theme, presets, activeId, onApply, onSavePreset, onDel
       onSaved(saved)
       setName('')
       setPending(undefined)
-      setFeedback({ type: 'success', text: `Temat ${saved.name} sparades.` })
+      setFeedback({ type: 'success', text: t.saved(saved.name) })
     } catch (error) {
       const conflict = error instanceof CvStoreError && error.kind === 'conflict'
       setFeedback({
         type: 'error',
         text: conflict
-          ? 'En nyare version av temat finns. Spara designen som ett nytt tema eller öppna om redigeraren.'
-          : 'Temat kunde inte sparas. Försök igen.',
+          ? t.saveConflict
+          : t.saveFailed,
         conflict,
       })
     } finally {
@@ -374,14 +366,14 @@ function PresetControls({ theme, presets, activeId, onApply, onSavePreset, onDel
   return (
     <div className="cv-design-presets">
       <div className="cv-field">
-        <label htmlFor={selectId}>Temamall</label>
+        <label htmlFor={selectId}>{t.template}</label>
         <select id={selectId} value={activeId}
           onChange={(event) => onApply(all.find((preset) => preset.id === event.currentTarget.value))}>
-          <option value="">Välj temamall</option>
-          <optgroup label="Inbyggda teman">
+          <option value="">{t.pickTemplate}</option>
+          <optgroup label={t.builtIn}>
             {CV_BUILT_IN_PRESETS.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
           </optgroup>
-          {presets.length > 0 && <optgroup label="Mina teman">
+          {presets.length > 0 && <optgroup label={t.mine}>
             {presets.map((preset) => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
           </optgroup>}
         </select>
@@ -389,51 +381,51 @@ function PresetControls({ theme, presets, activeId, onApply, onSavePreset, onDel
           renameOpen ? (
             <form className="cv-design-rename" onSubmit={(event) => void rename(event)}>
               <div className="cv-field">
-                <label htmlFor={renameId}>Nytt namn på temat</label>
+                <label htmlFor={renameId}>{t.newName}</label>
                 <input id={renameId} autoFocus value={renaming?.name ?? ''} required maxLength={120} disabled={managing}
                   onChange={(event) => setRenaming({ id: selected.id, name: event.currentTarget.value })} />
               </div>
               <div className="cv-actions">
-                <button className="btn btn-primary" type="submit" disabled={managing || !renaming?.name.trim()}>Spara</button>
+                <button className="btn btn-primary" type="submit" disabled={managing || !renaming?.name.trim()}>{t.save}</button>
                 <button className="btn btn-ghost" type="button" disabled={managing}
-                  onClick={() => { setRenaming(undefined); setManageError('') }}>Avbryt</button>
+                  onClick={() => { setRenaming(undefined); setManageError('') }}>{t.cancel}</button>
               </div>
             </form>
           ) : (
             <div className="cv-actions">
               <button className="btn btn-ghost" type="button" disabled={managing} onClick={() => setRenaming({ id: selected.id, name: selected.name })}>
-                <Pencil size={15} aria-hidden />Byt namn</button>
+                <Pencil size={15} aria-hidden />{t.rename}</button>
               <button className="btn btn-ghost" type="button" disabled={managing} onClick={() => void removePreset()}>
-                <Trash2 size={15} aria-hidden />Ta bort tema</button>
+                <Trash2 size={15} aria-hidden />{t.remove}</button>
             </div>
           )
         )}
         {manageError && <p role="alert" className="cv-error">{manageError}</p>}
       </div>
       <details className="cv-design-group">
-        <summary>Spara tema</summary>
+        <summary>{t.saveTheme}</summary>
         <div className="cv-design-group-body">
           <form className="cv-design-preset-form" onSubmit={create}>
             <div className="cv-field">
-              <label htmlFor={nameId}>Temanamn</label>
+              <label htmlFor={nameId}>{t.themeName}</label>
               <input id={nameId} value={name} required maxLength={120} onChange={(event) => setName(event.currentTarget.value)} />
             </div>
             <div className="cv-actions">
-              <button className="btn btn-primary" type="submit" disabled={busy || !name.trim()}>Spara som tema</button>
+              <button className="btn btn-primary" type="submit" disabled={busy || !name.trim()}>{t.saveAs}</button>
               {selected && (
                 <button className="btn btn-ghost" type="button" disabled={busy}
-                  onClick={() => void write({ ...selected, theme: structuredClone(theme) })}>Uppdatera valt tema</button>
+                  onClick={() => void write({ ...selected, theme: structuredClone(theme) })}>{t.update}</button>
               )}
             </div>
           </form>
-          {busy && <p role="status" className="cv-design-help">Sparar tema…</p>}
+          {busy && <p role="status" className="cv-design-help">{t.saving}</p>}
           {feedback && (
             <p role={feedback.type === 'error' ? 'alert' : 'status'}
               className={feedback.type === 'error' ? 'cv-error' : 'cv-design-help'}>{feedback.text}</p>
           )}
           {pending && feedback?.type === 'error' && !feedback.conflict && (
             <div className="cv-actions">
-              <button className="btn btn-ghost" type="button" onClick={() => void write(pending)}>Försök spara temat igen</button>
+              <button className="btn btn-ghost" type="button" onClick={() => void write(pending)}>{t.retry}</button>
             </div>
           )}
         </div>
@@ -443,6 +435,7 @@ function PresetControls({ theme, presets, activeId, onApply, onSavePreset, onDel
 }
 
 export default function CvDesignPanel({ document, presets, selection, onChangeTheme, onSavePreset, onDeletePreset, onUndo, canUndo }: CvDesignPanelProps) {
+  const t = useMessages(m).design
   const { theme } = document
   const panel = useRef<HTMLDivElement>(null)
   const [activePresetId, setActivePresetId] = useState('')
@@ -468,29 +461,29 @@ export default function CvDesignPanel({ document, presets, selection, onChangeTh
   return (
     <div className="cv-design-panel" ref={panel}>
       <div className="cv-design-heading">
-        <h2>Dokumentdesign</h2>
+        <h2>{t.heading}</h2>
         <button type="button" className="btn btn-ghost" disabled={!canUndo} onClick={onUndo}>
-          <Undo2 size={15} aria-hidden />Ångra ändring
+          <Undo2 size={15} aria-hidden />{t.undoChange}
         </button>
       </div>
       <PresetControls theme={theme} presets={presets} activeId={activePreset?.id ?? ''} onApply={apply}
         onSavePreset={onSavePreset} onDeletePreset={onDeletePreset} onSaved={(preset) => setActivePresetId(preset.id)} />
       <details className="cv-design-group" open>
-        <summary>Färger</summary>
+        <summary>{t.colorsGroup}</summary>
         <div className="cv-design-group-body cv-design-color-fields">
           {CV_COLOR_KEYS.map((key) => (
-            <ColorField key={key} label={COLOR_LABELS[key]} value={theme.colors[key]}
+            <ColorField key={key} label={t.colors[key]} value={theme.colors[key]}
               defaultValue={baseline.colors[key]} control={key}
-              help={key === 'employer' ? 'Färgen gäller alla arbetsgivarrubriker och ikoner som följer dem.' : undefined}
+              help={key === 'employer' ? t.employerHelp : undefined}
               onChange={(value) => onChangeTheme({ ...theme, colors: { ...theme.colors, [key]: value } })} />
           ))}
         </div>
       </details>
       <details className="cv-design-group">
-        <summary>Typografi och mått</summary>
+        <summary>{t.typography}</summary>
         <div className="cv-design-group-body">
           <div className="cv-design-field">
-            <label className="cv-design-label" htmlFor={fontId}>Typsnitt</label>
+            <label className="cv-design-label" htmlFor={fontId}>{t.font}</label>
             <div className="cv-design-value">
               <div className="cv-field">
                 <select id={fontId} value={theme.fontFamily}
@@ -498,7 +491,7 @@ export default function CvDesignPanel({ document, presets, selection, onChangeTh
                   {CV_FONTS.map((font) => <option key={font} value={font}>{font}</option>)}
                 </select>
               </div>
-              <ResetSetting label="Typsnitt" disabled={theme.fontFamily === baseline.fontFamily}
+              <ResetSetting label={t.font} disabled={theme.fontFamily === baseline.fontFamily}
                 onReset={() => onChangeTheme({ ...theme, fontFamily: baseline.fontFamily })} />
             </div>
           </div>

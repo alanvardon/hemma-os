@@ -1,8 +1,8 @@
 // Enable Banking sends the browser back to the app ROOT (APP_ORIGIN + '/') with
 // `?code=…&state=…` — or `?error=…&error_description=…` when the user cancels —
 // in the real query string, i.e. BEFORE the hash router's fragment.
-
 import type { Lang } from './i18n/lang'
+import { errorsFor } from './i18n/errors'
 
 export type BankCallback =
   | { kind: 'none' }
@@ -36,13 +36,13 @@ export function postBankNotice(msg: string): void { pending = msg; listeners.for
 export function takeBankNotice(): string | null { const m = pending; pending = null; return m }
 export function subscribeBankNotice(l: () => void): () => void { listeners.add(l); return () => { listeners.delete(l) } }
 
-/** Result copy for a finished link, Swedish by default. */
-export function linkResultMessage(r: { linked: number; renewed: number; skipped: { length: number } }, lang: Lang = 'sv'): string {
+/** Result copy for a finished link (`lang` defaults to Swedish). */
+export function linkResultMessage(
+  r: { linked: number; renewed: number; skipped: { length: number } },
+  lang: Lang = 'sv',
+): string {
+  const t = errorsFor(lang).bankLink
   const n = r.linked + r.renewed
-  if (lang === 'en') {
-    const base = n === 0 ? 'No accounts were connected' : n + (n === 1 ? ' account connected' : ' accounts connected')
-    return r.skipped.length ? base + ' · ' + r.skipped.length + ' skipped (not SEK)' : base
-  }
-  const base = n === 0 ? 'Inga konton kopplades' : n + (n === 1 ? ' konto kopplat' : ' konton kopplade')
-  return r.skipped.length ? base + ' · ' + r.skipped.length + ' hoppades över (inte SEK)' : base
+  const base = n === 0 ? t.none : t.linked(n)
+  return r.skipped.length ? base + t.skipped(r.skipped.length) : base
 }

@@ -15,10 +15,12 @@
 // full-viewport split-view layout — see salary-submit.css.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { SalaryItemColumn, type SalaryItem } from './hushallsbudget-salary'
-// Pure, import-free module shared with the Deno edge function (plan 132); the
-// existing Vitest suite already imports it the same way (relative path,
-// `allowImportingTsExtensions` in tsconfig.app.json).
-import { monthLabelEn } from '../../../supabase/functions/_shared/salary-reminder-logic.ts'
+import { useLang, useMessages } from '../components/LanguageProvider'
+import LanguageToggle from '../components/LanguageToggle'
+import type { Messages } from '../lib/i18n/lang'
+import { m, monthLabel } from './SalarySubmitPage.messages'
+
+type T = Messages<typeof m.sv>
 
 const FUNCTIONS_PATH = '/functions/v1/salary-reminder'
 // A real navigation to the app root (no hash), not `#/`: App.tsx picks the
@@ -74,11 +76,11 @@ async function postSalaryReminder(body: Record<string, unknown>): Promise<{ http
 }
 
 // ── Loading skeleton — the column's shape, no amounts (no "0 kr" flash) ─────
-function Skeleton() {
+function Skeleton({ t }: { t: T }) {
   return (
     <div className="modal hb-root salary-submit-card" aria-hidden="true">
       <div className="modal-head">
-        <span className="modal-title">Submit your salary</span>
+        <span className="modal-title">{t.submitTitle}</span>
       </div>
       <div className="modal-body">
         <div className="salary-submit-skeleton">
@@ -92,7 +94,7 @@ function Skeleton() {
 }
 
 // ── A terminal, form-less message (invalid link / already logged / finalized) ─
-function StatusCard({ title, message }: { title: string; message: string }) {
+function StatusCard({ title, message, t }: { title: string; message: string; t: T }) {
   return (
     <div className="modal hb-root salary-submit-card">
       <div className="modal-head">
@@ -100,7 +102,7 @@ function StatusCard({ title, message }: { title: string; message: string }) {
       </div>
       <div className="modal-body">
         <p className="salary-submit-status" role="status" aria-live="polite">
-          {message} <a href={APP_ROOT_HREF}>Go to Hemma OS</a>
+          {message} <a href={APP_ROOT_HREF}>{t.goToApp}</a>
         </p>
       </div>
     </div>
@@ -113,6 +115,8 @@ function itemsFromContext(items: ContextItem[]): SalaryItem[] {
 }
 
 export default function SalarySubmitPage({ token }: { token: string }) {
+  const { lang } = useLang()
+  const t = useMessages(m)
   const [phase, setPhase] = useState<'loading' | 'invalid_link' | 'context_error' | 'already_logged' | 'finalized' | 'form'>('loading')
   const [month, setMonth] = useState('')
   const [displayName, setDisplayName] = useState('')
@@ -146,6 +150,7 @@ export default function SalarySubmitPage({ token }: { token: string }) {
   }, [token])
 
   useEffect(() => { void loadContext() }, [loadContext])
+  useEffect(() => { document.title = t.docTitle }, [t])
 
   // Focus the first amount field once the form appears, matching the modal.
   useEffect(() => {
@@ -182,7 +187,7 @@ export default function SalarySubmitPage({ token }: { token: string }) {
       // narrows the union, since the other error member's `error: string` is
       // too wide for equality narrowing to rule out.
       if (httpStatus === 422 && payload && 'message' in payload && typeof payload.message === 'string') {
-        setSaveError(payload.message)
+        setSaveError(t.validation(payload.message))
         return
       }
       if (httpStatus === 404) {
@@ -192,83 +197,66 @@ export default function SalarySubmitPage({ token }: { token: string }) {
         return
       }
       if (httpStatus !== 200 || !payload || !('status' in payload)) {
-        setSaveError('Could not save — check your connection and try again.')
+        setSaveError(t.saveFailed)
         return
       }
       if (payload.status === 'finalized') { setPhase('finalized'); return }
       if (payload.status === 'already_logged') { setPhase('already_logged'); return }
       setFormNote(payload.status) // 'submitted' | 'zero_total'
     } catch {
-      setSaveError('Could not save — check your connection and try again.')
+      setSaveError(t.saveFailed)
     } finally {
       setSaving(false)
     }
   }
 
+  const page = (children: React.ReactNode) => (
+    <div className="salary-submit-page">
+      <div className="salary-submit-lang"><LanguageToggle /></div>
+      {children}
+    </div>
+  )
+
   if (phase === 'loading') {
-    return (
-      <div className="salary-submit-page">
-        <Skeleton />
-      </div>
-    )
+    return page(<Skeleton t={t} />)
   }
 
   if (phase === 'invalid_link') {
-    return (
-      <div className="salary-submit-page">
-        <StatusCard
-          title="Link no longer valid"
-          message="This link has expired or is no longer valid. Log in to Hemma OS to submit."
-        />
-      </div>
-    )
+    return page(<StatusCard t={t} title={t.invalidTitle} message={t.invalidMessage} />)
   }
 
   if (phase === 'context_error') {
-    return (
-      <div className="salary-submit-page">
-        <div className="modal hb-root salary-submit-card">
-          <div className="modal-head">
-            <span className="modal-title">Submit your salary</span>
-          </div>
-          <div className="modal-body">
-            <p className="salary-submit-status" role="alert">Could not load this link — check your connection and try again.</p>
-            <button type="button" className="btn btn-primary" onClick={() => void loadContext()}>Retry</button>
-          </div>
+    return page(
+      <div className="modal hb-root salary-submit-card">
+        <div className="modal-head">
+          <span className="modal-title">{t.submitTitle}</span>
         </div>
-      </div>
+        <div className="modal-body">
+          <p className="salary-submit-status" role="alert">{t.loadError}</p>
+          <button type="button" className="btn btn-primary" onClick={() => void loadContext()}>{t.retry}</button>
+        </div>
+      </div>,
     )
   }
 
   if (phase === 'already_logged') {
-    return (
-      <div className="salary-submit-page">
-        <StatusCard title="Already logged" message={`${monthLabelEn(month)} is already logged.`} />
-      </div>
-    )
+    return page(<StatusCard t={t} title={t.alreadyLoggedTitle} message={t.alreadyLogged(monthLabel(month, lang))} />)
   }
 
   if (phase === 'finalized') {
-    return (
-      <div className="salary-submit-page">
-        <StatusCard title="Submitted" message={`Both salaries are in — ${monthLabelEn(month)} is logged.`} />
-      </div>
-    )
+    return page(<StatusCard t={t} title={t.finalizedTitle} message={t.finalized(monthLabel(month, lang))} />)
   }
 
-  return (
-    <div className="salary-submit-page">
+  return page(
       <div className="modal hb-root salary-submit-card">
         <div className="modal-head">
           <div>
-            <span className="modal-title">Submit your salary</span>
-            <p className="modal-subtitle">{displayName} · {monthLabelEn(month)}</p>
+            <span className="modal-title">{t.submitTitle}</span>
+            <p className="modal-subtitle">{displayName} · {monthLabel(month, lang)}</p>
           </div>
         </div>
         <div className="modal-body">
-          <p className="modal-note">
-            Enter what you earned this month. Your partner gets their own link — nothing here is shared with them.
-          </p>
+          <p className="modal-note">{t.intro}</p>
           <SalaryItemColumn
             name={displayName}
             total={total}
@@ -277,37 +265,37 @@ export default function SalarySubmitPage({ token }: { token: string }) {
             onItemChange={patchItem}
             onRemoveItem={removeItem}
             onAddItem={addItem}
+            copy={t.column}
           />
           <div className="field">
-            <label htmlFor="salaryNote">Note <span className="field-optional">(optional)</span></label>
+            <label htmlFor="salaryNote">{t.note} <span className="field-optional">{t.optional}</span></label>
             <input
-              type="text" id="salaryNote" value={note} placeholder="e.g. bonus, parental leave…" autoComplete="off"
+              type="text" id="salaryNote" value={note} placeholder={t.notePlaceholder} autoComplete="off"
               onChange={(e) => setNote(e.target.value)}
             />
           </div>
           {formNote === 'submitted' && (
             <p className="salary-submit-status" role="status" aria-live="polite">
-              Saved. Waiting for your partner — you can still edit until they submit.
+              {t.submitted}
             </p>
           )}
           {formNote === 'zero_total' && (
             <p className="salary-submit-status" role="status" aria-live="polite">
-              Both entries are 0 kr — open Hemma OS to finish this month.
+              {t.zeroTotal}
             </p>
           )}
           {saveError && (
             <div className="salary-submit-error" role="alert">
               <span>{saveError}</span>
-              <button type="button" className="btn btn-ghost" onClick={() => void submit()} disabled={saving}>Retry</button>
+              <button type="button" className="btn btn-ghost" onClick={() => void submit()} disabled={saving}>{t.retry}</button>
             </div>
           )}
         </div>
         <div className="modal-foot">
           <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void submit()}>
-            {saving ? 'Saving…' : 'Confirm & save'}
+            {saving ? t.saving : t.confirm}
           </button>
         </div>
-      </div>
-    </div>
+      </div>,
   )
 }

@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { Download, FileJson, Printer } from 'lucide-react'
+import { useMessages } from '../../components/LanguageProvider'
 import { cvToJson, type CvDocument } from '../../lib/cv'
 import { cvExportName } from '../../lib/cv-docx'
 import type { CvPageData } from '../../lib/cv-pagination'
 import { CvPage } from './CvPage'
 import { downloadBlob, downloadCvWord } from './cv-download'
+import { m } from './messages'
 import './cv-print.css'
 
 interface CvExportActionsProps {
@@ -19,6 +21,7 @@ interface PrintSnapshot {
 }
 
 export default function CvExportActions({ document, pages }: CvExportActionsProps) {
+  const t = useMessages(m).exportActions
   const [printSnapshot, setPrintSnapshot] = useState<PrintSnapshot | null>(null)
   const [wordBusy, setWordBusy] = useState(false)
   const [error, setError] = useState('')
@@ -69,7 +72,7 @@ export default function CvExportActions({ document, pages }: CvExportActionsProp
       window.print()
     } catch {
       restore()
-      setError('Kunde inte öppna utskriften. Försök igen.')
+      setError(t.printFailed)
     }
   }
 
@@ -81,7 +84,7 @@ export default function CvExportActions({ document, pages }: CvExportActionsProp
     try {
       await downloadCvWord(document, pages, workspace)
     } catch {
-      setError('Kunde inte ladda ner Word-filen. Försök igen.')
+      setError(t.wordFailed)
     } finally {
       setWordBusy(false)
     }
@@ -93,20 +96,20 @@ export default function CvExportActions({ document, pages }: CvExportActionsProp
       const blob = new Blob([cvToJson(document)], { type: 'application/json' })
       downloadBlob(window.document, blob, cvExportName(document.title) + '.json')
     } catch {
-      setError('Kunde inte exportera CV:t. Försök igen.')
+      setError(t.jsonFailed)
     }
   }
 
   return (
     <>
       <button type="button" className="btn btn-ghost" disabled={!ready || wordBusy} onClick={(event) => void saveWord(event)}>
-        <Download size={16} aria-hidden />{wordBusy ? 'Skapar Word-fil…' : 'Ladda ner Word'}
+        <Download size={16} aria-hidden />{wordBusy ? t.wordBusy : t.word}
       </button>
       <button type="button" className="btn btn-ghost" onClick={saveJson}>
-        <FileJson size={16} aria-hidden />Exportera JSON
+        <FileJson size={16} aria-hidden />{t.json}
       </button>
       <button type="button" className="btn btn-primary" disabled={!ready} onClick={printPdf}>
-        <Printer size={16} aria-hidden />Skriv ut / spara PDF
+        <Printer size={16} aria-hidden />{t.print}
       </button>
       {error && <p className="cv-export-error" role="alert">{error}</p>}
       {printSnapshot && createPortal(

@@ -35,11 +35,15 @@ import {
   type HouseStat,
 } from '../lib/hub-stats'
 import { BUILD_SHA } from '../lib/version'
+import { useLang, useMessages } from '../components/LanguageProvider'
+import { m as shellM } from '../components/messages'
+import type { Lang, Messages } from '../lib/i18n/lang'
+import { m } from './Home.messages'
 
-/** "17 jun" — short sv-SE date for the styrränta stat line (plan 70). Strips
+/** "17 jun" / "17 Jun" — short date for the policy-rate stat line (plan 70). Strips
  * the trailing period sv-SE puts on most abbreviated months ("19 aug."). */
-function fmtShortDate(iso: string): string {
-  return new Date(iso + 'T00:00:00').toLocaleDateString('sv-SE', { day: 'numeric', month: 'short' }).replace(/\.$/, '')
+function fmtShortDate(iso: string, lang: Lang): string {
+  return new Date(iso + 'T00:00:00').toLocaleDateString(lang === 'en' ? 'en-GB' : 'sv-SE', { day: 'numeric', month: 'short' }).replace(/\.$/, '')
 }
 
 const prefersReducedMotion = () =>
@@ -58,17 +62,17 @@ const fineHover =
 // (orderTools); wide cards anchor their row starts. Every card carries the same
 // stat anatomy — micro-label + value (+ optional sub) — scaled to its size.
 
+type ToolId = keyof Messages<typeof m.sv>['tools']
+
 interface ToolDef {
   path: string
-  name: string
-  desc: string
+  id: ToolId
   icon: ReactNode
 }
 
 const BOLANEKOLL: ToolDef = {
   path: '/bolanekoll',
-  name: 'Bolånekoll',
-  desc: "Track your mortgage — import the bank's payment file, follow each loan part down and watch your equity grow against the bank.",
+  id: 'bolanekoll',
   icon: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M3 10.5 12 3l9 7.5" pathLength="1"/>
@@ -80,8 +84,7 @@ const BOLANEKOLL: ToolDef = {
 
 const MANADSAVSLUT: ToolDef = {
   path: '/manadsavslut',
-  name: 'Månadsavslut',
-  desc: 'The month-end close — import card statements, split shared spending and settle up who owes whom in one tap.',
+  id: 'manadsavslut',
   icon: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M4 5.5h16v13H4z" pathLength="1"/>
@@ -95,8 +98,7 @@ const MANADSAVSLUT: ToolDef = {
 const STANDARD_TOOLS: ToolDef[] = [
   {
     path: '/hushallsbudget',
-    name: 'Hushållsbudget',
-    desc: 'One pot, split evenly — pool both incomes, share joint costs 50/50 and see what each of you has left over.',
+    id: 'hushallsbudget',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <rect x="3" y="6" width="18" height="13" rx="2.5" pathLength="1"/>
@@ -107,8 +109,7 @@ const STANDARD_TOOLS: ToolDef[] = [
   },
   {
     path: '/loner',
-    name: 'Löner',
-    desc: 'Skicka in månadens lön — var och en sin egen del. Se vem som överför till vem, redigera i efterhand och följ året.',
+    id: 'loner',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <rect x="3" y="6.5" width="18" height="11" rx="2.5" pathLength="1"/>
@@ -119,8 +120,7 @@ const STANDARD_TOOLS: ToolDef[] = [
   },
   {
     path: '/bostadskalkyl',
-    name: 'Bostadskalkyl',
-    desc: 'House purchase calculator for Sweden — upfront costs, lagfart & pantbrev, bank comparison, stress tests and saved scenarios.',
+    id: 'bostadskalkyl',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M3 10.5 12 3l9 7.5" pathLength="1"/>
@@ -131,8 +131,7 @@ const STANDARD_TOOLS: ToolDef[] = [
   },
   {
     path: '/konsultkalkyl',
-    name: 'Konsultkalkyl',
-    desc: 'What could it pay to go independent? Turn an hourly rate into salary, dividend and the tax in between — Sweden, 2026.',
+    id: 'konsultkalkyl',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <rect x="3" y="7.5" width="18" height="12" rx="2.5" pathLength="1"/>
@@ -144,8 +143,7 @@ const STANDARD_TOOLS: ToolDef[] = [
   },
   {
     path: '/huskalendern',
-    name: 'Huskalendern',
-    desc: "Husets minne — logga vad som gjorts och håll koll på när avtal och underhåll går ut, som en tidslinje runt idag.",
+    id: 'huskalendern',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M4 10.5 12 4l8 6.5" pathLength="1"/>
@@ -157,8 +155,7 @@ const STANDARD_TOOLS: ToolDef[] = [
   },
   {
     path: '/husplanen',
-    name: 'Husplanen',
-    desc: 'Plan the house in 3D — stairs, roof windows, storage and furniture, with warnings when something does not fit.',
+    id: 'husplanen',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M3 18 12 6l9 12" pathLength="1"/>
@@ -169,8 +166,7 @@ const STANDARD_TOOLS: ToolDef[] = [
   },
   {
     path: '/cv',
-    name: 'CV-redigerare',
-    desc: 'Redigera ditt master-CV och skapa anpassade kopior för jobben du söker.',
+    id: 'cv',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M6 3.5h8l4 4V20H6zM14 3.5v4h4M9 11h6M9 15h6" pathLength="1"/>
@@ -179,8 +175,7 @@ const STANDARD_TOOLS: ToolDef[] = [
   },
   {
     path: '/lonevaxling',
-    name: 'Löneväxling',
-    desc: "Salary sacrifice into pension — at what salary it pays off, the tax you save now and what it's worth net at payout. Sweden, 2026.",
+    id: 'lonevaxling',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M4 9h13l-3.5-3.5" pathLength="1"/>
@@ -190,8 +185,7 @@ const STANDARD_TOOLS: ToolDef[] = [
   },
   {
     path: '/student-loan',
-    name: 'Student Loan',
-    desc: 'When, if ever, is it worth clearing a UK Plan 1 student loan from Sweden — a present-value payoff verdict against the write-off date.',
+    id: 'studielan',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M3 8.5 12 4l9 4.5-9 4.5-9-4.5Z" pathLength="1"/>
@@ -217,6 +211,9 @@ interface HubStats {
 const CUE_KEY = 'hemma-hero-cue-dismissed'
 
 export default function Home() {
+  const { lang } = useLang()
+  const t = useMessages(m)
+  const shell = useMessages(shellM)
   const { theme, toggleTheme } = useTheme()
   const navigate = useNavigate()
   // Plan 111: resolve person-specific hub summaries (the Månadsavslut transfer)
@@ -226,7 +223,7 @@ export default function Home() {
   const settleName = (slot: 'a' | 'b', fallback: string): string => {
     const person = identityView.personFor('manadsavslut', slot)
     if (!person) return fallback
-    return identityView.isMe('manadsavslut', slot) ? `${person.display_name} (du)` : person.display_name
+    return identityView.isMe('manadsavslut', slot) ? `${person.display_name} (${t.you})` : person.display_name
   }
   // Wraps the whole hub so we can pan it as a "camera" before the zoom.
   const panRef = useRef<HTMLDivElement>(null)
@@ -401,14 +398,14 @@ export default function Home() {
       const now = new Date()
       // Shared bucket (lib/heroScene) — the WebGL scene lights itself from the
       // same function, so greeting text and terrain light can never disagree.
-      const g = greetingFor(timeBucket(now.getHours()))
+      const g = greetingFor(timeBucket(now.getHours()), lang)
       setGreeting(g)
-      setDateLine(now.toLocaleDateString('sv-SE', { weekday: 'long', day: 'numeric', month: 'long' }))
+      setDateLine(now.toLocaleDateString(lang === 'en' ? 'en-GB' : 'sv-SE', { weekday: 'long', day: 'numeric', month: 'long' }))
     }
     render()
     const id = setInterval(render, 30000)
     return () => clearInterval(id)
-  }, [])
+  }, [lang])
 
   // Sync theme-color meta tag whenever theme changes on this route
   useEffect(() => {
@@ -417,8 +414,8 @@ export default function Home() {
       const paper = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim()
       meta.setAttribute('content', paper)
     }
-    document.title = 'Hemma·OS — family hub'
-  }, [theme])
+    document.title = t.docTitle
+  }, [theme, t])
 
   // Dismiss the cue the first time the page actually scrolls; the listener
   // unbinds after firing once (cueDismissed flips → effect cleanup runs).
@@ -470,16 +467,16 @@ export default function Home() {
       const m = stats.mortgage
       return (
         <div className="card-stat">
-          <span className="stat-label">Kvar på lånet</span>
+          <span className="stat-label">{t.stat.loanLeft}</span>
           <span className="stat-value"><Money value={m.debt} rollIn /></span>
           <HubSparkline values={m.spark} />
           {m.ownedPct != null && (
-            <span className="stat-sub">Ni äger <Percent value={m.ownedPct} decimals={1} space locale="sv-SE" /></span>
+            <span className="stat-sub">{t.stat.youOwn}<Percent value={m.ownedPct} decimals={1} space locale="sv-SE" /></span>
           )}
           {policyRate && (
             <span className="stat-sub">
-              Styrränta <Percent value={currentPoint(policyRate).value} decimals={2} space locale="sv-SE" />
-              {(() => { const next = nextDecision(todayISO()); return next ? <> · nästa besked {fmtShortDate(next)}</> : null })()}
+              {t.stat.policyRate} <Percent value={currentPoint(policyRate).value} decimals={2} space locale="sv-SE" />
+              {(() => { const next = nextDecision(todayISO()); return next ? <>{t.stat.nextDecision}{fmtShortDate(next, lang)}</> : null })()}
             </span>
           )}
         </div>
@@ -489,9 +486,9 @@ export default function Home() {
       const me = stats.monthEnd
       return (
         <div className="card-stat">
-          <span className="stat-label">Nästa avslut</span>
+          <span className="stat-label">{t.stat.nextClose}</span>
           <span className="stat-value">
-            {me.days === 0 ? 'idag' : <>om <Num value={me.days} /> {me.days === 1 ? 'dag' : 'dagar'}</>}
+            {me.days === 0 ? t.stat.today : <>{t.stat.inBefore}<Num value={me.days} /> {me.days === 1 ? t.stat.day : t.stat.days}</>}
           </span>
           {me.settle && (
             <span className="stat-sub">{settleName(me.settle.fromSlot, me.settle.from)} → {settleName(me.settle.toSlot, me.settle.to)} · <Money value={me.settle.amount} /></span>
@@ -511,7 +508,7 @@ export default function Home() {
       const b = stats.budget
       return (
         <div className="card-stat">
-          <span className="stat-label">{b.equal ? 'Kvar var' : 'Kvar'}</span>
+          <span className="stat-label">{b.equal ? t.stat.leftEach : t.stat.left}</span>
           <span className="stat-value">
             {b.equal
               ? <Money value={b.a} signed />
@@ -525,18 +522,18 @@ export default function Home() {
       if (h.attention > 0) {
         return (
           <div className="card-stat">
-            <span className="stat-label">Behöver ses över</span>
-            <span className="stat-value"><Num value={h.attention} /> {h.attention === 1 ? 'sak' : 'saker'}</span>
+            <span className="stat-label">{t.stat.needsAttention}</span>
+            <span className="stat-value"><Num value={h.attention} /> {h.attention === 1 ? t.stat.item : t.stat.items}</span>
           </div>
         )
       }
       return (
         <div className="card-stat">
-          <span className="stat-label">Nästa</span>
+          <span className="stat-label">{t.stat.next}</span>
           <span className="stat-value">
             {h.next
-              ? <>{h.next.title}{h.next.days === 0 ? ' · idag' : <> · om <Num value={h.next.days} /> {h.next.days === 1 ? 'dag' : 'dagar'}</>}</>
-              : 'Inget planerat'}
+              ? <>{h.next.title}{h.next.days === 0 ? t.stat.todaySuffix : <> · {t.stat.inBefore}<Num value={h.next.days} /> {h.next.days === 1 ? t.stat.day : t.stat.days}</>}</>
+              : t.stat.nothingPlanned}
           </span>
         </div>
       )
@@ -544,12 +541,12 @@ export default function Home() {
     if (path === '/bostadskalkyl' && scStat) {
       return scStat.monthly != null ? (
         <div className="card-stat">
-          <span className="stat-label">Månadskostnad</span>
-          <span className="stat-value"><Money value={scStat.monthly} suffix="/mån" /></span>
+          <span className="stat-label">{t.stat.monthlyCost}</span>
+          <span className="stat-value"><Money value={scStat.monthly} suffix={t.stat.perMonth} /></span>
         </div>
       ) : (
         <div className="card-stat">
-          <span className="stat-label">Sparade scenarier</span>
+          <span className="stat-label">{t.stat.savedScenarios}</span>
           <span className="stat-value"><Num value={scStat.count} /></span>
         </div>
       )
@@ -569,11 +566,11 @@ export default function Home() {
         <div className="app-card-head">
           <span className="app-icon">{tool.icon}</span>
         </div>
-        <span className="app-name">{tool.name}</span>
-        <span className="app-desc">{tool.desc}</span>
+        <span className="app-name">{t.tools[tool.id].name}</span>
+        <span className="app-desc">{t.tools[tool.id].desc}</span>
         {!wide && stat}
         <span className="app-foot">
-          <span className="app-cta">Open <span className="arrow">→</span></span>
+          <span className="app-cta">{t.open} <span className="arrow">→</span></span>
         </span>
       </>
     )
@@ -600,7 +597,7 @@ export default function Home() {
         the bottom — the pan translates downward and freezes the bar mid-screen
         via fill:forwards). Kept as a sibling, the header stays pinned chrome and
         is simply covered by the growing dashboard at any scroll position. */}
-    <a className="skip-link" href="#tools">Skip to tools</a>
+    <a className="skip-link" href="#tools">{t.skipLink}</a>
 
     <header className="site-header">
       <a className="wordmark" href="#/">Hemma<span className="dot">·</span>OS</a>
@@ -611,8 +608,8 @@ export default function Home() {
         <HouseholdMenu />
         <button
           className="theme-toggle-btn"
-          title="Toggle dark mode"
-          aria-label="Toggle dark mode"
+          title={shell.themeToggle.label}
+          aria-label={shell.themeToggle.label}
           onClick={toggleTheme}
         >
           <Icon icon={theme === 'dark' ? Moon : Sun} size={18} />
@@ -634,13 +631,12 @@ export default function Home() {
             <span>{greeting}</span> <span className="date">— {dateLine}</span>
           </p>
           <h1 className="hero-h1">
-            <span className="h1-line">Everything for the</span>
-            <span className="h1-line">household, <em>in one</em></span>
-            <span className="h1-line"><em className="h1-place">place.</em></span>
+            <span className="h1-line">{t.hero.line1}</span>
+            <span className="h1-line">{t.hero.line2Before}<em>{t.hero.line2Em}</em></span>
+            <span className="h1-line"><em className="h1-place">{t.hero.line3Em}</em></span>
           </h1>
           <p className="sub reveal reveal-3">
-            The family operating system — calculators, plans and shared tools that grow with us.
-            Synced across the household.
+            {t.hero.sub}
           </p>
           {!cueSuppressed && (
             <button
@@ -648,7 +644,7 @@ export default function Home() {
               className={'hero-cue reveal reveal-3' + (cueDismissed ? ' is-dismissed' : '')}
               onClick={onCueClick}
             >
-              Verktyg
+              {t.hero.cue}
               <svg className="hero-cue-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M6 9.5l6 6 6-6"/>
               </svg>
@@ -658,16 +654,16 @@ export default function Home() {
       </HeroCanvas>
 
       <main className="apps" id="tools">
-        <p className="apps-label reveal reveal-3">Tools</p>
+        <p className="apps-label reveal reveal-3">{t.toolsLabel}</p>
         <div className="app-grid">
           {grid.map((entry, i) => renderCard(entry, i))}
         </div>
       </main>
 
       <footer className="site-footer">
-        <span className="footer-badge"><span className="pulse" />Local-first · Synced via Supabase</span>
-        <span className="footer-soon">Kommer snart: Kalender · Matplan</span>
-        <span>Hemma·OS · built by the Vardon family{BUILD_SHA && <span className="footer-build" title="Deployad commit"> · v. {BUILD_SHA.slice(0, 7)}</span>}</span>
+        <span className="footer-badge"><span className="pulse" />{t.footer.badge}</span>
+        <span className="footer-soon">{t.footer.soon}</span>
+        <span>{t.footer.builtBy}{BUILD_SHA && <span className="footer-build" title={t.footer.buildTitle}> · v. {BUILD_SHA.slice(0, 7)}</span>}</span>
       </footer>
     </div>
     </div>

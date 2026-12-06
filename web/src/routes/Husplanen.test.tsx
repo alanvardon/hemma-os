@@ -8,7 +8,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConfirmProvider } from '../components/useConfirm'
 import { PersistenceError } from '../lib/persistence-error'
 import ownerLike from '../lib/husplanen/__fixtures__/owner-like.json'
@@ -20,6 +20,7 @@ import Husplanen from './Husplanen'
 const h = vi.hoisted(() => ({
   props: null as null | {
     plan: PlanV2
+    view: { locked: boolean }
     onMoveItem: (id: string, patch: { x: number; z?: number }) => void
     onDragEnd: () => void
     ghost?: { itemId: string | null; plan: PlanV2 } | null
@@ -614,5 +615,105 @@ describe('Suggested fixes (plan 152)', () => {
     await userEvent.click(screen.getAllByRole('button', { name: /^Turning stairs/ })[0])
     await userEvent.click(screen.getByRole('button', { name: /Show where: Each step is/ }))
     expect(await screen.findAllByText('No simple fix found — try moving it by hand.')).not.toHaveLength(0)
+  })
+})
+
+describe('Viewing: lock and full screen', () => {
+  it('Lock stops items being dragged, is remembered per device and never saves the plan', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      renderRoute()
+      await screen.findByTestId('scene')
+      const lock = screen.getByRole('button', { name: 'Lock items in place' })
+      expect(lock.getAttribute('aria-pressed')).toBe('false')
+      await userEvent.click(lock)
+      expect(lock.getAttribute('aria-pressed')).toBe('true')
+      // the scene reads the lock from its view prop
+      expect(h.props!.view).toMatchObject({ locked: true })
+      expect(JSON.parse(localStorage.getItem('vp-view-v1')!)).toMatchObject({ locked: true })
+
+      const before = { ...bed() }
+      dragBed(before.x + 0.5, before.z)
+      expect(bed()).toEqual(before)
+      await act(async () => { await vi.advanceTimersByTimeAsync(1600) })
+      expect(savePlan).not.toHaveBeenCalled()
+      expect((screen.getByRole('button', { name: /Undo/ }) as HTMLButtonElement).disabled).toBe(true)
+
+      await userEvent.click(lock)
+      expect(lock.getAttribute('aria-pressed')).toBe('false')
+      dragBed(2.05, before.z)
+      expect(bed().x).toBe(2.05)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('starts locked when this device locked it last time', async () => {
+    localStorage.setItem('vp-view-v1', JSON.stringify({ locked: true }))
+    renderRoute()
+    await screen.findByTestId('scene')
+    expect(screen.getByRole('button', { name: 'Lock items in place' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  describe('full screen', () => {
+    const root = () => document.querySelector('.vp-root')!
+    // jsdom has no Fullscreen API: each test adds (or leaves out) its own
+    const html = document.documentElement
+    const doc = html as unknown as { requestFullscreen?: () => Promise<void> }
+    let fsEl: Element | null = null
+    beforeEach(() => {
+      fsEl = null
+      Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => fsEl })
+    })
+    afterEach(() => {
+      delete doc.requestFullscreen
+      delete (document as { exitFullscreen?: unknown }).exitFullscreen
+    })
+
+    it('fills the window, asks the browser for fullscreen, and leaves with the browser (Esc there)', async () => {
+      doc.requestFullscreen = vi.fn(async () => { fsEl = html; document.dispatchEvent(new Event('fullscreenchange')) })
+      const exit = vi.fn(async () => { fsEl = null; document.dispatchEvent(new Event('fullscreenchange')) })
+      ;(document as { exitFullscreen?: unknown }).exitFullscreen = exit
+      renderRoute()
+      await screen.findByTestId('scene')
+      const btn = screen.getByRole('button', { name: 'Full screen' })
+      await userEvent.click(btn)
+      expect(root().classList.contains('vp-full')).toBe(true)
+      expect(btn.getAttribute('aria-pressed')).toBe('true')
+      expect(doc.requestFullscreen).toHaveBeenCalledTimes(1)
+
+      // the browser leaves fullscreen on its own (its Esc): so do we
+      act(() => { fsEl = null; document.dispatchEvent(new Event('fullscreenchange')) })
+      expect(root().classList.contains('vp-full')).toBe(false)
+      expect(exit).not.toHaveBeenCalled()
+
+      // the button leaves both
+      await userEvent.click(btn)
+      await waitFor(() => expect(fsEl).toBe(html))
+      await userEvent.click(btn)
+      expect(root().classList.contains('vp-full')).toBe(false)
+      expect(exit).toHaveBeenCalledTimes(1)
+    })
+
+    it('without browser fullscreen (iPhone) it still fills the window, and Esc leaves', async () => {
+      renderRoute()
+      await screen.findByTestId('scene')
+      await userEvent.click(screen.getByRole('button', { name: 'Full screen' }))
+      expect(root().classList.contains('vp-full')).toBe(true)
+      // undo, lock and the cameras are still there
+      expect(screen.getByRole('button', { name: 'Lock items in place' })).toBeTruthy()
+      expect(screen.getByRole('button', { name: /Undo/ })).toBeTruthy()
+      await userEvent.keyboard('{Escape}')
+      expect(root().classList.contains('vp-full')).toBe(false)
+    })
+
+    it('a refused fullscreen request still fills the window', async () => {
+      doc.requestFullscreen = vi.fn(() => Promise.reject(new Error('denied')))
+      renderRoute()
+      await screen.findByTestId('scene')
+      await userEvent.click(screen.getByRole('button', { name: 'Full screen' }))
+      await act(async () => {})
+      expect(root().classList.contains('vp-full')).toBe(true)
+    })
   })
 })
