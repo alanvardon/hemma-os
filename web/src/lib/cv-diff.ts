@@ -1,5 +1,6 @@
 import type { CvDocument, CvRichText } from './cv'
-import { cvItemLabel, type CvLabelItem } from './cv-labels'
+import { cvItemLabel, cvLabelText, type CvLabelItem } from './cv-labels'
+import type { Lang } from './i18n/lang'
 import { normalizeCvRichText } from './cv-richtext'
 
 /**
@@ -62,14 +63,16 @@ function changedFields(a: Node, b: Node): string[] {
  * Output order is the copy's document order; items only the master has are
  * placed right after the nearest preceding master sibling that the copy still
  * has (or first when there is none). Theme, layout, document title, kind,
- * sourceId and revision are ignored; the document title is an identifier that
+ * sourceId and revision are ignored; `lang` only chooses the fallback labels of
+ * untitled items; the document title is an identifier that
  * always differs between a master and its copies.
  */
-export function diffCv(master: CvDocument, copy: CvDocument): CvChange[] {
+export function diffCv(master: CvDocument, copy: CvDocument, lang: Lang = 'sv'): CvChange[] {
+  const label = (node: CvLabelItem) => cvItemLabel(node, lang)
   const changes: CvChange[] = []
 
   const headerFields = (['name', 'title'] as const).filter((key) => master.header[key] !== copy.header[key])
-  if (headerFields.length) changes.push({ type: 'edited', path: [], label: 'Sidtopp', id: 'header', fields: headerFields })
+  if (headerFields.length) changes.push({ type: 'edited', path: [], label: cvLabelText(lang).header, id: 'header', fields: headerFields })
 
   function compareLists(masterNodes: Node[], copyNodes: Node[], path: string[], descend: (a: Node, b: Node, path: string[]) => void) {
     const masterById = new Map(masterNodes.map((node) => [node.item.id, node]))
@@ -83,7 +86,7 @@ export function diffCv(master: CvDocument, copy: CvDocument): CvChange[] {
     }
     const flush = (key: string | null) => {
       for (const node of orphans.get(key) ?? []) {
-        changes.push({ type: 'removed', path, label: cvItemLabel(node), id: node.item.id })
+        changes.push({ type: 'removed', path, label: label(node), id: node.item.id })
       }
     }
 
@@ -92,15 +95,15 @@ export function diffCv(master: CvDocument, copy: CvDocument): CvChange[] {
       const id = node.item.id
       const original = masterById.get(id)
       if (!original) {
-        changes.push({ type: 'added', path, label: cvItemLabel(node), id })
+        changes.push({ type: 'added', path, label: label(node), id })
         continue
       }
       const fields = changedFields(original, node)
-      if (fields.length) changes.push({ type: 'edited', path, label: cvItemLabel(node), id, fields })
+      if (fields.length) changes.push({ type: 'edited', path, label: label(node), id, fields })
       if (original.type === 'bullet' && node.type === 'bullet' && original.item.hidden !== node.item.hidden) {
-        changes.push({ type: node.item.hidden ? 'hidden' : 'shown', path, label: cvItemLabel(node), id })
+        changes.push({ type: node.item.hidden ? 'hidden' : 'shown', path, label: label(node), id })
       }
-      descend(original, node, [...path, cvItemLabel(node)])
+      descend(original, node, [...path, label(node)])
       flush(id)
     }
   }

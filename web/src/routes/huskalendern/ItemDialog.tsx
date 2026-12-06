@@ -4,6 +4,8 @@ import FormField from '../../components/FormField'
 import Segmented from '../../components/Segmented'
 import { todayISO } from '../../lib/date'
 import type { HouseItem, HouseItemType } from '../../lib/huskalendern'
+import { useMessages } from '../../components/LanguageProvider'
+import { m } from './messages'
 
 // The categories, in display order. Value is stored verbatim (Swedish enum).
 const CATEGORIES = ['underhåll', 'avtal', 'besiktning', 'övrigt'] as const
@@ -37,6 +39,8 @@ interface Props {
 }
 
 export default function ItemDialog({ open, item, onSave, onClose }: Props) {
+  const t = useMessages(m)
+  const d = t.dialog
   const [form, setForm] = useState({
     type: 'log' as HouseItemType, title: '', category: 'underhåll',
     date: todayISO(), cost: '', vendor: '', interval: '', remind: '60', notes: '',
@@ -81,65 +85,65 @@ export default function ItemDialog({ open, item, onSave, onClose }: Props) {
   }
 
   return (
-    <DialogShell open={open} onClose={onClose} className="hk-dialog" ariaLabel={item ? 'Redigera post' : 'Lägg till post'}>
+    <DialogShell open={open} onClose={onClose} className="hk-dialog" ariaLabel={item ? d.ariaEdit : d.ariaAdd}>
       <form className="dialog-body" onSubmit={submit}>
-        <h3 className="dialog-title">{item ? 'Redigera' : 'Lägg till'}</h3>
+        <h3 className="dialog-title">{item ? d.titleEdit : d.titleAdd}</h3>
         <div className="form-grid">
           <div className="form-field form-wide">
-            <span>Typ</span>
+            <span>{d.type}</span>
             <Segmented value={form.type} onChange={(v) => set('type', v)}
-              options={[{ v: 'log' as HouseItemType, label: 'Utfört (logg)' }, { v: 'contract' as HouseItemType, label: 'Avtal (går ut)' }]} />
+              options={[{ v: 'log' as HouseItemType, label: d.typeLog }, { v: 'contract' as HouseItemType, label: d.typeContract }]} />
           </div>
 
-          <FormField label="Vad?" wide>
-            <input type="text" autoComplete="off" placeholder={isLog ? 't.ex. Avloppsspolning' : 't.ex. Elavtal Tibber'}
+          <FormField label={d.what} wide>
+            <input type="text" autoComplete="off" placeholder={isLog ? d.whatLog : d.whatContract}
               value={form.title} onChange={(e) => set('title', e.target.value)} />
           </FormField>
 
           <div className="form-field form-wide">
-            <span>Kategori</span>
+            <span>{d.category}</span>
             <Segmented small responsive value={form.category} onChange={(v) => set('category', v)}
-              options={CATEGORIES.map((c) => ({ v: c, label: c.charAt(0).toUpperCase() + c.slice(1) }))} />
+              options={CATEGORIES.map((c) => ({ v: c, label: t.categories[c] ?? c }))} />
           </div>
 
-          <FormField label={isLog ? 'Utfördes' : 'Går ut'}>
+          <FormField label={isLog ? d.doneOn : d.expiresOn}>
             <input type="date" value={form.date} onChange={(e) => set('date', e.target.value)} />
           </FormField>
 
           {isLog ? (
-            <FormField label="Intervall (år, valfritt)">
-              <input type="text" inputMode="decimal" autoComplete="off" placeholder="t.ex. 4"
+            <FormField label={d.interval}>
+              <input type="text" inputMode="decimal" autoComplete="off" placeholder={d.intervalPlaceholder}
                 value={form.interval} onChange={(e) => set('interval', e.target.value)} />
             </FormField>
           ) : (
-            <FormField label="Påminn (dagar innan)">
+            <FormField label={d.remind}>
               <input type="text" inputMode="numeric" autoComplete="off" placeholder="60"
                 value={form.remind} onChange={(e) => set('remind', e.target.value)} />
             </FormField>
           )}
 
-          <FormField label="Kostnad (kr, valfritt)">
+          <FormField label={d.cost}>
             <input type="text" inputMode="decimal" autoComplete="off" placeholder="0"
               value={form.cost} onChange={(e) => set('cost', e.target.value)} />
           </FormField>
 
-          <FormField label={isLog ? 'Utförare (valfritt)' : 'Leverantör (valfritt)'}>
-            <input type="text" autoComplete="off" placeholder="namn · telefon"
+          <FormField label={isLog ? d.performer : d.vendor}>
+            <input type="text" autoComplete="off" placeholder={d.vendorPlaceholder}
               value={form.vendor} onChange={(e) => set('vendor', e.target.value)} />
           </FormField>
 
-          <FormField label="Anteckning (valfritt)" wide>
+          <FormField label={d.notes} wide>
             <input type="text" autoComplete="off" value={form.notes} onChange={(e) => set('notes', e.target.value)} />
           </FormField>
         </div>
         <p className="form-hint">
           {isLog
-            ? 'En logg visas i historiken. Med intervall dyker den även upp som en mjuk framtida ≈-påminnelse.'
-            : 'Ett avtal visas i framtiden och flaggas när det närmar sig sitt slutdatum.'}
+            ? d.hintLog
+            : d.hintContract}
         </p>
         <div className="dialog-actions">
-          <button type="button" className="btn btn-ghost" onClick={onClose}>Avbryt</button>
-          <button type="submit" className="btn btn-primary" disabled={!form.title.trim() || !form.date}>Spara</button>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>{d.cancel}</button>
+          <button type="submit" className="btn btn-primary" disabled={!form.title.trim() || !form.date}>{d.save}</button>
         </div>
       </form>
     </DialogShell>

@@ -6,6 +6,13 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SalarySubmitPage from './SalarySubmitPage'
+import { LanguageProvider } from '../components/LanguageProvider'
+import type { Lang } from '../lib/i18n/lang'
+
+// The page's copy is bilingual (plan 157); the original assertions are English.
+function renderPage(lang: Lang = 'en') {
+  return render(<LanguageProvider initial={lang} enabled><SalarySubmitPage token={TOKEN} /></LanguageProvider>)
+}
 
 const TOKEN = 'a'.repeat(43)
 
@@ -52,7 +59,7 @@ afterEach(() => {
 describe('SalarySubmitPage', () => {
   it('loading, then the form with prefilled items — no "0 kr" flash', async () => {
     mockFetchSequence([OPEN_CONTEXT])
-    render(<SalarySubmitPage token={TOKEN} />)
+    renderPage()
 
     // Still loading: a skeleton, not the form, and never a flashed amount.
     expect(screen.queryByText('Confirm & save')).not.toBeInTheDocument()
@@ -68,14 +75,14 @@ describe('SalarySubmitPage', () => {
 
   it('invalid_link: 404 shows the expired-link message with a link to the app', async () => {
     mockFetchSequence([{ status: 404, body: { error: 'invalid_link' } }])
-    render(<SalarySubmitPage token={TOKEN} />)
+    renderPage()
     await screen.findByText(/This link has expired or is no longer valid/)
     expect(screen.getByRole('link', { name: /Hemma OS/ })).toHaveAttribute('href', './')
   })
 
   it('already_logged: shows the month is already logged', async () => {
     mockFetchSequence([{ status: 200, body: { status: 'already_logged', month: '2026-10' } }])
-    render(<SalarySubmitPage token={TOKEN} />)
+    renderPage()
     await screen.findByText('October 2026 is already logged.')
   })
 
@@ -84,7 +91,7 @@ describe('SalarySubmitPage', () => {
       status: 200,
       body: { ...OPEN_CONTEXT.body, status: 'submitted', items: [{ label: 'Lön', amount: 10000 }] },
     }])
-    render(<SalarySubmitPage token={TOKEN} />)
+    renderPage()
     await screen.findByText('Confirm & save')
     expect(screen.getByText(/Waiting for your partner/)).toBeInTheDocument()
     const labelInput = screen.getByDisplayValue('Lön') as HTMLInputElement
@@ -94,7 +101,7 @@ describe('SalarySubmitPage', () => {
 
   it('finalized: the form is replaced by a confirmation', async () => {
     mockFetchSequence([OPEN_CONTEXT, { status: 200, body: { status: 'finalized' } }])
-    render(<SalarySubmitPage token={TOKEN} />)
+    renderPage()
     await screen.findByText('Confirm & save')
     fireEvent.click(screen.getByText('Confirm & save'))
     await screen.findByText(/Both salaries are in — October 2026 is logged\./)
@@ -103,7 +110,7 @@ describe('SalarySubmitPage', () => {
 
   it('zero_total: an inline message, form stays (the link is still editable)', async () => {
     mockFetchSequence([OPEN_CONTEXT, { status: 200, body: { status: 'zero_total' } }])
-    render(<SalarySubmitPage token={TOKEN} />)
+    renderPage()
     await screen.findByText('Confirm & save')
     fireEvent.click(screen.getByText('Confirm & save'))
     await screen.findByText(/Both entries are 0 kr/)
@@ -118,7 +125,7 @@ describe('SalarySubmitPage', () => {
       .mockImplementationOnce(async () => jsonResponse({ status: 200, body: { status: 'finalized' } }))
     vi.stubGlobal('fetch', fetchMock)
 
-    render(<SalarySubmitPage token={TOKEN} />)
+    renderPage()
     await screen.findByText('Confirm & save')
     const labelInput = screen.getByDisplayValue('Lön') as HTMLInputElement
     fireEvent.change(labelInput, { target: { value: 'Lön + bonus' } })
@@ -138,7 +145,7 @@ describe('SalarySubmitPage', () => {
       .mockImplementationOnce(async () => jsonResponse({ status: 500, body: { error: 'server_error' } }))
     vi.stubGlobal('fetch', fetchMock)
 
-    render(<SalarySubmitPage token={TOKEN} />)
+    renderPage()
     await screen.findByText('Confirm & save')
     const labelInput = screen.getByDisplayValue('Lön') as HTMLInputElement
     fireEvent.change(labelInput, { target: { value: 'Lön (kvar)' } })
@@ -157,7 +164,7 @@ describe('SalarySubmitPage', () => {
       }))
     vi.stubGlobal('fetch', fetchMock)
 
-    render(<SalarySubmitPage token={TOKEN} />)
+    renderPage()
     await screen.findByText('Confirm & save')
     const labelInput = screen.getByDisplayValue('Lön') as HTMLInputElement
     fireEvent.change(labelInput, { target: { value: 'x'.repeat(90) } })
@@ -169,7 +176,7 @@ describe('SalarySubmitPage', () => {
 
   it('the context request body is exactly {action, token} — no extra fields leak out', async () => {
     const fetchMock = mockFetchSequence([OPEN_CONTEXT])
-    render(<SalarySubmitPage token={TOKEN} />)
+    renderPage()
     await screen.findByText('Confirm & save')
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -180,7 +187,7 @@ describe('SalarySubmitPage', () => {
 
   it('renders only the recipient\'s own column — no partner name, items or status', async () => {
     mockFetchSequence([OPEN_CONTEXT])
-    render(<SalarySubmitPage token={TOKEN} />)
+    renderPage()
     await screen.findByText('Confirm & save')
 
     // Exactly one income column (own slot only — D5).
@@ -190,5 +197,32 @@ describe('SalarySubmitPage', () => {
     // page never invents one.
     expect(screen.queryByText(/Person B/)).not.toBeInTheDocument()
     expect(screen.queryByText('waiting for', { exact: false })).not.toBeInTheDocument()
+  })
+})
+
+describe('Swedish rendering (plan 157)', () => {
+  it('shows the form, the Swedish month and the language toggle in sv', async () => {
+    mockFetchSequence([OPEN_CONTEXT])
+    renderPage('sv')
+    expect(await screen.findByText('Alex · oktober 2026')).toBeTruthy()
+    expect(screen.getByText('Skicka in din lön')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Bekräfta och spara' })).toBeTruthy()
+    expect(screen.getByLabelText('Belopp, kr')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Språk/ })).toBeTruthy()
+    expect(screen.queryByText('Submit your salary')).toBeNull()
+  })
+
+  it('shows the invalid-link card in Swedish', async () => {
+    mockFetchSequence([{ status: 404, body: { error: 'invalid_link' } }])
+    renderPage('sv')
+    expect(await screen.findByText('Länken gäller inte längre')).toBeTruthy()
+    expect(screen.getByText('Gå till Hemma OS')).toBeTruthy()
+  })
+
+  it('translates a server validation message', async () => {
+    mockFetchSequence([OPEN_CONTEXT, { status: 422, body: { error: 'invalid', field: 'note', message: 'Note must be at most 500 characters.' } }])
+    renderPage('sv')
+    fireEvent.click(await screen.findByRole('button', { name: 'Bekräfta och spara' }))
+    expect(await screen.findByText('Anteckningen får vara högst 500 tecken.')).toBeTruthy()
   })
 })

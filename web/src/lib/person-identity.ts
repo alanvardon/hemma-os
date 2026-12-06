@@ -17,6 +17,8 @@
 import { supabase } from './supabase'
 import { syncCoordinator } from './sync'
 import { toPersistenceError, persistenceErrorMessage } from './persistence-error'
+import { errorMessages, errorsFor } from './i18n/errors'
+import type { Lang } from './i18n/lang'
 
 export const IDENTITY_TOOLS = ['bolanekoll', 'hushallsbudget', 'manadsavslut'] as const
 export type IdentityTool = (typeof IDENTITY_TOOLS)[number]
@@ -110,31 +112,34 @@ export function myToolSlot(identity: HouseholdIdentity | null, _tool: IdentityTo
 
 /** A domain-rule rejection from an identity RPC, already user-worded. */
 export class IdentityRuleError extends Error {
-  constructor(message: string) {
+  readonly rule: IdentityRule
+  constructor(message: string, rule: IdentityRule = 'unknownEmail') {
     super(message)
+    this.rule = rule
     this.name = 'IdentityRuleError'
   }
 }
 
-const RULE_MESSAGES: [string, string][] = [
-  ['unknown person email', 'E-postadressen tillhör inte hushållet.'],
-  ['duplicate person email', 'Person A och Person B kan inte vara samma konto.'],
-  ['invalid profile name', 'Namnet får vara högst 60 tecken.'],
+type IdentityRule = 'unknownEmail' | 'duplicateEmail' | 'invalidName'
+const RULE_MESSAGES: [string, IdentityRule][] = [
+  ['unknown person email', 'unknownEmail'],
+  ['duplicate person email', 'duplicateEmail'],
+  ['invalid profile name', 'invalidName'],
 ]
 
 function toIdentityError(error: unknown): Error {
   const raw = (error as { message?: unknown } | null)?.message
   const message = typeof raw === 'string' ? raw : ''
-  for (const [needle, swedish] of RULE_MESSAGES) {
-    if (message.includes(needle)) return new IdentityRuleError(swedish)
+  for (const [needle, rule] of RULE_MESSAGES) {
+    if (message.includes(needle)) return new IdentityRuleError(errorMessages.sv.identity[rule], rule)
   }
   return toPersistenceError(error)
 }
 
-/** User-facing Swedish message for any identity load/save failure. */
-export function identityErrorMessage(error: unknown): string {
-  if (error instanceof IdentityRuleError) return error.message
-  return persistenceErrorMessage(error)
+/** User-facing message for any identity load/save failure (`lang` defaults to Swedish). */
+export function identityErrorMessage(error: unknown, lang: Lang = 'sv'): string {
+  if (error instanceof IdentityRuleError) return errorsFor(lang).identity[error.rule]
+  return persistenceErrorMessage(error, lang)
 }
 
 // ── account/household-scoped snapshot + raw-envelope cache ───────────────────

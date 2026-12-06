@@ -2,6 +2,8 @@ import type { CSSProperties, MouseEvent, ReactNode } from 'react'
 import { Briefcase, Compass, GraduationCap, History, Link2, Mail, MapPin, Phone, UserRound, Wrench } from 'lucide-react'
 import { resolveCvIcon, safeCvHref, type CvDocument, type CvIconSymbol, type CvRichText, type CvTheme } from '../../lib/cv'
 import type { CvPageData, CvPageItem } from '../../lib/cv-pagination'
+import { useMessages } from '../../components/LanguageProvider'
+import { m } from './messages'
 import './cv-page.css'
 
 export type CvPreviewSelection =
@@ -99,6 +101,7 @@ export function CvRich({ text }: { text: CvRichText }) {
 function PageIcon({
   item, theme, label, selected, onSelect,
 }: SelectionProps & { item: Parameters<typeof resolveCvIcon>[1]; theme: CvTheme; label: string }) {
+  const t = useMessages(m).pageAria
   const icon = resolveCvIcon(theme, item)
   if (!icon.visible) return null
   const props = {
@@ -112,7 +115,7 @@ function PageIcon({
     <button
       {...props}
       type="button"
-      aria-label={`Ändra ikon för ${label}`}
+      aria-label={t.changeIcon(label)}
       data-cv-selectable
       data-cv-selected={isSelected(selected, target) || undefined}
       onClick={() => onSelect(target)}
@@ -214,10 +217,11 @@ function PageColumn({
 export function CvPage({
   document, page, ...selection
 }: SelectionProps & { document: CvDocument; page: CvPageData }) {
+  const t = useMessages(m).pageAria
   return (
     <article
       className="cv-document-page"
-      aria-label={`CV, sida ${page.number}`}
+      aria-label={t.pageLabel(page.number)}
       data-page-number={page.number}
       data-cv-compact={page.number > 1 || undefined}
       style={cvThemeStyle(document.theme)}

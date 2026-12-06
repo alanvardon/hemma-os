@@ -1,7 +1,10 @@
 import { AlertTriangle } from 'lucide-react'
+import { useMessages } from '../../components/LanguageProvider'
 import type { CvBullet, CvDocument, CvRole } from '../../lib/cv'
 import { cvSpill, cvSpillHasVisibleBullets, type CvPageData, type CvSpill } from '../../lib/cv-pagination'
+import type { Messages } from '../../lib/i18n/lang'
 import type { CvDraftEdit } from './useCvDraft'
+import { m } from './messages'
 
 interface CvTailorPanelProps {
   document: CvDocument
@@ -9,16 +12,15 @@ interface CvTailorPanelProps {
   onEdit: CvDraftEdit
 }
 
-const pageWord = (count: number) => (count === 1 ? 'sida' : 'sidor')
 const bulletText = (bullet: CvBullet) => bullet.text.map((run) => run.text).join('')
 
-function spillMessage(document: CvDocument, spill: CvSpill) {
-  const used = `Sida ${spill.page} används bara till ${Math.round(spill.fill * 100)} %.`
-  const target = `${spill.page - 1} ${pageWord(spill.page - 1)}`
-  if (cvSpillHasVisibleBullets(document.sections, spill)) return `${used} Dölj några punkter för att få plats på ${target}.`
+function spillMessage(document: CvDocument, spill: CvSpill, t: Messages<typeof m.sv>['tailor']) {
+  const used = t.used(spill.page, Math.round(spill.fill * 100))
+  const target = spill.page - 1
+  if (cvSpillHasVisibleBullets(document.sections, spill)) return `${used} ${t.hideSome(target)}`
   // Hiding bullets cannot help here, so point at the column that overflows instead.
-  const where = spill.columns.length > 1 ? 'Innehållet' : spill.columns[0] === 'sidebar' ? 'Sidokolumnen' : 'Huvudkolumnen'
-  return `${used} ${where} får inte plats på ${target}. Korta texten eller flytta en sektion under Innehåll.`
+  const where = spill.columns.length > 1 ? 'all' : spill.columns[0] === 'sidebar' ? 'sidebar' : 'main'
+  return `${used} ${t.overflow(where, target)}`
 }
 
 function findRole(draft: CvDocument, roleId: string): CvRole | undefined {
@@ -33,6 +35,7 @@ function findRole(draft: CvDocument, roleId: string): CvRole | undefined {
 }
 
 export default function CvTailorPanel({ document, pages, onEdit }: CvTailorPanelProps) {
+  const t = useMessages(m).tailor
   const spill = pages ? cvSpill(pages) : null
   const sections = document.sections.filter((section) => section.kind === 'experience')
 
@@ -52,19 +55,19 @@ export default function CvTailorPanel({ document, pages, onEdit }: CvTailorPanel
   return (
     <div className="cv-tailor-panel">
       <div className="cv-tailor-summary" role="status" aria-live="polite">
-        <p className="cv-tailor-pages">{pages ? `${pages.length} ${pageWord(pages.length)}` : 'Beräknar sidor…'}</p>
+        <p className="cv-tailor-pages">{pages ? t.pages(pages.length) : t.measuring}</p>
         {spill && (
           <p className="cv-tailor-spill">
             <AlertTriangle size={16} aria-hidden />
-            <span>{spillMessage(document, spill)}</span>
+            <span>{spillMessage(document, spill, t)}</span>
           </p>
         )}
       </div>
       {document.kind === 'master' && (
-        <p className="cv-tailor-tip">Tips: skapa en anpassad kopia innan du döljer punkter för en ansökan.</p>
+        <p className="cv-tailor-tip">{t.tip}</p>
       )}
       {sections.length === 0 && (
-        <p className="cv-tailor-empty">Lägg till arbetslivserfarenhet under Innehåll för att välja punkter här.</p>
+        <p className="cv-tailor-empty">{t.empty}</p>
       )}
       {sections.map((section) => section.kind === 'experience' && (
         <section key={section.id} className="cv-tailor-section" aria-labelledby={`cv-tailor-${section.id}`}>
@@ -78,12 +81,12 @@ export default function CvTailorPanel({ document, pages, onEdit }: CvTailorPanel
                   <fieldset key={role.id} className="cv-tailor-role">
                     <legend>{role.title}{role.dates && <span className="cv-tailor-dates"> · {role.dates}</span>}</legend>
                     <div className="cv-tailor-role-bar">
-                      <span className="cv-tailor-count">{shown} av {role.bullets.length} visas</span>
+                      <span className="cv-tailor-count">{t.shown(shown, role.bullets.length)}</span>
                       <span className="cv-actions">
                         <button type="button" className="btn btn-ghost" disabled={shown === role.bullets.length}
-                          onClick={() => setAll(role.id, false)}>Visa alla</button>
+                          onClick={() => setAll(role.id, false)}>{t.showAll}</button>
                         <button type="button" className="btn btn-ghost" disabled={shown === 0}
-                          onClick={() => setAll(role.id, true)}>Dölj alla</button>
+                          onClick={() => setAll(role.id, true)}>{t.hideAll}</button>
                       </span>
                     </div>
                     <ul className="cv-tailor-bullets">
@@ -92,8 +95,8 @@ export default function CvTailorPanel({ document, pages, onEdit }: CvTailorPanel
                           <label className="cv-tailor-bullet" data-hidden={bullet.hidden}>
                             <input type="checkbox" checked={!bullet.hidden}
                               onChange={(event) => setBullet(role.id, bullet.id, !event.currentTarget.checked)} />
-                            <span className="cv-tailor-bullet-text">{bulletText(bullet) || 'Tom punkt'}</span>
-                            {bullet.hidden && <small>Dold</small>}
+                            <span className="cv-tailor-bullet-text">{bulletText(bullet) || t.emptyBullet}</span>
+                            {bullet.hidden && <small>{t.hidden}</small>}
                           </label>
                         </li>
                       ))}
