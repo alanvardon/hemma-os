@@ -105,9 +105,7 @@ export async function listDrafts(month?: string): Promise<SalaryDraft[]> {
     .select('month, slot, income_items, note, submitted_via, updated_at')
   const { data, error } = await (month === undefined ? query : query.eq('month', month))
   if (error || !data) {
-    reportPersistenceWarning(month === undefined
-      ? 'Kunde inte hämta inskickade löner som väntar på den andra halvan — försök igen senare.'
-      : 'Couldn’t load salary entries submitted by email for this month — showing the usual prefill instead.')
+    reportPersistenceWarning((w) => w.drafts(month === undefined ? 'all' : 'month'))
     return []
   }
   const drafts: SalaryDraft[] = []

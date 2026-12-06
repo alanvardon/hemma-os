@@ -1,5 +1,6 @@
 import type { Lang } from './i18n/lang'
-import { errorMessages, errorsFor } from './i18n/errors'
+import { errorMessages, errorsFor, type WarningMessages } from './i18n/errors'
+import { documentLang } from './i18n/docLang'
 
 export type PersistenceErrorCategory =
   | 'offline'
@@ -62,14 +63,14 @@ export const PERSISTENCE_ERROR_EVENT = 'hemma:persistence-error'
 export function reportPersistenceError(error: unknown): void {
   if (typeof window === 'undefined') return
   window.dispatchEvent(new CustomEvent(PERSISTENCE_ERROR_EVENT, {
-    detail: { message: persistenceErrorMessage(error) },
+    detail: { message: persistenceErrorMessage(error, documentLang()) },
   }))
 }
 
 /** Report recoverable invalid persisted data while keeping the valid records visible. */
-export function reportPersistenceWarning(message: string): void {
+export function reportPersistenceWarning(message: (w: WarningMessages) => string): void {
   if (typeof window === 'undefined') return
   // The app-level notice already handles this event. Warnings are recoverable
   // but still need to be visible, rather than disappearing in a console log.
-  window.dispatchEvent(new CustomEvent(PERSISTENCE_ERROR_EVENT, { detail: { message } }))
+  window.dispatchEvent(new CustomEvent(PERSISTENCE_ERROR_EVENT, { detail: { message: message(errorsFor(documentLang()).warnings) } }))
 }

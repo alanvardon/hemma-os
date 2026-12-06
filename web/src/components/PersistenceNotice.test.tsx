@@ -22,7 +22,7 @@ describe('PersistenceNotice', () => {
 
   it('renders recoverable persistence warnings', async () => {
     render(<PersistenceNotice />)
-    reportPersistenceWarning('En sparad rad kunde inte läsas.')
+    reportPersistenceWarning(() => 'En sparad rad kunde inte läsas.')
     expect(await screen.findByRole('alert')).toHaveTextContent('En sparad rad kunde inte läsas.')
   })
 

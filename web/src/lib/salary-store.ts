@@ -50,8 +50,7 @@ function _migrate(row: SalarySubmission): SalarySubmission {
 
 function warning(rejected: RejectedRecord[]): void {
   if (!rejected.length) return
-  const count = `${rejected.length} ${rejected.length === 1 ? 'post' : 'poster'}`
-  reportPersistenceWarning(`Några sparade löneunderlag kunde inte läsas (${count}). Övriga sparade uppgifter finns kvar.`)
+  reportPersistenceWarning((w) => w.rejected('salary', rejected.length))
 }
 
 export function parseSubmission(raw: unknown): PersistedSalarySubmission | null {

@@ -10,10 +10,11 @@ vi.mock('./supabase', () => {
 })
 const mock = () => holder.current
 
+import { errorsFor, type WarningMessages } from './i18n/errors'
 const warnHolder = vi.hoisted(() => ({ spy: vi.fn() }))
 vi.mock('./persistence-error', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./persistence-error')>()
-  return { ...actual, reportPersistenceWarning: (message: string) => warnHolder.spy(message) }
+  return { ...actual, reportPersistenceWarning: (message: (w: WarningMessages) => string) => warnHolder.spy(message(errorsFor('sv').warnings)) }
 })
 const warnSpy = () => warnHolder.spy
 

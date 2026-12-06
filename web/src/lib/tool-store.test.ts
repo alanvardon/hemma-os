@@ -69,6 +69,7 @@ beforeEach(() => {
   activateSyncIdentity({ userId: 'u1', householdId: 'h1' })
 })
 
+import type { WarningTool } from './i18n/errors'
 import { createToolStateStore } from './tool-store'
 import { activateSyncIdentity, syncCoordinator } from './sync'
 
@@ -83,7 +84,7 @@ const merge = (raw: unknown): Inputs | null => {
   return d
 }
 const makeStore = () => createToolStateStore<Inputs>({
-  tool: 't', storageKey: 'legacy', cacheKey: 'cache', importFlag: 'flag', merge,
+  tool: 't' as WarningTool, storageKey: 'legacy', cacheKey: 'cache', importFlag: 'flag', merge,
 })
 
 describe('createToolStateStore', () => {

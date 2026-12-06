@@ -16,10 +16,11 @@ const mock = () => holder.current
 // See manadsavslut-store.test.ts for why reportPersistenceWarning is spied
 // this way: this file runs in the (default) node environment, which has no
 // `window` to dispatch the real event on.
+import { errorsFor, type WarningMessages } from './i18n/errors'
 const warnHolder = vi.hoisted(() => ({ spy: vi.fn() }))
 vi.mock('./persistence-error', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./persistence-error')>()
-  return { ...actual, reportPersistenceWarning: (message: string) => warnHolder.spy(message) }
+  return { ...actual, reportPersistenceWarning: (message: (w: WarningMessages) => string) => warnHolder.spy(message(errorsFor('sv').warnings)) }
 })
 const warnSpy = () => warnHolder.spy
 
@@ -106,7 +107,7 @@ describe('listDrafts', () => {
     const drafts = await store.listDrafts('2026-10')
     expect(drafts).toEqual([])
     expect(warnSpy()).toHaveBeenCalledTimes(1)
-    expect(warnSpy().mock.calls[0][0]).toMatch(/salary entries submitted by email/i)
+    expect(warnSpy().mock.calls[0][0]).toMatch(/lönerna som skickats in via mejl/)
   })
 
   it('on a read failure with no month, also warns and resolves to an empty list', async () => {

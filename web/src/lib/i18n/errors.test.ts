@@ -9,7 +9,7 @@ describe('error builders are bilingual (plan 157)', () => {
     const offline = new TypeError('Failed to fetch')
     expect(persistenceErrorMessage(offline)).toBe('Ingen anslutning. Ändringen sparades inte i molnet.')
     expect(persistenceErrorMessage(offline, 'sv')).toBe('Ingen anslutning. Ändringen sparades inte i molnet.')
-    expect(persistenceErrorMessage(offline, 'en')).toBe('No connection. The change was not saved to the cloud.')
+    expect(persistenceErrorMessage(offline, 'en')).toBe('No connection. The change wasn’t saved to the cloud.')
     expect(persistenceErrorMessage({ status: 409 }, 'en')).toMatch(/newer version/)
   })
 
@@ -18,7 +18,7 @@ describe('error builders are bilingual (plan 157)', () => {
     expect(otpErrorMessage(e, 'sv')).toBe('För många försök. Vänta en stund och försök igen.')
     expect(otpErrorMessage(e, 'en')).toBe('Too many attempts. Wait a moment and try again.')
     expect(otpErrorMessage({ status: 400 }, 'en')).toMatch(/wrong or has expired/)
-    expect(otpErrorMessage(null, 'en')).toMatch(/Could not sign in/)
+    expect(otpErrorMessage(null, 'en')).toMatch(/Couldn’t sign in/)
   })
 
   it('identityErrorMessage keeps the rule and translates it', () => {

@@ -32,6 +32,7 @@ import { receiptRpc, rejectLegacyToolOperation, rememberRowRevisions, rememberTo
 import { makeImportOnce, materializeImport } from './store-helpers'
 import { legacyImportAssignedToActive } from './legacy-data'
 import { PersistenceError, reportPersistenceWarning } from './persistence-error'
+import type { WarningDataKind } from './i18n/errors'
 
 const KEYS = {
   scenarios: 'bostadskalkyl_scenarios_v1',
@@ -80,10 +81,9 @@ export interface Session {
   isDirty: boolean
 }
 
-function warning(source: string, rejected: RejectedRecord[]): void {
+function warning(kind: WarningDataKind, rejected: RejectedRecord[]): void {
   if (!rejected.length) return
-  const count = `${rejected.length} ${rejected.length === 1 ? 'post' : 'poster'}`
-  reportPersistenceWarning(`Några sparade ${source} kunde inte läsas (${count}). Övriga sparade uppgifter finns kvar.`)
+  reportPersistenceWarning((w) => w.rejected(kind, rejected.length))
 }
 
 // One-time migration from the original unversioned keys (matches storage.js).
@@ -115,10 +115,10 @@ function _readScenCache(): Scenario[] {
     const raw = syncCoordinator.readScoped(SCEN_CACHE)
     if (!raw) return []
     const parsed = salvageBostadScenarios(JSON.parse(raw))
-    warning('scenarier', parsed.rejected)
+    warning('scenarios', parsed.rejected)
     return parsed.value
   } catch {
-    warning('scenarier', [{ record: 'scenario cache', reason: 'contains invalid JSON' }])
+    warning('scenarios', [{ record: 'scenario cache', reason: 'contains invalid JSON' }])
     return []
   }
 }
@@ -127,10 +127,10 @@ function _readScenCacheFrom(scope: ReturnType<typeof syncCoordinator.captureScop
     const raw = scope.read(SCEN_CACHE)
     if (!raw) return []
     const parsed = salvageBostadScenarios(JSON.parse(raw))
-    warning('scenarier', parsed.rejected)
+    warning('scenarios', parsed.rejected)
     return parsed.value
   } catch {
-    warning('scenarier', [{ record: 'scenario cache', reason: 'contains invalid JSON' }])
+    warning('scenarios', [{ record: 'scenario cache', reason: 'contains invalid JSON' }])
     return []
   }
 }
@@ -157,13 +157,13 @@ const _importScopedScenarios = makeImportOnce(
         // on any bad record instead of uploading a partial backup unnoticed.
         const valid = parseBostadScenarios(parsed)
         if (!valid.ok) {
-          warning('scenarier från säkerhetskopian', valid.issues.map((issue) => ({ record: issue.path, reason: issue.reason })))
+          warning('scenariosBackup', valid.issues.map((issue) => ({ record: issue.path, reason: issue.reason })))
           return false
         }
         scenarios = materializeImport('scenario-legacy', raw, () => valid.value)
       }
     } catch {
-      warning('scenarier från säkerhetskopian', [{ record: 'backup', reason: 'contains invalid JSON' }])
+      warning('scenariosBackup', [{ record: 'backup', reason: 'contains invalid JSON' }])
       return false
     }
     if (!scenarios.length) return true
@@ -193,7 +193,7 @@ export async function loadScenarios(): Promise<Scenario[]> {
   if (!scope.isActive() || syncCoordinator.isDirty(SCEN_RESOURCE)) return fallback()
   if (result.error || !result.data) return fallback()
   const parsed = salvageBostadScenarios(result.data)
-  warning('scenarier', parsed.rejected)
+  warning('scenarios', parsed.rejected)
   rememberRowRevisions(SCEN_RESOURCE, result.data as Record<string, unknown>[])
   const rows = withoutTombstones(parsed.value, tombstones)
   if (scope.isActive()) scope.write(SCEN_CACHE, JSON.stringify(rows))
@@ -282,12 +282,12 @@ export function loadDraft(): Promise<Inputs | null> {
     if (!raw) return Promise.resolve(null)
     const parsed = parseInputs(JSON.parse(raw))
     if (!parsed.ok) {
-      warning('utkast', parsed.issues.map((issue) => ({ record: issue.path, reason: issue.reason })))
+      warning('draft', parsed.issues.map((issue) => ({ record: issue.path, reason: issue.reason })))
       return Promise.resolve(null)
     }
     return Promise.resolve(parsed.value)
   } catch {
-    warning('utkast', [{ record: 'draft', reason: 'contains invalid JSON' }])
+    warning('draft', [{ record: 'draft', reason: 'contains invalid JSON' }])
     return Promise.resolve(null)
   }
 }
@@ -325,10 +325,10 @@ function _readPrefsCacheFrom(scope: ReturnType<typeof syncCoordinator.captureSco
     const raw = scope.read(PREFS_CACHE)
     if (!raw) return { globalConstants: null, driftItems: [], savingsItems: [] }
     const parsed = salvageBostadPrefs(JSON.parse(raw))
-    warning('inställningar', parsed.rejected)
+    warning('preferences', parsed.rejected)
     return asPrefs(parsed.value)
   } catch {
-    warning('inställningar', [{ record: 'preferences cache', reason: 'contains invalid JSON' }])
+    warning('preferences', [{ record: 'preferences cache', reason: 'contains invalid JSON' }])
   }
   return { globalConstants: null, driftItems: [], savingsItems: [] }
 }
@@ -385,7 +385,7 @@ const _importScopedPrefs = makeImportOnce(
       if (cached) {
         const parsed = parseBostadPrefs(JSON.parse(cached))
         if (!parsed.ok) {
-          warning('inställningar från säkerhetskopian', parsed.issues.map((issue) => ({ record: issue.path, reason: issue.reason })))
+          warning('preferencesBackup', parsed.issues.map((issue) => ({ record: issue.path, reason: issue.reason })))
           return false
         }
         legacy = asPrefs(parsed.value)
@@ -400,13 +400,13 @@ const _importScopedPrefs = makeImportOnce(
           savingsItems: si ? JSON.parse(si) : [],
         })
         if (!parsed.ok) {
-          warning('inställningar från säkerhetskopian', parsed.issues.map((issue) => ({ record: issue.path, reason: issue.reason })))
+          warning('preferencesBackup', parsed.issues.map((issue) => ({ record: issue.path, reason: issue.reason })))
           return false
         }
         legacy = asPrefs(parsed.value)
       }
     } catch {
-      warning('inställningar från säkerhetskopian', [{ record: 'backup', reason: 'contains invalid JSON' }])
+      warning('preferencesBackup', [{ record: 'backup', reason: 'contains invalid JSON' }])
       return false
     }
     if (!legacy) return true
@@ -448,7 +448,7 @@ async function _loadPrefsSlice<K extends PrefsKey>(
     : key === 'driftItems'
       ? salvageBostadPrefs({ globalConstants: null, driftItems: raw, savingsItems: [] })
       : salvageBostadPrefs({ globalConstants: null, driftItems: [], savingsItems: raw })
-  warning('inställningar', parsed.rejected)
+  warning('preferences', parsed.rejected)
   return parsed.value[key] as Prefs[K]
 }
 
@@ -515,7 +515,7 @@ export function loadDraftConstants(): Promise<Constants | null> {
     if (!raw) return Promise.resolve(null)
     const parsed = parseConstants(JSON.parse(raw))
     if (!parsed.ok) {
-      warning('utkastets inställningar', parsed.issues.map((issue) => ({ record: issue.path, reason: issue.reason })))
+      warning('draftPreferences', parsed.issues.map((issue) => ({ record: issue.path, reason: issue.reason })))
       return Promise.resolve(null)
     }
     return Promise.resolve(parsed.value)
@@ -570,7 +570,7 @@ export function loadDriftYearly(): Promise<boolean> {
   try {
     const parsed = parseDriftYearly(syncCoordinator.readScoped(KEY_DRIFT_YEARLY))
     if (!parsed.ok) {
-      warning('driftvy', [{ record: 'driftYearly', reason: parsed.issues[0].reason }])
+      warning('driftYearly', [{ record: 'driftYearly', reason: parsed.issues[0].reason }])
       return Promise.resolve(false)
     }
     return Promise.resolve(parsed.value)
