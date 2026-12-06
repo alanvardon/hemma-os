@@ -11,6 +11,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { Geometry } from '../../lib/husplanen/attic'
 import type { PlanV2 } from '../../lib/husplanen/plan'
+import { useMessages } from '../../components/LanguageProvider'
+import { md } from './drawingMessages'
 import { DIM_UNIT, planDrawing, sectionDrawing, type Drawing, type PlanDrawing, type Prim, type Pt, type ScheduleRow } from '../../lib/husplanen/drawing'
 
 const SCALES = [50, 75, 100, 125, 150, 200, 250, 300, 400, 500]
@@ -185,42 +187,42 @@ function FigureSvg({ d, fig, label, children }: { d: Drawing; fig: Fig; label: s
 }
 
 function TitleBlock({ title, date, fig, extra }: { title: string; date: string; fig: Fig; extra?: string }) {
+  const t = useMessages(md).sheet
   return (
     <dl className="vp-sheet-title">
       <div>
-        <dt>Plan</dt>
+        <dt>{t.plan}</dt>
         <dd>{title}</dd>
       </div>
       <div>
-        <dt>Date</dt>
+        <dt>{t.date}</dt>
         <dd>{date}</dd>
       </div>
       <div>
-        <dt>Scale</dt>
+        <dt>{t.scale}</dt>
         <dd>
-          1:{fig.scale} on A4 landscape at 100%; not to scale if printed smaller or on screen
+          {t.scaleText(fig.scale)}
           {extra ? ` · ${extra}` : ''}
         </dd>
       </div>
       <div>
-        <dt>Units</dt>
-        <dd>Dimensions in {DIM_UNIT}</dd>
+        <dt>{t.units}</dt>
+        <dd>{t.unitsText(DIM_UNIT)}</dd>
       </div>
-      <p>Drawn in Hemma·OS — check all measurements on site</p>
+      <p>{t.drawnIn}</p>
     </dl>
   )
 }
 
-const STAIR_NAME = { stairs: 'stairs', spiral: 'spiral stairs', curved: 'turning stairs' } as const
-
 function Schedule({ rows }: { rows: ScheduleRow[] }) {
+  const t = useMessages(md).sheet
   return (
     <table className="vp-sheet-schedule">
-      <caption>Schedule</caption>
+      <caption>{t.schedule}</caption>
       <thead>
         <tr>
-          <th scope="col">Tag</th>
-          <th scope="col">Description</th>
+          <th scope="col">{t.tag}</th>
+          <th scope="col">{t.description}</th>
         </tr>
       </thead>
       <tbody>
@@ -236,26 +238,27 @@ function Schedule({ rows }: { rows: ScheduleRow[] }) {
 }
 
 export function DrawingSheet({ geo, plan, title = 'Husplanen', date = new Date() }: { geo: Geometry; plan: PlanV2; title?: string; date?: Date }) {
+  const t = useMessages(md)
   const dateText = date.toLocaleDateString('sv-SE')
-  const pd = useMemo(() => planDrawing(geo, plan), [geo, plan])
+  const pd = useMemo(() => planDrawing(geo, plan, t), [geo, plan, t])
   const planFig = useMemo(() => fitFigure(pd, true, pd.schedule.length ? SCHEDULE_MM + SCHEDULE_GAP_MM : 0), [pd])
   const sections = useMemo(() => {
     const out: { id: string; tag: string; name: string; d: Drawing; fig: Fig }[] = []
     for (const r of pd.schedule) {
       if (r.kind !== 'stairs') continue
       const it = plan.items.find((i) => i.id === r.id)
-      const d = sectionDrawing(geo, plan, r.id)
-      if (d && it && (it.type === 'stairs' || it.type === 'spiral' || it.type === 'curved')) out.push({ id: r.id, tag: r.tag, name: STAIR_NAME[it.type], d, fig: fitFigure(d, false) })
+      const d = sectionDrawing(geo, plan, r.id, t)
+      if (d && it && (it.type === 'stairs' || it.type === 'spiral' || it.type === 'curved')) out.push({ id: r.id, tag: r.tag, name: t.stairLower[it.type], d, fig: fitFigure(d, false) })
     }
     return out
-  }, [geo, plan, pd])
+  }, [geo, plan, pd, t])
 
   return (
     <div className="vp-sheet-doc">
       <figure className="vp-sheet-fig">
-        <figcaption>Plan, seen from above</figcaption>
+        <figcaption>{t.sheet.planCaption}</figcaption>
         <div className="vp-sheet-row">
-          <FigureSvg d={pd} fig={planFig} label="Plan of the attic seen from above">
+          <FigureSvg d={pd} fig={planFig} label={t.sheet.planAria}>
             <Strip fig={planFig} d={pd} />
           </FigureSvg>
           {pd.schedule.length > 0 && <Schedule rows={pd.schedule} />}
@@ -264,8 +267,8 @@ export function DrawingSheet({ geo, plan, title = 'Husplanen', date = new Date()
       </figure>
       {sections.map((s) => (
         <figure key={s.id} className="vp-sheet-fig">
-          <figcaption>Section {s.tag} — {s.name}, looking east (north on the left)</figcaption>
-          <FigureSvg d={s.d} fig={s.fig} label={`Section ${s.tag}, ${s.name}`} />
+          <figcaption>{t.sheet.sectionCaption(s.tag, s.name)}</figcaption>
+          <FigureSvg d={s.d} fig={s.fig} label={t.sheet.sectionAria(s.tag, s.name)} />
           <TitleBlock title={title} date={dateText} fig={s.fig} />
         </figure>
       ))}
@@ -277,6 +280,7 @@ const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabi
 
 /** The full-screen sheet view: Print, Close, zoom; Esc closes; focus moves in and back. */
 export default function DrawingView({ geo, plan, onClose, title, date }: { geo: Geometry; plan: PlanV2; onClose: () => void; title?: string; date?: Date }) {
+  const t = useMessages(md).sheet
   const root = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
   const closeBtn = useRef<HTMLButtonElement>(null)
@@ -335,26 +339,26 @@ export default function DrawingView({ geo, plan, onClose, title, date }: { geo: 
   }, [])
 
   return createPortal(
-    <div ref={root} className="vp-sheet-view" role="dialog" aria-modal="true" aria-label="Builder's drawing">
+    <div ref={root} className="vp-sheet-view" role="dialog" aria-modal="true" aria-label={t.dialog}>
       <div className="vp-sheet-bar">
-        <h2>Drawing</h2>
-        <div className="vp-sheet-zoom" role="group" aria-label="Zoom">
-          <button type="button" className="btn btn-ghost" onClick={() => setZoom((z) => Math.max(0.2, z / 1.25))} aria-label="Zoom out">
+        <h2>{t.title}</h2>
+        <div className="vp-sheet-zoom" role="group" aria-label={t.zoom}>
+          <button type="button" className="btn btn-ghost" onClick={() => setZoom((z) => Math.max(0.2, z / 1.25))} aria-label={t.zoomOut}>
             −
           </button>
           <span aria-live="polite">{Math.round(zoom * 100)}%</span>
-          <button type="button" className="btn btn-ghost" onClick={() => setZoom((z) => Math.min(4, z * 1.25))} aria-label="Zoom in">
+          <button type="button" className="btn btn-ghost" onClick={() => setZoom((z) => Math.min(4, z * 1.25))} aria-label={t.zoomIn}>
             +
           </button>
         </div>
         <button type="button" className="btn btn-primary" onClick={() => window.print()}>
-          Print
+          {t.print}
         </button>
         <button ref={closeBtn} type="button" className="btn btn-ghost" onClick={onClose}>
-          Close
+          {t.close}
         </button>
       </div>
-      <div ref={scroller} className="vp-sheet-scroll" tabIndex={0} aria-label="Drawing sheet, scrollable" style={{ ['--vp-zoom' as string]: zoom }}>
+      <div ref={scroller} className="vp-sheet-scroll" tabIndex={0} aria-label={t.scroller} style={{ ['--vp-zoom' as string]: zoom }}>
         <DrawingSheet geo={geo} plan={plan} title={title} date={date} />
       </div>
     </div>,

@@ -502,6 +502,9 @@ describe('attic plan variants: save', () => {
     expect(store.copyName(long)).toHaveLength(80)
     expect(store.copyName(long).endsWith(' (copy)')).toBe(true)
     expect(store.copyName('  ')).toBe('Husplanen (copy)')
+    // The route passes the suffix in the current language.
+    expect(store.copyName('Vinden', ' (kopia)')).toBe('Vinden (kopia)')
+    expect(store.copyName(long, ' (kopia)')).toHaveLength(80)
     expect(store.normalizePlanName('  Plan B  ')).toBe('Plan B')
     expect(store.normalizePlanName('   ')).toBeNull()
     expect(store.normalizePlanName('y'.repeat(81))).toBeNull()

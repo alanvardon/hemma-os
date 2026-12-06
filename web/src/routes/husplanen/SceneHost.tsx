@@ -3,12 +3,14 @@
 // notice; the panels (and saving) keep working either way. Only type imports
 // from ./scene/Scene here, so three.js stays out of the route's own chunk.
 
-import { Component, lazy, Suspense, useState, type ReactNode, type Ref } from 'react'
+import { Component, lazy, Suspense, useMemo, useState, type ReactNode, type Ref } from 'react'
+import { useMessages } from '../../components/LanguageProvider'
+import { m } from './messages'
+import { md } from './drawingMessages'
+import { makeLabels } from './scene/labels'
 import type { SceneHandle, SceneProps } from './scene/Scene'
 
 const Scene = lazy(() => import('./scene/Scene'))
-
-export const NO_3D_TEXT = 'The 3D view cannot be shown in this browser'
 
 function webglAvailable(): boolean {
   try {
@@ -30,22 +32,26 @@ class Boundary extends Component<{ fallback: ReactNode; children: ReactNode }, {
 }
 
 function Unavailable() {
+  const t = useMessages(m).scene
   return (
     <div className="vp-no3d" role="status">
-      <p>{NO_3D_TEXT}</p>
-      <p>Everything else works as usual: you can edit, measure and save the plan.</p>
+      <p>{t.noWebgl}</p>
+      <p>{t.noWebglHelp}</p>
     </div>
   )
 }
 
-export default function SceneHost(props: Omit<SceneProps, 'ref'> & { sceneRef?: Ref<SceneHandle> }) {
+export default function SceneHost(props: Omit<SceneProps, 'ref' | 'labels'> & { sceneRef?: Ref<SceneHandle> }) {
   const { sceneRef, ...rest } = props
+  const t = useMessages(m).scene
+  const sceneText = useMessages(md).scene
+  const labels = useMemo(() => makeLabels(sceneText), [sceneText])
   const [gl] = useState(webglAvailable)
   if (!gl) return <Unavailable />
   return (
     <Boundary fallback={<Unavailable />}>
-      <Suspense fallback={<div className="vp-loading3d" role="status">Laddar 3D-vyn…</div>}>
-        <Scene {...rest} ref={sceneRef} className="vp-scene" />
+      <Suspense fallback={<div className="vp-loading3d" role="status">{t.loading}</div>}>
+        <Scene {...rest} labels={labels} ref={sceneRef} className="vp-scene" />
       </Suspense>
     </Boundary>
   )

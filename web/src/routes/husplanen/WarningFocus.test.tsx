@@ -6,7 +6,8 @@
 // hides it. The example plan's turning stairs c1 leave 164 cm above someone on
 // the existing stairs below ('up-down-head', and the free-height rules row).
 import { useRef, useState } from 'react'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
+import { render } from './renderEn'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { deriveGeometry } from '../../lib/husplanen/attic'

@@ -8,13 +8,13 @@ import { FF, hallRect, swRect } from '../../../lib/husplanen/below'
 import type { HlBox, MeasureDim } from '../../../lib/husplanen/measure'
 import type { PlanV2 } from '../../../lib/husplanen/plan'
 import type { FocusDim, FocusPoly } from '../../../lib/husplanen/warningFocus'
-import { LABEL } from './labels'
+import type { SceneLabels } from './labels'
 import type { SceneMats } from './materials'
 import { dimLine, hlBox, label } from './util'
 
 type Slice = Pick<PlanV2, 'items' | 'options'>
 
-export function buildDims(geo: Geometry, plan: Slice, mats: SceneMats): { attic: THREE.Group; below: THREE.Group } {
+export function buildDims(geo: Geometry, plan: Slice, mats: SceneMats, LABEL: SceneLabels): { attic: THREE.Group; below: THREE.Group } {
   const { L, HALF, KZ, H, W, KNEE_H } = geo
   const attic = new THREE.Group()
   const below = new THREE.Group()
@@ -87,7 +87,7 @@ function rod(a: THREE.Vector3, b: THREE.Vector3, r: number, mat: THREE.Material)
 }
 
 /** A warning's measuring line: a rod with end ticks, its label beside the middle. */
-function focusDim(d: FocusDim, mats: SceneMats): THREE.Group {
+function focusDim(d: FocusDim, mats: SceneMats, LABEL: SceneLabels): THREE.Group {
   const g = new THREE.Group()
   const A = new THREE.Vector3(...d.a)
   const B = new THREE.Vector3(...d.b)
@@ -147,11 +147,11 @@ function polyMesh(pts: readonly (readonly number[])[], fill: THREE.Material, lin
  * The highlight's dimension lines, boxes, regions and highlighted rafters.
  * `rafters`: the rafter meshes per slope (their `userData.rx` is the rafter x).
  */
-export function buildHighlights(hl: MeasureHighlight, rafters: Record<'S' | 'N', THREE.Object3D>, mats: SceneMats): THREE.Group {
+export function buildHighlights(hl: MeasureHighlight, rafters: Record<'S' | 'N', THREE.Object3D>, mats: SceneMats, LABEL: SceneLabels): THREE.Group {
   const g = new THREE.Group()
   if (isFocus(hl)) {
     hl.dims.forEach((d) => {
-      if ('tag' in d) g.add(focusDim(d, mats))
+      if ('tag' in d) g.add(focusDim(d, mats, LABEL))
     })
     hl.boxes.forEach((b) => {
       const m = hlBox(mats.focusFill, ...b)

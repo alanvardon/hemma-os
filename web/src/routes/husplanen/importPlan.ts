@@ -5,16 +5,24 @@
 import { importV1Text } from '../../lib/husplanen/legacy'
 import { sanitizePlan, type PlanV2 } from '../../lib/husplanen/plan'
 
-export const IMPORT_MESSAGE = {
-  empty: 'Paste a copied plan first.',
-  'not-object': 'This text is not a Husplanen plan. Copy the whole plan and try again.',
-  'too-old': 'Open the plan in the artifact first and copy it again.',
-  invalid: 'The plan could not be read. Check that the whole text was copied.',
-} as const
+/** The failure messages (messages.ts `save.import*`, sv + en). */
+export interface ImportText {
+  importEmpty: string
+  importNotObject: string
+  importTooOld: string
+  importInvalid: string
+}
+const messageFor = (t: ImportText) => ({
+  empty: t.importEmpty,
+  'not-object': t.importNotObject,
+  'too-old': t.importTooOld,
+  invalid: t.importInvalid,
+})
 
 export type ParsedPlan = { ok: true; plan: PlanV2 } | { ok: false; message: string }
 
-export function parsePlanText(text: string): ParsedPlan {
+export function parsePlanText(text: string, words: ImportText): ParsedPlan {
+  const IMPORT_MESSAGE = messageFor(words)
   const t = text.trim()
   if (!t) return { ok: false, message: IMPORT_MESSAGE.empty }
   try {
