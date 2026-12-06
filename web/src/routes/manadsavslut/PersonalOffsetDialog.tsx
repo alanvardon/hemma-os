@@ -6,7 +6,10 @@ import Icon from '../../components/Icon'
 import { usePersonNames } from '../../components/usePersonNames'
 import { parseAmount, otherPerson, personalSums, computeOwed } from '../../lib/manadsavslut'
 import type { PersonalEntry, Person } from '../../lib/manadsavslut'
+import { useMessages } from '../../components/LanguageProvider'
+import { m as sharedM } from '../../components/messages'
 import { fmtMoney, clean } from './shared'
+import { m } from './messages'
 
 // ── PersonalOffsetDialog (nested in ItemDialog, Split only) ──────────────────
 // Build up a list of personal line-items carved out before the 50/50 split. Each
@@ -19,11 +22,13 @@ interface OffsetDlgProps {
   onSave: (entries: PersonalEntry[]) => void; onClose: () => void
 }
 export default function PersonalOffsetDialog({ open, enterAmount, frontedBy, aName, bName, selfSlot, initial, onSave, onClose }: OffsetDlgProps) {
+  const t = useMessages(m)
+  const self = useMessages(sharedM).householdPeople.self
   const [entries, setEntries] = useState<PersonalEntry[]>(initial)
   const [draft, setDraft] = useState({ person: frontedBy as Person, amount: '', note: '' })
   useEffect(() => { if (open) { setEntries(initial); setDraft({ person: frontedBy, amount: '', note: '' }) } }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
   const { nameOf } = usePersonNames(aName, bName)
-  const duName = (p: Person | null | undefined) => (selfSlot && p === selfSlot ? `${nameOf(p)} (du)` : nameOf(p))
+  const duName = (p: Person | null | undefined) => (selfSlot && p === selfSlot ? self(nameOf(p)) : nameOf(p))
   const enter = isFinite(enterAmount) ? enterAmount : 0
   const owed = otherPerson(frontedBy)
   const sums = personalSums(entries)
@@ -31,8 +36,8 @@ export default function PersonalOffsetDialog({ open, enterAmount, frontedBy, aNa
   const draftAmt = parseAmount(draft.amount) || 0
   const canAdd = draftAmt > 0 && draftAmt - remaining <= 0.005
   const addError = draft.amount.trim() === '' ? ''
-    : draftAmt <= 0 ? 'Enter an amount above 0.'
-      : draftAmt - remaining > 0.005 ? 'Only ' + fmtMoney(remaining) + ' left to carve out of this ' + fmtMoney(enter) + ' charge.'
+    : draftAmt <= 0 ? t.offset.needAmount
+      : draftAmt - remaining > 0.005 ? t.offset.tooMuch(fmtMoney(remaining), fmtMoney(enter))
         : ''
   const owedShare = computeOwed(enter, true, frontedBy, sums.a, sums.b)
   function add() {
@@ -44,18 +49,18 @@ export default function PersonalOffsetDialog({ open, enterAmount, frontedBy, aNa
   return (
     <DialogShell open={open} onClose={onClose} className="ma-dialog ma-dialog-sm">
       <div className="dialog-body">
-        <h3 className="dialog-title">Personal items (not shared)</h3>
-        <p className="form-hint">Add anything in this {fmtMoney(enter)} charge that’s personal to one person — it’s taken out before the 50/50 split, and the line itself stays whole.</p>
+        <h3 className="dialog-title">{t.offset.title}</h3>
+        <p className="form-hint">{t.offset.lead(fmtMoney(enter))}</p>
         <div className="personal-add-grid">
-          <FormField label="Personal to">
+          <FormField label={t.offset.personalTo}>
             <select className="select" value={draft.person} onChange={e => setDraft(d => ({ ...d, person: e.target.value as Person }))}>
-              <option value="a">{selfSlot === 'a' ? `${aName} (du)` : aName}</option>
-              <option value="b">{selfSlot === 'b' ? `${bName} (du)` : bName}</option>
+              <option value="a">{selfSlot === 'a' ? self(aName) : aName}</option>
+              <option value="b">{selfSlot === 'b' ? self(bName) : bName}</option>
             </select>
           </FormField>
-          <FormField label="Amount"><input type="text" inputMode="decimal" autoComplete="off" placeholder="0" value={draft.amount} onChange={e => setDraft(d => ({ ...d, amount: e.target.value }))} onKeyDown={onDraftKey} /></FormField>
-          <FormField label="Note (optional)"><input type="text" autoComplete="off" placeholder="e.g. protein powder" value={draft.note} onChange={e => setDraft(d => ({ ...d, note: e.target.value }))} onKeyDown={onDraftKey} /></FormField>
-          <button type="button" className="btn btn-ghost personal-add-btn" disabled={!canAdd} onClick={add}>+ Add</button>
+          <FormField label={t.common.amount}><input type="text" inputMode="decimal" autoComplete="off" placeholder="0" value={draft.amount} onChange={e => setDraft(d => ({ ...d, amount: e.target.value }))} onKeyDown={onDraftKey} /></FormField>
+          <FormField label={`${t.common.note} ${t.common.optional}`}><input type="text" autoComplete="off" placeholder={t.offset.notePlaceholder} value={draft.note} onChange={e => setDraft(d => ({ ...d, note: e.target.value }))} onKeyDown={onDraftKey} /></FormField>
+          <button type="button" className="btn btn-ghost personal-add-btn" disabled={!canAdd} onClick={add}>{t.offset.add}</button>
         </div>
         {addError && <p className="form-error">{addError}</p>}
         {entries.length > 0 && (
@@ -65,19 +70,19 @@ export default function PersonalOffsetDialog({ open, enterAmount, frontedBy, aNa
                 <span className="pe-person">{duName(e.person)}</span>
                 <span className="pe-amount num">{fmtMoney(e.amount)}</span>
                 <span className="pe-note">{e.note}</span>
-                <button type="button" className="icon-btn" title="Remove" aria-label="Remove" onClick={() => setEntries(es => es.filter((_, j) => j !== i))}><Icon icon={X} /></button>
+                <button type="button" className="icon-btn" title={t.offset.remove} aria-label={t.offset.remove} onClick={() => setEntries(es => es.filter((_, j) => j !== i))}><Icon icon={X} /></button>
               </li>
             ))}
           </ul>
         )}
         <p className="form-hint">{entries.length
-          ? <>Shared {fmtMoney(remaining)} split · {duName(owed)} owes {fmtMoney(owedShare)}</>
-          : <>No personal items yet — the full {fmtMoney(enter)} splits 50/50.</>}</p>
+          ? <>{t.offset.summary(fmtMoney(remaining), duName(owed), fmtMoney(owedShare))}</>
+          : <>{t.offset.none(fmtMoney(enter))}</>}</p>
         <div className="dialog-actions">
-          {entries.length > 0 && <button type="button" className="btn btn-ghost btn-danger" onClick={() => setEntries([])}>Remove all</button>}
+          {entries.length > 0 && <button type="button" className="btn btn-ghost btn-danger" onClick={() => setEntries([])}>{t.offset.removeAll}</button>}
           <span style={{ flex: 1 }} />
-          <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
-          <button type="button" className="btn btn-primary" onClick={() => onSave(entries)}>Done</button>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>{t.common.cancel}</button>
+          <button type="button" className="btn btn-primary" onClick={() => onSave(entries)}>{t.offset.done}</button>
         </div>
       </div>
     </DialogShell>

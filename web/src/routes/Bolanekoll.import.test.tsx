@@ -130,10 +130,10 @@ describe('Bolånekoll payment import — formats', () => {
     await drop(container, [fixture('statement-preamble.xlsx')])
 
     await waitFor(() => expect(container.querySelector('.import-config')).toBeInTheDocument())
-    expect(container.querySelector('.file-pill')!.textContent).toBe('statement-preamble.xlsx · 4 rows · Kontoutdrag · rubrik på rad 4')
-    expect(screen.getByLabelText('Date column')).toHaveDisplayValue('Bokföringsdatum')
-    expect(screen.getByLabelText('Type column (Specifikation)')).toHaveDisplayValue('Text')
-    expect(screen.getByLabelText('Amount column (Belopp)')).toHaveDisplayValue('Belopp')
+    expect(container.querySelector('.file-pill')!.textContent).toBe('statement-preamble.xlsx · 4 rader · Kontoutdrag · rubrik på rad 4')
+    expect(screen.getByLabelText('Datumkolumn')).toHaveDisplayValue('Bokföringsdatum')
+    expect(screen.getByLabelText('Typkolumn (Specifikation)')).toHaveDisplayValue('Text')
+    expect(screen.getByLabelText('Beloppskolumn (Belopp)')).toHaveDisplayValue('Belopp')
     expect(screen.queryByLabelText('Vilket blad?')).not.toBeInTheDocument()
   })
 
@@ -143,10 +143,10 @@ describe('Bolånekoll payment import — formats', () => {
 
     const picker = await screen.findByLabelText('Vilket blad?')
     expect(within(picker).getAllByRole('option').map(o => o.textContent)).toEqual(['Blad1', 'Blad2'])
-    expect(container.querySelector('.file-pill')!.textContent).toBe('statement-two-sheets.xlsx · 2 rows · Blad1')
+    expect(container.querySelector('.file-pill')!.textContent).toBe('statement-two-sheets.xlsx · 2 rader · Blad1')
 
     fireEvent.change(picker, { target: { value: 'Blad2' } })
-    await waitFor(() => expect(container.querySelector('.file-pill')!.textContent).toBe('statement-two-sheets.xlsx · 1 rows · Blad2'))
+    await waitFor(() => expect(container.querySelector('.file-pill')!.textContent).toBe('statement-two-sheets.xlsx · 1 rad · Blad2'))
     expect(screen.getByLabelText('Vilket blad?')).toHaveDisplayValue('Blad2')
   })
 
@@ -155,8 +155,8 @@ describe('Bolånekoll payment import — formats', () => {
     await drop(container, [csvFile('lan.csv'), csvFile('lan2.csv')])
 
     await waitFor(() => expect(container.querySelector('.import-config')).toBeInTheDocument())
-    expect(container.querySelector('.file-pill')!.textContent).toBe('lan.csv · 4 rows · “;” delimited')
-    expect(container.querySelector('.queue-info')!.textContent).toBe('+1 file queued')
+    expect(container.querySelector('.file-pill')!.textContent).toBe('lan.csv · 4 rader · “;”-avgränsad')
+    expect(container.querySelector('.queue-info')!.textContent).toBe('+1 fil i kö')
   })
 })
 
@@ -185,6 +185,6 @@ describe('Bolånekoll payment import — saved column presets', () => {
     await drop(container, [fixture('statement-clean.xlsx')])
 
     await waitFor(() => expect(container.querySelector('.import-config')).toBeInTheDocument())
-    expect(screen.getByLabelText('Type column (Specifikation)')).toHaveDisplayValue('Belopp')
+    expect(screen.getByLabelText('Typkolumn (Specifikation)')).toHaveDisplayValue('Belopp')
   })
 })

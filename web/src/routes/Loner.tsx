@@ -22,45 +22,31 @@ import { useSaveFlash } from '../components/useSaveFlash'
 import { useToast } from '../components/useToast'
 import { useConfirm } from '../components/useConfirm'
 import { usePersonIdentity } from '../components/usePersonIdentity'
-import { SalaryItemColumn, type SalaryColumnCopy, type SalaryItem } from './hushallsbudget-salary'
+import { useLang, useMessages } from '../components/LanguageProvider'
+import type { Lang } from '../lib/i18n/lang'
+import { SalaryItemColumn, type SalaryItem } from './hushallsbudget-salary'
 import {
   currentMonth, genitive, monthLabel, monthStatusText, shortDate, transferSentence, wasEdited,
 } from './loner-labels'
+import { m } from './Loner.messages'
 
-// ── Swedish copy for the shared income column ───────────────────────────────
-const COLUMN_COPY: SalaryColumnCopy = {
-  emailTag: 'Inskickad via e-post',
-  labelPlaceholder: 't.ex. Lön, Barnbidrag, skatt',
-  labelAria: 'Inkomstens namn',
-  amountAria: 'Belopp, kr',
-  removeAria: 'Ta bort inkomst',
-  add: '+ Lägg till inkomst',
-}
-
-const MSG_SAVE_FAILED = 'Kunde inte spara — försök igen.'
-const MSG_CONFLICT = 'Någon annan ändrade precis den här lönen. Ladda om och försök igen.'
-const MSG_FORBIDDEN = 'Du kan bara skicka in din egen lön.'
-const MSG_SETTING_SAVE_FAILED = 'Kunde inte spara inställningen — försök igen.'
-const MSG_RESEND_QUEUED = 'Resultatet mejlas till er båda inom några minuter.'
-const MSG_RESEND_ALREADY = 'Ett mejl är redan på väg.'
-const MSG_RESEND_FAILED = 'Kunde inte skicka — försök igen.'
-const MSG_ALREADY_LOGGED = 'Månaden blev klar under tiden — dina ändringar ligger nu på den färdiga månaden'
+type LonerMessages = ReturnType<typeof useMessages<typeof m.sv>>
 
 interface ResendFeedback { kind: 'ok' | 'error'; text: string }
 
 /** The status line under "Skicka resultatet igen". `changed` = the month was
     edited after the last results email (updated_at later than last_sent_at). */
-function emailStatusLine(row: SalarySubmission, status: ResultsEmailStatus | undefined): { text: string | null; changed: boolean } {
+function emailStatusLine(row: SalarySubmission, status: ResultsEmailStatus | undefined, t: LonerMessages, lang: Lang): { text: string | null; changed: boolean } {
   const queued = status?.queued === true
   const sentAt = status?.last_sent_at ?? null
   const updated = Date.parse(row.updated_at ?? '')
   const sent = sentAt ? Date.parse(sentAt) : NaN
   // A queued mail already covers the current state, so nothing is "changed" then.
   const changed = !queued && Number.isFinite(updated) && Number.isFinite(sent) && updated > sent
-  if (queued) return { text: 'Ett mejl är på väg', changed: false }
-  if (changed) return { text: 'Månaden har ändrats sedan senaste mejlet', changed }
-  const date = shortDate(sentAt)
-  return { text: date ? `Senast mejlat ${date}` : null, changed }
+  if (queued) return { text: t.email.onTheWay, changed: false }
+  if (changed) return { text: t.email.changed, changed }
+  const date = shortDate(sentAt, lang)
+  return { text: date ? t.email.lastSent(date) : null, changed }
 }
 
 function sumItems(list: { amount: number }[]): number {
@@ -72,12 +58,12 @@ function ownerItems(row: SalarySubmission, owner: Slot): IncomeItem[] {
   return all.filter((it) => it.owner === owner).map((it) => ({ label: it.label, amount: it.amount }))
 }
 
-function sourceText(source: HalfSource, iso: string | null | undefined): string {
-  const date = shortDate(iso)
+function sourceText(source: HalfSource, iso: string | null | undefined, t: LonerMessages, lang: Lang): string {
+  const date = shortDate(iso, lang)
   const suffix = date ? ' · ' + date : ''
-  if (source === 'email') return 'Inskickad via e-post' + suffix
-  if (source === 'app') return 'Inskickad i appen' + suffix
-  return 'Klar'
+  if (source === 'email') return t.source.email + suffix
+  if (source === 'app') return t.source.app + suffix
+  return t.source.done
 }
 
 // ── The half editor (one person's income for one month) ─────────────────────
@@ -108,9 +94,11 @@ function HalfEditor({
   onAlreadyLogged: (month: string, slot: Slot, items: IncomeItem[], note: string) => Promise<void>
   onReloadHalf: (month: string, slot: Slot) => Promise<void>
 }) {
+  const { lang } = useLang()
+  const t = useMessages(m)
   const uid = useRef(0)
   const makeItems = (list: IncomeItem[]): SalaryItem[] =>
-    (list.length ? list : [{ label: 'Lön', amount: 0 }]).map((it) => ({ uid: uid.current++, label: it.label, amount: it.amount }))
+    (list.length ? list : [{ label: t.editor.defaultIncomeLabel, amount: 0 }]).map((it) => ({ uid: uid.current++, label: it.label, amount: it.amount }))
   const [items, setItems] = useState<SalaryItem[]>(() => makeItems(target.items))
   const [note, setNote] = useState(target.note)
   const [month, setMonth] = useState(target.month)
@@ -120,8 +108,8 @@ function HalfEditor({
   const firstAmountRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    const t = setTimeout(() => { firstAmountRef.current?.focus(); firstAmountRef.current?.select() }, 30)
-    return () => clearTimeout(t)
+    const timer = setTimeout(() => { firstAmountRef.current?.focus(); firstAmountRef.current?.select() }, 30)
+    return () => clearTimeout(timer)
   }, [])
 
   const slot = target.slot
@@ -135,12 +123,12 @@ function HalfEditor({
       { id: 'b', label: '', amount: slot === 'b' ? total : otherTotal, owner: 'b' },
     ] })
     preview = r.transfer.amount < 0.5
-      ? <>Med detta är ni jämna — ingen överföring. Var och en får {fmt(r.equalShare)}.</>
+      ? <>{t.editor.previewEven(fmt(r.equalShare))}</>
       : <>
-          Med detta betalar <strong>{names[r.transfer.from === 'b' ? 'b' : 'a']}</strong>{' '}
+          {t.editor.previewLead}<strong>{names[r.transfer.from === 'b' ? 'b' : 'a']}</strong>{' '}
           <strong>{names[r.transfer.to === 'b' ? 'b' : 'a']}</strong>{' '}
           <strong className="pot-transfer-amount">{fmt(r.transfer.amount)}</strong>
-          {' · var och en får ' + fmt(r.equalShare)}
+          {t.editor.previewShare(fmt(r.equalShare))}
         </>
   }
 
@@ -161,7 +149,7 @@ function HalfEditor({
         // Read the row fresh so an edit never rebuilds from a stale copy.
         const rows = await salaryStore.list()
         const row = rows.find((r) => r.id === target.rowId)
-        if (!row) { showToast('Månaden finns inte längre — ladda om sidan.'); return }
+        if (!row) { showToast(t.msg.monthGone); return }
         await salaryStore.update(replaceHalf(row, slot, clean, noteText || null))
         onSaved(target.rowId)
         return
@@ -176,37 +164,37 @@ function HalfEditor({
       }
       onSaved(null)
     } catch (err) {
-      if (err instanceof SalaryHalfConflict) setProblem({ kind: 'conflict', text: MSG_CONFLICT })
-      else if (err instanceof SalaryHalfForbidden) setProblem({ kind: 'forbidden', text: MSG_FORBIDDEN })
+      if (err instanceof SalaryHalfConflict) setProblem({ kind: 'conflict', text: t.msg.conflict })
+      else if (err instanceof SalaryHalfForbidden) setProblem({ kind: 'forbidden', text: t.msg.forbidden })
       else if (target.mode === 'complete' && toPersistenceError(err).category === 'conflict') {
         // The app-wide PersistenceNotice offers reload-or-keep; here we only
         // keep the editor open with the inputs intact.
-        setProblem({ kind: 'conflict', text: MSG_CONFLICT })
-      } else showToast(MSG_SAVE_FAILED)
+        setProblem({ kind: 'conflict', text: t.msg.conflict })
+      } else showToast(t.msg.saveFailed)
     } finally {
       setSaving(false)
     }
   }
 
   const title = target.mode === 'new'
-    ? (mySlot === slot ? 'Skicka in din lön' : `Skicka in för ${name}`)
-    : (mySlot === slot ? 'Redigera din lön' : `Redigera ${genitive(name)} lön`)
+    ? (mySlot === slot ? t.editor.submitOwn : t.editor.submitFor(name))
+    : (mySlot === slot ? t.editor.editOwn : t.editor.editOther(genitive(name, lang)))
 
   return (
     <>
       <div className="modal-head">
         <span className="modal-title">{title}</span>
-        <button type="button" className="modal-close" aria-label="Stäng" onClick={onClose}>×</button>
+        <button type="button" className="modal-close" aria-label={t.editor.close} onClick={onClose}>×</button>
       </div>
       <div className="modal-body">
         {target.notice && <p className="ln-notice" role="status">{target.notice}</p>}
         <div className="field">
-          <label htmlFor="lonerMonth">Månad</label>
+          <label htmlFor="lonerMonth">{t.editor.month}</label>
           {target.mode === 'new'
             ? <input type="month" id="lonerMonth" value={month} onChange={(e) => setMonth(e.target.value)} />
-            : <input type="text" id="lonerMonth" value={monthLabel(month)} readOnly />}
+            : <input type="text" id="lonerMonth" value={monthLabel(month, lang)} readOnly />}
         </div>
-        <p className="field-label">Inkomst i månaden — lön plus barnbidrag, skatteåterbäring, allt annat</p>
+        <p className="field-label">{t.editor.incomeHint}</p>
         <div className="income-cols salary-income-cols ln-single-col">
           <SalaryItemColumn
             name={name}
@@ -219,26 +207,26 @@ function HalfEditor({
             onRemoveItem={(uidv) => setItems((list) => list.filter((it) => it.uid !== uidv))}
             onAddItem={() => setItems((list) => [...list, { uid: uid.current++, label: '', amount: 0 }])}
             emailTag={target.source === 'email'}
-            copy={COLUMN_COPY}
+            copy={t.column}
           />
         </div>
         <div className="field">
-          <label htmlFor="lonerNote">Anteckning <span className="field-optional">(valfritt)</span></label>
-          <input type="text" id="lonerNote" value={note} placeholder="t.ex. bonus, föräldraledighet…" autoComplete="off" onChange={(e) => setNote(e.target.value)} />
+          <label htmlFor="lonerNote">{t.editor.note} <span className="field-optional">{t.editor.optional}</span></label>
+          <input type="text" id="lonerNote" value={note} placeholder={t.editor.notePlaceholder} autoComplete="off" onChange={(e) => setNote(e.target.value)} />
         </div>
         {preview && <div className="salary-preview">{preview}</div>}
         {problem && (
           <div className="ln-problem" role="alert">
             <span>{problem.text}</span>
             {problem.kind === 'conflict' && target.mode !== 'complete' && (
-              <button type="button" className="btn btn-ghost" onClick={() => { void onReloadHalf(month, slot) }}>Ladda om</button>
+              <button type="button" className="btn btn-ghost" onClick={() => { void onReloadHalf(month, slot) }}>{t.editor.reload}</button>
             )}
           </div>
         )}
       </div>
       <div className="modal-foot">
-        <button type="button" className="btn btn-ghost" onClick={onClose}>Avbryt</button>
-        <button type="button" className="btn btn-primary" disabled={saving} aria-busy={saving} onClick={() => { void save() }}>Spara</button>
+        <button type="button" className="btn btn-ghost" onClick={onClose}>{t.editor.cancel}</button>
+        <button type="button" className="btn btn-primary" disabled={saving} aria-busy={saving} onClick={() => { void save() }}>{t.editor.save}</button>
       </div>
       <div className={'hb-toast' + (toast.show ? ' show' : '')} role="status" aria-live="polite">{toast.msg}</div>
     </>
@@ -247,9 +235,11 @@ function HalfEditor({
 
 // ── Main component ───────────────────────────────────────────────────────────
 export default function Loner() {
+  const { lang } = useLang()
+  const t = useMessages(m)
   const active = useToolPageActive('/loner')
   useLayoutEffect(() => { document.documentElement.classList.remove('calc-layout') }, [])
-  useEffect(() => { document.title = 'Löner — Hemma·OS' }, [])
+  useEffect(() => { document.title = t.docTitle(t.toolName) }, [t])
 
   const { toast, showToast } = useToast()
   const confirm = useConfirm()
@@ -292,7 +282,7 @@ export default function Loner() {
       setReminderSettingsUnknown(loadedSettings.unknown)
     })
   }, [])
-  async function updateReminderSettings(patch: Partial<SalaryReminderSettings>, failureMessage = 'Kunde inte spara påminnelsen — försök igen.') {
+  async function updateReminderSettings(patch: Partial<SalaryReminderSettings>, failureMessage = t.msg.reminderSaveFailed) {
     if (!reminderSettings) return
     const prevSettings = reminderSettings
     const prevUnknown = reminderSettingsUnknown
@@ -325,9 +315,9 @@ export default function Loner() {
     let result: ResendFeedback
     try {
       const answer = await salaryEmailStore.requestResultsEmail(id)
-      result = { kind: 'ok', text: answer === 'queued' ? MSG_RESEND_QUEUED : MSG_RESEND_ALREADY }
+      result = { kind: 'ok', text: answer === 'queued' ? t.msg.resendQueued : t.msg.resendAlready }
     } catch {
-      result = { kind: 'error', text: MSG_RESEND_FAILED }
+      result = { kind: 'error', text: t.msg.resendFailed }
     }
     setFeedback((f) => ({ ...f, [id]: result }))
     setSending((s) => ({ ...s, [id]: false }))
@@ -369,7 +359,11 @@ export default function Loner() {
   // slot is never shown for a moment and then taken away.
   const identityReady = identity.status === 'ready'
   const canCreate = (slot: Slot) => identityReady && (mySlot === slot || (personOf(slot)?.assigned_email ?? null) === null)
-  const editLabel = (slot: Slot) => (isSelf(slot) ? 'Redigera din lön' : `Redigera ${genitive(nameOf(slot))} lön`)
+  const editLabel = (slot: Slot) => (isSelf(slot) ? t.editor.editOwn : t.editor.editOther(genitive(nameOf(slot), lang)))
+  const submitLabel = (slot: Slot) => (isSelf(slot) ? t.editor.submitOwn : t.editor.submitFor(nameOf(slot)))
+  const you = (slot: Slot) => (isSelf(slot) ? t.you : '')
+  const statusOf = (view: MonthView) => monthStatusText(view, nameOf, t.status)
+  const transferOf = (row: SalarySubmission) => transferSentence(row, t.transfer)
 
   const thisMonth = currentMonth()
   const views = useMemo(() => buildMonthViews(subs, drafts, thisMonth), [subs, drafts, thisMonth])
@@ -384,7 +378,7 @@ export default function Loner() {
         .map((row) => ({ label: row.label, amount: row.amount }))
     } catch { return [] }
   }
-  function openTarget(t: Omit<EditorTarget, 'key'>) { setEditor({ ...t, key: ++editorKey.current }) }
+  function openTarget(target: Omit<EditorTarget, 'key'>) { setEditor({ ...target, key: ++editorKey.current }) }
 
   async function openNew(month: string, slot: Slot) {
     openTarget({
@@ -417,11 +411,11 @@ export default function Loner() {
     if (view?.status === 'complete' && row) {
       openTarget({
         mode: 'complete', month, slot, items, note,
-        draftUpdatedAt: null, rowId: row.id ?? null, source: 'complete', notice: MSG_ALREADY_LOGGED,
+        draftUpdatedAt: null, rowId: row.id ?? null, source: 'complete', notice: t.msg.alreadyLogged,
       })
     } else {
       setEditor(null)
-      showToast(MSG_SAVE_FAILED)
+      showToast(t.msg.saveFailed)
     }
   }
 
@@ -443,9 +437,9 @@ export default function Loner() {
 
   async function removeRow(id: string | undefined) {
     if (!id) return
-    if (!(await confirm({ title: 'Ta bort den här månaden?', message: 'Det går inte att ångra.', confirmLabel: 'Ta bort' }))) return
+    if (!(await confirm({ title: t.page.confirmRemoveTitle, message: t.page.confirmRemoveMessage, confirmLabel: t.page.confirmRemove }))) return
     try { await salaryStore.remove(id) } catch {
-      showToast('Kunde inte ta bort — du kanske är offline.'); return
+      showToast(t.msg.removeFailed); return
     }
     void reload()
   }
@@ -465,10 +459,8 @@ export default function Loner() {
     reader.onload = () => {
       salaryStore.importJSON(String(reader.result)).then((added) => {
         void reload(); flashSaved()
-        showToast(added > 0
-          ? 'Importerade ' + added + (added === 1 ? ' post.' : ' poster.')
-          : 'Inget nytt att importera — posterna finns redan.')
-      }).catch((err) => showToast('Importen misslyckades: ' + (err && err.message ? err.message : 'okänt fel')))
+        showToast(added > 0 ? t.msg.imported(added) : t.msg.importNothing)
+      }).catch((err) => showToast(t.msg.importFailed(err && err.message ? err.message : t.msg.unknownError)))
     }
     reader.readAsText(file)
   }
@@ -486,7 +478,7 @@ export default function Loner() {
     net += row.transfer_from === 'b' ? -amount : amount // positive = A pays B
   })
   const netText = Math.abs(net) < 0.5
-    ? 'Jämnt över året'
+    ? t.page.evenYear
     : (net > 0 ? yearNameA + ' → ' + yearNameB : yearNameB + ' → ' + yearNameA) + '  ' + fmt(Math.abs(net))
 
   function detailRow(label: string, value: string, key?: string | number, text = false) {
@@ -502,7 +494,7 @@ export default function Loner() {
         <div className="ln-person-main">
           <PersonLabel name={nameOf(slot)} self={isSelf(slot)} other={isOther(slot)} />
           <span className="ln-person-state">
-            {half ? sourceText(half.source, half.source === 'complete' ? createdAt : half.draftUpdatedAt) : 'Ej inskickad'}
+            {half ? sourceText(half.source, half.source === 'complete' ? createdAt : half.draftUpdatedAt, t, lang) : t.page.notSubmitted}
           </span>
           {half && <span className="ln-person-amount">{fmt(half.total)}</span>}
         </div>
@@ -521,7 +513,7 @@ export default function Loner() {
     if (!canCreate(slot)) return null
     return (
       <button type="button" className="btn btn-primary" onClick={() => { void openNew(view.month, slot) }}>
-        {isSelf(slot) ? 'Skicka in din lön' : `Skicka in för ${nameOf(slot)}`}
+        {submitLabel(slot)}
       </button>
     )
   }
@@ -532,8 +524,8 @@ export default function Loner() {
   const monthCard = currentView && (
     <section className="section ln-card" aria-labelledby="lonerCardTitle">
       <div className="section-label">
-        <span className="section-title" id="lonerCardTitle">Löner för {monthLabel(thisMonth)}</span>
-        <span className="ln-chip" data-status={currentView.status}>{monthStatusText(currentView, nameOf)}</span>
+        <span className="section-title" id="lonerCardTitle">{t.page.monthCard(monthLabel(thisMonth, lang))}</span>
+        <span className="ln-chip" data-status={currentView.status}>{statusOf(currentView)}</span>
       </div>
       <ul className="ln-people">
         {(['a', 'b'] as const).map((slot) => slotLine(currentView, slot))}
@@ -542,19 +534,19 @@ export default function Loner() {
         <div className="pot-transfer">
           <span className="pot-transfer-icon" aria-hidden="true">⇄</span>
           <span className="pot-transfer-text">
-            {transferSentence(currentView.submission)}
-            {' · var och en får ' + fmt(currentView.submission.equal_share)}
+            {transferOf(currentView.submission)}
+            {t.editor.previewShare(fmt(currentView.submission.equal_share))}
           </span>
         </div>
       )}
       {(currentView.status === 'waiting' || currentView.status === 'empty') && (
-        <p className="section-note ln-hint">Överföringen räknas ut när båda har skickat in</p>
+        <p className="section-note ln-hint">{t.page.waitingHint}</p>
       )}
       {currentView.status === 'zero_total' && (
-        <p className="section-note ln-hint">Båda har skickat in men summan är 0 kr — justera ett belopp.</p>
+        <p className="section-note ln-hint">{t.page.zeroHint}</p>
       )}
       {hasNoSlotHint && (
-        <p className="section-note ln-hint">Ditt konto är inte kopplat till en person i hushållet.</p>
+        <p className="section-note ln-hint">{t.page.noSlotHint}</p>
       )}
     </section>
   )
@@ -568,16 +560,16 @@ export default function Loner() {
   function resendBlock(row: SalarySubmission) {
     const id = row.id
     if (!id) return null
-    const { text, changed } = emailStatusLine(row, emailStatus.get(id))
+    const { text, changed } = emailStatusLine(row, emailStatus.get(id), t, lang)
     const busy = sending[id] === true
     const result = feedback[id]
     return (
       <div className="ln-resend">
-        <div className="detail-subhead">Resultatmejl</div>
+        <div className="detail-subhead">{t.email.heading}</div>
         {text && <p className="ln-resend-status" data-changed={changed || undefined}>{changed ? '! ' : ''}{text}</p>}
         <button type="button" className={'btn ' + (changed ? 'btn-primary' : 'btn-ghost')} disabled={busy} aria-busy={busy}
           onClick={() => { void resendResults(id) }}>
-          Skicka resultatet igen
+          {t.email.resend}
         </button>
         <p className="ln-resend-feedback" data-kind={result?.kind} role="status" aria-live="polite">{result?.text ?? ''}</p>
       </div>
@@ -588,30 +580,30 @@ export default function Loner() {
     if (row) {
       return (
         <>
-          {detailRow('Inskickad', shortDate(row.created_at) || '—')}
-          {wasEdited(row) && detailRow('Ändrad', shortDate(row.updated_at))}
-          {detailRow(`${row.person_a_name || nameOf('a')}${isSelf('a') ? ' (du)' : ''} totalt`, fmt(row.income_a || 0))}
-          {detailRow(`${row.person_b_name || nameOf('b')}${isSelf('b') ? ' (du)' : ''} totalt`, fmt(row.income_b || 0))}
-          {detailRow('Var och en får', fmt(row.equal_share || 0))}
-          {detailRow('Överföring', transferSentence(row), undefined, true)}
+          {detailRow(t.page.submitted, shortDate(row.created_at, lang) || '—')}
+          {wasEdited(row) && detailRow(t.page.edited, shortDate(row.updated_at, lang))}
+          {detailRow(t.page.totalOf(`${row.person_a_name || nameOf('a')}${you('a')}`), fmt(row.income_a || 0))}
+          {detailRow(t.page.totalOf(`${row.person_b_name || nameOf('b')}${you('b')}`), fmt(row.income_b || 0))}
+          {detailRow(t.page.eachGets, fmt(row.equal_share || 0))}
+          {detailRow(t.page.transferLabel, transferOf(row), undefined, true)}
           {(['a', 'b'] as const).map((slot) => {
             const its = ownerItems(row, slot)
             return (
               <div key={slot}>
-                <div className="detail-subhead">{(slot === 'a' ? row.person_a_name : row.person_b_name) || nameOf(slot)}{isSelf(slot) ? ' (du)' : ''} inkomst</div>
-                {its.map((it, i) => detailRow(it.label || 'Inkomst', fmt(it.amount || 0), i))}
+                <div className="detail-subhead">{t.page.incomeOf(((slot === 'a' ? row.person_a_name : row.person_b_name) || nameOf(slot)) + you(slot))}</div>
+                {its.map((it, i) => detailRow(it.label || t.page.income, fmt(it.amount || 0), i))}
                 <button type="button" className="btn btn-ghost ln-edit" onClick={() => openHalf(view, slot, row)}>{editLabel(slot)}</button>
               </div>
             )
           })}
           {row.note && (
             <>
-              <div className="detail-subhead">Anteckning</div>
+              <div className="detail-subhead">{t.page.noteHeading}</div>
               <p className="detail-note">{row.note}</p>
             </>
           )}
           {resendBlock(row)}
-          <button type="button" className="btn btn-ghost ln-delete" onClick={() => { void removeRow(row.id) }}>Ta bort månaden</button>
+          <button type="button" className="btn btn-ghost ln-delete" onClick={() => { void removeRow(row.id) }}>{t.page.removeMonth}</button>
         </>
       )
     }
@@ -619,20 +611,20 @@ export default function Loner() {
       const half = view.halves[slot]
       return (
         <div key={slot}>
-          <div className="detail-subhead">{nameOf(slot)}{isSelf(slot) ? ' (du)' : ''}</div>
+          <div className="detail-subhead">{nameOf(slot)}{you(slot)}</div>
           {half ? (
             <>
-              {detailRow(sourceText(half.source, half.draftUpdatedAt), fmt(half.total))}
-              {half.items.map((it, i) => detailRow(it.label || 'Inkomst', fmt(it.amount || 0), i))}
+              {detailRow(sourceText(half.source, half.draftUpdatedAt, t, lang), fmt(half.total))}
+              {half.items.map((it, i) => detailRow(it.label || t.page.income, fmt(it.amount || 0), i))}
               {half.note && <p className="detail-note">{half.note}</p>}
               <button type="button" className="btn btn-ghost ln-edit" onClick={() => openHalf(view, slot, null)}>{editLabel(slot)}</button>
             </>
           ) : (
             <>
-              <p className="detail-note">Ej inskickad</p>
+              <p className="detail-note">{t.page.notSubmitted}</p>
               {canCreate(slot) && (
                 <button type="button" className="btn btn-ghost ln-edit" onClick={() => { void openNew(view.month, slot) }}>
-                  {isSelf(slot) ? 'Skicka in din lön' : `Skicka in för ${nameOf(slot)}`}
+                  {submitLabel(slot)}
                 </button>
               )}
             </>
@@ -646,8 +638,8 @@ export default function Loner() {
     <div className={'ln-root hb-root' + (active ? ' vt-page' : '')}>
       <PageHeader
         backTo="/loner"
-        title="Löner"
-        tagline={<>Var och en skickar in sin egen lön — månaden räknas ut när båda är inne</>}
+        title={t.toolName}
+        tagline={t.tagline}
         saveVisible={saveVisible}
         actions={<ThemeToggle />}
       />
@@ -657,24 +649,24 @@ export default function Loner() {
 
         <section className="section" aria-labelledby="lonerListTitle">
           <div className="section-label">
-            <span className="section-title" id="lonerListTitle">Månader</span>
+            <span className="section-title" id="lonerListTitle">{t.page.months}</span>
           </div>
           {yearRows.length > 0 && (
             <div className="year-summary">
               <div className="year-summary-head">
-                <span className="year-summary-title">{year} hittills</span>
-                <span className="year-summary-count">{yearRows.length + (yearRows.length === 1 ? ' månad' : ' månader')}</span>
+                <span className="year-summary-title">{t.page.yearSoFar(year)}</span>
+                <span className="year-summary-count">{t.page.monthCount(yearRows.length)}</span>
               </div>
-              {detailRow(`${yearNameA}${isSelf('a') ? ' (du)' : ''} inkomst`, fmt(totalA))}
-              {detailRow(`${yearNameB}${isSelf('b') ? ' (du)' : ''} inkomst`, fmt(totalB))}
-              {detailRow('Nettoavräkning', netText, undefined, true)}
+              {detailRow(t.page.incomeOf(`${yearNameA}${you('a')}`), fmt(totalA))}
+              {detailRow(t.page.incomeOf(`${yearNameB}${you('b')}`), fmt(totalB))}
+              {detailRow(t.page.netSettlement, netText, undefined, true)}
             </div>
           )}
           <div className="history-list">
             {!loaded
-              ? <p className="history-empty" role="status">Laddar…</p>
+              ? <p className="history-empty" role="status">{t.page.loading}</p>
               : entries.length === 0
-                ? <p className="history-empty">Inga månader har skickats in än — använd “Skicka in din lön” ovan.</p>
+                ? <p className="history-empty">{t.page.empty}</p>
                 : entries.map(({ key, view, row, duplicate }) => {
                   const open = !!expanded[key]
                   return (
@@ -682,10 +674,10 @@ export default function Loner() {
                       <div className="history-head">
                         <button type="button" className="history-toggle" aria-expanded={open}
                           onClick={() => setExpanded((e) => ({ ...e, [key]: !open }))}>
-                          <span className="history-month">{monthLabel(view.month)}</span>
-                          {duplicate && <span className="ln-chip" data-status="duplicate">Dubblett</span>}
-                          <span className="ln-chip" data-status={view.status}>{monthStatusText(view, nameOf)}</span>
-                          {row && <span className="history-amount">{transferSentence(row)}</span>}
+                          <span className="history-month">{monthLabel(view.month, lang)}</span>
+                          {duplicate && <span className="ln-chip" data-status="duplicate">{t.page.duplicate}</span>}
+                          <span className="ln-chip" data-status={view.status}>{statusOf(view)}</span>
+                          {row && <span className="history-amount">{transferOf(row)}</span>}
                           <span className="history-chevron" aria-hidden="true">⌄</span>
                         </button>
                       </div>
@@ -697,15 +689,15 @@ export default function Loner() {
                 })}
           </div>
           <div className="ln-io">
-            <button type="button" className="btn btn-ghost" onClick={() => importInputRef.current?.click()}>Importera…</button>
+            <button type="button" className="btn btn-ghost" onClick={() => importInputRef.current?.click()}>{t.page.import}</button>
             <button type="button" className="btn btn-ghost" onClick={() => { void exportCSV() }}>CSV</button>
             <button type="button" className="btn btn-ghost" onClick={() => { void exportJSON() }}>JSON</button>
-            <input ref={importInputRef} type="file" accept="application/json,.json" hidden aria-label="Importera JSON-fil"
+            <input ref={importInputRef} type="file" accept="application/json,.json" hidden aria-label={t.page.importAria}
               onChange={(e) => { onImportFile(e.target.files?.[0]); e.target.value = '' }} />
           </div>
         </section>
 
-        <section className="section" aria-label="Påminnelse">
+        <section className="section" aria-label={t.reminder.section}>
           <div
             className={'salary-reminder' + (reminderSettings === null ? ' is-loading' : '')}
             aria-busy={reminderSettings === null}
@@ -713,10 +705,10 @@ export default function Loner() {
             <div className="salary-reminder-head">
               <span className="salary-reminder-text">
                 <label className="salary-reminder-title" htmlFor="salary-reminder-enabled">
-                  Månatlig lönepåminnelse
+                  {t.reminder.title}
                 </label>
                 <span className="salary-reminder-sub">
-                  Mejlar var och en en länk för att fylla i månadens lön.
+                  {t.reminder.sub}
                 </span>
               </span>
               <label className="toggle">
@@ -732,7 +724,7 @@ export default function Loner() {
             </div>
 
             <div className="salary-reminder-day-row">
-              <label htmlFor="salary-reminder-day">Skicka på dag</label>
+              <label htmlFor="salary-reminder-day">{t.reminder.sendDay}</label>
               <select
                 id="salary-reminder-day"
                 className="select salary-reminder-day"
@@ -745,20 +737,20 @@ export default function Loner() {
                   <option key={d} value={d}>{d}</option>
                 ))}
               </select>
-              <span aria-hidden="true">i månaden</span>
+              <span aria-hidden="true">{t.reminder.ofMonth}</span>
             </div>
 
             {reminderSettingsUnknown && (
               <p className="salary-reminder-hint" role="status">
-                Kunde inte läsa inställningen — visar standardvärdet, inte nödvändigtvis det som är sparat.
+                {t.reminder.unknown}
               </p>
             )}
           </div>
 
           {(['notify_partner', 'email_results'] as const).map((key) => {
             const copy = key === 'notify_partner'
-              ? { id: 'salary-notify-partner', title: 'Mejla när den andra har skickat in', sub: 'Den andra får ett mejl när du skickar in din lön och månaden väntar på hen.' }
-              : { id: 'salary-email-results', title: 'Mejla resultatet när månaden är klar', sub: 'Ni får båda ett mejl med överföringen när den andra halvan kommit in.' }
+              ? { id: 'salary-notify-partner', title: t.reminder.notifyTitle, sub: t.reminder.notifySub }
+              : { id: 'salary-email-results', title: t.reminder.resultsTitle, sub: t.reminder.resultsSub }
             return (
               <div
                 key={key}
@@ -776,7 +768,7 @@ export default function Loner() {
                       type="checkbox"
                       checked={reminderSettings?.[key] ?? false}
                       disabled={reminderSettings === null}
-                      onChange={(e) => { void updateReminderSettings({ [key]: e.target.checked }, MSG_SETTING_SAVE_FAILED) }}
+                      onChange={(e) => { void updateReminderSettings({ [key]: e.target.checked }, t.msg.settingSaveFailed) }}
                     />
                     <span className="toggle-slider" />
                   </label>
@@ -787,7 +779,7 @@ export default function Loner() {
         </section>
       </div>
 
-      <DialogShell open={editor !== null} onClose={() => setEditor(null)} className="hb-modal" ariaLabel="Redigera lön">
+      <DialogShell open={editor !== null} onClose={() => setEditor(null)} className="hb-modal" ariaLabel={t.editor.ariaLabel}>
         {editor && (
           <HalfEditor
             key={editor.key}
@@ -807,9 +799,9 @@ export default function Loner() {
       </DialogShell>
       {offer && (
         <div className="ln-offer" role="status" aria-live="polite">
-          <span>Sparat. Mejla det nya resultatet?</span>
-          <button type="button" className="btn btn-primary" onClick={() => { void acceptOffer() }}>Mejla det nya resultatet</button>
-          <button type="button" className="ln-offer-close" aria-label="Stäng" onClick={() => setOffer(null)}>×</button>
+          <span>{t.email.offer}</span>
+          <button type="button" className="btn btn-primary" onClick={() => { void acceptOffer() }}>{t.email.offerAction}</button>
+          <button type="button" className="ln-offer-close" aria-label={t.editor.close} onClick={() => setOffer(null)}>×</button>
         </div>
       )}
       <div className={'hb-toast' + (toast.show ? ' show' : '')} role="status" aria-live="polite">{toast.msg}</div>

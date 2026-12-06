@@ -1,6 +1,8 @@
 import { useMemo } from 'react'
 import FormField from '../../components/FormField'
 import type { Bank, CatalogBank } from '../../lib/mortgage'
+import { useMessages } from '../../components/LanguageProvider'
+import { m } from './messages'
 
 // The bank a profile/agreement points at. `null` means "keep the current bank"
 // (the caller decides whether that is valid). A catalogue pick carries the
@@ -43,6 +45,7 @@ export default function BankPicker({ banks, catalogBanks, selection, customLabel
 }) {
   // Household banks the picker offers — the current bank is dropped when the
   // caller excludes it (a bank change must move to a different profile).
+  const t = useMessages(m).picker
   const householdBanks = useMemo(
     () => excludeBankId ? banks.filter(b => b.id !== excludeBankId) : banks,
     [banks, excludeBankId])
@@ -72,27 +75,27 @@ export default function BankPicker({ banks, catalogBanks, selection, customLabel
 
   return (
     <>
-      <FormField label="Bank" wide>
+      <FormField label={t.bank} wide>
         <select className="select" value={selectionValue(selection)} onChange={e => handleSelect(e.target.value)}>
           {/* Placeholder so the empty state never renders a real bank as if it
               were chosen — the submit stays visibly gated until the user picks. */}
-          <option value="" disabled>Välj bank…</option>
+          <option value="" disabled>{t.choose}</option>
           {householdBanks.length > 0 && (
-            <optgroup label="Dina banker">
-              {householdBanks.map(b => <option key={b.id} value={'existing:' + b.id}>{b.label || 'Namnlös bank'}</option>)}
+            <optgroup label={t.yours}>
+              {householdBanks.map(b => <option key={b.id} value={'existing:' + b.id}>{b.label || t.unnamed}</option>)}
             </optgroup>
           )}
           {unattachedCatalog.length > 0 && (
-            <optgroup label="Bankkatalog">
+            <optgroup label={t.catalog}>
               {unattachedCatalog.map(c => <option key={c.id} value={'catalog:' + c.id}>{c.label}</option>)}
             </optgroup>
           )}
-          <option value={CUSTOM}>Egen bank…</option>
+          <option value={CUSTOM}>{t.custom}</option>
         </select>
       </FormField>
       {selection?.kind === 'custom' && (
-        <FormField label="Bankens namn" wide>
-          <input type="text" placeholder="t.ex. Min bank" value={customLabel}
+        <FormField label={t.name} wide>
+          <input type="text" placeholder={t.namePlaceholder} value={customLabel}
             onChange={e => { onCustomLabel(e.target.value); onChange({ kind: 'custom', label: e.target.value }) }} />
         </FormField>
       )}

@@ -3,6 +3,7 @@ import type { Item, Person, Treatment, CsvResult, ColMapping, TreatmentHistory }
 import { Money } from '../../components/AnimatedNumber'
 import { CURRENCY_SUFFIX } from '../../lib/format'
 import type { TabularResult } from '../../lib/tabular'
+import type { Lang } from '../../lib/i18n/lang'
 
 // ── Formatters (faithful to manadsavslut.js) ─────────────────────────────────
 
@@ -22,8 +23,8 @@ export function M(value: number) {
 }
 export const clean = (v: unknown) => String(v == null ? '' : v).trim()
 export const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100
-export function defaultPeriodLabel(): string {
-  try { const s = new Date().toLocaleDateString('sv-SE', { month: 'long', year: 'numeric' }); return s.charAt(0).toUpperCase() + s.slice(1) } catch { return '' }
+export function defaultPeriodLabel(lang: Lang = 'sv'): string {
+  try { const s = new Date().toLocaleDateString(lang === 'en' ? 'en-GB' : 'sv-SE', { month: 'long', year: 'numeric' }); return s.charAt(0).toUpperCase() + s.slice(1) } catch { return '' }
 }
 
 // ── Triage (import) ──────────────────────────────────────────────────────────

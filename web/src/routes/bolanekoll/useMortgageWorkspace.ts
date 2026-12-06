@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSaveFlash } from '../../components/useSaveFlash'
 import { useToast } from '../../components/useToast'
+import { useLang, useMessages } from '../../components/LanguageProvider'
 import { money } from '../../lib/format'
-import { persistenceErrorMessage } from '../../lib/persistence-error'
 import {
   hasChargeInMonth,
   makeBank,
@@ -25,12 +25,8 @@ import type { CreateAgreementInput } from './AgreementDialog'
 import type { BankProfileSaveInput } from './BankProfileDialog'
 import type { BankChangeResult } from './BankChangeWizard'
 import type { BankSelection } from './BankPicker'
-import {
-  predecessorCloseFailedMessage,
-  ratePeriodInvalidMessage,
-  RATE_PERIOD_CREATED_TOAST,
-  RATE_PERIOD_UPDATED_TOAST,
-} from './ratePeriodCopy'
+import { predecessorCloseFailedMessage, ratePeriodInvalidMessage } from './ratePeriodCopy'
+import { m, saveErrorText, type BolanekollMessages } from './messages'
 
 export type PendingChargeKind = 'interest' | 'payment' | 'amortization'
 
@@ -39,16 +35,12 @@ export type PendingChargeKind = 'interest' | 'payment' | 'amortization'
 // field the owner already declared is untouched and must not be re-announced)
 // and the replay evidence it was proven on, so the owner can see both what
 // changed and why it was trusted.
-const CHARGE_BASIS_PHRASE = { days: 'ränta per dag', monthly: 'fast månadsränta' } as const
-const BILLING_PHRASE = { 'month-end': 'avisering månadsslut', fixed: 'avisering fast dag' } as const
-
-function autoFitMessage(fitted: Store.BankProfileAutoFit): string {
+function autoFitMessage(fitted: Store.BankProfileAutoFit, t: BolanekollMessages): string {
   const determined: string[] = []
-  if (fitted.written.year_basis) determined.push(`bankår ${fitted.written.year_basis}`)
-  if (fitted.written.charge_basis) determined.push(CHARGE_BASIS_PHRASE[fitted.written.charge_basis])
-  if (fitted.written.billing) determined.push(BILLING_PHRASE[fitted.written.billing])
-  return `Bankprofil för ${fitted.bank.label} fastställd: ${determined.join(', ')}. `
-    + `Återskapar bankens ${fitted.fit.covered} senaste debiteringar inom ${money(fitted.fit.residual)}.`
+  if (fitted.written.year_basis) determined.push(t.toast.autoFitYear(fitted.written.year_basis))
+  if (fitted.written.charge_basis) determined.push(t.toast.autoFitCharge[fitted.written.charge_basis])
+  if (fitted.written.billing) determined.push(t.toast.autoFitBilling[fitted.written.billing])
+  return t.toast.autoFit(fitted.bank.label, determined.join(', '), fitted.fit.covered, money(fitted.fit.residual))
 }
 
 /**
@@ -99,6 +91,13 @@ export function useMortgageWorkspace() {
   const [loaded, setLoaded] = useState(false)
   const { toast, showToast } = useToast()
   const { saveVisible: saved, flashSaved } = useSaveFlash()
+  const t = useMessages(m)
+  const { lang } = useLang()
+  // The background auto-fit toast fires from `refresh`, whose identity must not
+  // change with the language (that would re-run the cloud read); read the
+  // current copy through a ref instead.
+  const tRef = useRef(t)
+  useEffect(() => { tRef.current = t }, [t])
 
   const refresh = useCallback(async () => {
     const [parts, payments, valuations, periods, contributions, settings, banks, mortgages] = await Promise.all([
@@ -139,7 +138,7 @@ export function useMortgageWorkspace() {
           banks: current.banks.map(bank => fitted.find(result => result.bank.id === bank.id)?.bank ?? bank),
         }))
         // One toast holds one message, so several banks share one string.
-        showToast(fitted.map(autoFitMessage).join(' '))
+        showToast(fitted.map(f => autoFitMessage(f, tRef.current)).join(' '))
       })
       .catch(() => { /* nothing was written; the next load retries */ })
     // The shared catalogue is best-effort and never blocks the household
@@ -166,7 +165,7 @@ export function useMortgageWorkspace() {
   )
 
   function saveError(error: unknown): void {
-    showToast(persistenceErrorMessage(error))
+    showToast(saveErrorText(error, lang))
   }
 
   async function savePart(
@@ -178,7 +177,7 @@ export function useMortgageWorkspace() {
       else await Store.addLoanPart({ ...data, mortgage_id: activeMortgage?.id ?? null })
       await refresh()
       flashSaved()
-      showToast(existingId ? 'Loan part updated.' : 'Loan part added.')
+      showToast(existingId ? t.toast.partUpdated : t.toast.partAdded)
       return true
     } catch (error) {
       saveError(error)
@@ -191,7 +190,7 @@ export function useMortgageWorkspace() {
       await Store.removeLoanPart(id)
       await refresh()
       flashSaved()
-      showToast('Loan part deleted.')
+      showToast(t.toast.partDeleted)
       return true
     } catch (error) {
       saveError(error)
@@ -234,7 +233,7 @@ export function useMortgageWorkspace() {
     }
     await refresh()
     flashSaved()
-    showToast('Bankprofil sparad.')
+    showToast(t.toast.profileSaved)
   }
 
   async function createAgreement(input: CreateAgreementInput): Promise<void> {
@@ -248,7 +247,7 @@ export function useMortgageWorkspace() {
     })
     await refresh()
     flashSaved()
-    showToast('Bolåneavtal skapat.')
+    showToast(t.toast.agreementCreated)
   }
 
   // Atomic agreement transitions surface both through the route toast and by
@@ -267,7 +266,7 @@ export function useMortgageWorkspace() {
       })
       await refresh()
       flashSaved()
-      showToast('Bankbyte genomfört. Lägg till räntevillkor för de nya lånedelarna.')
+      showToast(t.toast.bankChanged)
     } catch (error) {
       saveError(error)
       throw error
@@ -280,7 +279,7 @@ export function useMortgageWorkspace() {
       await Store.revertMortgageBankChange(activeMortgage.id)
       await refresh()
       flashSaved()
-      showToast('Bankbytet ångrades.')
+      showToast(t.toast.bankReverted)
     } catch (error) {
       saveError(error)
       throw error
@@ -303,7 +302,7 @@ export function useMortgageWorkspace() {
     const proposal = proposeRatePeriodTransition(partId, existingId ? [] : workspace.periods, data)
     if (proposal.status === 'invalid') {
       const neighbours = existingId ? null : ratePeriodNeighbours(partId, workspace.periods, data.start_date)
-      const message = ratePeriodInvalidMessage(proposal.reason, neighbours)
+      const message = ratePeriodInvalidMessage(proposal.reason, neighbours, t)
       showToast(message)
       return { ok: false, message }
     }
@@ -313,11 +312,11 @@ export function useMortgageWorkspace() {
         await Store.updateRatePeriod(existingId, data)
         await refresh()
         flashSaved()
-        showToast(RATE_PERIOD_UPDATED_TOAST)
+        showToast(t.periodCopy.updated)
         return { ok: true }
       } catch (error) {
         saveError(error)
-        return { ok: false, message: persistenceErrorMessage(error) }
+        return { ok: false, message: saveErrorText(error, lang) }
       }
     }
 
@@ -329,7 +328,7 @@ export function useMortgageWorkspace() {
       await Store.addRatePeriod(successor)
     } catch (error) {
       saveError(error)
-      return { ok: false, message: persistenceErrorMessage(error) }
+      return { ok: false, message: saveErrorText(error, lang) }
     }
 
     // Step 2 — close the predecessor. Deliberately NOT atomic: plan 127 Fix 3
@@ -347,7 +346,7 @@ export function useMortgageWorkspace() {
         // the overlap the owner is being asked to repair. A refresh that itself
         // fails must not swallow the repair instruction.
         await refresh().catch(() => {})
-        const message = predecessorCloseFailedMessage(close.end_date)
+        const message = predecessorCloseFailedMessage(close.end_date, t)
         showToast(message)
         return { ok: false, message }
       }
@@ -355,7 +354,7 @@ export function useMortgageWorkspace() {
 
     await refresh()
     flashSaved()
-    showToast(RATE_PERIOD_CREATED_TOAST)
+    showToast(t.periodCopy.created)
     return { ok: true }
   }
 
@@ -376,7 +375,7 @@ export function useMortgageWorkspace() {
       await Store.saveSettings({ track_contributions: true })
       await refresh()
       flashSaved()
-      showToast('Ägarfördelning från insatt kapital är påslagen.')
+      showToast(t.toast.trackingOn)
       return true
     } catch (error) {
       saveError(error)
@@ -404,7 +403,7 @@ export function useMortgageWorkspace() {
       }
       await refresh()
       flashSaved()
-      showToast(data.is_purchase ? 'Köpeskilling set.' : 'Valuation saved.')
+      showToast(data.is_purchase ? t.toast.purchaseSet : t.toast.valuationSaved)
       return true
     } catch (error) {
       saveError(error)
@@ -417,7 +416,7 @@ export function useMortgageWorkspace() {
       await Store.removeValuation(id)
       await refresh()
       flashSaved()
-      showToast('Valuation deleted.')
+      showToast(t.toast.valuationDeleted)
       return true
     } catch (error) {
       saveError(error)
@@ -434,7 +433,7 @@ export function useMortgageWorkspace() {
       else await Store.addPayment(data)
       await refresh()
       flashSaved()
-      showToast('Payment saved.')
+      showToast(t.toast.paymentSaved)
       return true
     } catch (error) {
       saveError(error)
@@ -447,7 +446,7 @@ export function useMortgageWorkspace() {
       await Store.removePayment(id)
       await refresh()
       flashSaved()
-      showToast('Payment deleted.')
+      showToast(t.toast.paymentDeleted)
       return true
     } catch (error) {
       saveError(error)
@@ -464,7 +463,7 @@ export function useMortgageWorkspace() {
       })))
       await refresh()
       flashSaved()
-      showToast(`Copied to ${targetIds.length} part${targetIds.length === 1 ? '' : 's'}.`)
+      showToast(t.toast.copied(targetIds.length))
       return true
     } catch (error) {
       saveError(error)
@@ -477,7 +476,7 @@ export function useMortgageWorkspace() {
       await Store.saveSettings(patch)
       await refresh()
       flashSaved()
-      showToast('Settings saved.')
+      showToast(t.toast.settingsSaved)
       return true
     } catch (error) {
       saveError(error)
@@ -509,9 +508,7 @@ export function useMortgageWorkspace() {
       })))
       await refresh()
       flashSaved()
-      showToast(toLog.length === 1
-        ? 'Rad godkänd och tillagd i Betalningar.'
-        : `${toLog.length} rader godkända och tillagda i Betalningar.`)
+      showToast(t.toast.logged(toLog.length))
       return true
     } catch (error) {
       saveError(error)
@@ -530,7 +527,7 @@ export function useMortgageWorkspace() {
       for (const payment of payments) await Store.removePayment(payment.id)
       await refresh()
       flashSaved()
-      showToast('Payments deleted.')
+      showToast(t.toast.paymentsDeleted)
       return true
     } catch (error) {
       saveError(error)

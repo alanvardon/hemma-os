@@ -3,7 +3,9 @@ import DialogShell from '../../components/DialogShell'
 import FormField from '../../components/FormField'
 import Segmented from '../../components/Segmented'
 import type { MonthEndSettings } from '../../lib/manadsavslut'
+import { useMessages } from '../../components/LanguageProvider'
 import { clean } from './shared'
+import { m } from './messages'
 
 interface SetDlgProps {
   open: boolean; settings: MonthEndSettings
@@ -17,6 +19,7 @@ interface SetDlgProps {
   onOpenBank?: () => void
 }
 export default function SettingsDialog({ open, settings, bound, boundNames, onManagePeople, onSave, onClose, onExport, onImport, onOpenBank }: SetDlgProps) {
+  const t = useMessages(m)
   const [form, setForm] = useState({ ...settings })
   useEffect(() => { if (open) setForm({ ...settings }) }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
   function submit(e: React.FormEvent) {
@@ -26,25 +29,25 @@ export default function SettingsDialog({ open, settings, bound, boundNames, onMa
   return (
     <DialogShell open={open} onClose={onClose} className="ma-dialog">
       <form className="dialog-body" onSubmit={submit}>
-        <h3 className="dialog-title">Settings</h3>
+        <h3 className="dialog-title">{t.settings.title}</h3>
         <div className="form-grid">
           {bound ? (
             <div className="form-field form-wide">
-              <span>Personer</span>
-              <p className="config-note">{boundNames?.a} &amp; {boundNames?.b} — hämtas från hushållet.</p>
-              <button type="button" className="link-btn" onClick={() => { onClose(); onManagePeople?.() }}>Hantera personer i Hushåll →</button>
+              <span>{t.settings.people}</span>
+              <p className="config-note">{t.settings.fromHousehold(boundNames?.a ?? '', boundNames?.b ?? '')}</p>
+              <button type="button" className="link-btn" onClick={() => { onClose(); onManagePeople?.() }}>{t.settings.manage}</button>
             </div>
           ) : (
             <>
-              <FormField label="Name A"><input type="text" autoComplete="off" value={form.person_a_name} onChange={e => setForm(p => ({ ...p, person_a_name: e.target.value }))} /></FormField>
-              <FormField label="Name B"><input type="text" autoComplete="off" value={form.person_b_name} onChange={e => setForm(p => ({ ...p, person_b_name: e.target.value }))} /></FormField>
+              <FormField label={t.settings.nameA}><input type="text" autoComplete="off" value={form.person_a_name} onChange={e => setForm(p => ({ ...p, person_a_name: e.target.value }))} /></FormField>
+              <FormField label={t.settings.nameB}><input type="text" autoComplete="off" value={form.person_b_name} onChange={e => setForm(p => ({ ...p, person_b_name: e.target.value }))} /></FormField>
             </>
           )}
           <div className="form-field form-wide">
-            <span>Default treatment for new / imported rows</span>
-            <Segmented value={form.default_split ? 'split' : 'full'} onChange={v => setForm(p => ({ ...p, default_split: v === 'split' }))} options={[{ v: 'split' as const, label: 'Split 50/50' }, { v: 'full' as const, label: 'Owes all' }]} />
+            <span>{t.settings.defaultTreatment}</span>
+            <Segmented value={form.default_split ? 'split' : 'full'} onChange={v => setForm(p => ({ ...p, default_split: v === 'split' }))} options={[{ v: 'split' as const, label: t.treat.split5050 }, { v: 'full' as const, label: t.treat.owesAll }]} />
           </div>
-          <FormField label="Currency" wide>
+          <FormField label={t.settings.currency} wide>
             <select className="select" value={form.currency} onChange={e => setForm(p => ({ ...p, currency: e.target.value }))}>
               <option value="SEK">SEK · kr</option><option value="NOK">NOK · kr</option><option value="DKK">DKK · kr</option>
               <option value="EUR">EUR · €</option><option value="USD">USD · $</option><option value="GBP">GBP · £</option>
@@ -52,25 +55,25 @@ export default function SettingsDialog({ open, settings, bound, boundNames, onMa
           </FormField>
           {onOpenBank && (
             <div className="form-field form-wide">
-              <span>Bankkopplingar</span>
-              <button type="button" className="btn btn-ghost" onClick={onOpenBank}>Hantera bankkopplingar</button>
-              <p className="config-note">Hämta transaktioner automatiskt från kortkontot.</p>
+              <span>{t.settings.bank}</span>
+              <button type="button" className="btn btn-ghost" onClick={onOpenBank}>{t.settings.manageBank}</button>
+              <p className="config-note">{t.settings.bankNote}</p>
             </div>
           )}
           <div className="form-field form-wide">
-            <span>Backup</span>
+            <span>{t.settings.backup}</span>
             <div className="settings-data-row">
-              <button type="button" className="btn btn-ghost" onClick={onExport}>Export JSON</button>
-              <label className="btn btn-ghost" style={{ cursor: 'pointer' }}>Import JSON
+              <button type="button" className="btn btn-ghost" onClick={onExport}>{t.settings.export}</button>
+              <label className="btn btn-ghost" style={{ cursor: 'pointer' }}>{t.settings.import}
                 <input type="file" accept=".json,application/json" hidden onChange={onImport} />
               </label>
             </div>
-            <p className="config-note">Download everything — items, settlements and settings — or restore a backup (merges by id, so re-importing is safe).</p>
+            <p className="config-note">{t.settings.backupNote}</p>
           </div>
         </div>
         <div className="dialog-actions">
-          <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
-          <button type="submit" className="btn btn-primary">Save</button>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>{t.common.cancel}</button>
+          <button type="submit" className="btn btn-primary">{t.common.save}</button>
         </div>
       </form>
     </DialogShell>

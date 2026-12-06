@@ -25,10 +25,13 @@ import { openHouseholdDialog } from '../components/HouseholdMenu'
 import { useSaveFlash } from '../components/useSaveFlash'
 import { useToast } from '../components/useToast'
 import { useConfirm } from '../components/useConfirm'
-import { persistenceErrorMessage } from '../lib/persistence-error'
 import { normalizeMonthEndItemDate } from '../lib/persistence-schema'
-import { IMPORT_ACCEPT, readTabular, UnsupportedFileError, type TabularResult } from '../lib/tabular'
-import { importSource, sourceLabel } from '../lib/import-source'
+import { IMPORT_ACCEPT, readTabular, type TabularResult } from '../lib/tabular'
+import { importSource } from '../lib/import-source'
+import { useLang, useMessages } from '../components/LanguageProvider'
+import { m as sharedM } from '../components/messages'
+import { saveErrorText } from './bolanekoll/messages'
+import { m, NO_DESCRIPTION, readErrorText } from './manadsavslut/messages'
 import ItemDialog from './manadsavslut/ItemDialog'
 import SettleDialog from './manadsavslut/SettleDialog'
 import SettingsDialog from './manadsavslut/SettingsDialog'
@@ -57,6 +60,10 @@ function scoreHeaderRow(headers: string[]): number {
 // ── Main component ─────────────────────────────────────────────────────────
 
 export default function Manadsavslut() {
+  const { lang } = useLang()
+  const t = useMessages(m)
+  const self = useMessages(sharedM).householdPeople.self
+  const monthText = (mk: string) => (mk === '' ? t.noDate : monthLabel(mk, lang))
   const active = useToolPageActive('/manadsavslut')
   const reduceMotion = useReducedMotion()
   useLayoutEffect(() => { document.documentElement.classList.remove('calc-layout') }, [])
@@ -134,7 +141,7 @@ export default function Manadsavslut() {
       if (await renewBankLink(account)) return
       setBankDlg({ open: true, renewFor: account.fronted_by })
     } catch (err) {
-      showToast(bankErrorMessage(err))
+      showToast(bankErrorMessage(err, t))
     }
     setRenewingBank(null)
   }
@@ -151,7 +158,7 @@ export default function Manadsavslut() {
   const toolBound = !!canonA && !!canonB
   const { a: aName, b: bName, nameOf } = usePersonNames(canonA ?? settings.person_a_name, canonB ?? settings.person_b_name)
   // Dense audit/selector form: "Alex (du)" only for the signed-in bound slot.
-  const duName = (p: Person | null | undefined) => (maSelf && p === maSelf ? `${nameOf(p)} (du)` : nameOf(p))
+  const duName = (p: Person | null | undefined) => (maSelf && p === maSelf ? self(nameOf(p)) : nameOf(p))
   const displayNames = { a: aName, b: bName }
 
 
@@ -172,7 +179,7 @@ export default function Manadsavslut() {
     show()
     return subscribeBankNotice(show)
   }, [showToast, loadBankAccounts])
-  useEffect(() => { document.title = 'Månadsavslut — Hemma·OS' }, [])
+  useEffect(() => { document.title = t.docTitle(t.toolName) }, [t])
 
   // ── Import ───────────────────────────────────────────────────────────────
   // `sheet` re-reads a multi-sheet workbook on the chosen sheet; CSV goes
@@ -188,11 +195,11 @@ export default function Manadsavslut() {
       // No half-open config: a failed read closes any import in progress and
       // clears the picker so the same file can be chosen again.
       cancelImport()
-      showToast(err instanceof UnsupportedFileError ? err.message : 'Kunde inte läsa filen.')
+      showToast(readErrorText(err, lang, t))
       return
     }
     if (seq !== readSeq.current) return
-    if (!parsed.headers.length || !parsed.rows.length) { showToast('That file has no rows to import.'); return }
+    if (!parsed.headers.length || !parsed.rows.length) { showToast(t.imp.noRows); return }
     const history = await loadTreatmentHistory()
     if (seq !== readSeq.current) return
     historyRef.current = history
@@ -245,16 +252,16 @@ export default function Manadsavslut() {
       if (t.classification === 'exclude') { excl++; return }
       add++; if (t.classification === 'pending') pend++; if (t.kind === 'refund') refundIncl++; if (t.duplicate) dup++
     })
-    const parts = [add + ' item' + (add === 1 ? '' : 's') + ' to add']
-    if (refundIncl) parts.push(refundIncl + ' refund' + (refundIncl === 1 ? '' : 's') + ' included')
-    if (pend) parts.push(pend + ' to ask later')
-    if (dup) parts.push(dup + ' possible duplicate' + (dup === 1 ? '' : 's'))
-    if (excl) parts.push(excl + ' excluded')
-    if (invalidAmount) parts.push(invalidAmount + ' without an amount')
-    if (invalidDate) parts.push(invalidDate + ' with an invalid date')
-    if (importCfg.origin === 'bank' && importCfg.skipped) parts.push(importCfg.skipped === 1 ? '1 transaktion kunde inte läsas' : importCfg.skipped + ' transaktioner kunde inte läsas')
+    const parts = [t.imp.summary.add(add)]
+    if (refundIncl) parts.push(t.imp.summary.refunds(refundIncl))
+    if (pend) parts.push(t.imp.summary.askLater(pend))
+    if (dup) parts.push(t.imp.summary.duplicates(dup))
+    if (excl) parts.push(t.imp.summary.excluded(excl))
+    if (invalidAmount) parts.push(t.imp.summary.noAmount(invalidAmount))
+    if (invalidDate) parts.push(t.imp.summary.invalidDate(invalidDate))
+    if (importCfg.origin === 'bank' && importCfg.skipped) parts.push(t.imp.summary.unreadable(importCfg.skipped))
     return parts.join(' · ')
-  }, [importCfg, monthFilter]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [importCfg, monthFilter, t]) // eslint-disable-line react-hooks/exhaustive-deps
   const addCount = importCfg ? importCfg.triage.filter((t, index) =>
     rowVisible(index) && (t.kind === 'charge' || t.kind === 'refund')
     && t.classification !== 'exclude'
@@ -266,7 +273,7 @@ export default function Manadsavslut() {
   async function confirmImport() {
     if (!importCfg) return
     if (importCfg.origin === 'bank') { await confirmBankImport(importCfg); return }
-    if (importCfg.mapping.enter_amount == null) { showToast('Pick the amount column first.'); return }
+    if (importCfg.mapping.enter_amount == null) { showToast(t.imp.pickAmount); return }
     const drafts: Omit<Item, 'id' | 'created_at'>[] = []
     importCfg.parsed.rows.forEach((row, i) => {
       // Rows hidden by the month filter are not imported.
@@ -279,15 +286,15 @@ export default function Manadsavslut() {
       if (date === null) return
       drafts.push(makeItem({
         date_purchased: date,
-        description: clean(cellAt(row, importCfg.mapping.description)) || '(no description)',
+        description: clean(cellAt(row, importCfg.mapping.description)) || NO_DESCRIPTION,
         enter_amount: t.charge, split: fields.split, pending: fields.pending, fronted_by: importCfg.frontedBy, owed_by: fields.owed_by, source: importSource(importCfg.file.name, importCfg.parsed),
       }))
     })
-    if (!drafts.length) { showToast('Nothing selected to add.'); return }
+    if (!drafts.length) { showToast(t.imp.nothingSelected); return }
     try {
       const savedRows = await Store.addItems(drafts)
       cancelImport(); await refresh(); flashSaved()
-      showToast('Added ' + savedRows.length + ' item' + (savedRows.length === 1 ? '' : 's') + '.')
+      showToast(t.imp.added(savedRows.length))
     } catch (err) { saveErr(err) }
   }
 
@@ -309,7 +316,7 @@ export default function Manadsavslut() {
       if (!fields) { excludedIds.push(r.inboxId); return }
       includedIds.push(r.inboxId)
       drafts.push(makeItem({
-        date_purchased: r.date_purchased, description: clean(r.description) || '(no description)',
+        date_purchased: r.date_purchased, description: clean(r.description) || NO_DESCRIPTION,
         enter_amount: t.charge, split: fields.split, pending: fields.pending, fronted_by: r.frontedBy, owed_by: fields.owed_by,
         source: 'bank:' + r.inboxId,
       }))
@@ -325,8 +332,8 @@ export default function Manadsavslut() {
     } catch { marked = false }
     cancelImport(); await refresh(); flashSaved()
     showToast(marked
-      ? (n ? 'Added ' + n + ' item' + (n === 1 ? '' : 's') + '.' : 'Inga poster lades till.')
-      : 'Sparat, men banklistan kunde inte uppdateras')
+      ? (n ? t.imp.bankAdded(n) : t.imp.bankNoneAdded)
+      : t.imp.bankNotMarked)
   }
 
   // ── Bank feed: fetch ─────────────────────────────────────────────────────
@@ -339,13 +346,13 @@ export default function Manadsavslut() {
       const results = await Bank.syncBanks()
       const accounts = await Bank.listBankAccounts()
       setBankAccounts(accounts)
-      const nameOf = (id: string) => accounts.find(a => a.id === id)?.display_name ?? 'kontot'
+      const nameOf = (id: string) => accounts.find(a => a.id === id)?.display_name ?? t.unknownAccount
       setBankNotices(results.filter(r => r.error).map(r => ({ accountId: r.id, name: nameOf(r.id), error: r.error! })))
       const skipped = results.reduce((s, r) => s + (r.skipped || 0), 0)
       const inbox = await Bank.listNewInbox()
-      const skippedNote = skipped ? ' · ' + (skipped === 1 ? '1 transaktion' : skipped + ' transaktioner') + ' kunde inte läsas' : ''
+      const skippedNote = skipped ? t.imp.skippedNote(skipped) : ''
       if (!inbox.length) {
-        showToast('Inga nya transaktioner' + (prevSync ? ' sedan ' + prevSync.slice(0, 10) : '') + skippedNote)
+        showToast(t.imp.noNew(prevSync ? prevSync.slice(0, 10) : '', skippedNote))
         return
       }
       const rows: BankTriageRow[] = inbox.map(r => ({ inboxId: r.id, accountId: r.account_id, date_purchased: r.date_purchased, description: r.description, charge: r.charge, frontedBy: r.frontedBy }))
@@ -354,7 +361,7 @@ export default function Manadsavslut() {
       const triage: TriageRow[] = deriveBankTriage(rows, items, history).map(d => ({ ...d, classification: startingClass(d, defaultClass) }))
       setImportCfg({ origin: 'bank', rows, triage, skipped })
     } catch (err) {
-      showToast(bankErrorMessage(err))
+      showToast(bankErrorMessage(err, t))
     } finally {
       setBankBusy(false)
     }
@@ -396,26 +403,21 @@ export default function Manadsavslut() {
   const byMonth = useMemo(() => fillMonthGaps(grocerySpendByMonth(periodItems)), [periodItems])
   const readDiagnostic = useMemo(() => {
     if (!itemRead?.rejectedRowCount) return ''
-    const reasonLabels: Record<Store.MonthEndItemReadReasonCode, string> = {
-      invalid_array: 'ogiltig lista',
-      invalid_boolean: 'ogiltigt ja/nej-värde',
-      invalid_date: 'ogiltigt datum',
-      invalid_datetime: 'ogiltig skapad tid',
-      invalid_number: 'ogiltigt tal',
-      invalid_object: 'ogiltig post',
-      invalid_reference: 'ogiltig koppling',
-      invalid_string: 'ogiltig text',
-      duplicate_id: 'dubblett',
-      invalid_value: 'ogiltigt värde',
-    }
+    const reasonLabels: Record<Store.MonthEndItemReadReasonCode, string> = t.degraded.reasons
     const reasons = [...new Set(itemRead.diagnostics.map((diagnostic) => {
       const label = diagnostic.code === 'invalid_date' && diagnostic.fieldPath.endsWith('.date_purchased')
-        ? 'ogiltigt köpdatum'
+        ? t.degraded.reasons.invalid_purchase_date
         : reasonLabels[diagnostic.code]
       return diagnostic.shape ? `${label} (${diagnostic.shape})` : label
     }))]
-    return itemRead.rejectedRowCount + ' ' + (itemRead.rejectedRowCount === 1 ? 'post' : 'poster') + ' avvisades' + (reasons.length ? ' · ' + reasons.join(', ') : '')
-  }, [itemRead])
+    return t.degraded.rejectedCount(itemRead.rejectedRowCount, reasons.join(', '))
+  }, [itemRead, t])
+  const categoryName = (key: string, fallback: string) => (Object.hasOwn(t.insights.categories, key) ? t.insights.categories[key as keyof typeof t.insights.categories] : fallback)
+  const byMonthLabelled = useMemo(() => byMonth.map(r => ({ ...r, label: monthText(r.month) })), [byMonth, lang]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The import file pill's source suffix, in the current language.
+  const sourceText = (parsed: TabularResult) => parsed.format === 'csv'
+    ? t.imp.delimited(parsed.delimiter === '\t' ? t.imp.tab : parsed.delimiter)
+    : (parsed.sheet ?? '') + (parsed.headerRow > 0 ? t.imp.headerRow(parsed.headerRow + 1) : '')
   const authoritativeEmpty = itemRead?.source === 'cloud' && !itemRead.degraded && itemRead.rows.length === 0
   const showImport = items.length > 0 || authoritativeEmpty
 
@@ -423,16 +425,16 @@ export default function Manadsavslut() {
   // A failed cloud write now throws (the pre-Supabase store never did); report it
   // via a toast instead of leaving an unhandled rejection + a half-updated UI.
   function saveErr(err: unknown) {
-    showToast(persistenceErrorMessage(err))
+    showToast(saveErrorText(err, lang))
   }
   async function handleSaveItem(rec: Omit<Item, 'id' | 'created_at'>) {
     try {
       if (itemDlg.id) await Store.updateItem(itemDlg.id, { date_purchased: rec.date_purchased, description: rec.description, enter_amount: rec.enter_amount, split: rec.split, amount: rec.amount, fronted_by: rec.fronted_by, owed_by: rec.owed_by, note: rec.note, personal_items: rec.personal_items, personal_a: rec.personal_a, personal_b: rec.personal_b })
       else await Store.addItem(rec)
-      await refresh(); flashSaved(); setItemDlg({ open: false, id: null }); showToast(itemDlg.id ? 'Item updated.' : 'Item added.')
+      await refresh(); flashSaved(); setItemDlg({ open: false, id: null }); showToast(itemDlg.id ? t.items.updated : t.items.addedOne)
     } catch (err) { saveErr(err) }
   }
-  async function deleteItem(id: string) { if (!(await confirm({ title: 'Delete this item?' }))) return; try { await Store.removeItem(id); await refresh(); flashSaved(); showToast('Item deleted.') } catch (err) { saveErr(err) } }
+  async function deleteItem(id: string) { if (!(await confirm({ title: t.items.confirmDelete }))) return; try { await Store.removeItem(id); await refresh(); flashSaved(); showToast(t.items.deleted) } catch (err) { saveErr(err) } }
   // Picking a side both sets the type AND resolves any pending flag in one write.
   async function toggleType(it: Item, split: boolean) { try { await Store.updateItem(it.id, { split, amount: computeOwed(it.enter_amount, split, it.fronted_by, it.personal_a, it.personal_b), pending: false }); await refresh(); flashSaved() } catch (err) { saveErr(err) } }
   // Park a decided item as "ask later" (the existing-item flag path).
@@ -440,56 +442,55 @@ export default function Manadsavslut() {
   async function clearOpen() {
     const openItems = items.filter(it => !it.paid)
     const openIds = openItems.map(it => it.id)
-    if (!openIds.length) { showToast('No open items to delete.'); return }
+    if (!openIds.length) { showToast(t.items.noneOpen); return }
     const pend = openItems.filter(it => it.pending).length
-    const pendNote = pend ? ' (including ' + pend + ' “ask later” item' + (pend === 1 ? '' : 's') + ')' : ''
     if (!(await confirm({
-      title: 'Delete all ' + openIds.length + ' open item' + (openIds.length === 1 ? '' : 's') + '?',
-      message: 'Settled items are kept.' + pendNote + ' This can’t be undone.',
+      title: t.items.confirmClearTitle(openIds.length),
+      message: t.items.confirmClearMessage(pend),
     }))) return
-    try { const n = await Store.removeItems(openIds); await refresh(); flashSaved(); showToast('Deleted ' + n + ' open item' + (n === 1 ? '' : 's') + '.') } catch (err) { saveErr(err) }
+    try { const n = await Store.removeItems(openIds); await refresh(); flashSaved(); showToast(t.items.clearedOpen(n)) } catch (err) { saveErr(err) }
   }
   async function confirmSettle(draft: Omit<Payment, 'id' | 'created_at'>) {
     try {
       const p = await Store.settle(draft); setSettleDlg(false); await refresh(); flashSaved()
-      showToast(p.amount > 0 ? 'Settled — ' + fmtMoney(p.amount) + ' closed.' : 'Items closed.')
+      showToast(p.amount > 0 ? t.history.settled(fmtMoney(p.amount)) : t.history.itemsClosed)
     } catch (err) { saveErr(err) }
   }
-  async function reopen(id: string) { if (!(await confirm({ title: 'Reopen this settlement?', message: 'Its items become open again.', confirmLabel: 'Öppna igen', danger: false }))) return; try { await Store.removePayment(id); await refresh(); flashSaved(); showToast('Settlement reopened.') } catch (err) { saveErr(err) } }
-  async function handleSaveSettings(patch: Partial<MonthEndSettings>) { try { await Store.saveSettings(patch); await refresh(); flashSaved(); setSettingsDlg(false); showToast('Settings saved.') } catch (err) { saveErr(err) } }
+  async function reopen(id: string) { if (!(await confirm({ title: t.history.confirmReopenTitle, message: t.history.confirmReopenMessage, confirmLabel: t.history.confirmReopen, danger: false }))) return; try { await Store.removePayment(id); await refresh(); flashSaved(); showToast(t.history.reopened) } catch (err) { saveErr(err) } }
+  async function handleSaveSettings(patch: Partial<MonthEndSettings>) { try { await Store.saveSettings(patch); await refresh(); flashSaved(); setSettingsDlg(false); showToast(t.toast.settingsSaved) } catch (err) { saveErr(err) } }
 
   async function handleExport() {
     const text = await Store.exportJSON()
     const blob = new Blob([text], { type: 'application/json' })
     const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'manadsavslut-backup-' + todayISO() + '.json'; a.click(); URL.revokeObjectURL(url)
-    showToast('Backup downloaded.')
+    showToast(t.toast.backupDownloaded)
   }
   async function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return
-    try { const added = await Store.importJSON(await file.text()); await refresh(); flashSaved(); showToast('Imported ' + added.items + ' item' + (added.items === 1 ? '' : 's') + ' and ' + added.payments + ' settlement' + (added.payments === 1 ? '' : 's') + '.') }
-    catch (err) { showToast((err as Error).message || 'Could not import that file.') }
+    try { const added = await Store.importJSON(await file.text()); await refresh(); flashSaved(); showToast(t.toast.imported(added.items, added.payments)) }
+    catch (err) { showToast((err as Error).message || t.toast.importFailed) }
     e.target.value = ''
   }
 
   // ── Balance display ──────────────────────────────────────────────────────
-  const pendingNote = pendingCount ? ' · ' + pendingCount + ' awaiting a decision' : ''
+  const pendingNote = pendingCount ? ' · ' + t.balance.awaiting(pendingCount) : ''
   // balValue null → render an em-dash; a number → an animated figure.
   let balLabel: string, balValue: number | null, balSub: string
-  if (!open.length && pendingCount) { balLabel = 'Nothing to settle yet'; balValue = null; balSub = pendingCount + ' awaiting a decision' }
-  else if (!open.length) { balLabel = 'All settled'; balValue = null; balSub = 'Nothing outstanding.' }
-  else if (!bal.from || bal.amount <= 0) { balLabel = 'Even'; balValue = 0; balSub = open.length + ' open item' + (open.length === 1 ? '' : 's') + ' · they cancel out' + pendingNote }
-  else { balLabel = duName(bal.from) + ' owes ' + duName(bal.to); balValue = bal.amount; balSub = 'across ' + open.length + ' open item' + (open.length === 1 ? '' : 's') + pendingNote }
+  if (!open.length && pendingCount) { balLabel = t.balance.nothingYet; balValue = null; balSub = t.balance.awaiting(pendingCount) }
+  else if (!open.length) { balLabel = t.balance.allSettled; balValue = null; balSub = t.balance.nothingOutstanding }
+  else if (!bal.from || bal.amount <= 0) { balLabel = t.balance.even; balValue = 0; balSub = t.balance.cancelOut(open.length) + pendingNote }
+  else { balLabel = t.balance.owes(duName(bal.from), duName(bal.to)); balValue = bal.amount; balSub = t.balance.across(open.length) + pendingNote }
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
     <div className={'ma-root' + (active ? ' vt-page' : '')}>
       <PageHeader
         backTo="/manadsavslut"
-        title="Månadsavslut"
-        tagline="Reconcile shared spending and settle up — the month-end close"
+        title={t.toolName}
+        tagline={t.tagline}
         saveVisible={saved}
         actions={<>
-          <button className="btn btn-ghost theme-toggle-btn" onClick={() => setSettingsDlg(true)} title="Settings" aria-label="Settings"><Icon icon={Settings2} size={18} /></button>
+          <button className="btn btn-ghost theme-toggle-btn" onClick={() => setSettingsDlg(true)} title={t.common.settings} aria-label={t.common.settings}><Icon icon={Settings2} size={18} /></button>
           <ThemeToggle />
         </>}
       />
@@ -500,37 +501,37 @@ export default function Manadsavslut() {
           <section className="card" role="status" aria-live="polite">
             <p className="empty">
               {items.length
-                ? 'Visar den senast sparade kopian medan posterna kontrolleras mot molnet…'
-                : 'Läser in sparade poster…'}
+                ? t.loading.cached
+                : t.loading.reading}
             </p>
           </section>
         )}
 
         {itemRead?.degraded && (
           <section className="card" role="alert">
-            <div className="card-head"><h2>Poster behöver kontrolleras</h2></div>
+            <div className="card-head"><h2>{t.degraded.title}</h2></div>
             {itemRead.allCloudRowsRejected ? (
               <>
-                <p>Sparade poster finns i molnet men kunde inte läsas säkert.</p>
+                <p>{t.degraded.allRejected}</p>
                 <p className="empty">
                   {itemRead.source === 'cache' && items.length
-                    ? 'Den senast läsbara kopian visas tills molnposterna kan läsas igen.'
-                    : 'Inga poster visas förrän de kan läsas utan att osäkra värden släpps igenom.'}
+                    ? t.degraded.cacheShown
+                    : t.degraded.noneShown}
                 </p>
               </>
             ) : itemRead.source === 'cache' ? (
               <>
-                <p>Molnet kunde inte nås. Poster från den senast sparade kopian visas och är inte bekräftade som aktuella.</p>
-                {!items.length && <p className="empty">Den lokala kopian är tom, men molnläget kunde inte bekräftas.</p>}
+                <p>{t.degraded.cloudDown}</p>
+                {!items.length && <p className="empty">{t.degraded.cacheEmpty}</p>}
               </>
             ) : itemRead.source === 'unavailable' ? (
-              <p>Kunde inte hämta sparade poster. Försök igen för att avgöra vilka poster som finns.</p>
+              <p>{t.degraded.unavailable}</p>
             ) : (
-              <p>{itemRead.rejectedRowCount === 1 ? 'En sparad post' : itemRead.rejectedRowCount + ' sparade poster'} kunde inte läsas säkert. Övriga poster visas.</p>
+              <p>{t.degraded.someRejected(itemRead.rejectedRowCount)}</p>
             )}
-            {readDiagnostic && <p className="empty">Diagnos: {readDiagnostic}.</p>}
+            {readDiagnostic && <p className="empty">{t.degraded.diagnosis(readDiagnostic)}</p>}
             <button type="button" className="btn btn-primary" onClick={() => void refresh()} disabled={itemsLoading}>
-              {itemsLoading ? 'Försöker…' : 'Försök igen'}
+              {itemsLoading ? t.degraded.retrying : t.degraded.retry}
             </button>
           </section>
         )}
@@ -543,7 +544,7 @@ export default function Manadsavslut() {
             <p className="balance-amount">{balValue == null ? '—' : M(balValue)}</p>
             <p className="balance-sub">{balSub}</p>
           </div>
-          <button type="button" className="btn btn-primary balance-settle" disabled={!open.length} onClick={() => setSettleDlg(true)}>Settle up</button>
+          <button type="button" className="btn btn-primary balance-settle" disabled={!open.length} onClick={() => setSettleDlg(true)}>{t.balance.settleUp}</button>
         </section>
         )}
 
@@ -551,29 +552,29 @@ export default function Manadsavslut() {
         {showImport && (
         <section className="card import-card">
           <div className="card-head">
-            <h2>Importera kontoutdrag <span className="card-en">· Import a statement</span></h2>
+            <h2>{t.imp.heading}</h2>
             {!importCfg && ownBankAccounts.length > 0 && (
               <div className="card-actions">
                 <button type="button" className="btn btn-ghost ma-bank-fetch" onClick={() => void fetchBank()} disabled={bankBusy} aria-busy={bankBusy}>
-                  {bankBusy ? 'Hämtar…' : 'Hämta nya transaktioner'}
+                  {bankBusy ? t.imp.fetching : t.imp.fetch}
                 </button>
               </div>
             )}
           </div>
           {!importCfg && expiringBankAccounts.length > 0 && (
-            <ul className="ma-bank-notices" aria-label="Bankkopplingar som går ut">
+            <ul className="ma-bank-notices" aria-label={t.imp.expiringAria}>
               {expiringBankAccounts.map(a => {
-                const date = formatConsentDate(a.consent_valid_until)
+                const date = formatConsentDate(a.consent_valid_until, lang)
                 const expired = consentStatus(a.consent_valid_until, Date.now()).state === 'expired'
                 return (
                   <li key={a.id} className="ma-bank-notice">
                     <span className="ma-bank-notice-text">
                       <Icon icon={TriangleAlert} size={15} />
-                      {`Bankkopplingen till ${a.display_name} ${expired ? 'gick ut' : 'går ut'} ${date}`}
+                      {t.imp.expiring(a.display_name, expired, date)}
                     </span>
                     <button type="button" className="btn btn-ghost" disabled={renewingBank !== null} aria-busy={renewingBank === a.id}
-                      aria-label={'Förnya kopplingen till ' + a.display_name} onClick={() => void renewBank(a.id)}>
-                      {renewingBank === a.id ? 'Öppnar banken…' : 'Förnya'}
+                      aria-label={t.imp.renewAria(a.display_name)} onClick={() => void renewBank(a.id)}>
+                      {renewingBank === a.id ? t.imp.opening : t.imp.renew}
                     </button>
                   </li>
                 )
@@ -584,11 +585,11 @@ export default function Manadsavslut() {
             <ul className="ma-bank-notices" role="alert">
               {bankNotices.map(n => (
                 <li key={n.accountId} className="ma-bank-notice">
-                  <span>{n.error === 'consent_expired' ? `Kopplingen till ${n.name} har gått ut`
-                    : n.error === 'bank_unavailable' ? 'Banken svarar inte just nu — försök igen senare eller ladda upp en CSV'
-                    : `Något gick fel vid hämtningen från ${n.name}`}</span>
+                  <span>{n.error === 'consent_expired' ? t.imp.consentExpired(n.name)
+                    : n.error === 'bank_unavailable' ? t.imp.bankUnavailable
+                    : t.imp.fetchFailed(n.name)}</span>
                   {n.error === 'consent_expired' && (
-                    <button type="button" className="btn btn-ghost" disabled={renewingBank !== null} aria-busy={renewingBank === n.accountId} onClick={() => void renewBank(n.accountId)}>{renewingBank === n.accountId ? 'Öppnar banken…' : 'Förnya'}</button>
+                    <button type="button" className="btn btn-ghost" disabled={renewingBank !== null} aria-busy={renewingBank === n.accountId} onClick={() => void renewBank(n.accountId)}>{renewingBank === n.accountId ? t.imp.opening : t.imp.renew}</button>
                   )}
                 </li>
               ))}
@@ -598,13 +599,13 @@ export default function Manadsavslut() {
             <>
             <FileDropzone isDragging={isDragging} onDragChange={setIsDragging} inputRef={fileInputRef}
               onFiles={files => { if (files[0]) handleFile(files[0]) }} accept={IMPORT_ACCEPT}>
-              <p className="dropzone-lead">Drop a card-statement <strong>.csv</strong> or <strong>.xlsx</strong> here, or <span className="link-btn">browse</span>.</p>
-              <p className="dropzone-hint">Swedish or English headers · comma, semicolon or Excel · we map the columns for you.</p>
+              <p className="dropzone-lead">{t.imp.dropPre}<strong>.csv</strong>{t.imp.dropMid}<strong>.xlsx</strong>{t.imp.dropPost}<span className="link-btn">{t.imp.browse}</span>{t.imp.dropEnd}</p>
+              <p className="dropzone-hint">{t.imp.dropHint}</p>
             </FileDropzone>
             {!items.length && (
               <div className="import-secondary">
-                <span className="import-or">or</span>
-                <button type="button" className="btn btn-ghost" onClick={() => setItemDlg({ open: true, id: null })}>+ Add item manually</button>
+                <span className="import-or">{t.imp.or}</span>
+                <button type="button" className="btn btn-ghost" onClick={() => setItemDlg({ open: true, id: null })}>{t.imp.addManually}</button>
               </div>
             )}
             </>
@@ -612,101 +613,99 @@ export default function Manadsavslut() {
             <div className="import-config">
               {fileCfg && (<>
               <div className="import-filebar">
-                <span className="file-pill">{fileCfg.file.name} · {fileCfg.parsed.rows.length} rows · {sourceLabel(fileCfg.parsed)}</span>
-                <button type="button" className="link-btn" onClick={cancelImport}>Choose a different file</button>
+                <span className="file-pill">{t.imp.filePill(fileCfg.file.name, fileCfg.parsed.rows.length, sourceText(fileCfg.parsed))}</span>
+                <button type="button" className="link-btn" onClick={cancelImport}>{t.imp.chooseOther}</button>
               </div>
               <div className="config-grid">
                 {fileCfg.parsed.sheets.length > 1 && (
                   <div className="config-field">
-                    <label htmlFor="ma-import-sheet">Vilket blad?</label>
+                    <label htmlFor="ma-import-sheet">{t.imp.whichSheet}</label>
                     <select id="ma-import-sheet" className="select" value={fileCfg.parsed.sheet ?? ''}
                       onChange={e => handleFile(fileCfg.file, e.target.value)}>
                       {fileCfg.parsed.sheets.map(s => <option key={s} value={s}>{s}</option>)}
                     </select>
                   </div>
                 )}
-                {([['date_purchased', 'Date column'], ['description', 'Description column'], ['enter_amount', 'Amount column']] as const).map(([k, lbl]) => (
+                {([['date_purchased', t.imp.dateCol], ['description', t.imp.descCol], ['enter_amount', t.imp.amountCol]] as const).map(([k, lbl]) => (
                   <div key={k} className="config-field">
                     <label htmlFor={'ma-map-' + k}>{lbl}</label>
                     <select id={'ma-map-' + k} className="select" value={fileCfg.mapping[k] ?? ''} onChange={e => reDerive({ mapping: { ...fileCfg.mapping, [k]: e.target.value !== '' ? Number(e.target.value) : null } })}>
-                      <option value="">— none —</option>
-                      {fileCfg.parsed.headers.map((h, i) => <option key={i} value={i}>{h || 'Column ' + (i + 1)}</option>)}
+                      <option value="">{t.imp.none}</option>
+                      {fileCfg.parsed.headers.map((h, i) => <option key={i} value={i}>{h || t.imp.column(i + 1)}</option>)}
                     </select>
                   </div>
                 ))}
               </div>
               <div className="config-grid">
                 <div className="config-field">
-                  <label>Whose card is this?</label>
+                  <label>{t.imp.whoseCard}</label>
                   <Segmented value={fileCfg.frontedBy} onChange={v => reDerive({ frontedBy: v })} options={[{ v: "a" as Person, label: duName("a") }, { v: "b" as Person, label: duName("b") }]} />
-                  <p className="config-note">{duName(otherPerson(fileCfg.frontedBy))} owes their share of the split / “owes all” rows.</p>
+                  <p className="config-note">{t.imp.owesShare(duName(otherPerson(fileCfg.frontedBy)))}</p>
                 </div>
               </div>
               </>)}
               {bankCfg && (
                 <div className="import-filebar">
-                  <span className="file-pill">Bank · {bankCfg.rows.length} transaktion{bankCfg.rows.length === 1 ? '' : 'er'}</span>
-                  <button type="button" className="link-btn" onClick={cancelImport}>Avbryt</button>
+                  <span className="file-pill">{t.imp.bankPill(bankCfg.rows.length)}</span>
+                  <button type="button" className="link-btn" onClick={cancelImport}>{t.common.cancel}</button>
                 </div>
               )}
               {triageMonths.length > 0 && (
                 <div className="config-grid">
                   <div className="config-field">
-                    <label htmlFor="ma-triage-month">Månad</label>
+                    <label htmlFor="ma-triage-month">{t.imp.month}</label>
                     <select id="ma-triage-month" className="select" value={monthFilter} onChange={e => setMonthChoice(e.target.value)}>
-                      <option value="all">Alla månader</option>
-                      {triageMonths.map(mk => <option key={mk} value={mk}>{monthLabel(mk).toLowerCase()}</option>)}
+                      <option value="all">{t.imp.allMonths}</option>
+                      {triageMonths.map(mk => <option key={mk} value={mk}>{monthText(mk).toLowerCase()}</option>)}
                     </select>
                     {hiddenCount > 0 && (
-                      <p className="config-note">{bankCfg
-                        ? (hiddenCount === 1 ? '1 transaktion i andra månader visas inte — den ligger kvar till nästa gång' : hiddenCount + ' transaktioner i andra månader visas inte — de ligger kvar till nästa gång')
-                        : (hiddenCount === 1 ? '1 rad i andra månader importeras inte' : hiddenCount + ' rader i andra månader importeras inte')}</p>
+                      <p className="config-note">{bankCfg ? t.imp.hiddenBank(hiddenCount) : t.imp.hiddenFile(hiddenCount)}</p>
                     )}
                   </div>
                 </div>
               )}
               <div className="config-grid">
                 <div className="config-field config-field-treatment">
-                  <label>Default treatment per row</label>
-                  <Segmented responsive value={defaultClass} onChange={v => { setDefaultClass(v); setAllClass(v) }} options={[{ v: 'split' as Treatment, label: 'Split 50/50' }, { v: 'full' as Treatment, label: 'Owes all' }, { v: 'pending' as Treatment, label: 'Ask later' }, { v: 'exclude' as Treatment, label: 'Exclude' }]} />
-                  <p className="config-note">Set per row below, or change them all at once.</p>
+                  <label>{t.imp.defaultTreatment}</label>
+                  <Segmented responsive value={defaultClass} onChange={v => { setDefaultClass(v); setAllClass(v) }} options={[{ v: 'split' as Treatment, label: t.treat.split5050 }, { v: 'full' as Treatment, label: t.treat.owesAll }, { v: 'pending' as Treatment, label: t.treat.askLater }, { v: 'exclude' as Treatment, label: t.treat.exclude }]} />
+                  <p className="config-note">{t.imp.defaultNote}</p>
                 </div>
               </div>
               <div className="triage-bar">
                 <span className="triage-summary">{triageSummary}</span>
-                <span className="triage-hint">Tip: change “Default treatment” to set every row at once.</span>
+                <span className="triage-hint">{t.imp.tip}</span>
               </div>
               <div className="table-wrap triage-wrap">
                 <table className="data-table table-cards triage-table">
-                  <thead><tr><th className="col-treat">Treatment</th><th className="col-date">Date</th><th>Description</th><th className="num">Amount</th></tr></thead>
+                  <thead><tr><th className="col-treat">{t.imp.colTreatment}</th><th className="col-date">{t.imp.colDate}</th><th>{t.imp.colDescription}</th><th className="num">{t.imp.colAmount}</th></tr></thead>
                   <tbody>
-                    {importCfg.triage.map((t, i) => {
+                    {importCfg.triage.map((tr, i) => {
                       if (!rowVisible(i)) return null
                       const bankRow = bankCfg ? bankCfg.rows[i] : null
                       const row = fileCfg ? fileCfg.parsed.rows[i] : []
                       const date = bankRow ? bankRow.date_purchased : fileCfg ? canonicalImportDate(row, fileCfg.mapping) : null
-                      const isAmt = t.kind === 'charge' || t.kind === 'refund'
-                      const rowClass = date === null || !isAmt ? 'is-excluded' : t.duplicate ? 'is-dup' : t.classification === 'exclude' ? 'is-excluded' : t.classification === 'pending' ? 'is-pending' : ''
+                      const isAmt = tr.kind === 'charge' || tr.kind === 'refund'
+                      const rowClass = date === null || !isAmt ? 'is-excluded' : tr.duplicate ? 'is-dup' : tr.classification === 'exclude' ? 'is-excluded' : tr.classification === 'pending' ? 'is-pending' : ''
                       return (
                         <tr key={i} className={rowClass}>
                           <td className="col-treat">
-                            {date === null ? <span className="treat-na">invalid date</span> : isAmt ? (
-                              <Segmented small responsive value={t.classification} onChange={v => setImportCfg(cfg => cfg ? { ...cfg, triage: cfg.triage.map((r, j) => j === i ? { ...r, classification: v } : r) } : cfg)}
-                                options={[{ v: 'split' as Treatment, label: 'Split' }, { v: 'full' as Treatment, label: 'All' }, { v: 'pending' as Treatment, label: 'Ask later' }, { v: 'exclude' as Treatment, label: 'Skip' }]} />
-                            ) : <span className="treat-na">no amount</span>}
+                            {date === null ? <span className="treat-na">{t.imp.invalidDateNa}</span> : isAmt ? (
+                              <Segmented small responsive value={tr.classification} onChange={v => setImportCfg(cfg => cfg ? { ...cfg, triage: cfg.triage.map((r, j) => j === i ? { ...r, classification: v } : r) } : cfg)}
+                                options={[{ v: 'split' as Treatment, label: t.treat.split }, { v: 'full' as Treatment, label: t.treat.all }, { v: 'pending' as Treatment, label: t.treat.askLater }, { v: 'exclude' as Treatment, label: t.treat.skip }]} />
+                            ) : <span className="treat-na">{t.imp.noAmountNa}</span>}
                           </td>
-                          <td className="col-date">{date ?? 'Ogiltigt datum'}</td>
+                          <td className="col-date">{date ?? t.imp.invalidDateCell}</td>
                           <td className="col-desc">
                             {bankRow ? bankRow.description : fileCfg ? cellAt(row, fileCfg.mapping.description) : ''}
                             {bankRow && <span className="row-flag ma-person-pill">{duName(bankRow.frontedBy)}</span>}
-                            {t.kind === 'refund' && <span className="row-flag row-flag-refund">refund</span>}
-                            {isAmt && t.classification === 'pending' && <span className="row-flag row-flag-pending">ask later</span>}
-                            {isAmt && !t.duplicate && t.suggested !== null && t.classification === t.suggested && (
-                              <span className="row-flag row-flag-suggest" title="Samma val som förra gången för den här butiken på det här kortet">Förslag</span>
+                            {tr.kind === 'refund' && <span className="row-flag row-flag-refund">{t.imp.refund}</span>}
+                            {isAmt && tr.classification === 'pending' && <span className="row-flag row-flag-pending">{t.imp.askLaterFlag}</span>}
+                            {isAmt && !tr.duplicate && tr.suggested !== null && tr.classification === tr.suggested && (
+                              <span className="row-flag row-flag-suggest" title={t.imp.suggestedTitle}>{t.imp.suggested}</span>
                             )}
-                            {isAmt && t.duplicate && <span className="row-flag">possible duplicate</span>}
+                            {isAmt && tr.duplicate && <span className="row-flag">{t.imp.duplicate}</span>}
                           </td>
-                          <td className={'num col-amt' + (t.kind === 'refund' ? ' is-neg' : '')}>{isAmt ? fmtMoney(t.charge) : '—'}</td>
+                          <td className={'num col-amt' + (tr.kind === 'refund' ? ' is-neg' : '')}>{isAmt ? fmtMoney(tr.charge) : '—'}</td>
                         </tr>
                       )
                     })}
@@ -714,8 +713,8 @@ export default function Manadsavslut() {
                 </table>
               </div>
               <div className="import-actions">
-                <button type="button" className="btn btn-ghost" onClick={cancelImport}>Cancel</button>
-                <button type="button" className="btn btn-primary" disabled={bankCfg ? visibleCount === 0 : (addCount === 0 || fileCfg?.mapping.enter_amount == null)} onClick={confirmImport}>{addCount ? 'Add ' + addCount + ' item' + (addCount === 1 ? '' : 's') : bankCfg ? 'Avfärda alla' : 'Nothing to add'}</button>
+                <button type="button" className="btn btn-ghost" onClick={cancelImport}>{t.common.cancel}</button>
+                <button type="button" className="btn btn-primary" disabled={bankCfg ? visibleCount === 0 : (addCount === 0 || fileCfg?.mapping.enter_amount == null)} onClick={confirmImport}>{addCount ? t.imp.add(addCount) : bankCfg ? t.imp.dismissAll : t.imp.nothingToAdd}</button>
               </div>
             </div>
           )}
@@ -726,20 +725,20 @@ export default function Manadsavslut() {
         {/* ── Items ── */}
         <section className="card">
           <div className="card-head">
-            <h2>Poster <span className="card-en">· Items</span></h2>
+            <h2>{t.items.heading}</h2>
             <span className="count-pill">{filteredItems.length}</span>
             <div className="card-actions">
-              <Segmented value={currentFilter} onChange={setCurrentFilter} ariaLabel="Filter items"
-                options={[{ v: 'open' as const, label: 'Open' }, { v: 'pending' as const, label: 'Ask later' }, { v: 'all' as const, label: 'All' }, { v: "a" as const, label: duName("a") }, { v: "b" as const, label: duName("b") }]} />
-              <button type="button" className="btn btn-ghost" onClick={() => setItemDlg({ open: true, id: null })}>+ Add item</button>
+              <Segmented value={currentFilter} onChange={setCurrentFilter} ariaLabel={t.items.filterAria}
+                options={[{ v: 'open' as const, label: t.items.open }, { v: 'pending' as const, label: t.items.askLater }, { v: 'all' as const, label: t.items.all }, { v: "a" as const, label: duName("a") }, { v: "b" as const, label: duName("b") }]} />
+              <button type="button" className="btn btn-ghost" onClick={() => setItemDlg({ open: true, id: null })}>{t.items.add}</button>
               <DropdownMenu.Root>
-                <DropdownMenu.Trigger className="icon-btn" aria-label="More item actions" title="More actions">
+                <DropdownMenu.Trigger className="icon-btn" aria-label={t.items.moreAria} title={t.items.moreTitle}>
                   <Icon icon={EllipsisVertical} size={16} />
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Portal>
                   <DropdownMenu.Content className="kebab-menu" align="end" sideOffset={6}>
                     <DropdownMenu.Item className="kebab-item kebab-danger" disabled={!items.some(it => !it.paid)} onSelect={clearOpen}>
-                      Delete all open
+                      {t.items.deleteAllOpen}
                     </DropdownMenu.Item>
                   </DropdownMenu.Content>
                 </DropdownMenu.Portal>
@@ -749,37 +748,37 @@ export default function Manadsavslut() {
           <motion.div key={currentFilter} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }}
             transition={{ duration: reduceMotion ? 0 : 0.13, ease: [0.22, 1, 0.36, 1] }}>
             {!filteredItems.length ? (
-              <p className="empty">{items.length ? 'No items match this filter.' : 'No items yet. Import a statement above, or add one manually.'}</p>
+              <p className="empty">{items.length ? t.items.noMatch : t.items.none}</p>
             ) : (
               <div className="table-wrap">
                 <table className="data-table table-cards items-table">
-                  <thead><tr><th className="col-date">Date</th><th>Item</th><th>Paid by</th><th>Owes</th><th>Type</th><th className="num">Charge</th><th className="num">Owed</th><th>Status</th><th className="col-act"></th></tr></thead>
+                  <thead><tr><th className="col-date">{t.items.colDate}</th><th>{t.items.colItem}</th><th>{t.items.colPaidBy}</th><th>{t.items.colOwes}</th><th>{t.items.colType}</th><th className="num">{t.items.colCharge}</th><th className="num">{t.items.colOwed}</th><th>{t.items.colStatus}</th><th className="col-act"></th></tr></thead>
                   <tbody>
                     {filteredItems.map(it => (
                       <tr key={it.id} className={it.paid ? 'is-settled' : it.pending ? 'is-pending' : ''}>
                         <td className="col-date">{it.date_purchased}</td>
-                        <td className="col-desc">{it.description}{it.note && <span className="row-note"> {it.note}</span>}{it.personal_items?.length > 0 && <span className="personal-flag" title="Has personal items carved out before the split">• personal</span>}</td>
+                        <td className="col-desc">{it.description === NO_DESCRIPTION ? t.noDescription : it.description}{it.note && <span className="row-note"> {it.note}</span>}{it.personal_items?.length > 0 && <span className="personal-flag" title={t.items.personalTitle}>{t.items.personalFlag}</span>}</td>
                         <td className="col-payer">{duName(it.fronted_by)}</td>
                         <td className="col-owes">{duName(it.owed_by)}</td>
                         <td className="col-type">
-                          {it.paid ? (it.split ? 'Split' : 'All') : (
+                          {it.paid ? (it.split ? t.treat.split : t.treat.all) : (
                             // Pending → toggle shows NEITHER side active (a choice is owed); picking
                             // either resolves it. A decided open row also gets an ⏰ to re-park it.
                             <>
-                              <Segmented small value={it.pending ? '' : (it.split ? 'split' : 'full')} onChange={v => toggleType(it, v === 'split')} options={[{ v: 'split' as const, label: 'Split' }, { v: 'full' as const, label: 'All' }]} />
-                              {!it.pending && <button type="button" className="icon-btn ask-btn" title="Ask later" aria-label="Ask later" onClick={() => flagPending(it)}>⏰</button>}
+                              <Segmented small value={it.pending ? '' : (it.split ? 'split' : 'full')} onChange={v => toggleType(it, v === 'split')} options={[{ v: 'split' as const, label: t.treat.split }, { v: 'full' as const, label: t.treat.all }]} />
+                              {!it.pending && <button type="button" className="icon-btn ask-btn" title={t.items.askLaterTitle} aria-label={t.items.askLaterTitle} onClick={() => flagPending(it)}>⏰</button>}
                             </>
                           )}
                         </td>
                         <td className="num col-charge">{fmtMoney(it.enter_amount)}</td>
                         <td className="num col-owed">{fmtMoney(it.amount)}</td>
-                        <td className="col-status">{it.paid ? <span className="tag tag-settled">Settled</span> : it.pending ? <span className="tag tag-pending">Ask later</span> : <span className="tag tag-open">Open</span>}</td>
+                        <td className="col-status">{it.paid ? <span className="tag tag-settled">{t.items.statusSettled}</span> : it.pending ? <span className="tag tag-pending">{t.items.askLater}</span> : <span className="tag tag-open">{t.items.statusOpen}</span>}</td>
                         <td className="col-act">
                           {it.paid
-                            ? <span className="row-lock" title="Settled — reopen its settlement to edit">🔒</span>
+                            ? <span className="row-lock" title={t.items.lockTitle}>🔒</span>
                             : <>
-                                <button type="button" className="icon-btn" title="Edit" aria-label="Edit" onClick={() => setItemDlg({ open: true, id: it.id })}><Icon icon={Pencil} /></button>
-                                <button type="button" className="icon-btn" data-del title="Delete" aria-label="Delete" onClick={() => deleteItem(it.id)}><Icon icon={X} /></button>
+                                <button type="button" className="icon-btn" title={t.items.edit} aria-label={t.items.edit} onClick={() => setItemDlg({ open: true, id: it.id })}><Icon icon={Pencil} /></button>
+                                <button type="button" className="icon-btn" data-del title={t.items.delete} aria-label={t.items.delete} onClick={() => deleteItem(it.id)}><Icon icon={X} /></button>
                               </>}
                         </td>
                       </tr>
@@ -794,27 +793,27 @@ export default function Manadsavslut() {
         {/* ── Insights ── */}
         <section className="card">
           <div className="card-head">
-            <h2>Insikter <span className="card-en">· Insights</span></h2>
+            <h2>{t.insights.heading}</h2>
             <div className="card-actions">
-              <Segmented value={insightsPeriod} onChange={setInsightsPeriod} ariaLabel="Insights period"
-                options={[{ v: 'month' as const, label: 'This month' }, { v: '3m' as const, label: '3 mo' }, { v: 'all' as const, label: 'All' }]} />
+              <Segmented value={insightsPeriod} onChange={setInsightsPeriod} ariaLabel={t.insights.periodAria}
+                options={[{ v: 'month' as const, label: t.insights.thisMonth }, { v: '3m' as const, label: t.insights.threeMonths }, { v: 'all' as const, label: t.insights.all }]} />
             </div>
           </div>
           {!periodItems.length ? (
-            <p className="empty">{items.length ? 'No spending in this period.' : 'No spending to analyse yet. Import a statement to see where the money goes.'}</p>
+            <p className="empty">{items.length ? t.insights.noneInPeriod : t.insights.noneYet}</p>
           ) : (
             <>
               {groc && groc.total > 0 && (
                 <div className="insight-highlight">
                   <span className="ih-icon" aria-hidden="true">🛒</span>
                   <div className="ih-main">
-                    <span className="ih-label">Groceries</span>
+                    <span className="ih-label">{t.insights.groceries}</span>
                     <span className="ih-amount">{M(groc.total)}</span>
-                    <span className="ih-sub">{grocPct}% of shared spending · {groc.count} purchase{groc.count === 1 ? '' : 's'}</span>
+                    <span className="ih-sub">{t.insights.share(grocPct, groc.count)}</span>
                   </div>
                 </div>
               )}
-              <h3 className="insight-h">Spending by category</h3>
+              <h3 className="insight-h">{t.insights.byCategory}</h3>
               <div className="bars">
                 {cats.map((c, i) => {
                   const max = cats.length ? cats[0].total : 0
@@ -825,7 +824,7 @@ export default function Manadsavslut() {
                   const barColor = 'var(--cat-' + (Math.min(i, 7) + 1) + ')'
                   return (
                     <div key={c.key} className="bar-row">
-                      <span className="bar-label">{c.label}</span>
+                      <span className="bar-label">{categoryName(c.key, c.label)}</span>
                       <span className="bar-track"><span className="bar-fill" style={{ width: pct + '%', background: barColor }} /></span>
                       <span className="bar-val num">{M(c.total)}</span>
                     </div>
@@ -834,8 +833,8 @@ export default function Manadsavslut() {
               </div>
               {byMonth.length > 1 && (
                 <>
-                  <h3 className="insight-h">Groceries by month</h3>
-                  <GroceryTrendChart data={byMonth} formatMoney={fmtMoney} />
+                  <h3 className="insight-h">{t.insights.groceriesByMonth}</h3>
+                  <GroceryTrendChart data={byMonthLabelled} formatMoney={fmtMoney} />
                 </>
               )}
             </>
@@ -846,10 +845,10 @@ export default function Manadsavslut() {
         {/* ── Settlement history ── */}
         <section className="card">
           <div className="card-head">
-            <h2>Tidigare avslut <span className="card-en">· History</span></h2>
+            <h2>{t.history.heading}</h2>
             <span className="count-pill">{payments.length}</span>
           </div>
-          {!payments.length && <p className="empty">No settlements yet. Once you settle a month’s shared spending, it’s archived here.</p>}
+          {!payments.length && <p className="empty">{t.history.none}</p>}
           {/* Settling and reopening add/remove whole entries — animate the row
               in/out so the section doesn't jump when the list changes. */}
           <AnimatePresence initial={false}>
@@ -870,8 +869,8 @@ export default function Manadsavslut() {
                 <div className={'history-item' + (isOpen ? ' is-open' : '')}>
                   <button type="button" className="history-summary" aria-expanded={isOpen} onClick={() => toggleSettlement(p.id)}>
                     <span className="history-period">{when && p.period_label ? <>{when} · {p.period_label}</> : p.period_label || when}</span>
-                    <span className="history-transfer">{p.from_person && p.amount > 0 ? <>{duName(p.from_person)} → {duName(p.to_person)} · <strong>{fmtMoney(p.amount)}</strong></> : 'Even — no transfer'}</span>
-                    <span className="history-meta">{linked.length} item{linked.length === 1 ? '' : 's'} · {fmtMoney(gross)}</span>
+                    <span className="history-transfer">{p.from_person && p.amount > 0 ? <>{duName(p.from_person)} → {duName(p.to_person)} · <strong>{fmtMoney(p.amount)}</strong></> : t.history.even}</span>
+                    <span className="history-meta">{t.history.meta(linked.length, fmtMoney(gross))}</span>
                   </button>
                   <Collapse open={isOpen}>
                   <ul className="history-list">
@@ -881,14 +880,14 @@ export default function Manadsavslut() {
                       const rowInner = (
                         <>
                           <span className="hl-date">{it.date_purchased || when}</span>
-                          <span className="hl-desc">{it.description}</span>
-                          <span className="hl-payer">{duName(it.fronted_by)} paid {fmtMoney(it.enter_amount)}</span>
+                          <span className="hl-desc">{it.description === NO_DESCRIPTION ? t.noDescription : it.description}</span>
+                          <span className="hl-payer">{t.history.paid(duName(it.fronted_by), fmtMoney(it.enter_amount))}</span>
                           {entries.length > 0 && (
-                            <span className="hl-personal">(personal: {psums.a > 0 && (duName('a') + ' ' + fmtMoney(psums.a))}{psums.a > 0 && psums.b > 0 ? ' · ' : ''}{psums.b > 0 && (duName('b') + ' ' + fmtMoney(psums.b))})</span>
+                            <span className="hl-personal">({t.history.personal}{psums.a > 0 && (duName('a') + ' ' + fmtMoney(psums.a))}{psums.a > 0 && psums.b > 0 ? ' · ' : ''}{psums.b > 0 && (duName('b') + ' ' + fmtMoney(psums.b))})</span>
                           )}
                           <span className="hl-arrow">→</span>
-                          <span className="hl-amt num">{duName(it.owed_by)} owes {fmtMoney(it.amount)}</span>
-                          <span className="hl-type">{it.split ? 'Split' : 'All'}</span>
+                          <span className="hl-amt num">{t.history.owes(duName(it.owed_by), fmtMoney(it.amount))}</span>
+                          <span className="hl-type">{it.split ? t.treat.split : t.treat.all}</span>
                         </>
                       )
                       const isCarveOpen = openCarveouts.has(it.id)
@@ -922,7 +921,7 @@ export default function Manadsavslut() {
                     })}
                   </ul>
                   {p.note && <p className="history-note">{p.note}</p>}
-                  <div className="history-actions"><button type="button" className="link-btn" onClick={() => reopen(p.id)}>Reopen settlement</button></div>
+                  <div className="history-actions"><button type="button" className="link-btn" onClick={() => reopen(p.id)}>{t.history.reopen}</button></div>
                   </Collapse>
                 </div>
                 </motion.div>

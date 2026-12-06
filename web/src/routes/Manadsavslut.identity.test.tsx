@@ -52,7 +52,7 @@ async function itemsRow() {
   const table = await screen.findByRole('table', { name: undefined })
   // The items table is the one with a "Paid by" column header.
   const tables = screen.getAllByRole('table')
-  const items = tables.find((t) => within(t).queryByText('Paid by')) ?? table
+  const items = tables.find((t) => within(t).queryByText('Betalad av')) ?? table
   return within(items).getAllByRole('row')[1] // first data row
 }
 

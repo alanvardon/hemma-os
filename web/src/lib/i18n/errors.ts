@@ -53,8 +53,8 @@ export const errorMessages = defineMessages({
       invalidName: 'The name can be at most 60 characters.',
     },
     bankLink: {
-      none: 'No accounts were linked',
-      linked: (n: number) => n + (n === 1 ? ' account linked' : ' accounts linked'),
+      none: 'No accounts were connected',
+      linked: (n: number) => n + (n === 1 ? ' account connected' : ' accounts connected'),
       skipped: (n: number) => ' · ' + n + ' skipped (not SEK)',
     },
   },

@@ -4,6 +4,8 @@
 // compared as UTC instants (epoch ms), never as local calendar days, so the
 // window starts exactly 14 × 24 h before the expiry instant.
 
+import type { Lang } from './i18n/lang'
+
 export const CONSENT_WARNING_DAYS = 14
 const DAY_MS = 86_400_000
 
@@ -39,12 +41,13 @@ export function consentStatus(validUntil: string | null | undefined, nowMs: numb
   return { state: 'ok', daysLeft, warn: false }
 }
 
-/** "30 maj 2027" — the expiry as a Swedish calendar date in Stockholm time;
-    '' for unparseable input. */
-export function formatConsentDate(validUntil: string | null | undefined): string {
+/** "30 maj 2027" / "30 May 2027" — the expiry as a calendar date in Stockholm
+    time (`lang` picks the month word; Swedish by default); '' for unparseable
+    input. */
+export function formatConsentDate(validUntil: string | null | undefined, lang: Lang = 'sv'): string {
   const ms = toMs(validUntil)
   if (ms === null) return ''
   return new Date(ms)
-    .toLocaleDateString('sv-SE', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Stockholm' })
+    .toLocaleDateString(lang === 'en' ? 'en-GB' : 'sv-SE', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Europe/Stockholm' })
     .replace(/\./g, '')
 }

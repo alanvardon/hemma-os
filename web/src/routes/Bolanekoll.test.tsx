@@ -141,10 +141,10 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     await user.click(await screen.findByRole('button', { name: /Lägg till lånedel/i }))
 
     // Fill the label so the dialog has data that must NOT be lost on failure.
-    const label = await screen.findByPlaceholderText('e.g. Lånedel 1 (rörlig)')
+    const label = await screen.findByPlaceholderText('t.ex. Lånedel 1 (rörlig)')
     await user.type(label, 'Lånedel 1')
     const dialog = label.closest('dialog')!
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(screen.getByRole('button', { name: 'Spara' }))
 
     // (a) the error message renders somewhere in the DOM…
     expect(await screen.findByText('Ingen anslutning. Ändringen sparades inte i molnet.')).toBeInTheDocument()
@@ -155,7 +155,7 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     expect(dialog.open).toBe(true)
     expect(label).toHaveValue('Lånedel 1')
     // The success toast must NOT have fired.
-    expect(screen.queryByText('Loan part added.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Lånedel tillagd.')).not.toBeInTheDocument()
     // (c) vitest fails the run on an unhandled rejection by default — the fact
     // that saveErr() caught the throw is itself asserted by the run staying green.
   })
@@ -173,12 +173,12 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     renderBolanekoll()
 
     await user.click(await screen.findByRole('button', { name: /Lägg till lånedel/i }))
-    const label = await screen.findByPlaceholderText('e.g. Lånedel 1 (rörlig)')
+    const label = await screen.findByPlaceholderText('t.ex. Lånedel 1 (rörlig)')
     await user.type(label, 'Lånedel 1')
     const dialog = label.closest('dialog')!
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(screen.getByRole('button', { name: 'Spara' }))
 
-    expect(await screen.findByText('Loan part added.')).toBeInTheDocument()
+    expect(await screen.findByText('Lånedel tillagd.')).toBeInTheDocument()
     // The mirror of the failure case: the dialog closes on success.
     expect(dialog.open).toBe(false)
     expect(screen.queryByText(/sparades inte i molnet/i)).not.toBeInTheDocument()
@@ -243,8 +243,8 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     await user.click(screen.getByRole('heading', { name: /Prognos/i }))
 
     expect(Store.saveSettings).toHaveBeenCalledTimes(1)
-    expect(await screen.findByText('Settings saved.')).toBeInTheDocument()
-    expect(screen.getAllByText('Settings saved.')).toHaveLength(1)
+    expect(await screen.findByText('Inställningar sparade.')).toBeInTheDocument()
+    expect(screen.getAllByText('Inställningar sparade.')).toHaveLength(1)
 
     first.unmount()
     seedScenarioCard(savedSettings)
@@ -322,7 +322,7 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     expect(await screen.findByText('Ingen anslutning. Ändringen sparades inte i molnet.')).toBeInTheDocument()
     expect(await screen.findByText('Kunde inte spara räntan. Försök igen.')).toBeInTheDocument()
     expect(input).toHaveValue('4,25')
-    expect(screen.queryByText('Settings saved.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Inställningar sparade.')).not.toBeInTheDocument()
 
     first.unmount()
     renderBolanekoll()
@@ -353,7 +353,7 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     expect(Store.removeLoanPart).toHaveBeenCalledWith('p1')
     expect(await screen.findByText('Ingen anslutning. Ändringen sparades inte i molnet.')).toBeInTheDocument()
     expect(screen.getAllByText('Lånedel 1').length).toBeGreaterThan(0)
-    expect(screen.queryByText('Loan part deleted.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Lånedel borttagen.')).not.toBeInTheDocument()
   })
 
   it('marks an unpaired Betalning as estimated and keeps its source dialog open when saving fails', async () => {
@@ -467,7 +467,7 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     expect(screen.getByLabelText('Saldo efteråt (valfritt)')).toHaveValue('980000')
     await user.click(screen.getByRole('button', { name: 'Spara' }))
 
-    expect(await screen.findByText('Payment saved.')).toBeInTheDocument()
+    expect(await screen.findByText('Betalning sparad.')).toBeInTheDocument()
     expect(Store.updatePayment).toHaveBeenCalledWith('insats1', expect.objectContaining({
       kind: 'amortization', is_insats: true, paid_by: 'joint', paid_split: { a: 12000, b: 8000 },
       description: 'Extra insättning från banken', source: 'import', balance_after: 980000,
@@ -574,7 +574,7 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     await user.selectOptions(screen.getByLabelText('Betalad av'), 'a')
     await user.click(screen.getByRole('button', { name: 'Spara' }))
 
-    expect(await screen.findByText('Payment saved.')).toBeInTheDocument()
+    expect(await screen.findByText('Betalning sparad.')).toBeInTheDocument()
     expect(Store.addPayment).toHaveBeenCalledWith(expect.objectContaining({
       kind: 'amortization', is_insats: true, paid_by: 'a', paid_split: { a: 6000, b: 4000 },
     }))
@@ -609,7 +609,7 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     expect(Store.updatePayment).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('button', { name: 'Spara' }))
-    expect(await screen.findByText('Payment saved.')).toBeInTheDocument()
+    expect(await screen.findByText('Betalning sparad.')).toBeInTheDocument()
     expect(Store.updatePayment).toHaveBeenCalledWith('legacy1', expect.objectContaining({
       paid_by: 'a', paid_split: { a: 5000, b: 5000 },
     }))
@@ -635,17 +635,17 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     const user = userEvent.setup()
     renderBolanekoll()
 
-    await user.click(await screen.findAllByRole('button', { name: 'Edit' }).then(buttons => buttons.at(-1)!))
+    await user.click(await screen.findAllByRole('button', { name: 'Redigera' }).then(buttons => buttons.at(-1)!))
     expect(screen.queryByLabelText('Betalad av')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Person A · fördelning')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Spara' }))
 
-    expect(await screen.findByText('Payment saved.')).toBeInTheDocument()
+    expect(await screen.findByText('Betalning sparad.')).toBeInTheDocument()
     expect(Store.updatePayment).toHaveBeenCalledWith('pay1', expect.objectContaining({
       kind: 'payment', balance_after: 994000, paid_by: 'joint', paid_split: null, description: 'Bankens dragning', source: 'import',
     }))
 
-    await user.click((await screen.findAllByRole('button', { name: 'Edit' })).at(-1)!)
+    await user.click((await screen.findAllByRole('button', { name: 'Redigera' })).at(-1)!)
     await user.selectOptions(screen.getByLabelText('Typ'), 'interest')
     expect(screen.queryByLabelText('Betalad av')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Person A · fördelning')).not.toBeInTheDocument()
@@ -806,10 +806,10 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     expect(document.querySelector('[data-market-equity]')).toHaveAttribute('data-market-equity', '1050000')
     // NumberFlow is mocked as its raw numeric value in this component suite;
     // formatter/locale behaviour is covered by AnimatedNumber's own tests.
-    expect(screen.getByText(/Remaining debt/).parentElement).toHaveTextContent('4600000')
-    expect(screen.getByText(/Loan-to-value/).parentElement).toHaveTextContent('81.42')
-    expect(screen.getByText('Insatt kapital · Cost-basis equity').parentElement).toHaveTextContent('1050000')
-    expect(screen.getByText(/of the köpeskilling/)).toHaveTextContent('18.58')
+    expect(screen.getByText(/Kvarvarande skuld/).parentElement).toHaveTextContent('4600000')
+    expect(screen.getByText(/Belåningsgrad/).parentElement).toHaveTextContent('81.42')
+    expect(screen.getByText('Insatt kapital · Kontantinsats plus amorterat').parentElement).toHaveTextContent('1050000')
+    expect(screen.getByText(/av köpeskillingen/)).toHaveTextContent('18.58')
 
     const openPayments = screen.getAllByRole('button', { name: 'Öppna Betalningar' })
     await user.click(openPayments[0])
@@ -1059,7 +1059,7 @@ describe('Bolanekoll — Betalningar month disclosure (plan 115)', () => {
     await user.click(screen.getByRole('button', { name: /Visa en månad till/ }))
     const insatsRow = ledgerRows().find(r => /5\s*001/.test(r.textContent || ''))!
     // Edit action is present on the revealed row.
-    expect(insatsRow.querySelector('button[aria-label="Edit"]')).toBeInTheDocument()
+    expect(insatsRow.querySelector('button[aria-label="Redigera"]')).toBeInTheDocument()
     // Allocation chevron toggles the detail row open.
     await user.click(insatsRow.querySelector('button.expand-btn')!)
     expect(document.querySelector('.pay-detail')).toBeInTheDocument()

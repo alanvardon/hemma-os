@@ -565,7 +565,7 @@ async function openAddLoanPartDialog(page: Page) {
   await createAgreement(page)
   await page.locator('.empty-hero').getByRole('button', { name: '+ Lägg till lånedel' }).click()
   const dialog = page.locator('dialog.bk-dialog[open]')
-  await expect(dialog.getByRole('heading', { name: 'Add loan part' })).toBeVisible()
+  await expect(dialog.getByRole('heading', { name: 'Lägg till lånedel' })).toBeVisible()
   return dialog
 }
 
@@ -575,10 +575,10 @@ async function openAddLoanPartDialog(page: Page) {
 async function addFirstLoanPart(page: Page, label: string, startBalance: string) {
   await page.locator('.empty-hero').getByRole('button', { name: '+ Lägg till lånedel' }).click()
   const dialog = page.locator('dialog.bk-dialog[open]')
-  await expect(dialog.getByRole('heading', { name: 'Add loan part' })).toBeVisible()
-  await dialog.getByLabel('Label').fill(label)
-  await dialog.getByLabel('Start balance').fill(startBalance)
-  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog.getByRole('heading', { name: 'Lägg till lånedel' })).toBeVisible()
+  await dialog.getByLabel('Namn', { exact: true }).fill(label)
+  await dialog.getByLabel('Startsaldo').fill(startBalance)
+  await dialog.getByRole('button', { name: 'Spara', exact: true }).click()
   await expect(dialog).not.toBeVisible()
 }
 
@@ -608,11 +608,11 @@ test('a saved loan part survives a real reload (save → cloud → re-read)', as
   await page.goto('/#/bolanekoll')
 
   const dialog = await openAddLoanPartDialog(page)
-  await dialog.getByLabel('Label').fill('E2E Testlån')
-  await dialog.getByLabel('Start balance').fill('1000000')
-  await dialog.getByRole('button', { name: 'Save' }).click()
+  await dialog.getByLabel('Namn', { exact: true }).fill('E2E Testlån')
+  await dialog.getByLabel('Startsaldo').fill('1000000')
+  await dialog.getByRole('button', { name: 'Spara', exact: true }).click()
 
-  await expect(page.locator('.bk-toast.show')).toHaveText('Loan part added.')
+  await expect(page.locator('.bk-toast.show')).toHaveText('Lånedel tillagd.')
   await expect(dialog).not.toBeVisible()
   await expect(page.locator('.ld-name', { hasText: 'E2E Testlån' })).toBeVisible()
 
@@ -631,9 +631,9 @@ test('an extra amortering is one canonical payment and one linked Extra amorteri
   await page.goto('/#/bolanekoll')
 
   const partDialog = await openAddLoanPartDialog(page)
-  await partDialog.getByLabel('Label').fill('E2E amortering')
-  await partDialog.getByLabel('Start balance').fill('1000000')
-  await partDialog.getByRole('button', { name: 'Save' }).click()
+  await partDialog.getByLabel('Namn', { exact: true }).fill('E2E amortering')
+  await partDialog.getByLabel('Startsaldo').fill('1000000')
+  await partDialog.getByRole('button', { name: 'Spara', exact: true }).click()
   await expect(partDialog).not.toBeVisible()
 
   const paymentCard = page.locator('#betalningar').locator('..')
@@ -648,9 +648,9 @@ test('an extra amortering is one canonical payment and one linked Extra amorteri
   await paymentDialog.getByLabel('Saldo efteråt (valfritt)').fill('980000')
   await paymentDialog.getByRole('button', { name: 'Spara' }).click()
 
-  await expect(page.locator('.bk-toast.show')).toHaveText('Payment saved.')
+  await expect(page.locator('.bk-toast.show')).toHaveText('Betalning sparad.')
   await expect(paymentDialog).not.toBeVisible()
-  const remainingDebt = page.locator('.metric-chip', { hasText: 'Remaining debt' })
+  const remainingDebt = page.locator('.metric-chip', { hasText: 'Kvarvarande skuld' })
   // NumberFlow exposes each rolling digit to the DOM, so visible text is not a
   // stable financial assertion. The metric's canonical current-debt attribute
   // is the exact resolved value used for the hero/KPI.
@@ -659,7 +659,7 @@ test('an extra amortering is one canonical payment and one linked Extra amorteri
   await expect(page.locator('#extra-amorteringar')).toContainText(/20\s*000 kr/)
 
   await page.reload()
-  await expect(page.locator('.metric-chip', { hasText: 'Remaining debt' })).toHaveAttribute('data-current-debt', '980000')
+  await expect(page.locator('.metric-chip', { hasText: 'Kvarvarande skuld' })).toHaveAttribute('data-current-debt', '980000')
   await expect(page.locator('#betalningar').locator('..')).toContainText(/20\s*000 kr/)
   await expect(page.locator('#extra-amorteringar')).toContainText(/20\s*000 kr/)
   expect(errors).toEqual([])
@@ -677,9 +677,9 @@ test('a failed save survives reload and replays after connectivity returns', asy
 
   await page.locator('.empty-hero').getByRole('button', { name: '+ Lägg till lånedel' }).click()
   const dialog = page.locator('dialog.bk-dialog[open]')
-  await expect(dialog.getByRole('heading', { name: 'Add loan part' })).toBeVisible()
-  await dialog.getByLabel('Label').fill('Spöklån')
-  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog.getByRole('heading', { name: 'Lägg till lånedel' })).toBeVisible()
+  await dialog.getByLabel('Namn', { exact: true }).fill('Spöklån')
+  await dialog.getByRole('button', { name: 'Spara', exact: true }).click()
 
   // The user must SEE the failure…
   await expect(page.locator('.bk-toast.show')).toHaveText(
@@ -687,7 +687,7 @@ test('a failed save survives reload and replays after connectivity returns', asy
   )
   // …the dialog must stay open with the typed data intact (nothing lost)…
   await expect(dialog).toBeVisible()
-  await expect(dialog.getByLabel('Label')).toHaveValue('Spöklån')
+  await expect(dialog.getByLabel('Namn', { exact: true })).toHaveValue('Spöklån')
   // The current form stays authoritative until reload; it is not falsely
   // presented as cloud-saved in the ledger yet.
   await expect(page.locator('.ld-name', { hasText: 'Spöklån' })).toHaveCount(0)
@@ -717,17 +717,17 @@ test('a stale device can reload the cloud version or keep its own version', asyn
   await page.goto('/#/bolanekoll')
 
   const addDialog = await openAddLoanPartDialog(page)
-  await addDialog.getByLabel('Label').fill('Gemensam grund')
-  await addDialog.getByRole('button', { name: 'Save' }).click()
+  await addDialog.getByLabel('Namn', { exact: true }).fill('Gemensam grund')
+  await addDialog.getByRole('button', { name: 'Spara', exact: true }).click()
   await expect(addDialog).not.toBeVisible()
 
   // This tab loaded revision 1. Another device advances the row to revision 2.
   backend.remoteUpdatePart('Gemensam grund', 'Molnversion')
   const row = page.locator('tr.ld-member', { hasText: 'Gemensam grund' })
-  await row.getByRole('button', { name: 'Edit' }).click()
+  await row.getByRole('button', { name: 'Redigera' }).click()
   const editDialog = page.locator('dialog.bk-dialog[open]')
-  await editDialog.getByLabel('Label').fill('Min första version')
-  await editDialog.getByRole('button', { name: 'Save' }).click()
+  await editDialog.getByLabel('Namn', { exact: true }).fill('Min första version')
+  await editDialog.getByRole('button', { name: 'Spara', exact: true }).click()
 
   await expect(page.locator('.persistence-conflict')).toContainText('Det här ändrades på en annan enhet.')
   await page.getByRole('button', { name: 'Ladda molnversionen' }).click()
@@ -738,10 +738,10 @@ test('a stale device can reload the cloud version or keep its own version', asyn
   // coordinator retries it against revision 3 and the backend issues revision 4.
   backend.remoteUpdatePart('Molnversion', 'Ny molnversion')
   const currentRow = page.locator('tr.ld-member', { hasText: 'Molnversion' })
-  await currentRow.getByRole('button', { name: 'Edit' }).click()
+  await currentRow.getByRole('button', { name: 'Redigera' }).click()
   const secondEditDialog = page.locator('dialog.bk-dialog[open]')
-  await secondEditDialog.getByLabel('Label').fill('Behåll min version')
-  await secondEditDialog.getByRole('button', { name: 'Save' }).click()
+  await secondEditDialog.getByLabel('Namn', { exact: true }).fill('Behåll min version')
+  await secondEditDialog.getByRole('button', { name: 'Spara', exact: true }).click()
 
   await expect(page.locator('.persistence-conflict')).toBeVisible()
   await page.getByRole('button', { name: 'Behåll min version' }).click()
@@ -784,7 +784,7 @@ test('a bank switch survives reload with clean parts and a missing-rate prompt',
   // the part's own `!archived` flag and rendered both parts / a doubled balance.
   await expect(page.locator('tr.ld-member')).toHaveCount(1)
   await expect(page.locator('tr.ld-member .ld-name')).toHaveText(/Del 1 \(ny bank\)/)
-  await expect(page.locator('.metric-chip', { hasText: 'Remaining debt' }))
+  await expect(page.locator('.metric-chip', { hasText: 'Kvarvarande skuld' }))
     .toHaveAttribute('data-current-debt', '500000')
 
   await page.getByRole('button', { name: 'Tidigare avtal' }).click()
@@ -948,8 +948,8 @@ test('archived rate periods and transactions stay editable and attached to the a
   // Give the original part a rate period and a logged transaction before the
   // bank change, so history has real data to keep, edit and re-verify.
   const row = page.locator('tr.ld-member', { hasText: 'Ursprunglig del' })
-  await row.getByRole('button', { name: 'Edit' }).click()
-  const partDialog = dialogWithHeading(page, 'Edit loan part')
+  await row.getByRole('button', { name: 'Redigera' }).click()
+  const partDialog = dialogWithHeading(page, 'Redigera lånedel')
   // Plan 127 — the rate section no longer nests a dialog inside PartDialog:
   // choosing a rate action CLOSES PartDialog and opens the one standalone
   // PeriodDialog, so there is never a dialog stacked on another.
@@ -983,9 +983,9 @@ test('archived rate periods and transactions stay editable and attached to the a
   // Edit the archived part's label from history — this must not reactivate it
   // or move it to the active agreement.
   await history.getByRole('button', { name: 'Redigera lånedel' }).click()
-  const archivedPartDialog = dialogWithHeading(page, 'Edit loan part')
-  await archivedPartDialog.getByLabel('Label').fill('Ursprunglig del (redigerad)')
-  await archivedPartDialog.getByRole('button', { name: 'Save' }).click()
+  const archivedPartDialog = dialogWithHeading(page, 'Redigera lånedel')
+  await archivedPartDialog.getByLabel('Namn', { exact: true }).fill('Ursprunglig del (redigerad)')
+  await archivedPartDialog.getByRole('button', { name: 'Spara', exact: true }).click()
   await expect(archivedPartDialog).not.toBeVisible()
 
   await expect(history.locator('.history-parts')).toContainText('Ursprunglig del (redigerad)')
@@ -1037,9 +1037,9 @@ test('an .xlsx statement import survives reload, and the lazy parser chunk loads
     fileURLToPath(new URL('../src/lib/__fixtures__/statement-preamble.xlsx', import.meta.url)),
   )
   await expect(page.locator('.file-pill')).toHaveText(
-    'statement-preamble.xlsx · 4 rows · Kontoutdrag · rubrik på rad 4',
+    'statement-preamble.xlsx · 4 rader · Kontoutdrag · rubrik på rad 4',
   )
-  await page.getByRole('button', { name: /^Add \d+ items?$/ }).click()
+  await page.getByRole('button', { name: /^Lägg till \d+ post(er)?$/ }).click()
 
   const imported = ['Nyårsmiddag', 'Taxi Stockholm', 'Apotek Hjärtat', 'Biltvätt']
   const itemRow = (description: string) => page.locator('table.items-table td.col-desc', { hasText: description })
@@ -1427,12 +1427,12 @@ test('bank feed: fetch → triage (duplicate pre-excluded) → import → reload
   await expect(page.locator('.file-pill')).toHaveText('Bank · 3 transaktioner')
   const triageRows = page.locator('table.triage-table tbody tr')
   await expect(triageRows).toHaveCount(3)
-  await expect(page.locator('.triage-summary')).toContainText('2 items to add')
-  await expect(page.locator('.triage-summary')).toContainText('1 excluded')
-  await expect(triageRows.filter({ hasText: 'ICA Testbutik' })).toContainText('possible duplicate')
-  await expect(triageRows.filter({ hasText: 'Retur Testkläder' })).toContainText('refund')
+  await expect(page.locator('.triage-summary')).toContainText('2 poster att lägga till')
+  await expect(page.locator('.triage-summary')).toContainText('1 utesluten')
+  await expect(triageRows.filter({ hasText: 'ICA Testbutik' })).toContainText('möjlig dubblett')
+  await expect(triageRows.filter({ hasText: 'Retur Testkläder' })).toContainText('återbetalning')
 
-  await page.getByRole('button', { name: /^Add 2 items$/ }).click()
+  await page.getByRole('button', { name: /^Lägg till 2 poster$/ }).click()
   const itemRow = (description: string) => page.locator('table.items-table td.col-desc', { hasText: description })
   await expect(itemRow('Testbageriet')).toBeVisible()
   await expect(itemRow('Retur Testkläder')).toBeVisible()

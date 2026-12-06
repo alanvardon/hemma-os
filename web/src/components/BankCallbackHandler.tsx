@@ -11,8 +11,8 @@ import { linkResultMessage, parseBankCallback, postBankNotice, stripBankCallback
 // keeps the single-use code/state out of history and the address bar.
 export default function BankCallbackHandler() {
   // Read once at mount: the effect runs once per redirect.
-  const t = useMessages(m).bankCallback
   const { lang } = useLang()
+  const t = useMessages(m).bankCallback
   useEffect(() => {
     const cb = parseBankCallback(window.location.search)
     if (cb.kind === 'none') return

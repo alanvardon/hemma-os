@@ -33,6 +33,36 @@ export const TERMS = {
   forecast: { sv: 'Prognos', en: 'Forecast' },
   hypothetical: { sv: 'Hypotetiskt', en: 'Hypothetical' },
   syncedFrom: { sv: 'Synkat från', en: 'Synced from' },
+  // --- plan 159 ---
+  // Mortgage tracking (Bolånekoll) and household money. `betalning` is the
+  // bank's per-part TOTAL debit — ränta included (amortering = betalning −
+  // ränta) — so its English must never read as principal.
+  betalning: { sv: 'Betalning', en: 'Payment (total, incl. interest)' },
+  ranta: { sv: 'Ränta', en: 'Interest (ränta)' },
+  extraAmortering: { sv: 'Extra amortering', en: 'Extra amortisation (extra amortering)' },
+  amorteringsplan: { sv: 'Amorteringsplan', en: 'Amortisation plan (amorteringsplan)' },
+  bindningstid: { sv: 'Bindningstid', en: 'Fixed-rate term (bindningstid)' },
+  villkorsandringsdag: { sv: 'Villkorsändringsdag', en: 'Rate reset date (villkorsändringsdag)' },
+  rantejustering: { sv: 'Räntejustering', en: 'Rate adjustment (räntejustering)' },
+  rorligRanta: { sv: 'Rörlig ränta', en: 'Variable rate (rörlig ränta)' },
+  bundenRanta: { sv: 'Bunden ränta', en: 'Fixed rate (bunden ränta)' },
+  ranteperiod: { sv: 'Ränteperiod', en: 'Rate period (ränteperiod)' },
+  rantevillkor: { sv: 'Räntevillkor', en: 'Rate terms (räntevillkor)' },
+  skuld: { sv: 'Skuld', en: 'Debt (skuld)' },
+  kvarvarandeSkuld: { sv: 'Kvarvarande skuld', en: 'Remaining debt (kvarvarande skuld)' },
+  saldo: { sv: 'Saldo', en: 'Balance (saldo)' },
+  egetKapital: { sv: 'Eget kapital', en: 'Equity (eget kapital)' },
+  insattKapital: { sv: 'Insatt kapital', en: 'Paid-in capital (insatt kapital)' },
+  agarandel: { sv: 'Ägarandel', en: 'Ownership share (ägarandel)' },
+  kopeskilling: { sv: 'Köpeskilling', en: 'Purchase price (köpeskilling)' },
+  bolaneavtal: { sv: 'Bolåneavtal', en: 'Mortgage agreement (bolåneavtal)' },
+  lanedel: { sv: 'Lånedel', en: 'Loan part (lånedel)' },
+  rantebesked: { sv: 'Räntebesked', en: 'Rate decision (räntebesked)' },
+  riksbankensStyrranta: { sv: 'Riksbankens styrränta', en: 'Riksbank policy rate (Riksbankens styrränta)' },
+  avisering: { sv: 'Avisering', en: 'Billing (avisering)' },
+  bankprofil: { sv: 'Bankprofil', en: 'Bank profile (bankprofil)' },
+  bankar: { sv: 'Bankår', en: 'Day-count year (bankår)' },
+  rantemodell: { sv: 'Räntemodell', en: 'Charge basis (räntemodell)' },
   // --- plan 158 ---
   // Calculators: Bostadskalkyl (route-level figures), Konsultkalkyl,
   // Löneväxling, Studielån. Swedish forms match the copy on screen today.

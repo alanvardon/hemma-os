@@ -1,4 +1,4 @@
-// ratePeriodCopy.ts — the Swedish copy for the rate-period save contract
+// ratePeriodCopy.ts — the copy for the rate-period save contract
 // (plan 127 §3), kept in one place so the dialog's live validation, the
 // workspace's save failures and the tests all quote the same sentences.
 //
@@ -8,38 +8,34 @@
 import { addDaysISO, dayBefore } from '../../lib/mortgage'
 import type { RatePeriod, RatePeriodNeighbours, RatePeriodStatus, RatePeriodTransitionReason } from '../../lib/mortgage'
 import { fmtPct } from './shared'
-
-const RATE_TYPE_LABEL: Record<RatePeriod['rate_type'], string> = {
-  rörlig: 'rörlig',
-  bunden: 'bunden',
-}
+import type { BolanekollMessages } from './messages'
 
 /** Plan 127 §5 — the word shown next to an open-ended period in the history
  * list, replacing the old "nu · now" placeholder. */
-export const RATE_PERIOD_STATUS_LABEL: Record<RatePeriodStatus, string> = {
-  past: 'Tidigare',
-  current: 'Aktuell',
-  upcoming: 'Kommande',
+export function ratePeriodStatusLabel(status: RatePeriodStatus, t: BolanekollMessages): string {
+  return t.periodStatus[status]
 }
 
 /**
- * Swedish copy for a rejected draft. `neighbours` lets the two timeline
- * reasons name the exact date to use; without it they fall back to wording
- * that still tells the owner what to change.
+ * Copy for a rejected draft. `neighbours` lets the two timeline reasons name
+ * the exact date to use; without it they fall back to wording that still tells
+ * the owner what to change.
  */
 export function ratePeriodInvalidMessage(
   reason: RatePeriodTransitionReason,
-  neighbours?: RatePeriodNeighbours | null,
+  neighbours: RatePeriodNeighbours | null | undefined,
+  t: BolanekollMessages,
 ): string {
+  const c = t.periodCopy
   switch (reason) {
     case 'invalid-date':
-      return 'Kontrollera datumen. Ange giltiga datum i formatet ÅÅÅÅ-MM-DD.'
+      return c.invalidDate
     case 'invalid-rate':
-      return 'Ange en räntesats i procent, noll eller högre.'
+      return c.invalidRate
     case 'start-after-end':
-      return 'Villkorsändringsdagen kan inte infalla före startdatumet.'
+      return c.startAfterEnd
     case 'duplicate-start':
-      return 'Det finns redan en ränteperiod som börjar detta datum. Redigera den befintliga perioden i stället.'
+      return c.duplicateStart
     case 'gap-before': {
       // The predecessor closed before the draft starts, so the days between are
       // uncovered. Plan 127 §2 is explicit: do NOT offer to stretch the old
@@ -47,23 +43,19 @@ export function ratePeriodInvalidMessage(
       const contiguous = neighbours?.previous?.end_date
         ? addDaysISO(neighbours.previous.end_date, 1)
         : null
-      return contiguous
-        ? `Perioderna lämnar ett glapp. Den nya perioden måste börja ${contiguous} eller så behöver den föregående perioden korrigeras.`
-        : 'Perioderna lämnar ett glapp. Justera startdatumet eller korrigera den föregående perioden.'
+      return contiguous ? c.gapAt(contiguous) : c.gap
     }
     case 'overlap-after': {
       const required = neighbours?.next?.start_date ? dayBefore(neighbours.next.start_date) : null
-      return required
-        ? `Villkorsändringsdagen krockar med nästa ränteperiod. Den måste vara ${required}.`
-        : 'Villkorsändringsdagen krockar med nästa ränteperiod. Den måste vara dagen före nästa periods startdatum.'
+      return required ? c.overlapAt(required) : c.overlap
     }
   }
 }
 
 /** Disclosed before saving, so the write matches what the owner was shown. */
-export function predecessorCloseDisclosure(previous: RatePeriod, endDate: string): string {
+export function predecessorCloseDisclosure(previous: RatePeriod, endDate: string, t: BolanekollMessages): string {
   const rate = previous.rate != null ? fmtPct(previous.rate) : '—'
-  return `Föregående period (${rate} · ${RATE_TYPE_LABEL[previous.rate_type] ?? 'rörlig'}) avslutas ${endDate}.`
+  return t.periodCopy.disclosure(rate, t.rateType[previous.rate_type] ?? t.rateType.rörlig, endDate)
 }
 
 /**
@@ -72,17 +64,9 @@ export function predecessorCloseDisclosure(previous: RatePeriod, endDate: string
  * message must name the date, because repairing it by hand is the whole reason
  * the atomic RPC was cut.
  */
-export function predecessorCloseFailedMessage(endDate: string): string {
-  return 'Den nya perioden sparades, men den föregående kunde inte avslutas. '
-    + `Perioderna överlappar — öppna föregående period och sätt slutdatum ${endDate}.`
+export function predecessorCloseFailedMessage(endDate: string, t: BolanekollMessages): string {
+  return t.periodCopy.closeFailed(endDate)
 }
-
-export const RATE_PERIOD_CREATED_TOAST = 'Ny räntesats sparad.'
-export const RATE_PERIOD_UPDATED_TOAST = 'Ränteperioden uppdaterad.'
-
-/** Shared by the standalone dialog's own delete button and PartDialog's
- * per-row delete, so the two confirmations never drift apart. */
-export const RATE_PERIOD_DELETE_CONFIRM_TITLE = 'Ta bort ränteperioden?'
 
 /**
  * Plan 127 §2 — the delta shown beside the new rate once a valid number is

@@ -5,6 +5,8 @@ import { CURRENCY_SUFFIX } from '../../lib/format'
 import { monthKey, monthLabel } from '../../lib/mortgage'
 import type { Payment, ColMapping } from '../../lib/mortgage'
 import type { TabularResult } from '../../lib/tabular'
+import type { Lang } from '../../lib/i18n/lang'
+import { dateLocale, type BolanekollMessages } from './messages'
 
 // A <tr> can't animate its own height, so revealed rows animate it inside each
 // cell instead: the td keeps zero vertical padding (see .cell-pad in CSS) and
@@ -28,9 +30,22 @@ export function CellReveal({ reduce, children }: { reduce: boolean | null; child
 
 // Kind 'payment' is the bank's per-part "Betalning" — the TOTAL debited,
 // ränta included. Kind 'amortization' is genuine principal (manual rows,
-// insatser), so it keeps the label 'Amortering'.
-const KIND_LABELS: Record<string, string> = { interest: 'Ränta', amortization: 'Amortering', payment: 'Betalning', down_payment: 'Kontantinsats', loan: 'Lån', fee: 'Avgift', other: 'Övrigt' }
-export function kindLabel(k: string): string { return KIND_LABELS[k] || k || '—' }
+// insatser), so it keeps the label 'Amortering'. Labels live in messages.ts.
+const KINDS = ['interest', 'amortization', 'payment', 'down_payment', 'loan', 'fee', 'other'] as const
+type KnownKind = typeof KINDS[number]
+export function kindLabel(k: string, t: BolanekollMessages): string {
+  return (KINDS as readonly string[]).includes(k) ? t.kinds[k as KnownKind] : (k || '—')
+}
+
+/** A YYYY-MM bucket label in the current language. Swedish is lib/mortgage's
+ * own monthLabel (unchanged); English names the month with en-GB. */
+export function monthLabelFor(mk: string, lang: Lang, t: BolanekollMessages): string {
+  if (lang === 'sv') return monthLabel(mk)
+  if (!mk) return t.pay.undated
+  const m = /^(\d{4})-(\d{2})$/.exec(mk)
+  if (!m) return mk
+  return new Date(+m[1], +m[2] - 1, 1).toLocaleDateString(dateLocale(lang), { month: 'long', year: 'numeric' })
+}
 
 // Payments ledger discloses by calendar month rather than a fixed row page
 // (plan 115): one bucket per YYYY-MM, newest first. A legacy row with no
@@ -48,18 +63,18 @@ export interface PayBucket { key: string; label: string; rows: Payment[] }
 // bucket, so "one more month" always reveals real data. Undated rows form one
 // shared fallback bucket appended last, after every dated month, instead of
 // vanishing.
-export function buildPayBuckets(rows: Payment[]): PayBucket[] {
+export function buildPayBuckets(rows: Payment[], label: (mk: string) => string = monthLabel): PayBucket[] {
   const byKey = new Map<string, PayBucket>()
   const undated: Payment[] = []
   for (const p of rows) {
     const mk = monthKey(p.date)
     if (!mk) { undated.push(p); continue }
     let bucket = byKey.get(mk)
-    if (!bucket) { bucket = { key: mk, label: monthLabel(mk), rows: [] }; byKey.set(mk, bucket) }
+    if (!bucket) { bucket = { key: mk, label: label(mk), rows: [] }; byKey.set(mk, bucket) }
     bucket.rows.push(p)
   }
   const buckets = [...byKey.values()].sort((a, b) => b.key.localeCompare(a.key))
-  if (undated.length) buckets.push({ key: '', label: monthLabel(''), rows: undated })
+  if (undated.length) buckets.push({ key: '', label: label(''), rows: undated })
   return buckets
 }
 
@@ -69,11 +84,11 @@ export function periodFrom(period: string): string | null {
   if (period === '12m') { d.setFullYear(d.getFullYear() - 1); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) }
   return null
 }
-export function monthsToWhen(months: number | null): string {
+export function monthsToWhen(months: number | null, lang: Lang): string {
   if (months == null) return '—'
-  if (months <= 0) return 'nu · now'
+  if (months <= 0) return lang === 'en' ? 'now' : 'nu'
   const d = new Date(); d.setMonth(d.getMonth() + months)
-  const s = d.toLocaleDateString('sv-SE', { month: 'short', year: 'numeric' })
+  const s = d.toLocaleDateString(dateLocale(lang), { month: 'short', year: 'numeric' })
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 

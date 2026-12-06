@@ -104,8 +104,8 @@ describe('Bolanekoll — editing a rate period from PartDialog closes it and ope
     renderBolanekoll()
 
     // Open the part for editing, then choose the period's Redigera action.
-    await user.click(await screen.findByRole('button', { name: 'Edit' }))
-    const partDialog = (await screen.findByRole('heading', { name: 'Edit loan part', level: 3 })).closest('dialog')!
+    await user.click(await screen.findByRole('button', { name: 'Redigera' }))
+    const partDialog = (await screen.findByRole('heading', { name: 'Redigera lånedel', level: 3 })).closest('dialog')!
     await user.click(within(partDialog).getByRole('button', { name: 'Redigera' }))
 
     // PartDialog is closed…

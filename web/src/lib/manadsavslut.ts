@@ -4,6 +4,8 @@
 // People are two keys 'a' / 'b' with editable names; every shared item is a
 // directed debt: debtor (owed_by) owes creditor (fronted_by) the amount.
 
+import type { Lang } from './i18n/lang'
+
 export type Person = 'a' | 'b'
 export type Treatment = 'split' | 'full' | 'pending' | 'exclude'
 
@@ -369,12 +371,15 @@ export function monthKey(dateStr: string | null | undefined): string {
   return ''
 }
 
-export function monthLabel(mk: string): string {
+// `lang` only picks the month WORD ("november 2026" / "November 2026"); the
+// default keeps every existing caller on Swedish. An empty key keeps its
+// bilingual label — screens show their own "no date" text for it instead.
+export function monthLabel(mk: string, lang: Lang = 'sv'): string {
   if (!mk) return 'Utan datum · No date'
   const m = /^(\d{4})-(\d{2})$/.exec(mk)
   if (!m) return mk
   try {
-    const s = new Date(Number(m[1]), Number(m[2]) - 1, 1).toLocaleDateString('sv-SE', { month: 'long', year: 'numeric' })
+    const s = new Date(Number(m[1]), Number(m[2]) - 1, 1).toLocaleDateString(lang === 'en' ? 'en-GB' : 'sv-SE', { month: 'long', year: 'numeric' })
     return s.charAt(0).toUpperCase() + s.slice(1)
   } catch { return mk }
 }

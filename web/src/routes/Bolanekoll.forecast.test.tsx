@@ -347,7 +347,7 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
 
     // Scope to the expected-charge toggle (the payments filter carries the same
     // labels) and pick Lånedel 2.
-    const filter = screen.getByRole('radiogroup', { name: 'Filter expected charges' })
+    const filter = screen.getByRole('radiogroup', { name: 'Filtrera kommande debiteringar' })
     await user.click(within(filter).getByRole('radio', { name: 'Lånedel 2' }))
     await waitFor(() => expect(parts()).toEqual(['Lånedel 2']))
   })
@@ -395,7 +395,7 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     expect(block.querySelector('.metric-val')?.textContent?.replace(/\s/g, '')).toBe('~10500kr')
     expect(within(block).getByRole('button', { name: 'Godkänn alla rader' })).toBeEnabled()
 
-    const filter = within(block).getByRole('radiogroup', { name: 'Filter expected charges' })
+    const filter = within(block).getByRole('radiogroup', { name: 'Filtrera kommande debiteringar' })
     expect(within(filter).queryByRole('radio', { name: 'Lånedel 1' })).not.toBeInTheDocument()
     expect(within(filter).getByRole('radio', { name: 'Lånedel 2' })).toBeInTheDocument()
     expect(within(filter).getByRole('radio', { name: 'Lånedel 3' })).toBeInTheDocument()
@@ -442,7 +442,7 @@ describe('Bolånekoll forecast — import supersede (plan 23 phase C)', () => {
     await importCsv(CSV(3010)) // drift 10 kr — inside max(50 kr, 1 %)
     // Triage announces the supersede before anything is written.
     expect(await screen.findByText(/ersätter godkänd prognosrad/)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /Add 1 row/ }))
+    await user.click(screen.getByRole('button', { name: /Lägg till 1 rad/ }))
 
     await waitFor(() => expect(Store.addPayments).toHaveBeenCalledTimes(1))
     // The predicted placeholder goes, the actual (source import:…) stays.
@@ -451,7 +451,7 @@ describe('Bolånekoll forecast — import supersede (plan 23 phase C)', () => {
       loan_part_id: 'p1', date: '2026-07-27', kind: 'interest', amount: 3010,
       source: 'import:bank.csv',
     })])
-    expect(await screen.findByText(/replaced 1 predicted row/)).toBeInTheDocument()
+    expect(await screen.findByText(/ersatte 1 prognosrad/)).toBeInTheDocument()
   })
 
   it('blocks the import on drift outside tolerance until the user confirms', async () => {
@@ -462,7 +462,7 @@ describe('Bolånekoll forecast — import supersede (plan 23 phase C)', () => {
 
     await importCsv(CSV(3175)) // drift 175 kr — outside max(50 kr, 1 %)
     expect(await screen.findByText(/drift 175 kr/)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /Add 1 row/ }))
+    await user.click(screen.getByRole('button', { name: /Lägg till 1 rad/ }))
 
     // The drift guard is now a themed ConfirmDialog (plan 91), not native
     // confirm(): it surfaces the drift and blocks until the user decides.
@@ -554,8 +554,8 @@ describe('Bolånekoll — missing current rate terms (plan 126 §2)', () => {
     renderBolanekoll()
 
     // Both parts are loaded and grouped (rörlig, so the catch-all group)…
-    const group = await screen.findByText('No reprice date set')
-    expect(group.closest('tr')?.querySelector('.ld-count')?.textContent).toBe('2 parts')
+    const group = await screen.findByText('Inget villkorsändringsdatum satt')
+    expect(group.closest('tr')?.querySelector('.ld-count')?.textContent).toBe('2 delar')
     // …and neither triggers the warning.
     expect(screen.queryByText(/Räntevillkor saknas för idag/)).not.toBeInTheDocument()
   })
