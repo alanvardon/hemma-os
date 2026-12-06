@@ -47,8 +47,10 @@ export function LanguageProvider({ initial, enabled = LANGUAGE_SWITCH_ENABLED, c
 }) {
   const [chosen, setLang] = useState<Lang>(() => initial ?? initialLang())
   // Switch parked: Swedish regardless of what is stored, and the stored choice
-  // is left untouched so it returns when the flag flips.
-  const lang: Lang = enabled ? chosen : 'sv'
+  // is left untouched so it returns when the flag flips. An explicit `initial`
+  // still wins: only tests pass it (to render a page in a given language), and
+  // production never does, so the app itself stays Swedish.
+  const lang: Lang = enabled || initial !== undefined ? chosen : 'sv'
 
   useEffect(() => {
     document.documentElement.lang = lang
