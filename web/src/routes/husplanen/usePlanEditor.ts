@@ -27,7 +27,7 @@ import * as H from '../../lib/husplanen/history'
 import { withFittedClosets } from '../../lib/husplanen/items'
 import type { PlanV2 } from '../../lib/husplanen/plan'
 import {
-  deletePlan, duplicatePlanRow, loadPlans, newPlanRow, normalizePlanName, onConflictChange, pendingConflict, savePlan,
+  copyName, deletePlan, duplicatePlanRow, loadPlans, newPlanRow, normalizePlanName, onConflictChange, pendingConflict, savePlan,
   type AtticPlanRow,
 } from '../../lib/husplanen-store'
 import { useMessages } from '../../components/LanguageProvider'
@@ -404,7 +404,10 @@ export function usePlanEditor(cb: { onSaved(): void; onError(message: string): v
           cbRef.current.onError(vtRef.current.unsavedLeave)
           return false
         }
-        const copy = duplicatePlanRow({ ...rowRef.current, plan: histRef.current.present })
+        const copy = duplicatePlanRow(
+          { ...rowRef.current, plan: histRef.current.present },
+          copyName(rowRef.current.name, vtRef.current.copySuffix),
+        )
         try {
           await savePlan(copy)
         } catch (err) {

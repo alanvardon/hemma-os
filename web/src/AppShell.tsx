@@ -23,8 +23,15 @@ import ErrorBoundary from './components/ErrorBoundary'
 import OfflineBanner from './components/OfflineBanner'
 import { ConfirmProvider } from './components/useConfirm'
 import BankCallbackHandler from './components/BankCallbackHandler'
+import { useMessages } from './components/LanguageProvider'
+import { m } from './AppShell.messages'
 
 const CvEditor = lazy(() => import('./routes/CvEditor'))
+
+function CvFallback() {
+  const t = useMessages(m)
+  return <p role="status">{t.openingCv}</p>
+}
 
 function Layout() {
   return (
@@ -58,7 +65,7 @@ const router = createHashRouter([
       { path: '/huskalendern', element: <Huskalendern /> },
       { path: '/husplanen', element: <Husplanen /> },
       { path: '/vindsplanen', element: <Navigate to="/husplanen" replace /> },
-      { path: '/cv/:id?', element: <Suspense fallback={<p role="status">Öppnar CV-redigeraren…</p>}><CvEditor /></Suspense> },
+      { path: '/cv/:id?', element: <Suspense fallback={<CvFallback />}><CvEditor /></Suspense> },
       // Catch-all: unknown hashes (incl. the magic-link `#access_token…`
       // callback, which supabase-js consumes on load) fall back to the hub
       // instead of React Router's error page — plan 16a.

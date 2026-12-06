@@ -87,7 +87,7 @@ describe('view prefs', () => {
   it('default to v41 example options; quality is fast on touch', () => {
     expect(defaultViewPrefs()).toEqual({
       zones: true, rafters: true, cutaway: true, sun: 'morning', quality: 'nice', dims: false,
-      sunMode: 'preset', sunDate: '06-21', sunMinutes: 720, belowLamp: 0.5, doorSwings: false,
+      sunMode: 'preset', sunDate: '06-21', sunMinutes: 720, belowLamp: 0.5, doorSwings: false, locked: false,
     })
     expect(defaultViewPrefs(true).quality).toBe('fast')
   })
@@ -95,7 +95,7 @@ describe('view prefs', () => {
   it('take booleans, known suns and qualities only; dims only when exactly true', () => {
     expect(sanitizeViewPrefs({ zones: false, rafters: 'no', cutaway: false, sun: 'evening', quality: 'fast', dims: 1 })).toEqual({
       zones: false, rafters: true, cutaway: false, sun: 'evening', quality: 'fast', dims: false,
-      sunMode: 'preset', sunDate: '06-21', sunMinutes: 720, belowLamp: 0.5, doorSwings: false,
+      sunMode: 'preset', sunDate: '06-21', sunMinutes: 720, belowLamp: 0.5, doorSwings: false, locked: false,
     })
     expect(sanitizeViewPrefs({ sun: 'dusk', quality: 'ultra', dims: true })).toMatchObject({ sun: 'morning', quality: 'nice', dims: true })
     expect(sanitizeViewPrefs('x')).toEqual(defaultViewPrefs())
@@ -110,6 +110,13 @@ describe('view prefs', () => {
     expect(sanitizeViewPrefs({ belowLamp: 'x' }).belowLamp).toBe(0.5)
     expect(sanitizeViewPrefs({ belowLamp: Number.NaN }).belowLamp).toBe(0.5)
     expect(sanitizeViewPrefs({ belowLamp: Infinity }).belowLamp).toBe(0.5)
+  })
+
+  it('lock (plan: view lock): off by default, on only when exactly true', () => {
+    expect(sanitizeViewPrefs({}).locked).toBe(false)
+    expect(sanitizeViewPrefs({ locked: true }).locked).toBe(true)
+    expect(sanitizeViewPrefs({ locked: 'true' }).locked).toBe(false)
+    expect(sanitizeViewPrefs({ locked: 1 }).locked).toBe(false)
   })
 
   it("keep the evening-with-lamps mood ('night', plan 141)", () => {

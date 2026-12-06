@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import PageHeader from './PageHeader'
 import { LanguageProvider } from './LanguageProvider'
+import { LANGUAGE_SWITCH_ENABLED } from '../lib/i18n/lang'
 
 const SV_LABEL = 'Språk: svenska. Byt till engelska'
 const EN_LABEL = 'Language: English. Switch to Swedish'
@@ -30,7 +31,7 @@ afterEach(() => {
 describe('LanguageToggle in PageHeader', () => {
   it('switches the visible copy, the html lang and the stored choice', async () => {
     localStorage.setItem('hemma_lang', 'sv')
-    render(<LanguageProvider>{header()}</LanguageProvider>)
+    render(<LanguageProvider enabled>{header()}</LanguageProvider>)
 
     expect(screen.getByText('Sparat ✓')).toBeTruthy()
     const toggle = screen.getByRole('button', { name: SV_LABEL })
@@ -51,7 +52,7 @@ describe('LanguageToggle in PageHeader', () => {
   })
 
   it('follows the browser language on a first visit (jsdom is en-US)', () => {
-    render(<LanguageProvider>{header()}</LanguageProvider>)
+    render(<LanguageProvider enabled>{header()}</LanguageProvider>)
     expect(screen.getByRole('button', { name: EN_LABEL })).toBeTruthy()
     expect(document.documentElement.lang).toBe('en')
   })
@@ -61,7 +62,7 @@ describe('LanguageToggle in PageHeader', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
     vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['de-DE'])
 
-    render(<LanguageProvider>{header()}</LanguageProvider>)
+    render(<LanguageProvider enabled>{header()}</LanguageProvider>)
     expect(screen.getByRole('button', { name: SV_LABEL })).toBeTruthy()
     expect(screen.getByText('Sparat ✓')).toBeTruthy()
     expect(document.documentElement.lang).toBe('sv')
@@ -74,6 +75,37 @@ describe('LanguageToggle in PageHeader', () => {
   it('renders Swedish without a provider (the context default)', () => {
     render(header())
     expect(screen.getByText('Sparat ✓')).toBeTruthy()
-    expect(screen.getByRole('button', { name: SV_LABEL })).toBeTruthy()
+  })
+})
+
+describe('language switch parked (flag off)', () => {
+  it('ships switched off until plans 156–159 land', () => {
+    expect(LANGUAGE_SWITCH_ENABLED).toBe(false)
+  })
+
+  it('hides the toggle and forces Swedish despite a stored en and en-US browser', () => {
+    localStorage.setItem('hemma_lang', 'en')
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-US'])
+    render(<LanguageProvider enabled={false}>{header()}</LanguageProvider>)
+
+    expect(screen.queryByRole('button', { name: SV_LABEL })).toBeNull()
+    expect(screen.queryByRole('button', { name: EN_LABEL })).toBeNull()
+    expect(screen.getByText('Sparat ✓')).toBeTruthy()
+    expect(document.documentElement.lang).toBe('sv')
+    // The stored choice is kept for when the flag flips.
+    expect(localStorage.getItem('hemma_lang')).toBe('en')
+  })
+
+  it('still honours an explicit initial language (tests pin one) and keeps the toggle hidden', () => {
+    render(<LanguageProvider enabled={false} initial="en">{header()}</LanguageProvider>)
+
+    expect(screen.getByText('Saved ✓')).toBeTruthy()
+    expect(document.documentElement.lang).toBe('en')
+    expect(screen.queryByRole('button', { name: EN_LABEL })).toBeNull()
+  })
+
+  it('renders no toggle at all by default (no provider)', () => {
+    render(header())
+    expect(screen.queryByRole('button', { name: SV_LABEL })).toBeNull()
   })
 })

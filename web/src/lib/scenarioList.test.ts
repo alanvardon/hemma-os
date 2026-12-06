@@ -21,34 +21,53 @@ const ids = (xs: Scenario[]) => xs.map((s) => s.id)
 
 describe('sortScenarios', () => {
   it('recent → newest savedAt first', () => {
-    expect(ids(sortScenarios(all, 'recent', DEFAULT_CONSTANTS))).toEqual(['b', 'c', 'a'])
+    expect(ids(sortScenarios(all, 'recent', DEFAULT_CONSTANTS, 'Untitled'))).toEqual(['b', 'c', 'a'])
   })
   it('name → A→Z (sv collation)', () => {
-    expect(ids(sortScenarios(all, 'name', DEFAULT_CONSTANTS))).toEqual(['b', 'c', 'a'])
+    expect(ids(sortScenarios(all, 'name', DEFAULT_CONSTANTS, 'Untitled'))).toEqual(['b', 'c', 'a'])
   })
   it('price → high→low', () => {
-    expect(ids(sortScenarios(all, 'price', DEFAULT_CONSTANTS))).toEqual(['c', 'b', 'a'])
+    expect(ids(sortScenarios(all, 'price', DEFAULT_CONSTANTS, 'Untitled'))).toEqual(['c', 'b', 'a'])
   })
   it('monthly → high→low', () => {
-    expect(ids(sortScenarios(all, 'monthly', DEFAULT_CONSTANTS))).toEqual(['c', 'b', 'a'])
+    expect(ids(sortScenarios(all, 'monthly', DEFAULT_CONSTANTS, 'Untitled'))).toEqual(['c', 'b', 'a'])
   })
   it('does not mutate the input array', () => {
     const input = [...all]
-    sortScenarios(input, 'price', DEFAULT_CONSTANTS)
+    sortScenarios(input, 'price', DEFAULT_CONSTANTS, 'Untitled')
     expect(ids(input)).toEqual(['a', 'b', 'c'])
   })
 })
 
 describe('filterScenarios', () => {
   it('blank query → all (fresh array)', () => {
-    const out = filterScenarios(all, '   ')
+    const out = filterScenarios(all, '   ', 'Untitled')
     expect(ids(out)).toEqual(['a', 'b', 'c'])
     expect(out).not.toBe(all)
   })
   it('matches case-insensitively by name', () => {
-    expect(ids(filterScenarios(all, 'TOWN'))).toEqual(['c'])
+    expect(ids(filterScenarios(all, 'TOWN', 'Untitled'))).toEqual(['c'])
   })
   it('no match → empty', () => {
-    expect(filterScenarios(all, 'zzz')).toEqual([])
+    expect(filterScenarios(all, 'zzz', 'Untitled')).toEqual([])
+  })
+})
+
+describe('unnamed scenarios use the displayed label', () => {
+  const unnamed = make('u', '', '2026-06-02T00:00:00Z')
+  const withUnnamed = [cheap, unnamed, mid]
+
+  it('searching the Swedish label finds unnamed scenarios, not the English one', () => {
+    expect(ids(filterScenarios(withUnnamed, 'namnl', 'Namnlöst'))).toEqual(['u'])
+    expect(filterScenarios(withUnnamed, 'untitled', 'Namnlöst')).toEqual([])
+  })
+  it('searching the English label finds unnamed scenarios, not the Swedish one', () => {
+    expect(ids(filterScenarios(withUnnamed, 'untitled', 'Untitled'))).toEqual(['u'])
+    expect(filterScenarios(withUnnamed, 'namnl', 'Untitled')).toEqual([])
+  })
+  it('name sort places unnamed scenarios by the displayed label', () => {
+    // "Namnlöst" sorts between Apartment and Villa; "Untitled" would sort after Townhouse-like names.
+    expect(ids(sortScenarios(withUnnamed, 'name', DEFAULT_CONSTANTS, 'Namnlöst'))).toEqual(['b', 'u', 'a'])
+    expect(ids(sortScenarios(withUnnamed, 'name', DEFAULT_CONSTANTS, 'Zzz'))).toEqual(['b', 'a', 'u'])
   })
 })

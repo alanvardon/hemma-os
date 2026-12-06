@@ -33,6 +33,92 @@ export const TERMS = {
   forecast: { sv: 'Prognos', en: 'Forecast' },
   hypothetical: { sv: 'Hypotetiskt', en: 'Hypothetical' },
   syncedFrom: { sv: 'Synkat från', en: 'Synced from' },
+  // --- plan 158 ---
+  // Calculators: Bostadskalkyl (route-level figures), Konsultkalkyl,
+  // Löneväxling, Studielån. Swedish forms match the copy on screen today.
+  // Bostadskalkyl route figures — same wording as the shared SummaryColumn
+  // (#408), so the mobile bar and the summary never label one figure twice.
+  totalManadskostnad: { sv: 'Total månadskostnad', en: 'Total monthly cost' },
+  kontantoverskott: { sv: 'Kontantöverskott / underskott', en: 'Cash surplus / shortfall' },
+  // Personal income tax (Konsultkalkyl + Löneväxling, lib/swedish-tax.ts)
+  kommunalskatt: { sv: 'Kommunalskatt', en: 'Municipal income tax (kommunalskatt)' },
+  statligSkatt: { sv: 'Statlig skatt', en: 'State income tax (statlig skatt)' },
+  // Skiktgräns is on TAXABLE income (643 000 kr, 2026); brytpunkt is the GROSS
+  // income where state tax starts (skiktgräns + grundavdrag). Not synonyms.
+  skiktgrans: { sv: 'Skiktgräns', en: 'State tax threshold (skiktgräns)' },
+  brytpunkt: { sv: 'Brytpunkt', en: 'State tax breakpoint (brytpunkt)' },
+  grundavdrag: { sv: 'Grundavdrag', en: 'Basic allowance (grundavdrag)' },
+  jobbskatteavdrag: { sv: 'Jobbskatteavdrag', en: 'Earned income tax credit (jobbskatteavdrag)' },
+  marginalskatt: { sv: 'Marginalskatt', en: 'Marginal tax rate (marginalskatt)' },
+  effektivSkatt: { sv: 'Effektiv skatt', en: 'Effective tax rate' },
+  inkomstbasbelopp: { sv: 'Inkomstbasbelopp', en: 'Income base amount (inkomstbasbelopp)' },
+  prisbasbelopp: { sv: 'Prisbasbelopp', en: 'Price base amount (prisbasbelopp)' },
+  // Employer-side charges
+  arbetsgivaravgift: { sv: 'Arbetsgivaravgift', en: 'Employer social contributions (arbetsgivaravgift)' },
+  sarskildLoneskatt: { sv: 'Särskild löneskatt', en: 'Special payroll tax on pensions (särskild löneskatt)' },
+  // Contracting through an AB (Konsultkalkyl)
+  aktiebolag: { sv: 'Aktiebolag (AB)', en: 'Limited company (aktiebolag, AB)' },
+  bolagsskatt: { sv: 'Bolagsskatt', en: 'Corporate tax (bolagsskatt)' },
+  utdelning: { sv: 'Utdelning', en: 'Dividend (utdelning)' },
+  utdelningsskatt: { sv: 'Utdelningsskatt', en: 'Dividend tax (utdelningsskatt)' },
+  nettoUtdelning: { sv: 'Netto utdelning', en: 'Net dividend' },
+  regler312: { sv: '3:12-reglerna', en: 'Close-company rules (3:12-reglerna)' },
+  // The 3:12 dividend allowance. NOT the ränteavdrag "Gränsbelopp" in
+  // ConstantsModal (en 'Threshold'): same Swedish word, different meaning.
+  gransbelopp312: { sv: 'Gränsbelopp', en: 'Dividend allowance (gränsbelopp)' },
+  grundbelopp: { sv: 'Grundbelopp', en: 'Standard amount (grundbelopp)' },
+  lonebaseratUtrymme: { sv: 'Lönebaserat utrymme', en: 'Salary-based allowance (lönebaserat utrymme)' },
+  omsattning: { sv: 'Omsättning', en: 'Revenue' },
+  timpris: { sv: 'Timpris', en: 'Hourly rate' },
+  debiterbaraTimmar: { sv: 'Debiterbara timmar', en: 'Billable hours' },
+  bruttolon: { sv: 'Bruttolön', en: 'Gross salary' },
+  kontantLon: { sv: 'Kontant lön', en: 'Cash salary' },
+  nettolon: { sv: 'Nettolön', en: 'Net salary' },
+  totalLonekostnad: { sv: 'Total lönekostnad', en: 'Total salary cost' },
+  ovrigaKostnader: { sv: 'Övriga kostnader', en: 'Other costs' },
+  resultatForeSkatt: { sv: 'Resultat före skatt', en: 'Profit before tax' },
+  resultatEfterSkatt: { sv: 'Resultat efter skatt', en: 'Profit after tax' },
+  kvarIBolaget: { sv: 'Kvar i bolaget', en: 'Retained profit' },
+  totalNettoinkomst: { sv: 'Total nettoinkomst', en: 'Total net income' },
+  // Listed for completeness (owner request); not on any screen yet.
+  tjanstepension: { sv: 'Tjänstepension', en: 'Occupational pension (tjänstepension)' },
+  semesterersattning: { sv: 'Semesterersättning', en: 'Holiday pay (semesterersättning)' },
+  fSkatt: { sv: 'F-skatt', en: 'F-tax registration (F-skatt)' },
+  moms: { sv: 'Moms', en: 'VAT (moms)' },
+  // Salary sacrifice (Löneväxling)
+  lonevaxling: { sv: 'Löneväxling', en: 'Salary sacrifice (löneväxling)' },
+  bruttoloneavdrag: { sv: 'Bruttolöneavdrag', en: 'Gross salary deduction (bruttolöneavdrag)' },
+  // 8,07 × inkomstbasbelopp per year: the income-pension ceiling (a.k.a.
+  // intjänandetak). It is NOT the brytpunkt above.
+  pensionstak: { sv: 'Pensionstak', en: 'Income pension ceiling (pensionstak)' },
+  allmanPension: { sv: 'Allmän pension', en: 'State public pension (allmän pension)' },
+  sjukOchForaldrapenning: { sv: 'Sjuk- och föräldrapenning', en: 'Sickness and parental benefit (sjuk- och föräldrapenning)' },
+  upprakning: { sv: 'Uppräkning', en: 'Employer uplift (uppräkning)' },
+  premieTillPension: { sv: 'Premie till pension', en: 'Pension premium' },
+  skattVidUttag: { sv: 'Skatt vid uttag', en: 'Tax at withdrawal' },
+  skatteskillnad: { sv: 'Skatteskillnad', en: 'Tax difference' },
+  nettoTillPension: { sv: 'Netto till pension', en: 'Net pension value' },
+  havstang: { sv: 'Hävstång', en: 'Leverage' },
+  dagensKronor: { sv: 'i dagens kronor', en: "in today's kronor" },
+  // Studielån — a UK Plan 1 loan repaid from Sweden (lib/studentloan.ts), NOT
+  // a CSN loan: UK terms stay English-first, Swedish is descriptive.
+  plan1: { sv: 'Brittiskt studielån (Plan 1)', en: 'UK Plan 1 student loan' },
+  slc: { sv: 'Student Loans Company (SLC)', en: 'Student Loans Company (SLC)' },
+  avskrivning: { sv: 'Avskrivning', en: 'Write-off' },
+  aterbetalningsgrans: { sv: 'Inkomstgräns för återbetalning', en: 'Repayment threshold' },
+  utlandsgransSverige: { sv: 'Inkomstgräns för boende i Sverige', en: 'Sweden overseas threshold' },
+  faststalldManadsbetalning: { sv: 'Fastställd månadsbetalning', en: 'Mandated monthly repayment' },
+  rpi: { sv: 'Brittiskt detaljhandelsprisindex (RPI)', en: 'Retail Prices Index (RPI)' },
+  boeBasranta: { sv: 'Bank of Englands styrränta', en: 'Bank of England base rate' },
+  vaxelkurs: { sv: 'Växelkurs', en: 'Exchange rate' },
+  nuvarde: { sv: 'Nuvärde', en: 'Present value' },
+  nominellt: { sv: 'Nominellt', en: 'Nominal' },
+  alternativranta: { sv: 'Alternativränta', en: 'Opportunity rate' },
+  rantestresstest: { sv: 'Stresstest av räntan', en: 'Interest rate stress test' },
+  // Same wording as the StudentLoanChart legend (#408).
+  latLanetLopa: { sv: 'Låt lånet löpa', en: 'Ride it out' },
+  losLanetNu: { sv: 'Lös lånet nu', en: 'Pay off now' },
+  losLanetOptimalt: { sv: 'Lös lånet vid optimalt datum', en: 'Pay off at optimal date' },
 } satisfies Record<string, Term>
 
 export type TermKey = keyof typeof TERMS

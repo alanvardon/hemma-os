@@ -1,3 +1,6 @@
+import type { Lang } from './i18n/lang'
+import { errorMessages, errorsFor } from './i18n/errors'
+
 export type PersistenceErrorCategory =
   | 'offline'
   | 'auth'
@@ -13,15 +16,9 @@ interface BackendErrorLike {
   status?: number
 }
 
-const USER_MESSAGES: Record<PersistenceErrorCategory, string> = {
-  offline: 'Ingen anslutning. Ändringen sparades inte i molnet.',
-  auth: 'Din session har gått ut. Logga in igen.',
-  conflict: 'Ändringen krockade med en nyare version. Ladda om och försök igen.',
-  validation: 'Ändringen kunde inte sparas. Kontrollera uppgifterna och försök igen.',
-  invite_ambiguous: 'Flera hushåll har bjudit in dig. Be ett hushåll ta bort sin inbjudan innan du fortsätter.',
-  household_has_data: 'Du kan inte gå med i ett annat hushåll medan du är ensam i ett hushåll med sparad data.',
-  unknown: 'Kunde inte spara ändringen. Försök igen.',
-}
+// Swedish message baked into the Error (sv default); display sites that know the
+// language use persistenceErrorMessage(error, lang) instead.
+const USER_MESSAGES: Record<PersistenceErrorCategory, string> = errorMessages.sv.persistence
 
 export class PersistenceError extends Error {
   readonly category: PersistenceErrorCategory
@@ -54,8 +51,9 @@ export function toPersistenceError(error: unknown): PersistenceError {
   return error instanceof PersistenceError ? error : new PersistenceError(classify(error))
 }
 
-export function persistenceErrorMessage(error: unknown): string {
-  return toPersistenceError(error).message
+/** User copy for a failed write. `lang` defaults to Swedish for callers not yet language-aware. */
+export function persistenceErrorMessage(error: unknown, lang: Lang = 'sv'): string {
+  return errorsFor(lang).persistence[toPersistenceError(error).category]
 }
 
 export const PERSISTENCE_ERROR_EVENT = 'hemma:persistence-error'

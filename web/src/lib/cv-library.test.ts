@@ -44,3 +44,12 @@ describe('formatCvChangedDate', () => {
     expect(formatCvChangedDate('nonsense', now)).toBe('')
   })
 })
+
+describe('formatCvChangedDate in English', () => {
+  const now = new Date('2026-12-03T12:00:00Z')
+  it('uses English month names and the same year rule', () => {
+    expect(formatCvChangedDate('2026-11-28T12:00:00Z', now, 'en')).toBe('28 Nov')
+    expect(formatCvChangedDate('2025-05-03T12:00:00Z', now, 'en')).toBe('3 May 2025')
+    expect(formatCvChangedDate('nonsense', now, 'en')).toBe('')
+  })
+})

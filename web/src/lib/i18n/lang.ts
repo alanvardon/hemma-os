@@ -12,6 +12,14 @@ export type Lang = 'sv' | 'en'
 export const LANGS: readonly Lang[] = ['sv', 'en']
 export const LANG_KEY = 'hemma_lang'
 
+/**
+ * Off until plans 156–159 translate every route; flip to true in one line
+ * (owner request 2026-12-03). While false the toggle is hidden and the app is
+ * always Swedish (a stored `hemma_lang` is kept, not deleted). index.html's
+ * pre-paint script receives this value at build time via vite.config.ts.
+ */
+export const LANGUAGE_SWITCH_ENABLED = false
+
 /** Widen literal string leaves to `string`, keep function leaves' signatures. */
 export type Messages<T> = {
   [K in keyof T]: T[K] extends (...a: infer A) => string ? (...a: A) => string
