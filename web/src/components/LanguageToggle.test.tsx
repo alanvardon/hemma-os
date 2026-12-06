@@ -79,8 +79,8 @@ describe('LanguageToggle in PageHeader', () => {
 })
 
 describe('language switch parked (flag off)', () => {
-  it('ships switched off until plans 156–159 land', () => {
-    expect(LANGUAGE_SWITCH_ENABLED).toBe(false)
+  it('ships switched on now that every route is translated', () => {
+    expect(LANGUAGE_SWITCH_ENABLED).toBe(true)
   })
 
   it('hides the toggle and forces Swedish despite a stored en and en-US browser', () => {
