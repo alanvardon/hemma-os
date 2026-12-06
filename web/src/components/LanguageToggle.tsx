@@ -6,8 +6,9 @@ import { m } from './messages'
 // current language and what pressing does. Fixed width so switching never
 // shifts the header.
 export default function LanguageToggle() {
-  const { lang, setLang } = useLang()
+  const { lang, setLang, enabled } = useLang()
   const t = useMessages(m).languageToggle
+  if (!enabled) return null
   return (
     <button
       type="button"

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { LANG_KEY, pick, resolveLang, type Dict, type Lang, type Messages } from '../lib/i18n/lang'
+import { LANGUAGE_SWITCH_ENABLED, LANG_KEY, pick, resolveLang, type Dict, type Lang, type Messages } from '../lib/i18n/lang'
 
 // The site-wide language choice (plan 155). Mirrors ThemeContext in App.tsx.
 // Per device: the choice lives in localStorage (`hemma_lang`), no schema.
@@ -12,9 +12,15 @@ import { LANG_KEY, pick, resolveLang, type Dict, type Lang, type Messages } from
 interface LangCtx {
   lang: Lang
   setLang: (lang: Lang) => void
+  /** False while the switch is parked: the toggle hides and lang stays 'sv'. */
+  enabled: boolean
 }
 
-const LanguageContext = createContext<LangCtx>({ lang: 'sv', setLang: () => {} })
+const LanguageContext = createContext<LangCtx>({
+  lang: 'sv',
+  setLang: () => {},
+  enabled: LANGUAGE_SWITCH_ENABLED,
+})
 
 export const useLang = () => useContext(LanguageContext)
 
@@ -33,14 +39,25 @@ function initialLang(): Lang {
   return resolveLang(stored, navLangs.filter((l): l is string => typeof l === 'string'))
 }
 
-export function LanguageProvider({ initial, children }: { initial?: Lang; children: ReactNode }) {
-  const [lang, setLang] = useState<Lang>(() => initial ?? initialLang())
+export function LanguageProvider({ initial, enabled = LANGUAGE_SWITCH_ENABLED, children }: {
+  initial?: Lang
+  /** Tests pass true; production uses LANGUAGE_SWITCH_ENABLED. */
+  enabled?: boolean
+  children: ReactNode
+}) {
+  const [chosen, setLang] = useState<Lang>(() => initial ?? initialLang())
+  // Switch parked: Swedish regardless of what is stored, and the stored choice
+  // is left untouched so it returns when the flag flips. An explicit `initial`
+  // still wins: only tests pass it (to render a page in a given language), and
+  // production never does, so the app itself stays Swedish.
+  const lang: Lang = enabled || initial !== undefined ? chosen : 'sv'
 
   useEffect(() => {
     document.documentElement.lang = lang
+    if (!enabled) return
     try { localStorage.setItem(LANG_KEY, lang) } catch { /* private mode */ }
-  }, [lang])
+  }, [lang, enabled])
 
-  const value = useMemo(() => ({ lang, setLang }), [lang])
+  const value = useMemo(() => ({ lang, setLang, enabled }), [lang, enabled])
   return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>
 }

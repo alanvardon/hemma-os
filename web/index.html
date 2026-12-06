@@ -19,13 +19,15 @@
       // Pre-paint language (plan 155) so screen readers get the right lang
       // before React mounts. Inline copy of resolveLang in
       // src/lib/i18n/lang.ts — keep the two in step. Static lang="sv" above
-      // stays the fallback.
+      // stays the fallback. `enabled` is injected from LANGUAGE_SWITCH_ENABLED
+      // (src/lib/i18n/lang.ts) by vite.config.ts; while false, always Swedish.
       try {
+        var enabled = __LANGUAGE_SWITCH_ENABLED__;
         var stored = null;
         try { stored = localStorage.getItem('hemma_lang'); } catch (_) { /* private mode */ }
-        var lang = stored === 'sv' || stored === 'en' ? stored : '';
+        var lang = enabled && (stored === 'sv' || stored === 'en') ? stored : '';
         var navLangs = navigator.languages || [navigator.language];
-        for (var i = 0; !lang && i < navLangs.length; i++) {
+        for (var i = 0; enabled && !lang && i < navLangs.length; i++) {
           var base = String(navLangs[i]).toLowerCase().split('-')[0];
           if (base === 'sv' || base === 'en') lang = base;
         }
