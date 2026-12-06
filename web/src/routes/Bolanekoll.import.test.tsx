@@ -146,7 +146,7 @@ describe('Bolånekoll payment import — formats', () => {
     expect(container.querySelector('.file-pill')!.textContent).toBe('statement-two-sheets.xlsx · 2 rader · Blad1')
 
     fireEvent.change(picker, { target: { value: 'Blad2' } })
-    await waitFor(() => expect(container.querySelector('.file-pill')!.textContent).toBe('statement-two-sheets.xlsx · 1 rader · Blad2'))
+    await waitFor(() => expect(container.querySelector('.file-pill')!.textContent).toBe('statement-two-sheets.xlsx · 1 rad · Blad2'))
     expect(screen.getByLabelText('Vilket blad?')).toHaveDisplayValue('Blad2')
   })
 
