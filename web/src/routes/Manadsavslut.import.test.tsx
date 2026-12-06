@@ -95,10 +95,10 @@ describe('Månadsavslut statement import — formats', () => {
     await drop(container, fixture('statement-preamble.xlsx'))
 
     expect(await screen.findByText(/rubrik på rad 4/)).toBeInTheDocument()
-    expect(container.querySelector('.file-pill')!.textContent).toBe('statement-preamble.xlsx · 4 rows · Kontoutdrag · rubrik på rad 4')
-    expect(screen.getByLabelText('Date column')).toHaveDisplayValue('Bokföringsdatum')
-    expect(screen.getByLabelText('Description column')).toHaveDisplayValue('Text')
-    expect(screen.getByLabelText('Amount column')).toHaveDisplayValue('Belopp')
+    expect(container.querySelector('.file-pill')!.textContent).toBe('statement-preamble.xlsx · 4 rader · Kontoutdrag · rubrik på rad 4')
+    expect(screen.getByLabelText('Datumkolumn')).toHaveDisplayValue('Bokföringsdatum')
+    expect(screen.getByLabelText('Beskrivningskolumn')).toHaveDisplayValue('Text')
+    expect(screen.getByLabelText('Beloppskolumn')).toHaveDisplayValue('Belopp')
     // Single-sheet book: no picker.
     expect(screen.queryByLabelText('Vilket blad?')).not.toBeInTheDocument()
 
@@ -106,7 +106,7 @@ describe('Månadsavslut statement import — formats', () => {
     const dates = Array.from(triageTable()!.querySelectorAll('tbody td.col-date')).map(td => td.textContent)
     expect(dates).toEqual(['2025-12-31', '2026-01-01', '2026-02-28', '2026-03-01'])
 
-    await user.click(screen.getByRole('button', { name: /^Add \d+ items?$/ }))
+    await user.click(screen.getByRole('button', { name: /^Lägg till \d+ (post|poster)$/ }))
     await waitFor(() => expect(Store.addItems).toHaveBeenCalled())
     const drafts = vi.mocked(Store.addItems).mock.calls[0][0]
     expect(drafts.map(d => d.source)).toEqual(Array(drafts.length).fill('import:statement-preamble.xlsx (Kontoutdrag)'))
@@ -122,13 +122,13 @@ describe('Månadsavslut statement import — formats', () => {
     expect(picker).toHaveDisplayValue('Blad1')
     expect(within(picker).getAllByRole('option').map(o => o.textContent)).toEqual(['Blad1', 'Blad2'])
     expect(triageDescriptions()).toEqual(['Blad1 Coop', 'Blad1 Systembolaget'])
-    expect(container.querySelector('.file-pill')!.textContent).toBe('statement-two-sheets.xlsx · 2 rows · Blad1')
+    expect(container.querySelector('.file-pill')!.textContent).toBe('statement-two-sheets.xlsx · 2 rader · Blad1')
 
     await user.selectOptions(picker, 'Blad2')
 
     await waitFor(() => expect(triageDescriptions()).toEqual(['Blad2 Hemköp']))
     expect(screen.getByLabelText('Vilket blad?')).toHaveDisplayValue('Blad2')
-    expect(container.querySelector('.file-pill')!.textContent).toBe('statement-two-sheets.xlsx · 1 rows · Blad2')
+    expect(container.querySelector('.file-pill')!.textContent).toBe('statement-two-sheets.xlsx · 1 rad · Blad2')
   })
 
   it('still imports a CSV exactly as before: delimiter pill and unchanged provenance', async () => {
@@ -139,10 +139,10 @@ describe('Månadsavslut statement import — formats', () => {
     await drop(container, fileFromBytes(new TextEncoder().encode(csv), 'kontoutdrag.csv', 'text/csv'))
 
     expect(await screen.findByText('Fiktiv CSV-butik')).toBeInTheDocument()
-    expect(container.querySelector('.file-pill')!.textContent).toBe('kontoutdrag.csv · 1 rows · “;” delimited')
+    expect(container.querySelector('.file-pill')!.textContent).toBe('kontoutdrag.csv · 1 rad · “;”-avgränsad')
     expect(screen.queryByLabelText('Vilket blad?')).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Add 1 item' }))
+    await user.click(screen.getByRole('button', { name: 'Lägg till 1 post' }))
     await waitFor(() => expect(Store.addItems).toHaveBeenCalledWith([
       expect.objectContaining({ date_purchased: '2026-03-04', description: 'Fiktiv CSV-butik', enter_amount: 123.45, source: 'import:kontoutdrag.csv' }),
     ]))

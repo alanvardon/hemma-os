@@ -9,6 +9,8 @@ import { consentStatus, formatConsentDate } from '../../lib/bank-consent'
 import type { Person } from '../../lib/manadsavslut'
 import { bankErrorMessage, consentWarning } from './bankCopy'
 import { renewBankLink } from './renewBank'
+import { useLang, useMessages } from '../../components/LanguageProvider'
+import { m, type ManadsavslutMessages } from './messages'
 
 interface Props {
   open: boolean
@@ -24,20 +26,18 @@ interface Props {
   onToast: (msg: string) => void
 }
 
-const ERROR_LABEL: Record<string, string> = {
-  consent_expired: 'Kopplingen har gått ut',
-  bank_unavailable: 'Banken svarade inte',
-  server_error: 'Fel vid senaste hämtningen',
-}
-
-function fmtSync(iso: string | null): string {
-  return iso ? 'Senast hämtad ' + iso.slice(0, 10) : 'Inte hämtad ännu'
+function errorLabel(code: string, t: ManadsavslutMessages): string {
+  if (code === 'consent_expired') return t.bank.errConsentExpired
+  if (code === 'bank_unavailable') return t.bank.errBankUnavailable
+  return t.bank.errServer
 }
 
 type Override = { display_name?: string; fronted_by?: Person }
 
 export default function BankConnectionsDialog({ open, presetPerson, selfSlot, accounts, myUserId, displayNames, duName, onChanged, onClose, onToast }: Props) {
   const confirm = useConfirm()
+  const { lang } = useLang()
+  const t = useMessages(m)
   const [adding, setAdding] = useState(false)
   const [country, setCountry] = useState<Bank.BankCountry>('SE')
   const [banks, setBanks] = useState<Bank.BankInfo[] | null>(null)
@@ -65,10 +65,10 @@ export default function BankConnectionsDialog({ open, presetPerson, selfSlot, ac
     setBanks(null); setBanksError(''); setBank(null)
     Bank.listBanks(country).then(
       list => { if (!cancelled) setBanks(list) },
-      err => { if (!cancelled) setBanksError(bankErrorMessage(err)) },
+      err => { if (!cancelled) setBanksError(bankErrorMessage(err, t)) },
     )
     return () => { cancelled = true }
-  }, [open, adding, country])
+  }, [open, adding, country, t])
 
   const shown = useMemo(() => {
     const q = query.trim().toLocaleLowerCase('sv-SE')
@@ -76,7 +76,7 @@ export default function BankConnectionsDialog({ open, presetPerson, selfSlot, ac
   }, [banks, query])
 
   const otherSlot: Person | null = selfSlot ? (selfSlot === 'a' ? 'b' : 'a') : null
-  const ownerLabel = (a: Bank.BankAccount) => a.user_id === myUserId ? 'du' : (otherSlot ? displayNames[otherSlot] : 'partnern')
+  const ownerLabel = (a: Bank.BankAccount) => a.user_id === myUserId ? t.bank.you : (otherSlot ? displayNames[otherSlot] : t.bank.partner)
 
   async function patch(a: Bank.BankAccount, change: Override) {
     setOverrides(o => ({ ...o, [a.id]: { ...o[a.id], ...change } }))
@@ -85,22 +85,22 @@ export default function BankConnectionsDialog({ open, presetPerson, selfSlot, ac
       onChanged()
     } catch {
       setOverrides(o => { const n = { ...o }; delete n[a.id]; return n })
-      onToast('Ändringen kunde inte sparas. Försök igen.')
+      onToast(t.bank.saveFailed)
     }
   }
 
   async function disconnect(a: Bank.BankAccount) {
     const ok = await confirm({
-      title: 'Koppla bort ' + a.display_name + '?',
-      message: 'Alla konton från samma bankinloggning kopplas bort och hämtade transaktioner som du inte hunnit hantera tas bort. Poster du redan har importerat ligger kvar.',
-      confirmLabel: 'Koppla bort',
+      title: t.bank.disconnectTitle(a.display_name),
+      message: t.bank.disconnectMessage,
+      confirmLabel: t.bank.disconnect,
     })
     if (!ok) return
     try {
       await Bank.disconnectBank(a.id)
       onChanged()
-      onToast('Bankkopplingen togs bort')
-    } catch (err) { onToast(bankErrorMessage(err)) }
+      onToast(t.bank.disconnected)
+    } catch (err) { onToast(bankErrorMessage(err, t)) }
   }
 
   async function renew(a: Bank.BankAccount) {
@@ -112,7 +112,7 @@ export default function BankConnectionsDialog({ open, presetPerson, selfSlot, ac
       setPerson(a.fronted_by); setBank(null); setQuery('')
       setAdding(true)
     } catch (err) {
-      onToast(bankErrorMessage(err))
+      onToast(bankErrorMessage(err, t))
     }
     setRenewing(null)
   }
@@ -124,20 +124,20 @@ export default function BankConnectionsDialog({ open, presetPerson, selfSlot, ac
       const url = await Bank.startLink({ aspsp_name: bank, country, fronted_by: person })
       window.location.assign(url)
     } catch (err) {
-      onToast(bankErrorMessage(err))
+      onToast(bankErrorMessage(err, t))
       setBusy(false)
     }
   }
 
   return (
-    <DialogShell open={open} onClose={onClose} className="ma-dialog" ariaLabel="Bankkopplingar">
+    <DialogShell open={open} onClose={onClose} className="ma-dialog" ariaLabel={t.bank.dialogTitle}>
       <div className="dialog-body ma-bank-dialog">
-        <h3 className="dialog-title">Bankkopplingar</h3>
+        <h3 className="dialog-title">{t.bank.dialogTitle}</h3>
 
         {!adding ? (
           <>
             {accounts.length === 0 ? (
-              <p className="empty">Inga bankkonton kopplade än.</p>
+              <p className="empty">{t.bank.noAccounts}</p>
             ) : (
               <ul className="ma-bank-accounts">
                 {accounts.map(a => {
@@ -145,43 +145,43 @@ export default function BankConnectionsDialog({ open, presetPerson, selfSlot, ac
                   const v = { ...a, ...overrides[a.id] }
                   const err = a.last_sync_error
                   const consent = consentStatus(a.consent_valid_until, Date.now())
-                  const validUntil = formatConsentDate(a.consent_valid_until)
+                  const validUntil = formatConsentDate(a.consent_valid_until, lang)
                   const expiredErr = err === 'consent_expired'
                   const warn = consent.warn || expiredErr
                   return (
                     <li key={a.id} className="ma-bank-account">
                       <div className="ma-bank-account-head">
                         {mine ? (
-                          <input type="text" className="ma-bank-name" aria-label={'Namn på ' + a.display_name} defaultValue={v.display_name} maxLength={80}
+                          <input type="text" className="ma-bank-name" aria-label={t.bank.nameAria(a.display_name)} defaultValue={v.display_name} maxLength={80}
                             key={a.id + ':' + v.display_name}
                             onBlur={e => { const name = e.target.value.trim(); if (name && name !== v.display_name) void patch(a, { display_name: name }); else e.target.value = v.display_name }} />
                         ) : <strong className="ma-bank-name-ro">{v.display_name}</strong>}
                         <span className="row-flag ma-person-pill">{duName(v.fronted_by)}</span>
                       </div>
                       <p className="config-note">
-                        {a.masked_identifier ? a.masked_identifier + ' · ' : ''}Ägs av {ownerLabel(a)} · {fmtSync(a.last_sync_at)}
-                        {validUntil && <> · Giltig till {validUntil}</>}
+                        {a.masked_identifier ? a.masked_identifier + ' · ' : ''}{t.bank.owner(ownerLabel(a))} · {t.bank.lastSynced(a.last_sync_at)}
+                        {validUntil && <> · {t.bank.validUntil(validUntil)}</>}
                       </p>
-                      {err && !expiredErr && <span className="row-flag row-flag-pending">{ERROR_LABEL[err] ?? 'Fel vid senaste hämtningen'}</span>}
+                      {err && !expiredErr && <span className="row-flag row-flag-pending">{errorLabel(err, t)}</span>}
                       {warn && (
                         <div className="ma-bank-consent-warn">
                           <span className="ma-bank-consent-text">
                             <Icon icon={TriangleAlert} size={15} />
-                            {consentWarning(consent.daysLeft, expiredErr || consent.state === 'expired')}
+                            {consentWarning(consent.daysLeft, expiredErr || consent.state === 'expired', t)}
                           </span>
                           {mine && (
                             <button type="button" className="btn btn-ghost" disabled={renewing !== null} aria-busy={renewing === a.id}
-                              aria-label={'Förnya kopplingen till ' + v.display_name} onClick={() => void renew(a)}>
-                              {renewing === a.id ? 'Öppnar banken…' : 'Förnya'}
+                              aria-label={t.imp.renewAria(v.display_name)} onClick={() => void renew(a)}>
+                              {renewing === a.id ? t.imp.opening : t.imp.renew}
                             </button>
                           )}
                         </div>
                       )}
                       {mine && (
                         <div className="ma-bank-account-actions">
-                          <Segmented small value={v.fronted_by} ariaLabel={'Vems kort är ' + a.display_name} onChange={p => void patch(a, { fronted_by: p })}
+                          <Segmented small value={v.fronted_by} ariaLabel={t.bank.whoseCardIs(a.display_name)} onChange={p => void patch(a, { fronted_by: p })}
                             options={[{ v: 'a' as Person, label: duName('a') }, { v: 'b' as Person, label: duName('b') }]} />
-                          <button type="button" className="btn btn-ghost btn-danger" onClick={() => void disconnect(a)}>Koppla bort</button>
+                          <button type="button" className="btn btn-ghost btn-danger" onClick={() => void disconnect(a)}>{t.bank.disconnect}</button>
                         </div>
                       )}
                     </li>
@@ -190,26 +190,26 @@ export default function BankConnectionsDialog({ open, presetPerson, selfSlot, ac
               </ul>
             )}
             <div className="dialog-actions">
-              <button type="button" className="btn btn-ghost" onClick={onClose}>Stäng</button>
-              <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>Lägg till bank</button>
+              <button type="button" className="btn btn-ghost" onClick={onClose}>{t.bank.close}</button>
+              <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>{t.bank.add}</button>
             </div>
           </>
         ) : (
           <>
             <div className="form-field">
-              <span>Land</span>
-              <Segmented value={country} onChange={setCountry} ariaLabel="Land"
-                options={[{ v: 'SE' as Bank.BankCountry, label: 'Sverige' }, { v: 'NO' as Bank.BankCountry, label: 'Norge' }]} />
-              {country === 'NO' && <p className="config-note">Endast konton i SEK kan importeras</p>}
+              <span>{t.bank.country}</span>
+              <Segmented value={country} onChange={setCountry} ariaLabel={t.bank.country}
+                options={[{ v: 'SE' as Bank.BankCountry, label: t.bank.sweden }, { v: 'NO' as Bank.BankCountry, label: t.bank.norway }]} />
+              {country === 'NO' && <p className="config-note">{t.bank.onlySek}</p>}
             </div>
             <div className="form-field ma-bank-picker">
-              <label htmlFor="ma-bank-search">Bank</label>
-              <input id="ma-bank-search" type="text" autoComplete="off" placeholder="Sök bank" value={query} onChange={e => setQuery(e.target.value)} />
+              <label htmlFor="ma-bank-search">{t.bank.bank}</label>
+              <input id="ma-bank-search" type="text" autoComplete="off" placeholder={t.bank.search} value={query} onChange={e => setQuery(e.target.value)} />
               {banksError ? <p className="config-note" role="alert">{banksError}</p>
-                : banks === null ? <p className="config-note" role="status">Hämtar banker…</p>
+                : banks === null ? <p className="config-note" role="status">{t.bank.loadingBanks}</p>
                 : (
-                  <ul className="ma-bank-list" aria-label="Banker">
-                    {shown.length === 0 && <li className="config-note">Ingen bank matchar sökningen.</li>}
+                  <ul className="ma-bank-list" aria-label={t.bank.banksAria}>
+                    {shown.length === 0 && <li className="config-note">{t.bank.noMatch}</li>}
                     {shown.map(b => (
                       <li key={b.name}>
                         <button type="button" className={'ma-bank-option' + (bank === b.name ? ' is-selected' : '')} aria-pressed={bank === b.name} onClick={() => setBank(b.name)}>{b.name}</button>
@@ -219,14 +219,14 @@ export default function BankConnectionsDialog({ open, presetPerson, selfSlot, ac
                 )}
             </div>
             <div className="form-field">
-              <span>Vems kort?</span>
-              <Segmented value={person} onChange={setPerson} ariaLabel="Vems kort?"
+              <span>{t.bank.whoseCard}</span>
+              <Segmented value={person} onChange={setPerson} ariaLabel={t.bank.whoseCard}
                 options={[{ v: 'a' as Person, label: duName('a') }, { v: 'b' as Person, label: duName('b') }]} />
             </div>
             <div className="dialog-actions">
-              <button type="button" className="btn btn-ghost" onClick={() => (presetPerson !== null ? onClose() : setAdding(false))}>Tillbaka</button>
+              <button type="button" className="btn btn-ghost" onClick={() => (presetPerson !== null ? onClose() : setAdding(false))}>{t.bank.back}</button>
               <button type="button" className="btn btn-primary" disabled={!bank || busy} aria-busy={busy} onClick={() => void connect()}>
-                {busy ? 'Öppnar banken…' : 'Fortsätt till BankID'}
+                {busy ? t.imp.opening : t.bank.continue}
               </button>
             </div>
           </>

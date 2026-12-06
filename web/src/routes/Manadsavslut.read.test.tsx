@@ -179,11 +179,11 @@ describe('Månadsavslut item date write boundaries', () => {
     renderRoute()
 
     await screen.findByRole('heading', { name: /Importera kontoutdrag/ })
-    await user.click(screen.getByRole('button', { name: '+ Add item manually' }))
-    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-02-01' } })
-    await user.type(screen.getByLabelText('Description'), 'Fiktivt manuellt köp')
-    await user.type(screen.getByLabelText('Charge — minus for a refund'), '100')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(screen.getByRole('button', { name: '+ Lägg till post manuellt' }))
+    fireEvent.change(screen.getByLabelText('Datum'), { target: { value: '2026-02-01' } })
+    await user.type(screen.getByLabelText('Beskrivning'), 'Fiktivt manuellt köp')
+    await user.type(screen.getByLabelText('Debiterat belopp — minus för en återbetalning'), '100')
+    await user.click(screen.getByRole('button', { name: 'Spara' }))
 
     await waitFor(() => {
       expect(Store.addItem).toHaveBeenCalledWith(expect.objectContaining({
@@ -206,7 +206,7 @@ describe('Månadsavslut item date write boundaries', () => {
 
     expect(await screen.findByText('2026-02-01')).toBeInTheDocument()
     expect(screen.queryByText('01/02/2026')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Add 1 item' }))
+    await user.click(screen.getByRole('button', { name: 'Lägg till 1 post' }))
 
     await waitFor(() => {
       expect(Store.addItems).toHaveBeenCalledWith([
@@ -225,9 +225,9 @@ describe('Månadsavslut item date write boundaries', () => {
     fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } })
 
     expect(await screen.findByText('Ogiltigt datum')).toBeInTheDocument()
-    expect(screen.getByText('invalid date')).toBeInTheDocument()
-    expect(screen.getByText(/1 with an invalid date/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Nothing to add' })).toBeDisabled()
+    expect(screen.getByText('ogiltigt datum')).toBeInTheDocument()
+    expect(screen.getByText(/1 med ogiltigt datum/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Inget att lägga till' })).toBeDisabled()
     expect(Store.addItems).not.toHaveBeenCalled()
   })
 })

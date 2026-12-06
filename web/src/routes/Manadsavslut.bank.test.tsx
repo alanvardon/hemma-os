@@ -88,15 +88,15 @@ describe('Månadsavslut bank feed', () => {
     expect(rows[0]).toHaveTextContent('ICA Maxi')
     expect(rows[0].querySelector('.ma-person-pill')).toHaveTextContent('Person A')
     expect(rows[1].querySelector('.ma-person-pill')).toHaveTextContent('Person B')
-    expect(rows[1]).toHaveTextContent('refund')
-    expect(screen.queryByText('Date column')).not.toBeInTheDocument()
-    expect(screen.queryByText('Whose card is this?')).not.toBeInTheDocument()
+    expect(rows[1]).toHaveTextContent('återbetalning')
+    expect(screen.queryByText('Datumkolumn')).not.toBeInTheDocument()
+    expect(screen.queryByText('Vems kort är det?')).not.toBeInTheDocument()
   })
 
   it('commits items with bank sources and per-row persons, then marks the inbox', async () => {
     renderRoute()
     await fetchNew()
-    await userEvent.click(await screen.findByRole('button', { name: 'Add 2 items' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Lägg till 2 poster' }))
     await waitFor(() => expect(Bank.markInbox).toHaveBeenCalledWith(['r1', 'r2'], 'imported'))
     const drafts = vi.mocked(Store.addItems).mock.calls[0][0]
     expect(drafts.map(d => [d.source, d.fronted_by, d.owed_by, d.enter_amount])).toEqual([
@@ -110,7 +110,7 @@ describe('Månadsavslut bank feed', () => {
     vi.mocked(Store.addItems).mockRejectedValue(new TypeError('Failed to fetch'))
     renderRoute()
     await fetchNew()
-    await userEvent.click(await screen.findByRole('button', { name: 'Add 2 items' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Lägg till 2 poster' }))
     expect(await screen.findByText(/Ingen anslutning/)).toBeInTheDocument()
     expect(triageTable()).not.toBeNull()
     expect(Bank.markInbox).not.toHaveBeenCalled()
@@ -120,7 +120,7 @@ describe('Månadsavslut bank feed', () => {
     vi.mocked(Bank.markInbox).mockRejectedValue(new Bank.BankFeedClientError('db_error'))
     renderRoute()
     await fetchNew()
-    await userEvent.click(await screen.findByRole('button', { name: 'Add 2 items' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Lägg till 2 poster' }))
     expect(await screen.findByText('Sparat, men banklistan kunde inte uppdateras')).toBeInTheDocument()
     expect(Store.addItems).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(triageTable()).toBeNull())
@@ -150,10 +150,10 @@ describe('Månadsavslut bank feed', () => {
     await waitFor(() => expect(triageTable()).not.toBeNull())
     const rows = within(triageTable()!).getAllByRole('row').slice(1)
     expect(rows[0]).toHaveClass('is-dup')
-    expect(screen.getByText(/1 excluded/)).toBeInTheDocument()
-    expect(rows[0]).toHaveTextContent('possible duplicate')
+    expect(screen.getByText(/1 utesluten/)).toBeInTheDocument()
+    expect(rows[0]).toHaveTextContent('möjlig dubblett')
     expect(rows[1]).not.toHaveClass('is-dup')
-    expect(await screen.findByRole('button', { name: 'Add 1 item' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Lägg till 1 post' })).toBeInTheDocument()
   })
 
   it('says "Inga nya transaktioner" (with the previous sync date) for an empty inbox and opens no triage', async () => {

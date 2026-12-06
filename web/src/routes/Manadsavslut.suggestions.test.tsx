@@ -82,12 +82,12 @@ describe('bank triage suggestions', () => {
   it('pre-selects the last decision per merchant, tags it, and imports what is shown', async () => {
     renderRoute()
     await fetchNew()
-    expect(checkedLabel(rowFor('Spotify X7Y8'))).toBe('All')
-    expect(checkedLabel(rowFor('STEAM PURCHASE 55'))).toBe('Skip')
-    expect(checkedLabel(rowFor('Coop'))).toBe('Split')
+    expect(checkedLabel(rowFor('Spotify X7Y8'))).toBe('Allt')
+    expect(checkedLabel(rowFor('STEAM PURCHASE 55'))).toBe('Hoppa över')
+    expect(checkedLabel(rowFor('Coop'))).toBe('Dela')
     expect([hasTag(rowFor('Spotify X7Y8')), hasTag(rowFor('STEAM PURCHASE 55')), hasTag(rowFor('Coop'))]).toEqual([true, true, false])
 
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Add 2 items' }))
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Lägg till 2 poster' }))
     await waitFor(() => expect(Bank.markInbox).toHaveBeenCalledWith(['n2'], 'dismissed'))
     const drafts = vi.mocked(Store.addItems).mock.calls[0][0]
     expect(drafts.map(d => [d.description, d.split, d.fronted_by, d.owed_by])).toEqual([
@@ -101,8 +101,8 @@ describe('bank triage suggestions', () => {
     renderRoute()
     await fetchNew()
     const spotify = rowFor('Spotify X7Y8')
-    await userEvent.setup().click(within(spotify).getByRole('radio', { name: 'Split' }))
-    expect(checkedLabel(rowFor('Spotify X7Y8'))).toBe('Split')
+    await userEvent.setup().click(within(spotify).getByRole('radio', { name: 'Dela' }))
+    expect(checkedLabel(rowFor('Spotify X7Y8'))).toBe('Dela')
     expect(hasTag(rowFor('Spotify X7Y8'))).toBe(false)
   })
 
@@ -110,8 +110,8 @@ describe('bank triage suggestions', () => {
     vi.mocked(Bank.listDismissedInbox).mockRejectedValue(new Error('offline'))
     renderRoute()
     await fetchNew()
-    expect(checkedLabel(rowFor('Spotify X7Y8'))).toBe('All')
-    expect(checkedLabel(rowFor('STEAM PURCHASE 55'))).toBe('Split')
+    expect(checkedLabel(rowFor('Spotify X7Y8'))).toBe('Allt')
+    expect(checkedLabel(rowFor('STEAM PURCHASE 55'))).toBe('Dela')
     expect(hasTag(rowFor('STEAM PURCHASE 55'))).toBe(false)
   })
 })
@@ -130,13 +130,13 @@ describe('file triage suggestions', () => {
     fireEvent.change(container.querySelector('input[type="file"][accept^=".csv"]')!, { target: { files: [csv] } })
     await waitFor(() => expect(triageRows().length).toBe(2))
     // The import starts on Person A's card: no suggestion yet.
-    expect(checkedLabel(rowFor('Spotify ABC1'))).toBe('Split')
+    expect(checkedLabel(rowFor('Spotify ABC1'))).toBe('Dela')
     expect(hasTag(rowFor('Spotify ABC1'))).toBe(false)
 
-    const cardField = screen.getByText('Whose card is this?').closest('.config-field') as HTMLElement
+    const cardField = screen.getByText('Vems kort är det?').closest('.config-field') as HTMLElement
     await userEvent.setup().click(within(cardField).getByRole('radio', { name: settings.person_b_name }))
-    await waitFor(() => expect(checkedLabel(rowFor('Spotify ABC1'))).toBe('All'))
+    await waitFor(() => expect(checkedLabel(rowFor('Spotify ABC1'))).toBe('Allt'))
     expect(hasTag(rowFor('Spotify ABC1'))).toBe(true)
-    expect(checkedLabel(rowFor('Coop'))).toBe('Split')
+    expect(checkedLabel(rowFor('Coop'))).toBe('Dela')
   })
 })
