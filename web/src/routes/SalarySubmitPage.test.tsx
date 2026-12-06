@@ -11,7 +11,7 @@ import type { Lang } from '../lib/i18n/lang'
 
 // The page's copy is bilingual (plan 157); the original assertions are English.
 function renderPage(lang: Lang = 'en') {
-  return render(<LanguageProvider initial={lang}><SalarySubmitPage token={TOKEN} /></LanguageProvider>)
+  return render(<LanguageProvider initial={lang} enabled><SalarySubmitPage token={TOKEN} /></LanguageProvider>)
 }
 
 const TOKEN = 'a'.repeat(43)

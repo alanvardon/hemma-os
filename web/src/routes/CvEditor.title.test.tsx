@@ -15,7 +15,7 @@ describe('CvEditor tab title', () => {
     vi.spyOn(syncCoordinator, 'getActiveIdentity').mockReturnValue(null)
     document.title = 'House calendar — Hemma·OS'
     const router = createMemoryRouter([{ path: '/cv/:id?', element: <CvEditor /> }], { initialEntries: ['/cv'] })
-    render(<LanguageProvider initial={lang}><RouterProvider router={router} /></LanguageProvider>)
+    render(<LanguageProvider initial={lang} enabled><RouterProvider router={router} /></LanguageProvider>)
   }
 
   it('sets a Swedish title in Swedish', () => {

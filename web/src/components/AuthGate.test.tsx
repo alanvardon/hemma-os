@@ -342,7 +342,7 @@ describe('AuthGate sign-in screen language (plan 157)', () => {
 
   it('offers the language toggle and switches the screen to English', async () => {
     const user = userEvent.setup()
-    render(<LanguageProvider initial="sv"><AuthGate><div>Skyddad route</div></AuthGate></LanguageProvider>)
+    render(<LanguageProvider initial="sv" enabled><AuthGate><div>Skyddad route</div></AuthGate></LanguageProvider>)
     await screen.findByRole('heading', { name: 'Logga in' })
     await user.click(screen.getByRole('button', { name: /Språk/ }))
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument()
@@ -354,7 +354,7 @@ describe('AuthGate sign-in screen language (plan 157)', () => {
     vi.mocked(supabase.auth.verifyOtp).mockResolvedValue(
       { data: { user: null, session: null }, error: { name: 'AuthApiError', status: 400, message: 'x' } } as never,
     )
-    render(<LanguageProvider initial="en"><AuthGate><div>Skyddad route</div></AuthGate></LanguageProvider>)
+    render(<LanguageProvider initial="en" enabled><AuthGate><div>Skyddad route</div></AuthGate></LanguageProvider>)
     await user.type(await screen.findByRole('textbox'), 'a@b.se')
     await user.click(screen.getByRole('button', { name: /link/i }))
     await user.type(await screen.findByLabelText(/code/i), '123456')
