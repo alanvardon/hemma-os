@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { completeLink, BankFeedClientError } from '../lib/bank-feed-store'
-import { useMessages } from './LanguageProvider'
+import { useLang, useMessages } from './LanguageProvider'
 import { m } from './messages'
 import { linkResultMessage, parseBankCallback, postBankNotice, stripBankCallbackParams } from '../lib/bank-callback'
 
@@ -11,6 +11,7 @@ import { linkResultMessage, parseBankCallback, postBankNotice, stripBankCallback
 // keeps the single-use code/state out of history and the address bar.
 export default function BankCallbackHandler() {
   // Read once at mount: the effect runs once per redirect.
+  const { lang } = useLang()
   const t = useMessages(m).bankCallback
   useEffect(() => {
     const cb = parseBankCallback(window.location.search)
@@ -23,7 +24,7 @@ export default function BankCallbackHandler() {
     }
     if (cb.kind === 'cancelled') { finish(t.cancelled); return }
     completeLink(cb.code, cb.state).then(
-      result => finish(linkResultMessage(result)),
+      result => finish(linkResultMessage(result, lang)),
       err => finish(err instanceof BankFeedClientError && err.code === 'invalid_state'
         ? t.failedRetry
         : t.failed),

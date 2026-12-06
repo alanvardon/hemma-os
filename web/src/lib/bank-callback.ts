@@ -2,6 +2,8 @@
 // `?code=…&state=…` — or `?error=…&error_description=…` when the user cancels —
 // in the real query string, i.e. BEFORE the hash router's fragment.
 
+import type { Lang } from './i18n/lang'
+
 export type BankCallback =
   | { kind: 'none' }
   | { kind: 'complete'; code: string; state: string }
@@ -34,9 +36,13 @@ export function postBankNotice(msg: string): void { pending = msg; listeners.for
 export function takeBankNotice(): string | null { const m = pending; pending = null; return m }
 export function subscribeBankNotice(l: () => void): () => void { listeners.add(l); return () => { listeners.delete(l) } }
 
-/** Swedish result copy for a finished link. */
-export function linkResultMessage(r: { linked: number; renewed: number; skipped: { length: number } }): string {
+/** Result copy for a finished link, Swedish by default. */
+export function linkResultMessage(r: { linked: number; renewed: number; skipped: { length: number } }, lang: Lang = 'sv'): string {
   const n = r.linked + r.renewed
+  if (lang === 'en') {
+    const base = n === 0 ? 'No accounts were connected' : n + (n === 1 ? ' account connected' : ' accounts connected')
+    return r.skipped.length ? base + ' · ' + r.skipped.length + ' skipped (not SEK)' : base
+  }
   const base = n === 0 ? 'Inga konton kopplades' : n + (n === 1 ? ' konto kopplat' : ' konton kopplade')
   return r.skipped.length ? base + ' · ' + r.skipped.length + ' hoppades över (inte SEK)' : base
 }
