@@ -96,6 +96,14 @@ describe('language switch parked (flag off)', () => {
     expect(localStorage.getItem('hemma_lang')).toBe('en')
   })
 
+  it('still honours an explicit initial language (tests pin one) and keeps the toggle hidden', () => {
+    render(<LanguageProvider enabled={false} initial="en">{header()}</LanguageProvider>)
+
+    expect(screen.getByText('Saved ✓')).toBeTruthy()
+    expect(document.documentElement.lang).toBe('en')
+    expect(screen.queryByRole('button', { name: EN_LABEL })).toBeNull()
+  })
+
   it('renders no toggle at all by default (no provider)', () => {
     render(header())
     expect(screen.queryByRole('button', { name: SV_LABEL })).toBeNull()
