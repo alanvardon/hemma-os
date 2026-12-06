@@ -13,6 +13,8 @@ import { ruleFocus, warningFocus, type Focus } from '../../lib/husplanen/warning
 import type { Warning, WarningCode } from '../../lib/husplanen/warnings'
 import { ruleKey } from './rulesText'
 import type { SceneHandle } from './scene/Scene'
+import { useMessages } from '../../components/LanguageProvider'
+import { mt } from './textMessages'
 import { focusCaption } from './warningText'
 
 /** What is being shown: a warning (by code) on an item, or a rules row (by `ruleKey`). */
@@ -52,6 +54,7 @@ export interface WarningFocusOptions {
 
 export function useWarningFocus(o: WarningFocusOptions) {
   const { geo, plan, warnings, rules, escBusy } = o
+  const tt = useMessages(mt)
   const [req, setReq] = useState<FocusRequest | null>(null)
   /**
    * A suggested fix was applied to what is shown (plan 152): when the warning
@@ -127,7 +130,7 @@ export function useWarningFocus(o: WarningFocusOptions) {
   const locateWarning = useCallback((itemId: string, w: Warning) => show({ itemId, code: w.code }), [show])
   const locateRule = useCallback((r: RuleResult) => show({ itemId: r.itemId, ruleKey: ruleKey(r) }), [show])
 
-  const caption = focus ? focusCaption(focus.code) : ''
+  const caption = focus ? focusCaption(focus.code, tt) : ''
   const noteApplied = useCallback(() => setApplied({ caption, gone: false }), [caption])
   return {
     /** The highlight to draw (null: nothing shown). */

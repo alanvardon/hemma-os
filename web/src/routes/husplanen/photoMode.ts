@@ -40,12 +40,21 @@ export function shownSamples(samples: number, maxSamples: number): number {
   return Math.min(Math.floor(samples), maxSamples)
 }
 
+/** The words of the status line (from messages.ts, sv + en). */
+export interface PhotoText {
+  preparing: string
+  done: string
+  rendering: string
+  samples(n: number): string
+  samplesOf(n: number, max: number): string
+}
+
 /** The status line: the phase word announced to screen readers, and the visible count. */
-export function photoStatus(phase: PhotoPhase, samples: number, maxSamples: number): { label: string; count: string } {
+export function photoStatus(phase: PhotoPhase, samples: number, maxSamples: number, t: PhotoText): { label: string; count: string } {
   const n = shownSamples(samples, maxSamples)
-  if (phase === 'preparing') return { label: 'Preparing…', count: '' }
-  if (phase === 'done') return { label: 'Done', count: `${maxSamples} samples` }
-  if (phase === 'rendering') return { label: 'Rendering…', count: `${n} / ${maxSamples} samples` }
+  if (phase === 'preparing') return { label: t.preparing, count: '' }
+  if (phase === 'done') return { label: t.done, count: t.samples(maxSamples) }
+  if (phase === 'rendering') return { label: t.rendering, count: t.samplesOf(n, maxSamples) }
   return { label: '', count: '' }
 }
 

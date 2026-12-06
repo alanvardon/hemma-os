@@ -5,7 +5,8 @@
 // replay; an unreadable cloud row shows the read-error state and is never
 // saved over; a cleared sync conflict reloads the plan. The 3D scene (three.js)
 // and the store are mocked; the pure core is real.
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { render } from './husplanen/renderEn'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -46,8 +47,9 @@ vi.mock('../lib/husplanen-store', () => ({
     return () => {}
   }),
   newPlanRow: vi.fn((plan: PlanV2) => ({ id: 'row-1', name: 'Husplanen', schema_version: 2, plan, created_at: '2026-11-25T10:00:00.000Z' })),
-  duplicatePlanRow: vi.fn((src: { name: string; plan: PlanV2 }) => ({
-    id: `copy-${++h.copies}`, name: `${src.name} (copy)`, schema_version: 2, plan: structuredClone(src.plan), created_at: '2026-11-26T10:00:00.000Z',
+  copyName: vi.fn((name: string, suffix = ' (copy)') => name + suffix),
+  duplicatePlanRow: vi.fn((src: { name: string; plan: PlanV2 }, name = `${src.name} (copy)`) => ({
+    id: `copy-${++h.copies}`, name, schema_version: 2, plan: structuredClone(src.plan), created_at: '2026-11-26T10:00:00.000Z',
   })),
   normalizePlanName: vi.fn((s: string) => {
     const t = s.trim()
