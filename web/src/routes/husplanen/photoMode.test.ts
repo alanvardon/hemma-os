@@ -1,6 +1,7 @@
 // Plan 143 — photo mode's pure parts: device settings, phase, sample count and status copy.
 import { describe, expect, it } from 'vitest'
 import { GAIN_RANGE, GAIN_SAMPLE_CLAMP, matchGain, photoFileName, photoPhase, photoSettings, photoStatus, shownSamples } from './photoMode'
+import { m } from './messages'
 
 describe('photoSettings', () => {
   it('desktop: 300 samples in 3×3 tiles with 1k textures, at full resolution on a 1× screen', () => {
@@ -86,10 +87,10 @@ describe('shownSamples', () => {
 
 describe('photoStatus', () => {
   it('words each phase', () => {
-    expect(photoStatus('preparing', 0, 400)).toEqual({ label: 'Preparing…', count: '' })
-    expect(photoStatus('rendering', 120.5, 400)).toEqual({ label: 'Rendering…', count: '120 / 400 samples' })
-    expect(photoStatus('done', 400, 200)).toEqual({ label: 'Done', count: '200 samples' })
-    expect(photoStatus('off', 10, 400)).toEqual({ label: '', count: '' })
+    expect(photoStatus('preparing', 0, 400, m.en.photoMode)).toEqual({ label: 'Preparing…', count: '' })
+    expect(photoStatus('rendering', 120.5, 400, m.en.photoMode)).toEqual({ label: 'Rendering…', count: '120 / 400 samples' })
+    expect(photoStatus('done', 400, 200, m.en.photoMode)).toEqual({ label: 'Done', count: '200 samples' })
+    expect(photoStatus('off', 10, 400, m.en.photoMode)).toEqual({ label: '', count: '' })
   })
 })
 

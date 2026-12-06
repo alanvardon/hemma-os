@@ -5,17 +5,22 @@
 
 import { useMemo } from 'react'
 import type { Site, ViewPrefs } from '../../lib/husplanen/plan'
+import { useMessages } from '../../components/LanguageProvider'
+import { m } from './messages'
+import { mt } from './textMessages'
 import { sunReadout, stockholmYear } from './sunText'
 
 const STEP = 15
 
 export default function SunControl({ view, site, onView, hidden }: { view: ViewPrefs; site: Site; onView: (v: ViewPrefs) => void; hidden?: boolean }) {
   const year = useMemo(() => stockholmYear(), [])
-  const r = sunReadout(year, view.sunDate, view.sunMinutes, site)
+  const t = useMessages(m).sunControl
+  const tt = useMessages(mt)
+  const r = sunReadout(year, view.sunDate, view.sunMinutes, site, tt)
   return (
-    <div className="vp-sun" role="group" aria-label="Real sun" hidden={hidden}>
+    <div className="vp-sun" role="group" aria-label={t.group} hidden={hidden}>
       <div className="vp-sun-row">
-        <label htmlFor="vp-sun-date">Date</label>
+        <label htmlFor="vp-sun-date">{t.date}</label>
         <input
           id="vp-sun-date"
           type="date"
@@ -27,7 +32,7 @@ export default function SunControl({ view, site, onView, hidden }: { view: ViewP
             if (m && m[1] !== view.sunDate && !(m[1] === '02-29')) onView({ ...view, sunDate: m[1] })
           }}
         />
-        <label htmlFor="vp-sun-time">Time</label>
+        <label htmlFor="vp-sun-time">{t.time}</label>
         <input
           id="vp-sun-time"
           type="range"

@@ -10,7 +10,7 @@ import { gableWindowFit, skyHolesOk, skyRect } from '../../../lib/husplanen/item
 import type { Gable, Item, PlanV2, SkylightItem } from '../../../lib/husplanen/plan'
 import { clipBox, stairHoles } from '../../../lib/husplanen/stairs'
 import { computeZones, ZONE_BOA, ZONE_STAND } from '../../../lib/husplanen/zones'
-import { LABEL } from './labels'
+import type { SceneLabels } from './labels'
 import type { SceneMats } from './materials'
 import { box, floorGeo, floorShape, label, metreUv, planeM, profileGeo, rectPath, shadowy, type Built } from './util'
 
@@ -52,7 +52,7 @@ export function buildRafters(geo: Geometry, mats: SceneMats, board: readonly num
 
 // ---------- Gables
 
-export function buildWestGable(geo: Geometry, mats: SceneMats): THREE.Group {
+export function buildWestGable(geo: Geometry, mats: SceneMats, LABEL: SceneLabels): THREE.Group {
   const { HALF, H } = geo
   const g = new THREE.Group()
   const s = new THREE.Shape()
@@ -67,7 +67,7 @@ export function buildWestGable(geo: Geometry, mats: SceneMats): THREE.Group {
   return shadowy(g)
 }
 
-export function buildEastLabel(geo: Geometry): THREE.Object3D {
+export function buildEastLabel(geo: Geometry, LABEL: SceneLabels): THREE.Object3D {
   const l = label(LABEL.east)
   l.position.set(geo.L + 0.6, 2.2, 0)
   return l

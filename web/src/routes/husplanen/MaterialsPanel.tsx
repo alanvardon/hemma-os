@@ -7,61 +7,17 @@ import type { Geometry } from '../../lib/husplanen/attic'
 import { MATERIAL_OPTIONS, type MaterialCategory } from '../../lib/husplanen/items'
 import { PRICES_NONE, type PlanV2, type PriceKey } from '../../lib/husplanen/plan'
 import { costLines, costTotal, quantities, ZERO_M2 } from '../../lib/husplanen/quantities'
+import { useMessages } from '../../components/LanguageProvider'
 import { fmt, fmtKr } from './fmt'
+import { m } from './messages'
 
-const CATEGORY: Record<MaterialCategory, string> = {
-  floor: 'Floor',
-  panel: 'Ceiling panelling',
-  rafter: 'Rafters',
-  walls: 'Walls (knee walls, gables, partitions)',
+// flat swatch colour per option id (v41 MATS); the names are in messages.ts.
+const COLOR: Record<MaterialCategory, Record<string, string>> = {
+  floor: { oak: '#b98c5a', whiteoak: '#dcc8a8', pine: '#d6aa72', smoked: '#6e4b31', grey: '#aba59c', lino: '#8e9f88', chip: '#c8a679' },
+  panel: { pine: '#dcc093', white: '#efede7', grey: '#cdd2ce', green: '#3e5a4b', board: '#f2f0eb' },
+  rafter: { natural: '#b98152', white: '#efece6', black: '#2b2826', ceiling: '#d8d4cc' },
+  walls: { white: '#eeebe5', warm: '#ece2d3', sage: '#a8b49f', clay: '#c79f86', navy: '#36455c', pine: '#dcc093' },
 }
-
-// name (English) + a flat swatch colour per option id (v41 MATS).
-const OPTION: Record<MaterialCategory, Record<string, [string, string]>> = {
-  floor: {
-    oak: ['Oak', '#b98c5a'],
-    whiteoak: ['White-oiled oak', '#dcc8a8'],
-    pine: ['Pine boards', '#d6aa72'],
-    smoked: ['Smoked oak', '#6e4b31'],
-    grey: ['Grey-washed boards', '#aba59c'],
-    lino: ['Linoleum, sage', '#8e9f88'],
-    chip: ['Chipboard (today)', '#c8a679'],
-  },
-  panel: {
-    pine: ['Natural pine (today)', '#dcc093'],
-    white: ['White-painted panelling', '#efede7'],
-    grey: ['Light grey panelling', '#cdd2ce'],
-    green: ['Deep green panelling', '#3e5a4b'],
-    board: ['Smooth white board', '#f2f0eb'],
-  },
-  rafter: {
-    natural: ['Natural (today)', '#b98152'],
-    white: ['Painted white', '#efece6'],
-    black: ['Black', '#2b2826'],
-    ceiling: ['Same as ceiling', '#d8d4cc'],
-  },
-  walls: {
-    white: ['White', '#eeebe5'],
-    warm: ['Warm white', '#ece2d3'],
-    sage: ['Sage green', '#a8b49f'],
-    clay: ['Clay', '#c79f86'],
-    navy: ['Navy', '#36455c'],
-    pine: ['Pine panelling', '#dcc093'],
-  },
-}
-
-const LINE: Record<PriceKey, { label: string; word: string; counts: string }> = {
-  floor: { label: 'Floor', word: 'floor', counts: 'The floor inside the knee walls plus the floored eaves of opened bays, minus stair openings.' },
-  panel: { label: 'Ceiling panel', word: 'ceiling panel', counts: 'The sloped ceiling of the bays that are not insulated, minus roof windows.' },
-  walls: {
-    label: 'Walls',
-    word: 'walls',
-    counts: 'Knee walls (room side), gables, partition walls (both faces), storage rooms and closets, minus doors and the gable window.',
-  },
-  insulation: { label: 'Insulated ceiling', word: 'insulated ceiling', counts: 'The plasterboard surface of the insulated bays, minus roof windows.' },
-}
-
-const INVALID = 'Enter an amount of 0 or more'
 
 /** Parses a price as typed: "450", "450,5", "1 250". '' = not entered (null); invalid = undefined (never corrected). */
 function parsePrice(text: string): number | null | undefined {
@@ -73,6 +29,7 @@ function parsePrice(text: string): number | null | undefined {
 }
 
 function PriceRow({ k, m2, price, kr, onPrice }: { k: PriceKey; m2: number; price: number | null; kr: number | null; onPrice: (v: number | null) => void }) {
+  const t = useMessages(m).materials
   const id = `vp-price-${k}`
   const [draft, setDraft] = useState<string | null>(null)
   const invalid = draft !== null && parsePrice(draft) === undefined
@@ -85,7 +42,7 @@ function PriceRow({ k, m2, price, kr, onPrice }: { k: PriceKey; m2: number; pric
   }
   return (
     <div className="vp-cost-line" data-line={k}>
-      <label htmlFor={id}>{LINE[k].label}</label>
+      <label htmlFor={id}>{t.line[k].label}</label>
       <span className="vp-cost-area">{fmt(m2, 1)}&nbsp;m²</span>
       <span className="vp-cost-input">
         <input
@@ -105,11 +62,11 @@ function PriceRow({ k, m2, price, kr, onPrice }: { k: PriceKey; m2: number; pric
         <span className="vp-unit">kr/m²</span>
       </span>
       <output className="vp-cost-amount" htmlFor={id}>
-        {kr === null ? <span className="vp-cost-missing">Price missing</span> : fmtKr(kr)}
+        {kr === null ? <span className="vp-cost-missing">{t.priceMissing}</span> : fmtKr(kr)}
       </output>
       {invalid && (
         <p className="vp-cost-err" id={`${id}-err`} role="alert">
-          {INVALID}
+          {t.invalid}
         </p>
       )}
     </div>
@@ -117,13 +74,14 @@ function PriceRow({ k, m2, price, kr, onPrice }: { k: PriceKey; m2: number; pric
 }
 
 function CostGroup({ geo, plan, onChange }: { geo: Geometry; plan: PlanV2; onChange: (next: PlanV2) => void }) {
+  const t = useMessages(m).materials
   const lines = useMemo(() => costLines(quantities(geo, plan), plan.prices), [geo, plan])
   const total = costTotal(lines)
   // No priced line with area: the total would be a meaningless 0 kr, so show no figure.
   const noEstimate = total.missing.length > 0 && lines.every((l) => l.kr === null || Math.abs(l.m2) < ZERO_M2)
   return (
     <div className="vp-group" role="group" aria-labelledby="vp-cost-h">
-      <h2 id="vp-cost-h">Quantities and cost</h2>
+      <h2 id="vp-cost-h">{t.title}</h2>
       <div className="vp-cost">
         {lines.map((l) => (
           <PriceRow
@@ -137,40 +95,42 @@ function CostGroup({ geo, plan, onChange }: { geo: Geometry; plan: PlanV2; onCha
         ))}
       </div>
       {noEstimate ? (
-        <p className="vp-cost-total">Enter prices to see an estimate.</p>
+        <p className="vp-cost-total">{t.enterPrices}</p>
       ) : (
         <div className="vp-cost-total">
           <p>
-            Estimated material cost: <b>{fmtKr(total.kr)}</b>
+            {t.estimated}<b>{fmtKr(total.kr)}</b>
           </p>
-          {total.missing.length > 0 && <p className="vp-note">Price missing for: {total.missing.map((k) => LINE[k].word).join(', ')}.</p>}
+          {total.missing.length > 0 && <p className="vp-note">{t.missingFor(total.missing.map((k) => t.line[k].word).join(', '))}</p>}
         </div>
       )}
-      <p className="vp-note">Estimate incl. VAT, excluding waste, labour and delivery.</p>
+      <p className="vp-note">{t.vat}</p>
       <details className="vp-cost-counts">
-        <summary>What’s counted</summary>
+        <summary>{t.counted}</summary>
         <ul>
           {lines.map((l) => (
             <li key={l.key}>
-              <b>{LINE[l.key].label}.</b> {LINE[l.key].counts}
+              <b>{t.line[l.key].label}.</b> {t.line[l.key].counts}
             </li>
           ))}
         </ul>
-        <p className="vp-note">Gross areas, with no allowance for waste.</p>
+        <p className="vp-note">{t.gross}</p>
       </details>
     </div>
   )
 }
 
 export default function MaterialsPanel({ geo, plan, onChange }: { geo: Geometry; plan: PlanV2; onChange: (next: PlanV2) => void }) {
+  const t = useMessages(m).materials
   return (
     <div className="vp-pane">
       {(Object.keys(MATERIAL_OPTIONS) as MaterialCategory[]).map((cat) => (
         <div className="vp-group" key={cat} role="group" aria-labelledby={`vp-mat-${cat}`}>
-          <h2 id={`vp-mat-${cat}`}>{CATEGORY[cat]}</h2>
+          <h2 id={`vp-mat-${cat}`}>{t.category[cat]}</h2>
           <div className="vp-swatches">
             {MATERIAL_OPTIONS[cat].map((key) => {
-              const [name, color] = OPTION[cat][key] ?? [key, '#ccc']
+              const name = t.option[cat]?.[key] ?? key
+              const color = COLOR[cat][key] ?? '#ccc'
               const on = plan.materials[cat] === key
               return (
                 <button

@@ -240,9 +240,11 @@ export function normalizePlanName(input: string): string | null {
   return name && name.length <= MAX_PLAN_NAME ? name : null
 }
 
-/** "<name> (copy)", shortening the base name so the result fits MAX_PLAN_NAME. */
-export function copyName(name: string): string {
-  const suffix = ' (copy)'
+/**
+ * "<name> (copy)", shortening the base name so the result fits MAX_PLAN_NAME.
+ * The route passes the suffix in the current language (" (kopia)" in Swedish).
+ */
+export function copyName(name: string, suffix = ' (copy)'): string {
   const base = (typeof name === 'string' && name.trim() ? name.trim() : DEFAULT_NAME)
     .slice(0, MAX_PLAN_NAME - suffix.length).trimEnd()
   return base + suffix

@@ -30,6 +30,7 @@ import { cameraPresets, type Camera } from '../../../lib/husplanen/measure'
 import type { Item, PlanV2, ViewPrefs } from '../../../lib/husplanen/plan'
 import { applyDoorSwings, applyHallwayLamp, buildBelow, disposeBelow, syncHallwayEnv } from './belowScene'
 import { buildSwings } from './swingsScene'
+import type { SceneLabels } from './labels'
 import { buildDims, buildHighlights, isFocus, type MeasureHighlight } from './dims'
 import { buildItem } from './itemsScene'
 import { buildGhost } from './ghostScene'
@@ -50,6 +51,8 @@ export type CameraPresetId = keyof ReturnType<typeof cameraPresets>
 export type MovePatch = { x: number; z?: number }
 
 export interface SceneProps {
+  /** The pinned 3D labels in the current language (memoised by the caller: a new object rebuilds them). */
+  labels: SceneLabels
   plan: PlanV2
   view: ViewPrefs
   selectedId: string | null
@@ -278,7 +281,7 @@ interface Drag {
 }
 
 function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement | null>; apiRef: RefObject<SceneHandle | null> }) {
-  const { plan, view, camera: camReq, highlights, shellToday = false, walking = false, ghost, layerRef, apiRef } = props
+  const { plan, view, camera: camReq, highlights, shellToday = false, walking = false, ghost, layerRef, apiRef, labels } = props
   const gl = useThree((s) => s.gl)
   const scene = useThree((s) => s.scene)
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera
@@ -449,9 +452,9 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   // ----- shell builders
   const rafters = useMemo(() => buildRafters(geo, mats, options.board, today), [geo, mats, options.board, today])
   useOwned(rafters, (r) => Object.values(r).forEach((g) => disposeObject(g, mats.shared)), dirty)
-  const west = useMemo(() => buildWestGable(geo, mats), [geo, mats])
+  const west = useMemo(() => buildWestGable(geo, mats, labels), [geo, mats, labels])
   useOwned(west, (g) => disposeObject(g, mats.shared), dirty)
-  const eastLabel = useMemo(() => buildEastLabel(geo), [geo])
+  const eastLabel = useMemo(() => buildEastLabel(geo, labels), [geo, labels])
   const east = useMemo(() => buildEast(geo, options.gable, mats), [geo, mats, options.gable])
   useOwned(east, (b) => disposeBuilt(b, mats.shared), dirty)
   useEffect(() => {
@@ -479,9 +482,9 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   useEffect(() => applyDoorSwings(below.root, swingsOn), [below, swingsOn])
   const swings = useMemo(() => (swingsOn ? buildSwings(geo, full, mats) : null), [swingsOn, geo, full, mats])
   useOwned(swings, (s) => s && disposeObject(s.group, mats.shared), dirty)
-  const dims = useMemo(() => (view.dims ? buildDims(geo, stairSlice, mats) : null), [geo, mats, view.dims, stairSlice])
+  const dims = useMemo(() => (view.dims ? buildDims(geo, stairSlice, mats, labels) : null), [geo, mats, view.dims, stairSlice, labels])
   useOwned(dims, (d) => d && (disposeObject(d.attic, mats.shared), disposeObject(d.below, mats.shared)), dirty)
-  const hl = useMemo(() => (hlStable ? buildHighlights(hlStable, rafters, mats) : null), [hlStable, rafters, mats])
+  const hl = useMemo(() => (hlStable ? buildHighlights(hlStable, rafters, mats, labels) : null), [hlStable, rafters, mats, labels])
   useOwned(hl, (g) => g && disposeObject(g, mats.shared), dirty)
   // a fix's preview: built from the fix's own plan, the real item hidden meanwhile
   const ghostBuilt = useMemo(() => (ghostStable && !today ? buildGhost(geo, full, ghostStable, mats) : null), [ghostStable, today, geo, full, mats])

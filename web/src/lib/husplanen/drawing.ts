@@ -199,7 +199,30 @@ export function skyFootprint(geo: Geometry, it: SkylightItem): { x0: number; x1:
   return { x0: r.x0, x1: r.x1, z0: Math.min(za, zb), z1: Math.max(za, zb) }
 }
 
-const STAIR_KIND: Record<StairItem['type'], string> = { stairs: 'Stairs', spiral: 'Spiral stairs', curved: 'Turning stairs' }
+/**
+ * The words on the drawing (routes/husplanen/drawingMessages.ts supplies them
+ * in Swedish and English; lib code cannot import routes, so the shape is here).
+ */
+export interface DrawingText {
+  stair: Record<StairItem['type'], string>
+  ridge: string
+  kneeWall: string
+  kneeHigh(cm: string): string
+  rafters(cc: string): string
+  standing: string
+  slope: { N: string; S: string }
+  windowRow(size: string, slope: string, bay: number, sill: string): string
+  doorRow(dw: string, dh: string, x: string): string
+  partition: string
+  storageRow(w: string, d: string, opening: boolean, dw: string, dh: string): string
+  closetRow(w: string, d: string, dw: string, dh: string): string
+  atticFloor: string
+  floorBelow: string
+  tightest(cm: string): string
+  stairRow(kind: string, steps: string, w: string, h: string): string
+  stepsPlan(n: number, rise: string, going: string): string
+  stepsSection(n: number, rise: string, going: string): string
+}
 
 /**
  * Short plan tags by item id. Roof windows W1… go west to east (south slope
@@ -222,7 +245,7 @@ export function planTags(geo: Geometry, plan: Slice): Map<string, string> {
 const KIND_ORDER: ScheduleRow['kind'][] = ['window', 'door', 'stairs', 'storage', 'closet']
 
 /** The plan sheet: shell, rafters, standing height, openings, walls, rooms and furniture. */
-export function planDrawing(geo: Geometry, plan: PlanV2): PlanDrawing {
+export function planDrawing(geo: Geometry, plan: PlanV2, t: DrawingText): PlanDrawing {
   const { L, KZ, HALF, EDGES, RAFT_X } = geo
   const d = new Sheet()
   const knee = plan.options.knee
@@ -244,14 +267,14 @@ export function planDrawing(geo: Geometry, plan: PlanV2): PlanDrawing {
     for (let i = 0; i < EDGES.length - 1; i++) if (!knee[side].includes(i)) d.line([EDGES[i], z], [EDGES[i + 1], z], 'wall', 'shell')
   }
   d.line([0, 0], [L, 0], 'axis', 'shell')
-  d.label([L + 0.75, 0], 'Ridge', 'shell') // east of the gable, clear of the ridge-line dimensions
-  d.label([L / 2, -KZ + 0.12], 'Knee wall', 'shell', `${dimText(geo.KNEE_H)} cm high`)
+  d.label([L + 0.75, 0], t.ridge, 'shell') // east of the gable, clear of the ridge-line dimensions
+  d.label([L / 2, -KZ + 0.12], t.kneeWall, 'shell', t.kneeHigh(dimText(geo.KNEE_H)))
 
   // ---- rafters (centre lines, eaves to eaves) and the chain from the west gable
   RAFT_X.forEach((x) => d.line([x, -HALF], [x, HALF], 'thin', 'rafters'))
   const chain = [0, ...RAFT_X, L]
   for (let i = 0; i < chain.length - 1; i++) d.dim([chain[i], -HALF], [chain[i + 1], -HALF], 0.3, N, 'rafters')
-  if (RAFT_X.length > 1) d.label([L / 2, -HALF - 0.75], `Rafters c/c ${dimText(geo.RAFT_CC)}`, 'rafters')
+  if (RAFT_X.length > 1) d.label([L / 2, -HALF - 0.75], t.rafters(dimText(geo.RAFT_CC)), 'rafters')
 
   // ---- the 1.90 m standing-height line, lowered under an insulated bay's ceiling
   for (const sg of [-1, 1]) {
@@ -260,7 +283,7 @@ export function planDrawing(geo: Geometry, plan: PlanV2): PlanDrawing {
       d.line([EDGES[i], z], [EDGES[i + 1], z], 'hidden', 'stand')
     }
   }
-  d.label([-1.3, -geo.Z190], 'Standing height 190 cm', 'stand') // west of the gable, level with its line, clear of furniture
+  d.label([-1.3, -geo.Z190], t.standing, 'stand') // west of the gable, level with its line, clear of furniture
 
   // ---- overall: length, eaves to eaves, knee wall to knee wall
   d.dim([0, HALF], [L, HALF], 0.3, S, 'overall')
@@ -270,11 +293,11 @@ export function planDrawing(geo: Geometry, plan: PlanV2): PlanDrawing {
   // ---- items
   const openings = stairOpenings(geo, plan)
   for (const it of plan.items) {
-    if (isStair(it)) drawStairOpening(d, geo, plan, it, openings.get(it.id), tags.get(it.id) ?? '', row)
-    else if (it.type === 'skylight') drawSkylight(d, geo, it, tags.get(it.id) ?? '', row)
-    else if (it.type === 'wall') drawWall(d, geo, it, tags.get(it.id), row)
-    else if (it.type === 'storage') drawStorage(d, geo, plan, it, tags.get(it.id) ?? '', row)
-    else if (it.type === 'closet') drawCloset(d, geo, plan, it, tags.get(it.id) ?? '', row)
+    if (isStair(it)) drawStairOpening(d, geo, plan, it, openings.get(it.id), tags.get(it.id) ?? '', row, t)
+    else if (it.type === 'skylight') drawSkylight(d, geo, it, tags.get(it.id) ?? '', row, t)
+    else if (it.type === 'wall') drawWall(d, geo, it, tags.get(it.id), row, t)
+    else if (it.type === 'storage') drawStorage(d, geo, plan, it, tags.get(it.id) ?? '', row, t)
+    else if (it.type === 'closet') drawCloset(d, geo, plan, it, tags.get(it.id) ?? '', row, t)
   }
   const num = (r: ScheduleRow) => Number(r.tag.replace(/\D/g, ''))
   schedule.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || num(a) - num(b))
@@ -285,7 +308,7 @@ export function planDrawing(geo: Geometry, plan: PlanV2): PlanDrawing {
 type AddRow = (id: string, kind: ScheduleRow['kind'], text: string) => unknown
 type FurnitureOrBed = Exclude<Item, StairItem | SkylightItem | WallItem | StorageItem | ClosetItem>
 
-function drawStairOpening(d: Sheet, geo: Geometry, plan: Slice, it: StairItem, hole: Pt[] | undefined, stag: string, row: AddRow) {
+function drawStairOpening(d: Sheet, geo: Geometry, plan: Slice, it: StairItem, hole: Pt[] | undefined, stag: string, row: AddRow, t: DrawingText) {
   if (!hole) return
   const tag = `${it.type}:${it.id}`
   const b = bbox(hole)
@@ -298,30 +321,30 @@ function drawStairOpening(d: Sheet, geo: Geometry, plan: Slice, it: StairItem, h
   const zr = b.z1 < 0 ? b.z1 : b.z0
   d.dim([b.x0, 0], [b.x0, zr], 0.15, W, tag)
   d.label([(b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2], stag, tag)
-  row(it.id, 'stairs', `${STAIR_KIND[it.type]} · ${stairSteps(geo, plan, it)} · opening ${dimText(b.x1 - b.x0)} × ${dimText(b.z1 - b.z0)}`)
+  row(it.id, 'stairs', t.stairRow(t.stair[it.type], stairSteps(geo, plan, it, t), dimText(b.x1 - b.x0), dimText(b.z1 - b.z0)))
 }
 
 /** "12 steps · rise 21,5 · going 24", the numbers the item info shows (cm). */
-function stairSteps(geo: Geometry, plan: Slice, it: StairItem): string {
+function stairSteps(geo: Geometry, plan: Slice, it: StairItem, t: DrawingText): string {
   if (it.type === 'stairs') {
     const s = stairInfo(geo, it, plan.options.board)
-    return `${s.n} steps · rise ${fixed(s.rise * 100, 1)} · going ${fixed(s.going * 100, 1)}`
+    return t.stepsPlan(s.n, fixed(s.rise * 100, 1), fixed(s.going * 100, 1))
   }
   const P = curvedInfo(geo, plan, it, new Set()).P
-  return `${P.n} steps · rise ${fixed(P.r * 100, 1)} · going ${fixed(P.g * 100, 0)}`
+  return t.stepsPlan(P.n, fixed(P.r * 100, 1), fixed(P.g * 100, 0))
 }
 
-function drawSkylight(d: Sheet, geo: Geometry, it: SkylightItem, stag: string, row: AddRow) {
+function drawSkylight(d: Sheet, geo: Geometry, it: SkylightItem, stag: string, row: AddRow, t: DrawingText) {
   const tag = `skylight:${it.id}`
   const f = skyFootprint(geo, it)
   d.rect([(f.x0 + f.x1) / 2, (f.z0 + f.z1) / 2], f.x1 - f.x0, f.z1 - f.z0, 0, 'window', tag)
   const zr = it.slope === 'N' ? f.z0 : f.z1 // the outer (eaves-side) edge
   d.dim([0, zr], [f.x0, zr], 0.12, it.slope === 'N' ? N : S, tag)
   d.label([(f.x0 + f.x1) / 2, (f.z0 + f.z1) / 2], stag, tag)
-  row(it.id, 'window', `Roof window ${it.size} cm · ${it.slope === 'N' ? 'north' : 'south'} slope, bay ${it.bay + 1} · sill ${dimText(it.bottom)} cm`)
+  row(it.id, 'window', t.windowRow(String(it.size), it.slope === 'N' ? t.slope.N : t.slope.S, it.bay + 1, dimText(it.bottom)))
 }
 
-function drawWall(d: Sheet, geo: Geometry, it: WallItem, stag: string | undefined, row: AddRow) {
+function drawWall(d: Sheet, geo: Geometry, it: WallItem, stag: string | undefined, row: AddRow, t: DrawingText) {
   const tag = `wall:${it.id}`
   const { KZ, HALF } = geo
   const x = it.x
@@ -332,13 +355,13 @@ function drawWall(d: Sheet, geo: Geometry, it: WallItem, stag: string | undefine
     d.line([x, zc + dw / 2], [x, KZ], 'wall', tag)
     d.dim([x, zc - dw / 2], [x, zc + dw / 2], 0.15, E, tag)
     d.label([x + 0.3, zc], stag ?? '', tag)
-    row(it.id, 'door', `Door ${dimText(dw)} × ${dimText(dh)} cm in partition wall at ${dimText(x)} cm from west gable`)
+    row(it.id, 'door', t.doorRow(dimText(dw), dimText(dh), dimText(x)))
   } else d.line([x, -KZ], [x, KZ], 'wall', tag)
   d.dim([0, HALF], [x, HALF], 0.6, S, tag) // below the overall length, clear of windows and items
-  if (!it.door) d.label([x, -KZ + 0.35], 'Partition wall', tag)
+  if (!it.door) d.label([x, -KZ + 0.35], t.partition, tag)
 }
 
-function drawStorage(d: Sheet, geo: Geometry, plan: Slice, it: StorageItem, stag: string, row: AddRow) {
+function drawStorage(d: Sheet, geo: Geometry, plan: Slice, it: StorageItem, stag: string, row: AddRow, t: DrawingText) {
   const tag = `storage:${it.id}`
   const G = storageGeom(geo, plan, it)
   const { x0, x1, zf, zb, ext, xe, dc, dw, dh } = G
@@ -356,10 +379,10 @@ function drawStorage(d: Sheet, geo: Geometry, plan: Slice, it: StorageItem, stag
   d.dim([x0, zf], [xe, zf], 0.15, [0, -G.sg], tag)
   d.dim([x0, zf], [x0, G.sg * geo.KZ], 0.15, W, tag)
   d.label([(x0 + x1) / 2, (zf + zb) / 2], stag, tag)
-  row(it.id, 'storage', `Storage room ${dimText(x1 - x0)} × ${dimText(Math.abs(zb - zf))} · ${it.door === 'none' ? 'opening' : 'door'} ${dimText(dw)} × ${dimText(dh)} cm`)
+  row(it.id, 'storage', t.storageRow(dimText(x1 - x0), dimText(Math.abs(zb - zf)), it.door === 'none', dimText(dw), dimText(dh)))
 }
 
-function drawCloset(d: Sheet, geo: Geometry, plan: Slice, it: ClosetItem, stag: string, row: AddRow) {
+function drawCloset(d: Sheet, geo: Geometry, plan: Slice, it: ClosetItem, stag: string, row: AddRow, t: DrawingText) {
   const tag = `closet:${it.id}`
   const C = closetGeom(geo, plan, it)
   const { x0, x1, zb, zd, xi, dc, dw, dh } = C
@@ -370,7 +393,7 @@ function drawCloset(d: Sheet, geo: Geometry, plan: Slice, it: ClosetItem, stag: 
   d.dim([x0, zd], [x1, zd], 0.15, [0, -C.sg], tag)
   d.dim([xi, zd], [xi, zb], 0.15, [C.dir, 0], tag)
   d.label([(x0 + x1) / 2, (zd + zb) / 2], stag, tag)
-  row(it.id, 'closet', `Closet ${dimText(x1 - x0)} × ${dimText(Math.abs(zb - zd))} · door ${dimText(dw)} × ${dimText(dh)} cm`)
+  row(it.id, 'closet', t.closetRow(dimText(x1 - x0), dimText(Math.abs(zb - zd)), dimText(dw), dimText(dh)))
 }
 
 /** Furniture is context, not construction: a light outline, no label, no size. */
@@ -403,7 +426,7 @@ export function northArrow(plan: Pick<PlanV2, 'options'>): PlanDrawing['north'] 
  * headroom at the tightest step. Null for an unknown id or an item that is
  * not a stair.
  */
-export function sectionDrawing(geo: Geometry, plan: PlanV2, stairId: string): Drawing | null {
+export function sectionDrawing(geo: Geometry, plan: PlanV2, stairId: string, t: DrawingText): Drawing | null {
   const it = plan.items.find((i) => i.id === stairId)
   if (!it || !isStair(it)) return null
   const { HALF, KZ, H, KNEE_H, Z190 } = geo
@@ -433,7 +456,7 @@ export function sectionDrawing(geo: Geometry, plan: PlanV2, stairId: string): Dr
       return { z0: Math.min(...zs), z1: Math.max(...zs), y: -k * s.rise, xc, zc }
     })
     head = s.minHead
-    steps = `${s.n} steps · rise ${fixed(s.rise * 100, 1)} cm · going ${fixed(s.going * 100, 1)} cm`
+    steps = t.stepsSection(s.n, fixed(s.rise * 100, 1), fixed(s.going * 100, 1))
   } else {
     const c = curvedInfo(geo, plan, it, new Set())
     F = c.P.F
@@ -443,7 +466,7 @@ export function sectionDrawing(geo: Geometry, plan: PlanV2, stairId: string): Dr
       return { z0: Math.min(...zs), z1: Math.max(...zs), y: tr.t - c.P.F, xc: wp.reduce((a, q) => a + q[0], 0) / wp.length, zc: wp.reduce((a, q) => a + q[1], 0) / wp.length }
     })
     head = c.head
-    steps = `${c.P.n} steps · rise ${fixed(c.P.r * 100, 1)} cm · going ${fixed(c.P.g * 100, 0)} cm`
+    steps = t.stepsSection(c.P.n, fixed(c.P.r * 100, 1), fixed(c.P.g * 100, 0))
   }
 
   // the attic floor, open over the stair's opening (as the plan cuts it)
@@ -457,8 +480,8 @@ export function sectionDrawing(geo: Geometry, plan: PlanV2, stairId: string): Dr
     } else d.line(P(-HALF, y), P(HALF, y), y === 0 ? 'wall' : 'thin', 'shell')
   }
   d.line(P(-HALF, -F), P(HALF, -F), 'wall', 'shell')
-  d.label(P(-HALF + 0.5, 0.1), 'Attic floor', 'shell')
-  d.label(P(-HALF + 0.5, -F + 0.1), 'Floor below', 'shell')
+  d.label(P(-HALF + 0.5, 0.1), t.atticFloor, 'shell')
+  d.label(P(-HALF + 0.5, -F + 0.1), t.floorBelow, 'shell')
 
   // the roof and the knee walls (none where this stair's bay is opened)
   d.line(P(-HALF, 0), P(0, H), 'wall', 'shell')
@@ -487,9 +510,9 @@ export function sectionDrawing(geo: Geometry, plan: PlanV2, stairId: string): Dr
   treads.forEach((t) => d.line(P(t.z0, t.y), P(t.z1, t.y), 'wall', tag))
   if (tight && Number.isFinite(head)) {
     d.dim(P(tight.zc, tight.y), P(tight.zc, ceilAt(geo, board, tight.xc, tight.zc)), 0.1, [-Math.sign(tight.zc) || 1, 0], tag, nf.format(cm(head)))
-    d.label(P(tight.zc, tight.y - 0.15), `Tightest headroom ${nf.format(cm(head))} cm`, tag)
+    d.label(P(tight.zc, tight.y - 0.15), t.tightest(nf.format(cm(head))), tag)
   }
-  d.label(P(0, -F / 2), it.type === 'stairs' ? 'Stairs' : it.type === 'spiral' ? 'Spiral stairs' : 'Turning stairs', tag, steps)
+  d.label(P(0, -F / 2), t.stair[it.type], tag, steps)
 
   return { bounds: boundsOf(d.prims), prims: d.prims }
 }

@@ -3,7 +3,8 @@
 // kr/m² (sv-SE comma accepted), commit on blur / Enter, and are never clamped:
 // an invalid entry shows a message and leaves the plan untouched.
 import { useState } from 'react'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { render } from './renderEn'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { deriveGeometry } from '../../lib/husplanen/attic'

@@ -27,9 +27,11 @@ import * as H from '../../lib/husplanen/history'
 import { withFittedClosets } from '../../lib/husplanen/items'
 import type { PlanV2 } from '../../lib/husplanen/plan'
 import {
-  deletePlan, duplicatePlanRow, loadPlans, newPlanRow, normalizePlanName, onConflictChange, pendingConflict, savePlan,
+  copyName, deletePlan, duplicatePlanRow, loadPlans, newPlanRow, normalizePlanName, onConflictChange, pendingConflict, savePlan,
   type AtticPlanRow,
 } from '../../lib/husplanen-store'
+import { useMessages } from '../../components/LanguageProvider'
+import { m } from './messages'
 import { activePlanId, resolveActivePlan, setActivePlanId } from './activePlan'
 
 /** Cloud save is debounced this long after the last committed edit. */
@@ -57,14 +59,13 @@ export interface Variants {
   invalid: number
 }
 
-/** Shown when leaving a variant is refused because its latest edit is not saved. */
-export const UNSAVED_LEAVE_TEXT = 'The latest change to this plan is not saved yet. Try saving again before switching plans.'
+type VariantText = { deleteConflict: string; deleteValidation: string }
 
-/** English toast text for a failed variant delete. */
-export function deleteErrorMessage(err: unknown): string {
+/** Toast text for a failed variant delete (messages.ts `variants`, sv + en). */
+export function deleteErrorMessage(err: unknown, t: VariantText): string {
   const category = toPersistenceError(err).category
-  if (category === 'conflict') return 'Someone else changed this plan — reload and try again.'
-  if (category === 'validation') return 'This plan can’t be deleted right now. Nothing was removed.'
+  if (category === 'conflict') return t.deleteConflict
+  if (category === 'validation') return t.deleteValidation
   return persistenceErrorMessage(err)
 }
 
@@ -107,6 +108,11 @@ export function usePlanEditor(cb: { onSaved(): void; onError(message: string): v
   const commitTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const persistRef = useRef<() => Promise<void>>(async () => {})
+  const vt = useMessages(m).variants
+  const vtRef = useRef(vt)
+  useEffect(() => {
+    vtRef.current = vt
+  })
   const cbRef = useRef(cb)
   useEffect(() => {
     cbRef.current = cb
@@ -375,7 +381,7 @@ export function usePlanEditor(cb: { onSaved(): void; onError(message: string): v
       if (id === openIdRef.current) return true
       if (phaseRef.current.kind !== 'ready' || !variantsRef.current.rows.some((r) => r.id === id)) return false
       if (!(await settle())) {
-        cbRef.current.onError(UNSAVED_LEAVE_TEXT)
+        cbRef.current.onError(vtRef.current.unsavedLeave)
         return false
       }
       const target = variantsRef.current.rows.find((r) => r.id === id)
@@ -395,10 +401,13 @@ export function usePlanEditor(cb: { onSaved(): void; onError(message: string): v
       exclusive(async () => {
         if (!rowRef.current || !histRef.current) return false
         if (!(await settle())) {
-          cbRef.current.onError(UNSAVED_LEAVE_TEXT)
+          cbRef.current.onError(vtRef.current.unsavedLeave)
           return false
         }
-        const copy = duplicatePlanRow({ ...rowRef.current, plan: histRef.current.present })
+        const copy = duplicatePlanRow(
+          { ...rowRef.current, plan: histRef.current.present },
+          copyName(rowRef.current.name, vtRef.current.copySuffix),
+        )
         try {
           await savePlan(copy)
         } catch (err) {
@@ -465,7 +474,7 @@ export function usePlanEditor(cb: { onSaved(): void; onError(message: string): v
           await deletePlan(id)
         } catch (err) {
           deleted.current.delete(id)
-          cbRef.current.onError(deleteErrorMessage(err))
+          cbRef.current.onError(deleteErrorMessage(err, vtRef.current))
           return false
         }
         if (!mounted.current) return true

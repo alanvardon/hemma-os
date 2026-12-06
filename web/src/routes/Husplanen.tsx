@@ -1,7 +1,7 @@
 // Husplanen (plan 140): the attic planner. Each of the household's plan
 // variants (plan 149) is one document (PlanV2) loaded and saved through
 // husplanen-store, one open at a time; this route is
-// the shell around it (all copy in English) — the lazy 3D scene, the panels, undo/redo, debounced
+// the shell around it (copy in ./husplanen/messages.ts, sv + en) — the lazy 3D scene, the panels, undo/redo, debounced
 // saves and the read/empty/error states. Geometry and advice come from the
 // pure core in lib/husplanen; nothing here computes them.
 
@@ -9,6 +9,7 @@ import { Check, LocateFixed, Lock, LockOpen, Maximize, Minimize } from 'lucide-r
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useToolPageActive } from '../lib/toolTransition'
 import PageHeader from '../components/PageHeader'
+import { useMessages } from '../components/LanguageProvider'
 import ThemeToggle from '../components/ThemeToggle'
 import Segmented from '../components/Segmented'
 import { useToast } from '../components/useToast'
@@ -43,37 +44,25 @@ import { useWarningFocus } from './husplanen/useWarningFocus'
 import { fixTarget, useFixes } from './husplanen/useFixes'
 import FixList from './husplanen/FixList'
 import { loadViewPrefs, saveViewPrefs } from './husplanen/viewPrefs'
+import { m } from './husplanen/messages'
 
 // walk mode is its own small chunk, loaded the first time someone walks
 const WalkMode = lazy(() => import('./husplanen/WalkMode'))
 
 const NO_WARNINGS: Record<string, Warning[]> = {}
-/** The toast after a suggested fix is applied (plan 152); it carries an Undo button. */
-const FIX_APPLIED = 'Fix applied'
 const NO_RULES: readonly RuleResult[] = []
 
 type Tab = 'plan' | 'material' | 'room' | 'measure' | 'save'
-const TABS: { v: Tab; label: string }[] = [
-  { v: 'plan', label: 'Plan' },
-  { v: 'material', label: 'Material' },
-  { v: 'room', label: 'Room' },
-  { v: 'measure', label: 'Measure' },
-  { v: 'save', label: 'Save' },
-]
-
-const CAMERAS: { id: CameraPresetId; label: string }[] = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'plan', label: 'Floor plan' },
-  { id: 'east', label: 'From the east' },
-  { id: 'eye', label: 'Eye level' },
-  { id: 'below', label: 'Floor below' },
-  { id: 'section', label: 'Section' },
-]
+const TAB_IDS: Tab[] = ['plan', 'material', 'room', 'measure', 'save']
+const CAMERA_IDS: CameraPresetId[] = ['overview', 'plan', 'east', 'eye', 'below', 'section']
 
 export default function Husplanen() {
+  const t = useMessages(m)
+  const TABS = TAB_IDS.map((v) => ({ v, label: t.tabs[v] }))
+  const CAMERAS = CAMERA_IDS.map((id) => ({ id, label: t.cameras[id as keyof typeof t.cameras] }))
   const active = useToolPageActive('/husplanen')
   useLayoutEffect(() => { document.documentElement.classList.remove('calc-layout') }, [])
-  useEffect(() => { document.title = 'Husplanen — Hemma·OS' }, [])
+  useEffect(() => { document.title = t.page.documentTitle }, [t.page.documentTitle])
 
   const { toast, showToast } = useToast(4200)
   const { saveVisible: saved, flashSaved } = useSaveFlash()
@@ -167,11 +156,11 @@ export default function Husplanen() {
     setPillFixes(false)
     focusUndo.current = true
     where.noteApplied()
-    showToast(FIX_APPLIED)
+    showToast(t.toast.fixApplied)
   }
   function undoFix(fromPill: boolean) {
     editor.undo()
-    showToast('Fix undone.')
+    showToast(t.toast.fixUndone)
     if (fromPill) requestAnimationFrame(() => hideBtn.current?.focus())
   }
   const fixList = (idPrefix: string) =>
@@ -283,7 +272,7 @@ export default function Husplanen() {
       onPhase: (ph) => {
         if (ph === 'off' || ph === 'failed') {
           setPhoto(null)
-          if (ph === 'failed') showToast('Photo mode couldn’t start in this browser.')
+          if (ph === 'failed') showToast(t.photoMode.failed)
         } else setPhoto((p) => (p && p.phase !== ph ? { ...p, phase: ph } : p))
       },
       onSamples: (n, max) => setPhoto((p) => (p && (p.samples !== n || p.max !== max) ? { ...p, samples: n, max } : p)),
@@ -297,7 +286,7 @@ export default function Husplanen() {
     const scene = sceneRef.current
     if (!scene) return
     // the image is read synchronously inside this click, before the next frame
-    scene.savePhoto().catch(() => showToast('Couldn’t save the image.'))
+    scene.savePhoto().catch(() => showToast(t.photoMode.saveFailed))
   }
 
   function addNew(type: Parameters<typeof addItem>[1]) {
@@ -313,7 +302,7 @@ export default function Husplanen() {
   function remove(id: string) {
     update((p) => removeItem(p, id))
     setSelectedId(null)
-    showToast('Deleted. Use Undo to bring it back.')
+    showToast(t.toast.deleted)
   }
   async function switchVariant(id: string) {
     if (await editor.switchTo(id)) {
@@ -327,76 +316,76 @@ export default function Husplanen() {
       setSelectedId(null)
       setActiveStep(null)
       hideWhere()
-      showToast('Copy made. You are now editing the copy.')
+      showToast(t.toast.copyMade)
     }
   }
   async function deleteVariant() {
     const row = editor.openRow
     if (!row || !editor.canDelete) return
     if (!(await confirm({
-      title: `Delete “${row.name}”?`,
-      message: 'This can’t be undone.',
-      confirmLabel: 'Delete plan',
-      cancelLabel: 'Cancel',
+      title: t.confirm.deleteTitle(row.name),
+      message: t.confirm.deleteMessage,
+      confirmLabel: t.confirm.deleteLabel,
+      cancelLabel: t.confirm.cancel,
     }))) return
     if (await editor.deleteVariant(row.id)) {
       setSelectedId(null)
       setActiveStep(null)
       hideWhere()
-      showToast(`“${row.name}” deleted.`)
+      showToast(t.toast.variantDeleted(row.name))
     }
   }
   async function importPlan(next: PlanV2) {
     if (plan && !(await confirm({
-      title: 'Replace the plan?',
-      message: 'The current plan is replaced by the loaded one. You can undo straight afterwards.',
-      confirmLabel: 'Replace the plan',
+      title: t.confirm.replaceTitle,
+      message: t.confirm.replaceMessage,
+      confirmLabel: t.confirm.replaceLabel,
     }))) return
     if (plan) editor.replacePlan(next)
     else editor.begin(next)
     setSelectedId(null)
-    showToast('Plan loaded.')
+    showToast(t.toast.planLoaded)
   }
   async function resetToExample() {
     if (!plan) return
     if (!(await confirm({
-      title: 'Start over with the example?',
-      message: 'The plan is replaced by the example plan. Measured attic dimensions (A) and the house orientation and place are kept. You can undo straight afterwards.',
-      confirmLabel: 'Replace the plan',
+      title: t.confirm.exampleTitle,
+      message: t.confirm.exampleMessage,
+      confirmLabel: t.confirm.replaceLabel,
     }))) return
     const ex = examplePlan(plan.options.attic)
     const keep = Object.fromEntries(Object.entries(plan.options.measured).filter(([k]) => k[0] === 'A'))
     // the site describes the house, like the A-measurements: it survives a reset
     editor.replacePlan({ ...ex, options: { ...ex.options, measured: keep, site: plan.options.site } })
     setSelectedId(null)
-    showToast('Example plan loaded.')
+    showToast(t.toast.exampleLoaded)
   }
 
-  const photoSt = photo ? photoStatus(photo.phase, photo.samples, photo.max) : null
+  const photoSt = photo ? photoStatus(photo.phase, photo.samples, photo.max, t.photoMode) : null
 
   let body
   // the full-height layout (plan view + its own scrolling panel) only while a plan is shown
   let ready = false
   if (phase.kind === 'loading') {
-    body = <p className="vp-state" role="status">Loading the plan…</p>
+    body = <p className="vp-state" role="status">{t.states.loading}</p>
   } else if (phase.kind === 'error') {
     body = (
       <section className="vp-card vp-state-card">
-        <h2>The plan could not be fetched</h2>
-        <p className="vp-note">The household’s plan could not be loaded right now. Nothing has changed. Check your connection and try again.</p>
+        <h2>{t.states.errorTitle}</h2>
+        <p className="vp-note">{t.states.errorBody}</p>
         <div className="vp-actions">
-          <button type="button" className="btn btn-primary" onClick={() => void editor.reload()}>Try again</button>
+          <button type="button" className="btn btn-primary" onClick={() => void editor.reload()}>{t.states.retry}</button>
         </div>
       </section>
     )
   } else if (phase.kind === 'invalid') {
     body = (
       <section className="vp-card vp-state-card">
-        <h2>The plan could not be read</h2>
-        <p className="vp-note">The saved plan is in a format that cannot be read. Nothing is overwritten and nothing is saved from here. Download it as it is so it can be fixed.</p>
+        <h2>{t.states.invalidTitle}</h2>
+        <p className="vp-note">{t.states.invalidBody}</p>
         <div className="vp-actions">
           <button type="button" className="btn btn-primary" onClick={() => downloadJson('husplanen-raw.json', phase.raw)}>
-            Download raw data (JSON)
+            {t.states.downloadRaw}
           </button>
         </div>
       </section>
@@ -404,14 +393,14 @@ export default function Husplanen() {
   } else if (phase.kind === 'empty') {
     body = (
       <section className="vp-card vp-state-card">
-        <h2>No plan yet</h2>
-        <p className="vp-note">Plan the house in 3D: place stairs, windows, storage and furniture and see straight away whether it fits. Start by loading a plan you already have, or with an example.</p>
+        <h2>{t.states.emptyTitle}</h2>
+        <p className="vp-note">{t.states.emptyBody}</p>
         <div className="vp-actions">
           <button type="button" className="btn btn-primary" onClick={() => setShowImport((v) => !v)} aria-expanded={showImport}>
-            Import plan
+            {t.states.importPlan}
           </button>
           <button type="button" className="btn btn-ghost" onClick={() => editor.begin(examplePlan())}>
-            Start with the example
+            {t.states.startExample}
           </button>
         </div>
         {showImport && <ImportBox id="vp-import-empty" onImport={(p) => void importPlan(p)} />}
@@ -419,14 +408,14 @@ export default function Husplanen() {
     )
   } else if (!plan || !geo || !derived) {
     // ready, but the deferred copy the derived numbers follow has not caught up yet (first render)
-    body = <p className="vp-state" role="status">Loading the plan…</p>
+    body = <p className="vp-state" role="status">{t.states.loading}</p>
   } else {
     ready = true
     const z = derived.zones
     const area = (n: number) => fmt(n * z.cellArea, 1)
     body = (
       <main className="vp-main">
-        <section ref={stageRef} className={'vp-stage' + (view.sunMode === 'real' && !walking && !photoOn ? ' has-sun' : '')} aria-label="3D view">
+        <section ref={stageRef} className={'vp-stage' + (view.sunMode === 'real' && !walking && !photoOn ? ' has-sun' : '')} aria-label={t.stage.view3d}>
           <SceneHost
             sceneRef={sceneRef}
             plan={plan}
@@ -447,24 +436,24 @@ export default function Husplanen() {
               <WalkMode sceneRef={sceneRef} geo={geo} plan={plan} onExit={() => setWalking(false)} />
             </Suspense>
           )}
-          <div className="vp-hist" role="group" aria-label="History" hidden={walking || photoOn}>
-            <button type="button" className="btn btn-ghost" onClick={editor.undo} disabled={!editor.canUndo} title="Undo (Cmd/Ctrl+Z)">
-              ↶ Undo
+          <div className="vp-hist" role="group" aria-label={t.stage.history} hidden={walking || photoOn}>
+            <button type="button" className="btn btn-ghost" onClick={editor.undo} disabled={!editor.canUndo} title={t.stage.undoTitle}>
+              {t.stage.undo}
             </button>
-            <button type="button" className="btn btn-ghost" onClick={editor.redo} disabled={!editor.canRedo} title="Redo (Shift+Cmd/Ctrl+Z)">
-              ↷ Redo
+            <button type="button" className="btn btn-ghost" onClick={editor.redo} disabled={!editor.canRedo} title={t.stage.redoTitle}>
+              {t.stage.redo}
             </button>
-            <button type="button" className="btn btn-ghost" aria-pressed={view.dims} onClick={() => setView({ ...view, dims: !view.dims })} title="Show measurements on the model">
-              Measurements
+            <button type="button" className="btn btn-ghost" aria-pressed={view.dims} onClick={() => setView({ ...view, dims: !view.dims })} title={t.stage.measurementsTitle}>
+              {t.stage.measurements}
             </button>
           </div>
-          <div className="vp-viewtools" role="group" aria-label="View" hidden={photoOn}>
+          <div className="vp-viewtools" role="group" aria-label={t.viewTools.aria} hidden={photoOn}>
             <button
               type="button"
               className="btn btn-ghost vp-icon-btn"
               aria-pressed={full}
-              aria-label="Full screen"
-              title={full ? 'Leave full screen (Esc)' : 'Full screen'}
+              aria-label={t.viewTools.fullScreen}
+              title={full ? t.viewTools.leaveFullScreen : t.viewTools.fullScreen}
               onClick={full ? exitFull : enterFull}
             >
               {full ? <Minimize size={16} strokeWidth={1.9} aria-hidden /> : <Maximize size={16} strokeWidth={1.9} aria-hidden />}
@@ -473,21 +462,21 @@ export default function Husplanen() {
               type="button"
               className="btn btn-ghost vp-icon-btn"
               aria-pressed={view.locked}
-              aria-label="Lock items in place"
-              title={view.locked ? 'Items are locked: they can’t be dragged. Click to unlock.' : 'Lock items so they can’t be dragged by accident'}
+              aria-label={t.viewTools.lock}
+              title={view.locked ? t.viewTools.lockedTitle : t.viewTools.unlockedTitle}
               onClick={() => setView({ ...view, locked: !view.locked })}
               hidden={walking}
             >
               {view.locked ? <Lock size={16} strokeWidth={1.9} aria-hidden /> : <LockOpen size={16} strokeWidth={1.9} aria-hidden />}
             </button>
           </div>
-          <div className="vp-cams" role="group" aria-label="Camera" hidden={walking || photoOn}>
-            <button type="button" className="btn btn-ghost vp-walk-btn" aria-pressed={walking} onClick={startWalk} title="Walk through the plan at eye level">
-              Walk around
+          <div className="vp-cams" role="group" aria-label={t.cameras.aria} hidden={walking || photoOn}>
+            <button type="button" className="btn btn-ghost vp-walk-btn" aria-pressed={walking} onClick={startWalk} title={t.stage.walkTitle}>
+              {t.stage.walk}
             </button>
             {!measuring && (
-              <button ref={photoBtn} type="button" className="btn btn-ghost" onClick={startPhoto} title="Render this view like a photograph">
-                Photo mode
+              <button ref={photoBtn} type="button" className="btn btn-ghost" onClick={startPhoto} title={t.stage.photoTitle}>
+                {t.stage.photo}
               </button>
             )}
             {CAMERAS.map((c) => (
@@ -500,11 +489,11 @@ export default function Husplanen() {
             <div className={'vp-where' + (where.fixed ? ' is-fixed' : '')}>
               <span className="vp-where-text" role="status">
                 {where.fixed ? <Check size={15} strokeWidth={2} aria-hidden /> : <LocateFixed size={15} strokeWidth={1.75} aria-hidden />}
-                {where.fixed ? `Fixed: ${where.fixed}` : where.caption}
+                {where.fixed ? t.where.fixed(where.fixed) : where.caption}
               </span>
               {where.fixed ? (
-                <button ref={undoBtn} type="button" className="btn btn-ghost" onClick={() => undoFix(true)} aria-label="Undo the fix">
-                  Undo
+                <button ref={undoBtn} type="button" className="btn btn-ghost" onClick={() => undoFix(true)} aria-label={t.where.undoFixAria}>
+                  {t.where.undo}
                 </button>
               ) : (
                 fixCount !== null && (
@@ -515,12 +504,12 @@ export default function Husplanen() {
                     aria-controls="vp-where-fixes"
                     onClick={() => setPillFixes((v) => !v)}
                   >
-                    {fixCount ? `Fixes (${fixCount})` : 'Fixes'}
+                    {fixCount ? t.where.fixesCount(fixCount) : t.where.fixes}
                   </button>
                 )
               )}
-              <button ref={hideBtn} type="button" className="btn btn-ghost" onClick={() => hideWhere(true)} title="Hide the highlight (Esc)">
-                Hide
+              <button ref={hideBtn} type="button" className="btn btn-ghost" onClick={() => hideWhere(true)} title={t.where.hideTitle}>
+                {t.where.hide}
               </button>
             </div>
           )}
@@ -531,30 +520,30 @@ export default function Husplanen() {
           )}
           {view.sunMode === 'real' && !walking && !photoOn && <SunControl view={view} site={plan.options.site} onView={setView} />}
           {photo && photoSt && (
-            <div className="vp-photo" role="group" aria-label="Photo mode">
+            <div className="vp-photo" role="group" aria-label={t.photoMode.group}>
               <p className="vp-photo-status">
                 <span role="status" aria-live="polite">{photo.phase === 'done' ? `${photoSt.label} · ${photoSt.count}` : photoSt.label}</span>
                 {photo.phase === 'rendering' && <span className="vp-photo-count" aria-hidden="true">{photoSt.count}</span>}
               </p>
               <div className="vp-photo-acts">
                 <button type="button" className="btn btn-primary" onClick={savePhoto} disabled={photo.phase === 'preparing'}>
-                  Save image
+                  {t.photoMode.save}
                 </button>
-                <button ref={photoExit} type="button" className="btn btn-ghost" onClick={exitPhoto} title="Back to the 3D view (Esc)">
-                  Exit
+                <button ref={photoExit} type="button" className="btn btn-ghost" onClick={exitPhoto} title={t.photoMode.exitTitle}>
+                  {t.photoMode.exit}
                 </button>
               </div>
             </div>
           )}
           {view.zones && !walking && !photoOn && (
-            <div className="vp-legend" aria-label="Legend">
-              <span><i className="vp-sw vp-sw-stand" aria-hidden="true" />Standing height, ≥ 1,90 m</span>
-              <span><i className="vp-sw vp-sw-boa" aria-hidden="true" />Also counts as living area (+60 cm)</span>
+            <div className="vp-legend" aria-label={t.stage.legend}>
+              <span><i className="vp-sw vp-sw-stand" aria-hidden="true" />{t.stage.legendStand}</span>
+              <span><i className="vp-sw vp-sw-boa" aria-hidden="true" />{t.stage.legendBoa}</span>
             </div>
           )}
         </section>
 
-        <aside className="vp-panel" aria-label="Plan and settings">
+        <aside className="vp-panel" aria-label={t.stats.aside}>
           <VariantsBar
             variants={editor.variants.rows}
             openId={editor.openId}
@@ -567,23 +556,23 @@ export default function Husplanen() {
             onDelete={() => void deleteVariant()}
           />
           <div className="vp-stats">
-            <div><b>{area(z.floor)}</b><small>m² floor inside the knee walls</small></div>
-            <div><b>{area(z.stand)}</b><small>m² with standing height</small></div>
-            <div><b>{area(z.boa)}</b><small>m² living area, approx.</small></div>
+            <div><b>{area(z.floor)}</b><small>{t.stats.floor}</small></div>
+            <div><b>{area(z.stand)}</b><small>{t.stats.stand}</small></div>
+            <div><b>{area(z.boa)}</b><small>{t.stats.boa}</small></div>
           </div>
           <p className="vp-sub">
-            {fmt(geo.L)} × {fmt(geo.W)} m · ridge {fmt(geo.H)} m · roof pitch ≈ {Math.round((geo.THETA * 180) / Math.PI)}°
+            {t.stats.sub(fmt(geo.L), fmt(geo.W), fmt(geo.H), Math.round((geo.THETA * 180) / Math.PI))}
           </p>
           {(editor.saveState === 'failed' || editor.saveState === 'conflict') && (
             <div className="vp-savebar" role="status">
-              <span>{editor.saveState === 'failed' ? 'The latest change is not saved.' : 'The plan was changed on another device.'}</span>
+              <span>{editor.saveState === 'failed' ? t.stats.saveFailed : t.stats.saveConflict}</span>
               {editor.saveState === 'failed' && (
-                <button type="button" className="btn btn-ghost" onClick={editor.retrySave}>Try again</button>
+                <button type="button" className="btn btn-ghost" onClick={editor.retrySave}>{t.stats.retry}</button>
               )}
             </div>
           )}
           <div className="vp-tabs">
-            <Segmented value={tab} options={TABS} onChange={changeTab} ariaLabel="Section" />
+            <Segmented value={tab} options={TABS} onChange={changeTab} ariaLabel={t.tabs.aria} />
           </div>
 
           {tab === 'plan' && (
@@ -622,17 +611,19 @@ export default function Husplanen() {
     )
   }
 
+  // the fix-applied toast carries an Undo button (plan 152); matched in either language so a switch mid-toast keeps it
+  const isFixToast = toast.msg === m.sv.toast.fixApplied || toast.msg === m.en.toast.fixApplied
   return (
     <div className={'vp-root' + (ready ? ' vp-ready' : '') + (ready && full ? ' vp-full' : '') + (active ? ' vt-page' : '')}>
-      <PageHeader backTo="/husplanen" title="Husplanen" tagline="Plan the house in 3D" saveVisible={saved} actions={<ThemeToggle />} />
+      <PageHeader backTo="/husplanen" title={t.page.title} tagline={t.page.tagline} saveVisible={saved} actions={<ThemeToggle />} />
       {body}
-      <div className={'vp-toast' + (toast.show ? ' show' : '') + (toast.msg === FIX_APPLIED ? ' has-action' : '')} role="status" aria-live="polite">
-        {toast.msg === FIX_APPLIED ? (
+      <div className={'vp-toast' + (toast.show ? ' show' : '') + (isFixToast ? ' has-action' : '')} role="status" aria-live="polite">
+        {isFixToast ? (
           <>
-            <span>Fix applied — </span>
+            <span>{t.toast.fixAppliedLead}</span>
             {toast.show && (
               <button type="button" className="vp-toast-act" onClick={() => undoFix(false)}>
-                Undo
+                {t.toast.undo}
               </button>
             )}
           </>

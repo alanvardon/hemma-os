@@ -6,6 +6,8 @@ import { isUpStair, stairHoles } from './stairs'
 import { curvedInfo, stairInfo, wallInfo } from './warnings'
 import { dimText, northArrow, planDrawing, planTags, sectionDrawing, skyFootprint, stairOpenings, type Prim } from './drawing'
 import { FIXTURE_NAMES, goldPlan, loadJson } from './testkit'
+import { md } from '../../routes/husplanen/drawingMessages'
+const T = md.en
 
 const NBSP = ' '
 const geoOf = (plan: PlanV2) => deriveGeometry(atticOf(plan.options.attic))
@@ -41,7 +43,7 @@ describe('planDrawing — the example plan (default attic)', () => {
   // RAFT_X = 1.20 + i · 1.22 = 1.20, 2.42, 3.64, 4.86, 6.08, 7.30.
   const plan = examplePlan()
   const geo = geoOf(plan)
-  const d = planDrawing(geo, plan)
+  const d = planDrawing(geo, plan, T)
 
   it('the rafter chain runs from the west gable through every RAFT_X to the east gable', () => {
     const ch = dims(d.prims, 'rafters')
@@ -156,7 +158,7 @@ describe('planDrawing — the example plan (default attic)', () => {
   it('tags are numbered west to east; storage rooms and closets in item order', () => {
     const { plan, geo } = goldPlan('owner-like')
     const t = planTags(geo, plan)
-    const d = planDrawing(geo, plan)
+    const d = planDrawing(geo, plan, T)
     expect(d.schedule.filter((r) => r.kind === 'storage').map((r) => r.tag)).toEqual(plan.items.filter((i) => i.type === 'storage').map((_, n) => `ST${n + 1}`))
     expect(d.schedule.filter((r) => r.kind === 'closet').map((r) => r.tag)).toEqual(plan.items.filter((i) => i.type === 'closet').map((_, n) => `C${n + 1}`))
     const wallX = (k: string) => plan.items.filter((i) => i.type === 'wall' && i.door && t.get(i.id)?.startsWith(k)).map((i) => (i.type === 'wall' ? i.x : 0))
@@ -180,7 +182,7 @@ describe('planDrawing — shell options', () => {
   it('empty items → shell, rafters, standing height and overall dims only', () => {
     const plan = { ...examplePlan(), items: [] }
     const geo = geoOf(plan)
-    const d = planDrawing(geo, plan)
+    const d = planDrawing(geo, plan, T)
     expect(new Set(d.prims.map((p) => p.tag))).toEqual(new Set(['shell', 'rafters', 'stand', 'overall']))
     // 2 gables + 2 eaves + knee wall per bay on both sides (7 bays) + ridge
     expect(lines(d.prims, 'shell')).toHaveLength(2 + 2 + 2 * 7 + 1)
@@ -191,7 +193,7 @@ describe('planDrawing — shell options', () => {
     const base = examplePlan()
     const plan: PlanV2 = { ...base, items: [], options: { ...base.options, knee: { N: [2], S: [] }, board: [1] } }
     const geo = geoOf(plan)
-    const d = planDrawing(geo, plan)
+    const d = planDrawing(geo, plan, T)
     const north = lines(d.prims, 'shell').filter((l) => l.a[1] === -geo.KZ && l.b[1] === -geo.KZ)
     expect(north.map((l) => l.a[0])).toEqual([geo.EDGES[0], geo.EDGES[1], geo.EDGES[3], geo.EDGES[4], geo.EDGES[5], geo.EDGES[6]])
     const st = lines(d.prims, 'stand').filter((l) => l.a[0] === geo.EDGES[1])
@@ -204,7 +206,7 @@ describe('planDrawing — shell options', () => {
 
   it('storage room and closet footprints come from storageGeom / closetGeom', () => {
     const { plan, geo } = goldPlan('owner-like')
-    const d = planDrawing(geo, plan)
+    const d = planDrawing(geo, plan, T)
     const st = plan.items.find((i) => i.type === 'storage')
     const cl = plan.items.find((i) => i.type === 'closet')
     if (st?.type !== 'storage' || cl?.type !== 'closet') throw new Error('fixture')
@@ -244,8 +246,8 @@ describe('north arrow (plan 144 site)', () => {
     const plan = examplePlan()
     const noSite = { ...plan, options: { ...plan.options, site: undefined } } as unknown as PlanV2
     expect(northArrow(noSite)).toBeNull()
-    expect(planDrawing(geoOf(noSite), noSite).north).toBeNull()
-    expect(planDrawing(geoOf(plan), plan).north).not.toBeNull()
+    expect(planDrawing(geoOf(noSite), noSite, T).north).toBeNull()
+    expect(planDrawing(geoOf(plan), plan, T).north).not.toBeNull()
   })
 })
 
@@ -253,7 +255,7 @@ describe('sectionDrawing — through one stair', () => {
   it('the example curved stair: treads, rise/going and the tightest headroom', () => {
     const plan = examplePlan()
     const geo = geoOf(plan)
-    const s = sectionDrawing(geo, plan, 'c1')
+    const s = sectionDrawing(geo, plan, 'c1', T)
     if (!s) throw new Error('no section')
     const c1 = plan.items.find((i) => i.id === 'c1')
     if (!c1 || !isUpStair(c1)) throw new Error('fixture')
@@ -282,7 +284,7 @@ describe('sectionDrawing — through one stair', () => {
     const p0 = examplePlan()
     const plan = { ...p0, options: { ...p0.options, board: geoOf(p0).BAYS.map((_, i) => i) } }
     const geo = geoOf(plan)
-    const s = sectionDrawing(geo, plan, 'c1')
+    const s = sectionDrawing(geo, plan, 'c1', T)
     const c1 = plan.items.find((i) => i.id === 'c1')
     if (!s || !c1 || !isUpStair(c1)) throw new Error('fixture')
     const c = curvedInfo(geo, plan, c1, new Set())
@@ -308,7 +310,7 @@ describe('sectionDrawing — through one stair', () => {
     const { plan, geo } = goldPlan('straight')
     for (const it of plan.items) {
       if (it.type !== 'stairs') continue
-      const s = sectionDrawing(geo, plan, it.id)
+      const s = sectionDrawing(geo, plan, it.id, T)
       if (!s) throw new Error(it.id)
       const info = stairInfo(geo, it, plan.options.board)
       const hd = dims(s.prims, `stairs:${it.id}`)[0]
@@ -320,20 +322,20 @@ describe('sectionDrawing — through one stair', () => {
   it('null for an unknown id or an item that is not a stair', () => {
     const plan = examplePlan()
     const geo = geoOf(plan)
-    expect(sectionDrawing(geo, plan, 'nope')).toBeNull()
-    expect(sectionDrawing(geo, plan, 'w1')).toBeNull()
-    expect(sectionDrawing(geo, plan, 's1')).toBeNull()
-    expect(sectionDrawing(geo, plan, 'b1')).toBeNull()
+    expect(sectionDrawing(geo, plan, 'nope', T)).toBeNull()
+    expect(sectionDrawing(geo, plan, 'w1', T)).toBeNull()
+    expect(sectionDrawing(geo, plan, 's1', T)).toBeNull()
+    expect(sectionDrawing(geo, plan, 'b1', T)).toBeNull()
   })
 })
 
 describe('every fixture draws without NaN or Infinity', () => {
   const check = (plan: PlanV2, name: string) => {
     const geo = deriveGeometry(atticOf(plan.options.attic))
-    const d = planDrawing(geo, plan)
+    const d = planDrawing(geo, plan, T)
     expectFinite(d, name)
     for (const it of plan.items) {
-      const s = sectionDrawing(geo, plan, it.id)
+      const s = sectionDrawing(geo, plan, it.id, T)
       if (it.type === 'stairs' || isUpStair(it)) {
         expect(s, `${name}/${it.id}`).not.toBeNull()
         expectFinite(s, `${name}/${it.id}`)

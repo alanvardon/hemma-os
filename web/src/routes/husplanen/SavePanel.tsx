@@ -4,24 +4,20 @@
 
 import { useState, type ReactNode } from 'react'
 import type { PlanV2 } from '../../lib/husplanen/plan'
+import { useMessages } from '../../components/LanguageProvider'
+import { m } from './messages'
 import type { SaveState } from './usePlanEditor'
 import { downloadJson, parsePlanText } from './importPlan'
 
-const SAVE_TEXT: Record<SaveState, string> = {
-  idle: 'Changes are saved automatically for the whole household.',
-  saving: 'Saving…',
-  failed: 'The latest change is not saved. It will be retried with your next change.',
-  conflict: 'The plan was changed on another device. Choose a version in the box that appears.',
-}
-
 /** A paste box + "Load plan". Calls `onImport` with a valid plan; shows the reason otherwise. */
 export function ImportBox({ onImport, id = 'vp-import' }: { onImport: (plan: PlanV2) => void; id?: string }) {
+  const t = useMessages(m).save
   const [text, setText] = useState('')
   const [msg, setMsg] = useState('')
   return (
     <div>
       <label className="vp-note" htmlFor={id}>
-        Paste a copied plan here
+        {t.paste}
       </label>
       <textarea id={id} spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} />
       <div className="vp-actions">
@@ -29,7 +25,7 @@ export function ImportBox({ onImport, id = 'vp-import' }: { onImport: (plan: Pla
           type="button"
           className="btn btn-ghost"
           onClick={() => {
-            const r = parsePlanText(text)
+            const r = parsePlanText(text, t)
             if (!r.ok) {
               setMsg(r.message)
               return
@@ -39,7 +35,7 @@ export function ImportBox({ onImport, id = 'vp-import' }: { onImport: (plan: Pla
             onImport(r.plan)
           }}
         >
-          Load plan
+          {t.load}
         </button>
       </div>
       <p className="vp-msg" role="status">
@@ -61,42 +57,43 @@ export default function SavePanel({
   onRetry: () => void
   onPrint: () => void
 }) {
+  const t = useMessages(m).save
   const [msg, setMsg] = useState('')
   async function copy() {
     try {
       await navigator.clipboard.writeText(JSON.stringify(plan))
-      setMsg('Plan copied. Paste it into a note or a message to keep it.')
+      setMsg(t.copied)
     } catch {
-      setMsg('Copying is blocked here. Use Download instead.')
+      setMsg(t.copyBlocked)
     }
   }
   return (
     <div className="vp-pane">
       <div className="vp-group">
-        <h2>Save</h2>
+        <h2>{t.title}</h2>
         <p className="vp-note" role="status">
-          {SAVE_TEXT[saveState]}
+          {t[saveState]}
         </p>
         {saveState === 'failed' && (
           <div className="vp-actions">
             <button type="button" className="btn btn-primary" onClick={onRetry}>
-              Try again
+              {t.retry}
             </button>
           </div>
         )}
-        <p className="vp-note">To keep your own copy, or move the plan somewhere, copy it as text or download it as a file. "Print drawing" opens a dimensioned plan and stair section for the builder.</p>
+        <p className="vp-note">{t.keep}</p>
         <div className="vp-actions">
           <button type="button" className="btn btn-primary" onClick={() => void copy()}>
-            Copy plan (JSON)
+            {t.copy}
           </button>
           <button type="button" className="btn btn-ghost" onClick={() => downloadJson('husplanen.json', plan)}>
-            Download .json
+            {t.download}
           </button>
           <button type="button" className="btn btn-ghost" onClick={onPrint}>
-            Print drawing
+            {t.print}
           </button>
           <button type="button" className="btn btn-ghost vp-danger" onClick={onReset}>
-            Start over with the example
+            {t.reset}
           </button>
         </div>
         <p className="vp-msg" role="status">
@@ -105,8 +102,8 @@ export default function SavePanel({
       </div>
       {compare}
       <div className="vp-group">
-        <h2>Load a plan</h2>
-        <p className="vp-note">Works with a plan copied from the artifact (Copy plan) and with an export from here. It replaces the current plan, but you can undo.</p>
+        <h2>{t.loadTitle}</h2>
+        <p className="vp-note">{t.loadNote}</p>
         <ImportBox onImport={onImport} />
       </div>
     </div>
