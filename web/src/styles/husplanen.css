@@ -131,6 +131,14 @@
   }
   .vp-legend span { display: flex; align-items: center; gap: 6px; }
   .vp-hist[hidden], .vp-cams[hidden] { display: none; }
+  /* full screen and lock: a small column in the top-right corner, clear of the history row */
+  .vp-viewtools { position: absolute; top: 8px; right: 8px; z-index: 3; display: flex; flex-direction: column; gap: 6px; }
+  .vp-viewtools[hidden], .vp-viewtools [hidden] { display: none; }
+  .vp-icon-btn {
+    width: 36px; height: 36px; min-height: 36px; padding: 0; justify-content: center;
+    background: var(--glass); backdrop-filter: blur(6px);
+  }
+  .vp-hist { max-width: calc(100% - 60px); }
   /* the caption while a warning's spot is shown, under the history buttons */
   .vp-where {
     position: absolute; top: 56px; left: 8px; z-index: 3; max-width: calc(100% - 16px);
@@ -592,3 +600,17 @@ body.vp-sheet-open { overflow: hidden; }
   .vp-sheet-fig { box-shadow: none; padding: 0; break-inside: avoid; break-after: page; }
   .vp-sheet-fig:last-child { break-after: auto; }
 }
+
+/* ── Full screen ────────────────────────────────────────────────────────────
+   The 3D view covers the whole window; the header and the panel step aside.
+   Where the browser allows it the page is also put in real fullscreen
+   (document element, so toasts and dialogs still show). Toasts (100) and the
+   drawing sheet (200) stay above it. */
+.vp-root.vp-ready.vp-full .vp-stage {
+  position: fixed; inset: 0; z-index: 90;
+  height: auto; min-height: 0; border: 0; border-radius: 0; box-shadow: none;
+}
+.vp-root.vp-ready.vp-full .vp-panel { display: none; }
+.vp-root.vp-ready.vp-full .vp-stage .vp-hist { top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); }
+.vp-root.vp-ready.vp-full .vp-stage .vp-viewtools { top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); }
+.vp-root.vp-ready.vp-full .vp-stage .vp-cams { bottom: max(8px, env(safe-area-inset-bottom)); }
