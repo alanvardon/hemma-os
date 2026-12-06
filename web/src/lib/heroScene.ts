@@ -106,13 +106,13 @@ export function timeBucket(hour: number): TimeBucket {
   return hour < 5 ? 'natt' : hour < 10 ? 'morgon' : hour < 18 ? 'dag' : 'kvall'
 }
 
-export function greetingFor(bucket: TimeBucket): string {
-  switch (bucket) {
-    case 'natt': return 'God natt'
-    case 'morgon': return 'God morgon'
-    case 'dag': return 'God dag'
-    case 'kvall': return 'God kväll'
-  }
+const GREETINGS: Record<'sv' | 'en', Record<TimeBucket, string>> = {
+  sv: { natt: 'God natt', morgon: 'God morgon', dag: 'God dag', kvall: 'God kväll' },
+  en: { natt: 'Good night', morgon: 'Good morning', dag: 'Good day', kvall: 'Good evening' },
+}
+
+export function greetingFor(bucket: TimeBucket, lang: 'sv' | 'en' = 'sv'): string {
+  return GREETINGS[lang][bucket]
 }
 
 /* Scene lighting per (bucket × theme). All values are lerp TARGETS for the

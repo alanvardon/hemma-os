@@ -32,7 +32,8 @@ import { useTheme } from '../App'
 import auroraMp4 from '../assets/auth/aurora.mp4'
 import auroraPosterAvif from '../assets/auth/aurora-poster.avif'
 import auroraPosterJpg from '../assets/auth/aurora-poster.jpg'
-import { useMessages } from './LanguageProvider'
+import { useLang, useMessages } from './LanguageProvider'
+import LanguageToggle from './LanguageToggle'
 import { m } from './messages'
 
 // undefined = still restoring the persisted session (brief); null = signed out.
@@ -51,6 +52,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const [legacyPrompt, setLegacyPrompt] = useState(false)
   const claimedFor = useRef<string | null>(null)
   const t = useMessages(m).authGate
+  const { lang } = useLang()
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -104,7 +106,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         quarantineSyncIdentity()
         setProvisioningError(error instanceof Error && error.message === 'legacy-quarantine-failed'
           ? t.legacyQuarantineFailed
-          : persistenceErrorMessage(error))
+          : persistenceErrorMessage(error, lang))
         setProvisioning('error')
       })
     return () => { alive = false }
@@ -156,6 +158,7 @@ function PendingDeviceRemovalScreen() {
   return (
     <div className="auth-screen">
       {theme === 'dark' && <AuroraBackdrop />}
+      <div className="auth-lang"><LanguageToggle /></div>
       <div className="auth-card">
         <p className="auth-kicker">Hemma·OS</p>
         <h1 className="auth-title">{t.pendingRemovalTitle}</h1>
@@ -200,6 +203,7 @@ function LegacyDataScreen({ onDone }: { onDone: () => void }) {
   return (
     <div className="auth-screen">
       {theme === 'dark' && <AuroraBackdrop />}
+      <div className="auth-lang"><LanguageToggle /></div>
       <div className="auth-card">
         <p className="auth-kicker">Hemma·OS</p>
         <h1 className="auth-title">{t.legacyTitle}</h1>
@@ -228,6 +232,7 @@ function ProvisioningErrorScreen({ message, onRetry }: { message: string; onRetr
   const { theme } = useTheme()
   const tm = useMessages(m)
   const t = tm.authGate
+  const { lang } = useLang()
   const [signOutError, setSignOutError] = useState('')
 
   async function handleSignOut() {
@@ -235,7 +240,7 @@ function ProvisioningErrorScreen({ message, onRetry }: { message: string; onRetr
     try {
       await signOut()
     } catch (error) {
-      setSignOutError(persistenceErrorMessage(error))
+      setSignOutError(persistenceErrorMessage(error, lang))
     }
   }
 
@@ -313,6 +318,7 @@ function requestEmailOtp(email: string) {
 function MagicLinkScreen() {
   const { theme } = useTheme()
   const t = useMessages(m).authGate
+  const { lang } = useLang()
   const [email, setEmail] = useState('')
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle')
   const [error, setError] = useState('')
@@ -376,9 +382,9 @@ function MagicLinkScreen() {
     try {
       const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token, type: 'email' })
       // Success needs nothing here: onAuthStateChange swaps in the app.
-      if (error) message = otpErrorMessage(error)
+      if (error) message = otpErrorMessage(error, lang)
     } catch (thrown) {
-      message = otpErrorMessage(thrown)
+      message = otpErrorMessage(thrown, lang)
     }
     verifyInFlight.current = false
     setVerifying(false)
@@ -428,6 +434,7 @@ function MagicLinkScreen() {
   return (
     <div className="auth-screen">
       {theme === 'dark' && <AuroraBackdrop />}
+      <div className="auth-lang"><LanguageToggle /></div>
       <div className="auth-card">
         <p className="auth-kicker">Hemma·OS</p>
         {status === 'sent' ? (

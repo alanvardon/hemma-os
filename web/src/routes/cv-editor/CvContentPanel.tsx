@@ -1,7 +1,10 @@
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
+import { useLang, useMessages } from '../../components/LanguageProvider'
 import { formatCvRichText, normalizeCvRichText, parseCvRichText } from '../../lib/cv-richtext'
 import { CV_CONTACT_KINDS, safeCvHref, type CvContact, type CvDocument, type CvRichText, type CvSection } from '../../lib/cv'
-import { canMoveCvItem, contactLabels, cvContentItems, cvContentLabel, makeCvSection, moveCvItem, sectionLabels, type CvContentItem } from './cv-content'
+import { CV_RICHTEXT_ERRORS } from '../../lib/cv-richtext'
+import { canMoveCvItem, contactLabelsFor, cvContentItems, cvContentLabel, makeCvSection, moveCvItem, sectionLabelsFor, type CvContentItem } from './cv-content'
+import { m, type CvRichTextErrorKey } from './messages'
 import type { CvPreviewSelection } from './CvPage'
 import type { CvDraftEdit } from './useCvDraft'
 
@@ -20,6 +23,7 @@ function TextField({ label, value, onChange, field }: {
 }
 
 function LinkField({ label, href, onChange }: { label: string; href?: string; onChange: (href?: string) => void }) {
+  const t = useMessages(m).content
   const errorId = useId()
   const committed = href ?? ''
   const [draft, setDraft] = useState({ base: committed, value: committed })
@@ -45,7 +49,7 @@ function LinkField({ label, href, onChange }: { label: string; href?: string; on
         onBlur={commit}
         onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); commit() } }}
       />
-      {invalid && <small id={errorId}>Ange en giltig adress som börjar med https://, mailto: eller tel:.</small>}
+      {invalid && <small id={errorId}>{t.linkInvalid}</small>}
     </label>
   )
 }
@@ -65,7 +69,14 @@ function CheckField({ children, checked, onChange }: {
 
 type RichDraft = { base: string; value: string; error?: string }
 
+// The parser reports its (Swedish) message; show the one for the current language.
+function richError(error: string, texts: Record<CvRichTextErrorKey, string>) {
+  const key = (Object.keys(CV_RICHTEXT_ERRORS) as CvRichTextErrorKey[]).find((name) => CV_RICHTEXT_ERRORS[name] === error)
+  return key ? texts[key] : error
+}
+
 function RichFields({ runs, onChange }: { runs: CvRichText; onChange: (value: CvRichText, group?: string) => void }) {
+  const t = useMessages(m).content
   const hintId = useId()
   const errorId = useId()
   const textarea = useRef<HTMLTextAreaElement>(null)
@@ -121,7 +132,7 @@ function RichFields({ runs, onChange }: { runs: CvRichText; onChange: (value: Cv
   return (
     <div className="cv-rich-editor">
       <label className="cv-field">
-        Text
+        {t.text}
         <textarea ref={textarea} rows={rows} value={current.value}
           aria-invalid={current.error ? true : undefined}
           aria-describedby={current.error ? `${errorId} ${hintId}` : hintId}
@@ -134,12 +145,12 @@ function RichFields({ runs, onChange }: { runs: CvRichText; onChange: (value: Cv
           }} />
       </label>
       <div className="cv-actions">
-        <button type="button" className="btn btn-ghost cv-rich-bold" aria-label="Fetstil" onMouseDown={keepFocus} onClick={bold}><b>B</b></button>
-        <button type="button" className="btn btn-ghost" onMouseDown={keepFocus} onClick={link}>Länk</button>
+        <button type="button" className="btn btn-ghost cv-rich-bold" aria-label={t.bold} onMouseDown={keepFocus} onClick={bold}><b>B</b></button>
+        <button type="button" className="btn btn-ghost" onMouseDown={keepFocus} onClick={link}>{t.link}</button>
       </div>
       <div className="cv-rich-note">
-        {current.error && <p id={errorId} className="cv-error" role="alert">{current.error}</p>}
-        <p id={hintId} className="cv-rich-hint"><code>**fet**</code> · <code>[länktext](https://…)</code></p>
+        {current.error && <p id={errorId} className="cv-error" role="alert">{richError(current.error, t.richErrors)}</p>}
+        <p id={hintId} className="cv-rich-hint"><code>{t.boldHint}</code> · <code>{t.linkHint}</code></p>
       </div>
     </div>
   )
@@ -162,6 +173,8 @@ function ItemFields({ row, onEdit, onSelect, onStyle }: {
   onSelect: (selection: CvPreviewSelection) => void
   onStyle: (selection: CvPreviewSelection) => void
 }) {
+  const { lang } = useLang()
+  const t = useMessages(m).content
   const id = row.item.id
   function change(mutate: (item: CvContentItem) => void, group?: string) {
     onEdit((draft) => {
@@ -180,34 +193,34 @@ function ItemFields({ row, onEdit, onSelect, onStyle }: {
   const addButton = (label: string, action: () => void) => (
     <button className="btn btn-ghost" type="button" onClick={action}>{label}</button>
   )
-  const styleIcon = () => addButton('Ändra ikon', () => onStyle({ type: 'icon', id }))
+  const styleIcon = () => addButton(t.changeIcon, () => onStyle({ type: 'icon', id }))
 
   switch (row.type) {
     case 'section': {
       const section = row.item
       return (
         <>
-          <TextField label="Sektionsrubrik" value={section.heading} onChange={(heading) => patch({ heading }, 'heading')} />
+          <TextField label={t.sectionHeading} value={section.heading} onChange={(heading) => patch({ heading }, 'heading')} />
           <label className="cv-field">
-            Kolumn
+            {t.column}
             <select value={section.column} onChange={(event) => patch({ column: event.currentTarget.value as CvSection['column'] })}>
-              <option value="main">Huvudkolumn</option>
-              <option value="sidebar">Sidokolumn</option>
+              <option value="main">{t.main}</option>
+              <option value="sidebar">{t.sidebar}</option>
             </select>
           </label>
-          <CheckField checked={section.pageBreakBefore ?? false} onChange={(pageBreakBefore) => patch({ pageBreakBefore })}>Börja på ny sida</CheckField>
+          <CheckField checked={section.pageBreakBefore ?? false} onChange={(pageBreakBefore) => patch({ pageBreakBefore })}>{t.pageBreak}</CheckField>
           <div className="cv-actions">
             {styleIcon()}
-            {section.kind === 'profile' && addButton('Lägg till stycke', () => add('paragraph', (target, id) => {
+            {section.kind === 'profile' && addButton(t.addParagraph, () => add('paragraph', (target, id) => {
               if (target.type === 'section' && target.item.kind === 'profile') target.item.paragraphs.push({ id, text: [{ text: '' }] })
             }))}
-            {section.kind === 'contacts' && addButton('Lägg till kontaktuppgift', () => add('contact', (target, id) => {
+            {section.kind === 'contacts' && addButton(t.addContact, () => add('contact', (target, id) => {
               if (target.type === 'section' && target.item.kind === 'contacts') target.item.contacts.push({ id, kind: 'link', text: '' })
             }))}
-            {section.kind === 'experience' && addButton('Lägg till arbetsgivare', () => add('employer', (target, id) => {
+            {section.kind === 'experience' && addButton(t.addEmployer, () => add('employer', (target, id) => {
               if (target.type === 'section' && target.item.kind === 'experience') target.item.employers.push({ id, name: '', roles: [] })
             }))}
-            {'entries' in section && addButton('Lägg till post', () => add('entry', (target, id) => {
+            {'entries' in section && addButton(t.addEntry, () => add('entry', (target, id) => {
               if (target.type === 'section' && 'entries' in target.item) target.item.entries.push({ id, heading: '', text: [] })
             }))}
           </div>
@@ -217,22 +230,22 @@ function ItemFields({ row, onEdit, onSelect, onStyle }: {
     case 'employer':
       return (
         <>
-          <TextField label="Arbetsgivarens namn" value={row.item.name} onChange={(name) => patch({ name }, 'name')} />
+          <TextField label={t.employerName} value={row.item.name} onChange={(name) => patch({ name }, 'name')} />
           <div className="cv-actions">
-            {addButton('Lägg till roll', () => add('role', (target, id) => {
+            {addButton(t.addRole, () => add('role', (target, id) => {
               if (target.type === 'employer') target.item.roles.push({ id, title: '', dates: '', location: '', bullets: [] })
             }))}
-            {addButton('Ändra arbetsgivarfärg', () => onStyle({ type: 'employer', id }))}
+            {addButton(t.changeEmployerColor, () => onStyle({ type: 'employer', id }))}
           </div>
         </>
       )
     case 'role':
       return (
         <>
-          <TextField label="Rolltitel" value={row.item.title} onChange={(title) => patch({ title }, 'title')} />
-          <TextField label="Datum" value={row.item.dates} onChange={(dates) => patch({ dates }, 'dates')} />
-          <TextField label="Ort" value={row.item.location} onChange={(location) => patch({ location }, 'location')} />
-          <div className="cv-actions">{addButton('Lägg till punkt', () => add('bullet', (target, id) => {
+          <TextField label={t.roleTitle} value={row.item.title} onChange={(title) => patch({ title }, 'title')} />
+          <TextField label={t.date} value={row.item.dates} onChange={(dates) => patch({ dates }, 'dates')} />
+          <TextField label={t.place} value={row.item.location} onChange={(location) => patch({ location }, 'location')} />
+          <div className="cv-actions">{addButton(t.addBullet, () => add('bullet', (target, id) => {
             if (target.type === 'role') target.item.bullets.push({ id, text: [{ text: '' }], hidden: false })
           }))}</div>
         </>
@@ -241,13 +254,13 @@ function ItemFields({ row, onEdit, onSelect, onStyle }: {
       return (
         <>
           <label className="cv-field">
-            Typ av kontaktuppgift
+            {t.contactType}
             <select value={row.item.kind} onChange={(event) => patch({ kind: event.currentTarget.value as CvContact['kind'] })}>
-              {CV_CONTACT_KINDS.map((kind) => <option value={kind} key={kind}>{contactLabels[kind]}</option>)}
+              {CV_CONTACT_KINDS.map((kind) => <option value={kind} key={kind}>{contactLabelsFor(lang)[kind]}</option>)}
             </select>
           </label>
-          <TextField label="Visningstext" value={row.item.text} onChange={(text) => patch({ text }, 'text')} />
-          <LinkField label="Länkadress" href={row.item.href} onChange={(href) => patch({ href }, 'href')} />
+          <TextField label={t.displayText} value={row.item.text} onChange={(text) => patch({ text }, 'text')} />
+          <LinkField label={t.linkAddress} href={row.item.href} onChange={(href) => patch({ href }, 'href')} />
           <div className="cv-actions">{styleIcon()}</div>
         </>
       )
@@ -255,36 +268,38 @@ function ItemFields({ row, onEdit, onSelect, onStyle }: {
       return (
         <>
           {row.type === 'entry' && <>
-            <TextField label="Rubrik" value={row.item.heading} onChange={(heading) => patch({ heading }, 'heading')} />
-            <TextField label="Organisation" value={row.item.organization ?? ''} onChange={(organization) => patch({ organization }, 'organization')} />
-            <TextField label="Ort" value={row.item.location ?? ''} onChange={(location) => patch({ location }, 'location')} />
-            <TextField label="Datum" value={row.item.dates ?? ''} onChange={(dates) => patch({ dates }, 'dates')} />
+            <TextField label={t.heading} value={row.item.heading} onChange={(heading) => patch({ heading }, 'heading')} />
+            <TextField label={t.organization} value={row.item.organization ?? ''} onChange={(organization) => patch({ organization }, 'organization')} />
+            <TextField label={t.place} value={row.item.location ?? ''} onChange={(location) => patch({ location }, 'location')} />
+            <TextField label={t.date} value={row.item.dates ?? ''} onChange={(dates) => patch({ dates }, 'dates')} />
           </>}
-          {row.type === 'bullet' && <CheckField checked={row.item.hidden} onChange={(hidden) => patch({ hidden })}>Dölj punkt</CheckField>}
+          {row.type === 'bullet' && <CheckField checked={row.item.hidden} onChange={(hidden) => patch({ hidden })}>{t.hideBullet}</CheckField>}
           <RichFields runs={row.item.text} onChange={(text, group) => patch({ text }, group)} />
         </>
       )
   }
 }
 
-const headers = { name: 'Namn', title: 'Yrkesrubrik' } as const
-const sectionKinds = Object.keys(sectionLabels) as CvSection['kind'][]
+const headerFields = ['name', 'title'] as const
+const sectionKinds = ['profile', 'contacts', 'skills', 'education', 'earlier', 'experience'] as const satisfies readonly CvSection['kind'][]
 
 // Descendants are counted from the flattened outline: the rows right after the
 // deleted one that are nested deeper. They can be bullets, roles, entries or
-// paragraphs, so the message uses the neutral word "underposter".
-function deleteMessage(rows: CvContentItem[], picked: CvContentItem, label: string) {
+// paragraphs, so the message uses the neutral word "underposter" / "sub-items".
+function descendantCount(rows: CvContentItem[], picked: CvContentItem) {
   const start = rows.findIndex((row) => row.item.id === picked.item.id)
   let count = 0
   while (start >= 0 && (rows[start + 1 + count]?.depth ?? 0) > picked.depth) count++
-  return count ? `Tog bort ${label} och ${count} ${count === 1 ? 'underpost' : 'underposter'}` : `Tog bort ${label}`
+  return count
 }
 
 export default function CvContentPanel({ document, selection, onSelect, onEdit, onStyle, onDeleted }: CvContentPanelProps) {
+  const { lang } = useLang()
+  const t = useMessages(m).content
   const [kind, setKind] = useState<CvSection['kind']>('profile')
   const rows = cvContentItems(document)
   const selected = 'id' in selection ? rows.find((row) => row.item.id === selection.id) : undefined
-  const itemLabel = selected ? cvContentLabel(selected) : 'Sidtopp'
+  const itemLabel = selected ? cvContentLabel(selected, lang) : t.pageHeader
 
   function changeItem(action: (row: CvContentItem) => void) {
     onEdit((draft) => {
@@ -294,7 +309,7 @@ export default function CvContentPanel({ document, selection, onSelect, onEdit, 
   }
 
   function addSection() {
-    const section = makeCvSection(kind)
+    const section = makeCvSection(kind, lang)
     onEdit((draft) => { draft.sections.push(section) })
     onSelect({ type: 'section', id: section.id })
   }
@@ -309,44 +324,44 @@ export default function CvContentPanel({ document, selection, onSelect, onEdit, 
             <ItemFields key={selected.item.id} row={selected} onEdit={onEdit} onSelect={onSelect} onStyle={onStyle} />
             <div className="cv-actions cv-order-actions">
               <button type="button" className="btn btn-ghost" disabled={!canMoveCvItem(selected, -1)}
-                onClick={() => changeItem((row) => moveCvItem(row, -1))}>Flytta upp</button>
+                onClick={() => changeItem((row) => moveCvItem(row, -1))}>{t.moveUp}</button>
               <button type="button" className="btn btn-ghost" disabled={!canMoveCvItem(selected, 1)}
-                onClick={() => changeItem((row) => moveCvItem(row, 1))}>Flytta ned</button>
-              <button type="button" className="btn btn-ghost cv-delete" aria-label={`Ta bort ${itemLabel}`}
+                onClick={() => changeItem((row) => moveCvItem(row, 1))}>{t.moveDown}</button>
+              <button type="button" className="btn btn-ghost cv-delete" aria-label={t.removeAria(itemLabel)}
                 onClick={() => {
-                  const message = deleteMessage(rows, selected, itemLabel)
+                  const message = t.removed(itemLabel, descendantCount(rows, selected))
                   changeItem((row) => { row.siblings.splice(row.siblings.findIndex((item) => item.id === row.item.id), 1) })
                   onSelect({ type: 'header', field: 'name' })
                   onDeleted(message)
-                }}>Ta bort</button>
+                }}>{t.remove}</button>
             </div>
           </>
-        ) : (Object.entries(headers) as [keyof typeof headers, string][]).map(([field, label]) => (
-          <TextField key={field} label={label} field={field} value={document.header[field]}
+        ) : headerFields.map((field) => (
+          <TextField key={field} label={t.headerFields[field]} field={field} value={document.header[field]}
             onChange={(value) => onEdit((draft) => { draft.header[field] = value }, `header-${field}`)} />
         ))}
       </section>
-      <nav className="cv-content-nav" aria-label="CV-innehåll">
-        <h3>Välj innehåll</h3>
+      <nav className="cv-content-nav" aria-label={t.navLabel}>
+        <h3>{t.pickContent}</h3>
         <button type="button" className="cv-outline-button" aria-current={!selected || undefined}
-          onClick={() => onSelect({ type: 'header', field: 'name' })}>Sidtopp</button>
+          onClick={() => onSelect({ type: 'header', field: 'name' })}>{t.pageHeader}</button>
         {rows.map((row) => (
           <button type="button" className="cv-outline-button" key={row.item.id} aria-current={isPicked(row) || undefined}
-            style={{ '--cv-outline-depth': row.depth } as CSSProperties} title={cvContentLabel(row)}
+            style={{ '--cv-outline-depth': row.depth } as CSSProperties} title={cvContentLabel(row, lang)}
             onClick={() => onSelect({ type: row.type, id: row.item.id })}>
-            <span>{cvContentLabel(row)}</span>
-            {row.type === 'bullet' && row.item.hidden && <small>Dold</small>}
+            <span>{cvContentLabel(row, lang)}</span>
+            {row.type === 'bullet' && row.item.hidden && <small>{t.hidden}</small>}
           </button>
         ))}
       </nav>
       <div className="cv-add-section">
         <label className="cv-field">
-          Ny sektion
+          {t.newSection}
           <select value={kind} onChange={(event) => setKind(event.currentTarget.value as CvSection['kind'])}>
-            {sectionKinds.map((kind) => <option value={kind} key={kind}>{sectionLabels[kind]}</option>)}
+            {sectionKinds.map((kind) => <option value={kind} key={kind}>{sectionLabelsFor(lang)[kind]}</option>)}
           </select>
         </label>
-        <button type="button" className="btn btn-ghost" onClick={addSection}>Lägg till sektion</button>
+        <button type="button" className="btn btn-ghost" onClick={addSection}>{t.addSection}</button>
       </div>
     </div>
   )
