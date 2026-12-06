@@ -27,37 +27,13 @@ import { useConfirm } from '../components/useConfirm'
 import { usePersonIdentity } from '../components/usePersonIdentity'
 import { PersonLabel } from '../components/PersonBadge'
 import { openHouseholdDialog } from '../components/HouseholdMenu'
-import { currentMonth, monthLabel } from './loner-labels'
+import { currentMonth, monthLabel, monthStatusText } from './loner-labels'
 import { useLang, useMessages } from '../components/LanguageProvider'
 import type { Lang } from '../lib/i18n/lang'
 import { m } from './Hushallsbudget.messages'
 import { defaultLabel } from './hushallsbudgetDefaults'
 
 type HbMessages = ReturnType<typeof useMessages<typeof m.sv>>
-
-// "oktober 2026" / "October 2026" — the month name follows the language; the
-// numeric ISO month key itself is never shown.
-function salaryMonthLabel(ym: string, lang: Lang): string {
-  if (lang !== 'en') return monthLabel(ym)
-  const d = /^(\d{4})-(\d{2})$/.exec(ym)
-  if (!d) return ym || '—'
-  return new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
-    .format(new Date(Date.UTC(Number(d[1]), Number(d[2]) - 1, 1)))
-}
-
-// Same four outcomes (and the same Swedish strings) as loner-labels'
-// monthStatusText, routed through the page's messages so EN mode is not mixed.
-function salaryStatus(view: MonthView, nameOf: (slot: 'a' | 'b') => string, t: HbMessages['salaryRow']): string {
-  switch (view.status) {
-    case 'complete': return t.complete
-    case 'zero_total': return t.zeroTotal
-    case 'waiting': {
-      const missing = (['a', 'b'] as const).filter((slot) => !view.halves[slot])
-      return missing.length === 1 ? t.waitingFor(nameOf(missing[0])) : t.waitingMonth
-    }
-    default: return t.notSubmitted
-  }
-}
 
 // ── Module helpers (faithful to budget.js) ───────────────────────────────────
 
@@ -532,7 +508,7 @@ export default function Hushallsbudget() {
 
             {salaryMonth && (
               <div className="salary-link-row">
-                <span>{t.salaryRow.label}{salaryMonthLabel(currentMonth(), lang)}: <strong>{salaryStatus(salaryMonth, (slot) => (slot === 'a' ? nameA : nameB), t.salaryRow)}</strong></span>
+                <span>{t.salaryRow.label}{monthLabel(currentMonth(), lang)}: <strong>{monthStatusText(salaryMonth, (slot) => (slot === 'a' ? nameA : nameB), t.salaryRow)}</strong></span>
                 <Link className="link-btn" to="/loner">{t.salaryRow.open}</Link>
               </div>
             )}

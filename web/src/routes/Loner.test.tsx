@@ -283,7 +283,7 @@ describe('A complete month', () => {
     // Recomputed figures on screen: 2 725 kr, each 36 975 kr.
     expect(await screen.findByText(`Alex betalar Sam ${fmt(2725)} · var och en får ${fmt(36975)}`, { selector: '.pot-transfer-text' })).toBeInTheDocument()
     // The month list marks it as edited.
-    await user.click(screen.getByRole('button', { name: new RegExp(monthLabel(THIS_MONTH)) }))
+    await user.click(screen.getByRole('button', { name: new RegExp(monthLabel(THIS_MONTH, 'sv')) }))
     expect(await screen.findByText('Ändrad', { selector: '.detail-label' })).toBeInTheDocument()
   })
 
@@ -291,7 +291,7 @@ describe('A complete month', () => {
     vi.mocked(salaryStore.list).mockResolvedValue([baseRow()])
     renderRoute()
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: new RegExp(monthLabel(THIS_MONTH)) }))
+    await user.click(await screen.findByRole('button', { name: new RegExp(monthLabel(THIS_MONTH, 'sv')) }))
     expect(await screen.findByText('Överföring', { selector: '.detail-label' })).toBeInTheDocument()
     expect(screen.queryByText('Ändrad', { selector: '.detail-label' })).not.toBeInTheDocument()
   })
@@ -328,7 +328,7 @@ describe('A complete month', () => {
     ])
     renderRoute()
     expect(await screen.findByText('Dubblett')).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: new RegExp(monthLabel(THIS_MONTH)) })).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: new RegExp(monthLabel(THIS_MONTH, 'sv')) })).toHaveLength(2)
   })
 })
 
@@ -437,7 +437,7 @@ describe('Email toggles (D7/D8)', () => {
 describe('Resend the results email (D8)', () => {
   async function openMonth() {
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: new RegExp(monthLabel(THIS_MONTH)) }))
+    await user.click(await screen.findByRole('button', { name: new RegExp(monthLabel(THIS_MONTH, 'sv')) }))
     return user
   }
   const resendButton = () => screen.findByRole('button', { name: 'Skicka resultatet igen' })
@@ -526,7 +526,7 @@ describe('Resend the results email (D8)', () => {
     ])
     renderRoute()
     const user = userEvent.setup()
-    const heads = await screen.findAllByRole('button', { name: new RegExp(monthLabel(THIS_MONTH)) })
+    const heads = await screen.findAllByRole('button', { name: new RegExp(monthLabel(THIS_MONTH, 'sv')) })
     await user.click(heads[1])
     await user.click(await resendButton())
     expect(emailStore.requestResultsEmail).toHaveBeenCalledWith('sub-0')
