@@ -8,6 +8,9 @@ import Icon from '../components/Icon'
 import LanguageToggle from '../components/LanguageToggle'
 import InputsColumn, { type CurrentMortgageComparatorState, type CurrentSharedCostState } from '../components/InputsColumn'
 import SummaryColumn from '../components/SummaryColumn'
+import { useMessages } from '../components/LanguageProvider'
+import { m as sharedMessages } from '../components/messages'
+import { bostadMessages } from './Bostadskalkyl.messages'
 import SavePrompt from '../components/SavePrompt'
 import DriftModal from '../components/DriftModal'
 import SavingsModal from '../components/SavingsModal'
@@ -23,6 +26,8 @@ export type PullStatus = 'idle' | 'loading' | 'error' | 'empty'
 export default function Bostadskalkyl() {
   const { theme, toggleTheme } = useTheme()
   const navigate = useNavigate()
+  const t = useMessages(bostadMessages)
+  const shared = useMessages(sharedMessages)
   const { id } = useParams() // present on /bostadskalkyl/:id; absent on /new
   const isNew = !id
 
@@ -64,8 +69,8 @@ export default function Bostadskalkyl() {
       const paper = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim()
       meta.setAttribute('content', paper)
     }
-    document.title = 'Bostadskalkyl — Hemma·OS'
-  }, [theme])
+    document.title = t.documentTitle
+  }, [theme, t])
 
   const figures = useMemo(() => derive(inputs, constants), [inputs, constants])
   // Savings augment the cash surplus / shortfall (P&L + mobile bar), Phase 7.
@@ -203,24 +208,24 @@ export default function Bostadskalkyl() {
     <div className="bostad-root">
       <header className="page-header">
         <div className="header-brand">
-          <Link className="hub-link" to="/bostadskalkyl">‹<span className="hide-sm"> Scenarios</span></Link>
+          <Link className="hub-link" to="/bostadskalkyl">‹<span className="hide-sm">{t.back}</span></Link>
           <div>
             {isBound ? (
               <input
                 className="scenario-title-input"
                 value={active.name}
-                aria-label="Scenario name"
-                placeholder="Untitled scenario"
+                aria-label={t.scenarioName}
+                placeholder={t.untitledPlaceholder}
                 onChange={(e) => renameScenario(active.id, e.target.value)}
               />
             ) : (
-              <h1>New scenario</h1>
+              <h1>{t.newScenario}</h1>
             )}
             <p className="tagline">
               {isBound ? (
-                <span className="save-indicator">✓ All changes saved</span>
+                <span className="save-indicator">{t.allSaved}</span>
               ) : (
-                'Unsaved draft — save it to keep it'
+                t.unsavedDraft
               )}
             </p>
           </div>
@@ -228,16 +233,16 @@ export default function Bostadskalkyl() {
         <div className="header-actions">
           <button
             className="btn btn-ghost"
-            title="Calculation settings"
-            aria-label="Calculation settings"
+            title={t.settings}
+            aria-label={t.settings}
             onClick={() => setSettingsOpen(true)}
           >
             <Icon icon={Settings2} size={18} />
           </button>
           <button
             className="btn btn-ghost theme-toggle-btn"
-            title="Toggle dark mode"
-            aria-label="Toggle dark mode"
+            title={shared.themeToggle.label}
+            aria-label={shared.themeToggle.label}
             onClick={toggleTheme}
           >
             <Icon icon={theme === 'dark' ? Moon : Sun} size={18} />
@@ -251,11 +256,11 @@ export default function Bostadskalkyl() {
                 if (copyId) navigate(`/bostadskalkyl/${copyId}`)
               }}
             >
-              Duplicate
+              {t.duplicate}
             </button>
           ) : (
             <button className="btn btn-primary" onClick={() => setSavePromptOpen(true)}>
-              Save<span className="hide-sm"> scenario</span>
+              {t.save}<span className="hide-sm">{t.saveSuffix}</span>
             </button>
           )}
         </div>
@@ -291,13 +296,13 @@ export default function Bostadskalkyl() {
       <div className="mobile-bar">
         <div className="mobile-bar-inner">
           <div className="mobile-stat">
-            <span className="mobile-stat-label">Monthly</span>
+            <span className="mobile-stat-label">{t.mobileMonthly}</span>
             <span className="mobile-stat-val">
               <Money value={figures.totalMonthly} />
             </span>
           </div>
           <div className="mobile-stat">
-            <span className="mobile-stat-label">Surplus / shortfall</span>
+            <span className="mobile-stat-label">{t.mobileBalance}</span>
             <span className={`mobile-stat-val ${totalBalance >= 0 ? 'positive' : 'negative'}`}>
               <Money value={totalBalance} signed />
             </span>
@@ -325,8 +330,8 @@ export default function Bostadskalkyl() {
         onOpenChange={setSettingsOpen}
         value={constants}
         onChange={setConstants}
-        title="Calculation settings"
-        subtitle={isBound ? 'Applies to this scenario' : 'Applies to this draft'}
+        title={t.settings}
+        subtitle={isBound ? t.settingsBound : t.settingsDraft}
       />
     </div>
   )
