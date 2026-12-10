@@ -1,5 +1,5 @@
 // TransferConfirmPage — plan 172's public, token-only page at
-// `#/overforing/<token>`. Rendered by App.tsx BEFORE AuthGate, the router, or
+// `#/overforing/<token>` (rewritten to `#/overforing` on mount, see linkToken.ts). Rendered by App.tsx BEFORE AuthGate, the router, or
 // any store, exactly like SalarySubmitPage: this module's import graph must
 // never reach `lib/supabase` or a `*-store.ts` (see the import-boundary test).
 // It talks to the `salary-transfer-confirm` Edge Function with a plain `fetch`
@@ -13,6 +13,7 @@ import LanguageToggle from '../components/LanguageToggle'
 import { money } from '../lib/format'
 import { m as submitMessages, monthLabel } from './SalarySubmitPage.messages'
 import { m } from './TransferConfirmPage.messages'
+import { stashLinkToken, TRANSFER_LINK } from './linkToken'
 
 const FUNCTIONS_PATH = '/functions/v1/salary-transfer-confirm'
 // A real navigation to the app root (no hash), not `#/`: App.tsx picks the
@@ -66,7 +67,9 @@ async function postTransferConfirm(body: Record<string, unknown>): Promise<{ htt
 
 type Phase = 'loading' | 'invalid_link' | 'context_error' | 'awaiting' | 'confirmed' | 'changed'
 
-export default function TransferConfirmPage({ token }: { token: string }) {
+// token is null when the tab is at the token-free `#/overforing` with no
+// stored token (App.tsx): there is nothing to load, so the link is invalid.
+export default function TransferConfirmPage({ token }: { token: string | null }) {
   const { lang } = useLang()
   const t = useMessages(m)
   const s = useMessages(submitMessages)
@@ -76,7 +79,13 @@ export default function TransferConfirmPage({ token }: { token: string }) {
   const [confirming, setConfirming] = useState(false)
   const [error, setError] = useState(false)
 
+  // Review S12: move the token out of the URL/history into this tab's
+  // sessionStorage. It is kept after a terminal state, so a reload still
+  // shows the confirmed state (the used token stays live for that).
+  useEffect(() => { if (token) stashLinkToken(TRANSFER_LINK, token) }, [token])
+
   const loadContext = useCallback(async () => {
+    if (!token) { setPhase('invalid_link'); return }
     setPhase('loading')
     try {
       const { httpStatus, body } = await postTransferConfirm({ action: 'context', token })
@@ -95,7 +104,7 @@ export default function TransferConfirmPage({ token }: { token: string }) {
   useEffect(() => { document.title = t.docTitle }, [t])
 
   async function confirm() {
-    if (confirming) return
+    if (confirming || !token) return
     setConfirming(true)
     setError(false)
     try {

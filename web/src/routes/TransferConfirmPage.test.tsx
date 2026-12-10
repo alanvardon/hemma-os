@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import TransferConfirmPage from './TransferConfirmPage'
 import { LanguageProvider } from '../components/LanguageProvider'
 import type { Lang } from '../lib/i18n/lang'
+import { matchLinkToken, TRANSFER_LINK } from './linkToken'
 
 const TOKEN = 'b'.repeat(43)
 
@@ -43,6 +44,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
+  window.sessionStorage.clear()
+  window.history.replaceState(null, '', '/')
 })
 
 describe('TransferConfirmPage', () => {
@@ -166,5 +169,49 @@ describe('TransferConfirmPage', () => {
     expect(await screen.findByText(/Anna, confirm that you have transferred 4\s250 kr to Bo for November 2026\./)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'I have transferred the money' }))
     await screen.findByText(/Thank you — the transfer is confirmed\. Confirmed 27 November 2026\./)
+  })
+})
+
+describe('TransferConfirmPage — the token leaves the URL (review S12)', () => {
+  // App.tsx resolves the token from the hash (or this tab's sessionStorage)
+  // with matchLinkToken and passes it down; this mirrors that wiring.
+  function renderFromLocation() {
+    const link = matchLinkToken(TRANSFER_LINK, window.location.hash)
+    return render(<LanguageProvider initial="sv" enabled><TransferConfirmPage token={link?.token ?? null} /></LanguageProvider>)
+  }
+
+  it('rewrites #/overforing/<token> to #/overforing on mount and keeps the token only in sessionStorage', async () => {
+    mockFetch([AWAITING])
+    window.history.replaceState(null, '', `/?x=1#/overforing/${TOKEN}`)
+    renderFromLocation()
+    await screen.findByText(/Anna, bekräfta att du har fört över/)
+    expect(window.location.href).not.toContain(TOKEN)
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe('/?x=1#/overforing')
+    expect(window.sessionStorage.getItem(TRANSFER_LINK.storageKey)).toBe(TOKEN)
+  })
+
+  it('a reload of the token-free hash still loads the context from sessionStorage', async () => {
+    mockFetch([AWAITING])
+    window.history.replaceState(null, '', `/#/overforing/${TOKEN}`)
+    const first = renderFromLocation()
+    await screen.findByText(/Anna, bekräfta att du har fört över/)
+    first.unmount()
+
+    // "Reload": same tab (sessionStorage kept), URL is now token-free.
+    const fetchMock = mockFetch([AWAITING])
+    expect(window.location.hash).toBe('#/overforing')
+    renderFromLocation()
+    await screen.findByText(/Anna, bekräfta att du har fört över/)
+    const [, init] = fetchMock.mock.calls[0] as [string, { body: string }]
+    expect(JSON.parse(init.body)).toEqual({ action: 'context', token: TOKEN })
+    expect(window.location.href).not.toContain(TOKEN)
+  })
+
+  it('the token-free hash in a tab without a stored token shows the invalid-link state without calling the server', async () => {
+    const fetchMock = mockFetch([AWAITING])
+    window.history.replaceState(null, '', '/#/overforing')
+    renderFromLocation()
+    expect(await screen.findByText(/Länken har gått ut eller gäller inte längre/)).toBeInTheDocument()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })

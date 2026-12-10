@@ -1,6 +1,7 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useState } from 'react'
 import AppShell from './AppShell'
 import { LanguageProvider } from './components/LanguageProvider'
+import { matchLinkToken, SALARY_LINK, TRANSFER_LINK } from './routes/linkToken'
 
 // The public salary page is the rare path, so it is the one lazy-loaded: the
 // authenticated app keeps loading in a single chunk. The page's own module
@@ -14,23 +15,13 @@ const SalarySubmitPage = lazy(() => import('./routes/SalarySubmitPage'))
 const TransferConfirmPage = lazy(() => import('./routes/TransferConfirmPage'))
 
 // `#/lon/<token>` — the public salary-submission link emailed to each person
-// (plan 132). Checked before AuthGate/the router render at all. The token is
-// 32 random bytes as base64url (43 chars); `{20,}` only sets a cheap lower
-// bound here — the Edge Function is the real validator.
-const SALARY_LINK_RE = /^#\/lon\/([A-Za-z0-9_-]{20,})$/
-
-function matchSalaryToken(hash: string): string | null {
-  const m = SALARY_LINK_RE.exec(hash)
-  return m ? m[1] : null
-}
-
-// `#/overforing/<token>` — the payer's "I made the transfer" link (plan 172).
-const TRANSFER_LINK_RE = /^#\/overforing\/([A-Za-z0-9_-]{20,})$/
-
-function matchTransferToken(hash: string): string | null {
-  const m = TRANSFER_LINK_RE.exec(hash)
-  return m ? m[1] : null
-}
+// (plan 132) — and `#/overforing/<token>` — the payer's "I made the transfer"
+// link (plan 172). Checked before AuthGate/the router render at all. Each page
+// moves its token into sessionStorage on mount and rewrites the URL to the
+// token-free `#/lon` / `#/overforing` (review S12, routes/linkToken.ts); a
+// reload of that tab finds the stored token here. A token-free hash with no
+// stored token (e.g. reopened from history in a new tab) still renders the
+// page, which then shows its invalid-link state instead of the app.
 
 type Theme = 'light' | 'dark'
 const THEME_KEY = 'bostadskalkyl_theme'
@@ -52,8 +43,8 @@ export default function App() {
   // Read once at mount: a hash-router navigation never changes which branch
   // this page is (the token page is never linked to from inside the app, and
   // the app is never linked to from this page without a full reload).
-  const [salaryToken] = useState<string | null>(() => matchSalaryToken(window.location.hash))
-  const [transferToken] = useState<string | null>(() => matchTransferToken(window.location.hash))
+  const [salaryLink] = useState(() => matchLinkToken(SALARY_LINK, window.location.hash))
+  const [transferLink] = useState(() => matchLinkToken(TRANSFER_LINK, window.location.hash))
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -66,16 +57,16 @@ export default function App() {
     <ThemeContext.Provider value={{ theme, toggleTheme }}>
       {/* Outside the salary-token branch so the public page shares the choice. */}
       <LanguageProvider>
-        {salaryToken
+        {salaryLink
           ? (
             <Suspense fallback={<div className="auth-splash" aria-hidden="true" />}>
-              <SalarySubmitPage token={salaryToken} />
+              <SalarySubmitPage token={salaryLink.token} />
             </Suspense>
           )
-          : transferToken
+          : transferLink
             ? (
               <Suspense fallback={<div className="auth-splash" aria-hidden="true" />}>
-                <TransferConfirmPage token={transferToken} />
+                <TransferConfirmPage token={transferLink.token} />
               </Suspense>
             )
             : <AppShell />}

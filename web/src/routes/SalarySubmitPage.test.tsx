@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SalarySubmitPage from './SalarySubmitPage'
 import { LanguageProvider } from '../components/LanguageProvider'
 import type { Lang } from '../lib/i18n/lang'
+import { matchLinkToken, SALARY_LINK } from './linkToken'
 
 // The page's copy is bilingual (plan 157); the original assertions are English.
 function renderPage(lang: Lang = 'en') {
@@ -54,6 +55,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
+  window.sessionStorage.clear()
+  window.history.replaceState(null, '', '/')
 })
 
 describe('SalarySubmitPage', () => {
@@ -224,5 +227,47 @@ describe('Swedish rendering (plan 157)', () => {
     renderPage('sv')
     fireEvent.click(await screen.findByRole('button', { name: 'Bekräfta och spara' }))
     expect(await screen.findByText('Anteckningen får vara högst 500 tecken.')).toBeTruthy()
+  })
+})
+
+describe('SalarySubmitPage — the token leaves the URL (review S12)', () => {
+  // App.tsx resolves the token from the hash (or this tab's sessionStorage)
+  // with matchLinkToken and passes it down; this mirrors that wiring.
+  function renderFromLocation() {
+    const link = matchLinkToken(SALARY_LINK, window.location.hash)
+    return render(<LanguageProvider initial="en" enabled><SalarySubmitPage token={link?.token ?? null} /></LanguageProvider>)
+  }
+
+  it('rewrites #/lon/<token> to #/lon on mount and keeps the token only in sessionStorage', async () => {
+    mockFetchSequence([OPEN_CONTEXT])
+    window.history.replaceState(null, '', `/#/lon/${TOKEN}`)
+    renderFromLocation()
+    expect(await screen.findByDisplayValue('Lön')).toBeTruthy()
+    expect(window.location.href).not.toContain(TOKEN)
+    expect(window.location.hash).toBe('#/lon')
+    expect(window.sessionStorage.getItem(SALARY_LINK.storageKey)).toBe(TOKEN)
+  })
+
+  it('a reload of the token-free hash still loads the context from sessionStorage', async () => {
+    mockFetchSequence([OPEN_CONTEXT])
+    window.history.replaceState(null, '', `/#/lon/${TOKEN}`)
+    const first = renderFromLocation()
+    await screen.findByDisplayValue('Lön')
+    first.unmount()
+
+    const fetchMock = mockFetchSequence([OPEN_CONTEXT])
+    expect(window.location.hash).toBe('#/lon')
+    renderFromLocation()
+    expect(await screen.findByDisplayValue('Lön')).toBeTruthy()
+    const [, init] = fetchMock.mock.calls[0] as [string, { body: string }]
+    expect(JSON.parse(init.body)).toEqual({ action: 'context', token: TOKEN })
+  })
+
+  it('the token-free hash in a tab without a stored token shows the invalid-link state without calling the server', async () => {
+    const fetchMock = mockFetchSequence([OPEN_CONTEXT])
+    window.history.replaceState(null, '', '/#/lon')
+    renderFromLocation()
+    expect(await screen.findByText(/This link has expired or is no longer valid/)).toBeTruthy()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
