@@ -142,13 +142,16 @@ register this job there.)
      `mint_salary_transfer_token(submission_id, sha256_hex(token), payer email)`,
      which reads the current figure under the month lock, re-checks the
      recipient is the payer's assigned member, stores only the hash (60-day
-     expiry) and revokes the row's older tokens. The email is built from the
+     expiry). The mint does **not** revoke the row's older tokens. The email is built from the
      **mint result** (names, month, amount), so the email and the token always
      carry the same figure. A mint error from a race maps to a skip (`P0002`
      → `submission_deleted`, `22023` → `nothing_to_transfer`, `42501` →
      `no_recipient`); any other mint error is a `failed` attempt. If the send
      fails, the token is deleted (`discard_salary_transfer_token`) and the row
-     is `failed` as usual, so the retry mints a fresh token.
+     is `failed` as usual, so the retry mints a fresh token; the previous
+     email's link keeps working meanwhile. Only after a **successful** send
+     does `activate_salary_transfer_token(token_id)` revoke the row's other
+     live tokens (a failure there is logged and the row is still `sent`).
 3. `complete_salary_email(id, outcome, detail)`: `sent` → `sent_at`; `skipped`
    → `skipped_reason` (e.g. `opted_out`, `month_complete`, `no_recipient`,
    `submission_deleted`, `already_confirmed`, `nothing_to_transfer`);
@@ -248,10 +251,12 @@ to get back to the seed.
 - The transfer-confirmation email (plan 172) carries the transfer amount and
   both names, and a **bearer link**: whoever has it can confirm that one
   figure (no login). The raw token is never stored (sha256 only), expires
-  after 60 days, and is revoked by a newer mint, an in-app confirm or undo.
+  after 60 days, and is revoked by a newer link's successful send, an in-app
+  confirm or undo.
   Opening the link confirms nothing; only the page's button does.
 - Transfer duplicate risk: if the send succeeds but recording `sent` fails,
-  the retry mints a new token, which **revokes** the first email's link. The
+  the retry mints and sends a new token, which then **revokes** the first
+  email's link. The
   payer then has two emails, and only the newer link works.
 - Duplicate risk: if a send succeeds but recording `sent` fails (database
   unavailable at that instant), the row is retried after its lease expires and

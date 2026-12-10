@@ -38,7 +38,11 @@
 -- the Edge Functions never need direct table access for this feature.
 --
 -- Token revocation: every live token of the month is revoked on an in-app
--- confirm, on undo, and when a newer token is minted. An EMAIL confirm revokes
+-- confirm and on undo. A newly minted token does NOT revoke the older ones;
+-- the sender calls public.activate_salary_transfer_token only after its email
+-- went out, which revokes every OTHER live token of the month. A failed send
+-- discards the new token instead, so the previous link keeps working
+-- (review S14). An EMAIL confirm revokes
 -- every OTHER live token but leaves the one just used live, so pressing the
 -- button again (or reopening the link) answers 'already_confirmed' /
 -- 'confirmed' instead of an invalid link (plan: "a second press returns
@@ -598,8 +602,10 @@ grant execute on function public.request_salary_transfer_email(text) to authenti
 --         P0002 no such row; 42501 recipient is not the payer or not a member.
 -- Returns {token_id, household_id, submission_id, month, payer_slot,
 --          payee_slot, payer_name, payee_name, amount, expires_at}.
--- If the email then fails to send, delete the token with
--- public.discard_salary_transfer_token.
+-- Does NOT revoke older tokens: the previous link must keep working if this
+-- email never goes out. After a successful send, call
+-- public.activate_salary_transfer_token; if the send fails, delete the token
+-- with public.discard_salary_transfer_token.
 
 create or replace function public.mint_salary_transfer_token(
   p_submission_id text, p_token_hash text, p_recipient_email text)
@@ -650,8 +656,6 @@ begin
     raise exception using errcode = '42501', message = 'recipient is not the payer';
   end if;
 
-  perform private.revoke_salary_transfer_tokens(p_submission_id, null);
-
   insert into public.salary_transfer_tokens (
     household_id, submission_id, payer_slot, minted_from, minted_amount,
     token_hash, recipient_email, expires_at
@@ -694,6 +698,33 @@ $$;
 alter function public.discard_salary_transfer_token(uuid) owner to postgres;
 revoke all on function public.discard_salary_transfer_token(uuid) from public, anon, authenticated;
 grant execute on function public.discard_salary_transfer_token(uuid) to service_role;
+
+-- ── sender: the email went out, retire the month's older links ──────────────
+-- Called by salary-email-send only AFTER the send succeeded. Revokes every
+-- OTHER live token of the token's month row and leaves this one live. An
+-- unknown id (e.g. already discarded, or the row was deleted) is a no-op.
+
+create or replace function public.activate_salary_transfer_token(p_token_id uuid)
+    returns void
+    language plpgsql
+    security definer
+    set search_path to ''
+    as $$
+declare
+  tok_submission text;
+begin
+  select t.submission_id into tok_submission
+    from public.salary_transfer_tokens t where t.id = p_token_id;
+  if not found then
+    return;
+  end if;
+  perform private.revoke_salary_transfer_tokens(tok_submission, p_token_id);
+end;
+$$;
+
+alter function public.activate_salary_transfer_token(uuid) owner to postgres;
+revoke all on function public.activate_salary_transfer_token(uuid) from public, anon, authenticated;
+grant execute on function public.activate_salary_transfer_token(uuid) to service_role;
 
 -- ── endpoint: resolve a token to its page context (service role only) ─────────
 -- READ-ONLY; never confirms. p_token_hash is sha256(raw token) as hex.

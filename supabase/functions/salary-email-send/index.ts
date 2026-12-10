@@ -13,10 +13,13 @@
 //                         link `<APP_ORIGIN>/#/overforing/<token>`. The token
 //                         is minted FIRST (mint_salary_transfer_token reads the
 //                         current figure under the month lock, stores only the
-//                         sha256 and revokes older tokens), and the email is
-//                         built from the mint result, so the email and the
-//                         token always carry the same amount. If the send
-//                         fails, the token is discarded.
+//                         sha256 but does NOT revoke older tokens), and the
+//                         email is built from the mint result, so the email
+//                         and the token always carry the same amount. Only
+//                         after the send succeeded does
+//                         activate_salary_transfer_token revoke the row's
+//                         older links; if the send fails, the new token is
+//                         discarded and the previous link keeps working.
 //
 // Not invoked from the browser — no CORS. verify_jwt is OFF for this function
 // (Supabase's pattern for cron/pg_net callers using `sb_secret_…` keys), so the
@@ -104,7 +107,8 @@ async function sha256Hex(text: string): Promise<string> {
 }
 
 // Delete a minted token whose email never went out. A failure here is only
-// logged: the next mint for the row revokes it anyway, and it expires.
+// logged: the link was never sent, a later successful send revokes it, and it
+// expires.
 async function discardToken(supabase: SupabaseClient, tokenId: string | null, tag: string) {
   if (!tokenId) return
   const { error } = await supabase.rpc('discard_salary_transfer_token', { p_token_id: tokenId })
@@ -317,6 +321,12 @@ Deno.serve(async (req: Request) => {
           }
           const line = localDryRunLinkLine(logEnv, mintedToken.payerSlot, confirmLink)
           if (line) console.log(line)
+          // The email went out: retire the row's older links (S14). A failure
+          // here is only logged — the email WAS sent, so the row must still be
+          // recorded 'sent'; the older links stay usable for the same figure
+          // until an in-app confirm, undo or the next successful send.
+          const { error: activateError } = await supabase.rpc('activate_salary_transfer_token', { p_token_id: mintedToken.tokenId })
+          if (activateError) console.error(`salary-email-send: could not revoke older links for ${tag}: ${activateError.code ?? 'error'}`)
           await complete(supabase, row.id, 'sent', null)
           console.log(`salary-email-send: sent ${tag} token ${mintedToken.tokenId} to slot ${mintedToken.payerSlot}`)
           sent++

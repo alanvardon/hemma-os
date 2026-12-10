@@ -416,13 +416,23 @@ begin
   if public.salary_transfer_token_context('t172-h1') is not null then
     raise exception 'FAIL context of raw token'; end if;
 
-  -- A newer mint revokes h1.
+  -- A newer mint does NOT revoke h1 (S14: its email may still fail).
   res := public.mint_salary_transfer_token(current_setting('t172.jan'), pg_temp.t172_hash('t172-h2'), 'tc172-a@example.invalid');
   perform set_config('t172.h2', res ->> 'token_id', true);
-  if public.salary_transfer_token_context(pg_temp.t172_hash('t172-h1')) is not null then
-    raise exception 'FAIL h1 still live after a newer mint'; end if;
+  if public.salary_transfer_token_context(pg_temp.t172_hash('t172-h1')) ->> 'status' <> 'awaiting' then
+    raise exception 'FAIL h1 revoked by a mint alone'; end if;
   if public.salary_transfer_token_context(pg_temp.t172_hash('t172-h2')) ->> 'status' <> 'awaiting' then
     raise exception 'FAIL h2 context'; end if;
+  -- Activating h2 (its email went out) revokes h1 but leaves h2 live.
+  perform public.activate_salary_transfer_token(current_setting('t172.h2')::uuid);
+  if public.salary_transfer_token_context(pg_temp.t172_hash('t172-h1')) is not null then
+    raise exception 'FAIL h1 still live after h2 was activated'; end if;
+  if public.salary_transfer_token_context(pg_temp.t172_hash('t172-h2')) ->> 'status' <> 'awaiting' then
+    raise exception 'FAIL activation revoked its own token'; end if;
+  -- Activating an unknown id is a no-op.
+  perform public.activate_salary_transfer_token(gen_random_uuid());
+  if public.salary_transfer_token_context(pg_temp.t172_hash('t172-h2')) ->> 'status' <> 'awaiting' then
+    raise exception 'FAIL unknown activation touched h2'; end if;
   perform pg_temp.t172_expect(format($s$select public.confirm_salary_transfer_by_token(%L)$s$,
     current_setting('t172.h1')), 'P0002', 'confirm with revoked h1');
   -- A reused token hash is rejected (unique).
@@ -432,7 +442,7 @@ end $$;
 reset role;
 select set_config('request.jwt.claims', '', true);
 
--- discard: an unsent token is deleted.
+-- discard: an unsent token is deleted, and the previous link (h2) stays live.
 do $$
 declare res jsonb;
 begin
@@ -440,10 +450,11 @@ begin
   perform pg_temp.t172_service();
   res := public.mint_salary_transfer_token(current_setting('t172.jan'), pg_temp.t172_hash('t172-unsent'), 'tc172-a@example.invalid');
   perform public.discard_salary_transfer_token((res ->> 'token_id')::uuid);
+  if public.salary_transfer_token_context(pg_temp.t172_hash('t172-h2')) ->> 'status' <> 'awaiting' then
+    raise exception 'FAIL h2 not live after a discarded mint'; end if;
   reset role;
   if exists (select 1 from public.salary_transfer_tokens where id = (res ->> 'token_id')::uuid) then
     raise exception 'FAIL discard'; end if;
-  -- That mint revoked h2; re-mint h2' for the next section.
 end $$;
 select set_config('request.jwt.claims', '', true);
 
@@ -863,6 +874,9 @@ begin
      or has_function_privilege('authenticated', 'public.salary_transfer_token_context(text)', 'execute')
      or not has_function_privilege('service_role', 'public.salary_transfer_token_context(text)', 'execute')
      or has_function_privilege('authenticated', 'public.discard_salary_transfer_token(uuid)', 'execute')
+     or has_function_privilege('anon', 'public.activate_salary_transfer_token(uuid)', 'execute')
+     or has_function_privilege('authenticated', 'public.activate_salary_transfer_token(uuid)', 'execute')
+     or not has_function_privilege('service_role', 'public.activate_salary_transfer_token(uuid)', 'execute')
      or not has_function_privilege('service_role', 'public.discard_salary_transfer_token(uuid)', 'execute')
      or has_function_privilege('authenticated', 'private.request_salary_transfer_confirmation(uuid, text)', 'execute')
      or has_function_privilege('authenticated', 'private.revoke_salary_transfer_tokens(text, uuid)', 'execute')

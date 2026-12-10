@@ -4,7 +4,7 @@
 // salary-reminder/index.ts with the same guarantees. The bearer link token is
 // the only credential: 32 random bytes (256 bits), minted by salary-email-send
 // for ONE month row's figure and its payer, only its sha256 stored, valid for
-// 60 days unless revoked (newer mint, in-app confirm, undo).
+// 60 days unless revoked (a newer link sent, in-app confirm, undo).
 //
 //   POST {action:'context', token}
 //     → {month, payerName, payeeName, amount, status:'awaiting'|'confirmed'|'changed', confirmedAt?}
