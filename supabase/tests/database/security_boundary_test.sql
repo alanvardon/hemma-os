@@ -2,7 +2,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(24);
+select plan(25);
 
 select is(
   (
@@ -11,7 +11,7 @@ select is(
     join pg_catalog.pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'public' and c.relkind in ('r', 'p')
   ),
-  29::bigint,
+  31::bigint,
   'the audited public-table inventory is complete'
 );
 
@@ -50,7 +50,10 @@ select ok(
         'salary_reminder_settings',
         'salary_submission_drafts',
         'salary_reminder_tokens',
-        'salary_emails'
+        'salary_emails',
+        -- plan 172: client read-only / service-role only; asserted below.
+        'salary_transfer_confirmations',
+        'salary_transfer_tokens'
       )
       and not exists (
         select 1
@@ -408,6 +411,56 @@ select ok(
   and not has_function_privilege('authenticated', 'private.enqueue_salary_partner_email()', 'execute')
   and not has_function_privilege('anon', 'private.enqueue_salary_partner_email()', 'execute'),
   'salary_emails is service-role only (RLS on, no policies, no client grants); claim/complete are service-only; request/status are authenticated-only'
+);
+
+select ok(
+  exists (
+    select 1 from pg_catalog.pg_policies
+    where schemaname = 'public' and tablename = 'salary_transfer_confirmations'
+      and cmd = 'SELECT' and qual ilike '%current_household%'
+  )
+  and not exists (
+    select 1 from pg_catalog.pg_policies
+    where schemaname = 'public' and tablename = 'salary_transfer_confirmations'
+      and cmd <> 'SELECT'
+  )
+  and not exists (
+    select 1 from pg_catalog.pg_policies
+    where schemaname = 'public' and tablename = 'salary_transfer_tokens'
+  )
+  and not exists (
+    select 1 from information_schema.table_privileges
+    where table_schema = 'public'
+      and (
+        (table_name = 'salary_transfer_confirmations'
+          and (grantee in ('PUBLIC', 'anon')
+               or (grantee = 'authenticated' and privilege_type <> 'SELECT')))
+        or (table_name = 'salary_transfer_tokens'
+          and grantee in ('PUBLIC', 'anon', 'authenticated'))
+      )
+  )
+  and not has_function_privilege('anon', 'public.confirm_salary_transfer(text,text,numeric)', 'execute')
+  and has_function_privilege('authenticated', 'public.confirm_salary_transfer(text,text,numeric)', 'execute')
+  and not has_function_privilege('anon', 'public.undo_salary_transfer_confirmation(text)', 'execute')
+  and has_function_privilege('authenticated', 'public.undo_salary_transfer_confirmation(text)', 'execute')
+  and not has_function_privilege('anon', 'public.request_salary_transfer_email(text)', 'execute')
+  and has_function_privilege('authenticated', 'public.request_salary_transfer_email(text)', 'execute')
+  and not has_function_privilege('authenticated', 'public.confirm_salary_transfer_by_token(uuid)', 'execute')
+  and not has_function_privilege('anon', 'public.confirm_salary_transfer_by_token(uuid)', 'execute')
+  and has_function_privilege('service_role', 'public.confirm_salary_transfer_by_token(uuid)', 'execute')
+  and not has_function_privilege('authenticated', 'public.mint_salary_transfer_token(text,text,text)', 'execute')
+  and not has_function_privilege('anon', 'public.mint_salary_transfer_token(text,text,text)', 'execute')
+  and has_function_privilege('service_role', 'public.mint_salary_transfer_token(text,text,text)', 'execute')
+  and not has_function_privilege('authenticated', 'public.discard_salary_transfer_token(uuid)', 'execute')
+  and not has_function_privilege('anon', 'public.discard_salary_transfer_token(uuid)', 'execute')
+  and has_function_privilege('service_role', 'public.discard_salary_transfer_token(uuid)', 'execute')
+  and not has_function_privilege('authenticated', 'public.salary_transfer_token_context(text)', 'execute')
+  and not has_function_privilege('anon', 'public.salary_transfer_token_context(text)', 'execute')
+  and has_function_privilege('service_role', 'public.salary_transfer_token_context(text)', 'execute')
+  and not has_function_privilege('authenticated', 'private.request_salary_transfer_confirmation(uuid,text)', 'execute')
+  and not has_function_privilege('authenticated', 'private.revoke_salary_transfer_tokens(text,uuid)', 'execute')
+  and not has_function_privilege('authenticated', 'private.salary_transfer_token_live(public.salary_transfer_tokens)', 'execute'),
+  'salary transfer confirmations are client read-only, transfer tokens have no client access, and the transfer RPC grants are exact'
 );
 
 select * from finish();
