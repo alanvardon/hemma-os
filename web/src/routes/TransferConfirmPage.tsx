@@ -20,6 +20,15 @@ const FUNCTIONS_PATH = '/functions/v1/salary-transfer-confirm'
 const APP_ROOT_HREF = './'
 const LONER_HREF = './#/loner'
 
+// App.tsx picks the token page vs the app once, at mount, and a hash-only
+// navigation never remounts it. So following ./#/loner from here would change
+// the URL but leave this page showing; set the hash, then reload to remount.
+export function openLonerWithReload(event: { preventDefault: () => void }) {
+  event.preventDefault()
+  window.location.hash = '#/loner'
+  window.location.reload()
+}
+
 interface TransferContext {
   month: string
   payerName: string
@@ -137,7 +146,7 @@ export default function TransferConfirmPage({ token }: { token: string }) {
   if (phase === 'invalid_link') {
     return page(card(s.invalidTitle,
       <p className="salary-submit-status" role="status" aria-live="polite">
-        {s.invalidMessage} <a href={APP_ROOT_HREF}>{s.goToApp}</a>
+        {t.invalidMessage} <a href={APP_ROOT_HREF}>{s.goToApp}</a>
       </p>))
   }
 
@@ -164,7 +173,7 @@ export default function TransferConfirmPage({ token }: { token: string }) {
   if (phase === 'changed') {
     return page(card(t.changedTitle,
       <p className="salary-submit-status" role="status" aria-live="polite">
-        {t.changed(month)} <a href={LONER_HREF}>{t.openLoner}</a>
+        {t.changed(month)} <a href={LONER_HREF} onClick={openLonerWithReload}>{t.openLoner}</a>
       </p>))
   }
 

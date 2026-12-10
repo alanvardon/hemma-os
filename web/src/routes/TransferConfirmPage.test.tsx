@@ -117,6 +117,20 @@ describe('TransferConfirmPage', () => {
     expect(screen.queryByRole('button', { name: 'Jag har fört över pengarna' })).not.toBeInTheDocument()
   })
 
+  it('"Öppna Löner" sets the hash and reloads, because App picks the token page only at mount', async () => {
+    mockFetch([{ status: 200, body: { month: '2026-11', payerName: 'Anna', payeeName: 'Bo', amount: 4500, status: 'changed' } }])
+    const loc = { hash: '#/overforing/x', reload: vi.fn() }
+    vi.stubGlobal('location', loc)
+    try {
+      renderPage()
+      fireEvent.click(await screen.findByRole('link', { name: 'Öppna Löner' }))
+      expect(loc.hash).toBe('#/loner')
+      expect(loc.reload).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('confirm answering {status:"changed"} moves to the changed state', async () => {
     mockFetch([AWAITING, { status: 200, body: { status: 'changed' } }])
     renderPage()

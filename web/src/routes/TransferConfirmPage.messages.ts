@@ -21,6 +21,7 @@ export const m = defineMessages({
     changed: (month: string) =>
       `Beloppet för ${month} har ändrats sedan mejlet skickades. Öppna Löner för att se det nya beloppet.`,
     openLoner: 'Öppna Löner',
+    invalidMessage: 'Länken har gått ut eller gäller inte längre. Logga in på Hemma OS och bekräfta överföringen i Löner.',
   },
   en: {
     title: 'Confirm transfer',
@@ -38,5 +39,6 @@ export const m = defineMessages({
     changed: (month: string) =>
       `The amount for ${month} has changed since the email was sent. Open Salaries to see the new amount.`,
     openLoner: 'Open Salaries',
+    invalidMessage: 'This link has expired or is no longer valid. Log in to Hemma OS and confirm the transfer in Salaries.',
   },
 })

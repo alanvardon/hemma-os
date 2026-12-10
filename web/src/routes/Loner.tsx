@@ -693,9 +693,20 @@ export default function Loner() {
 
   function transferDetail(row: SalarySubmission) {
     const status = transferOfRow(row)
-    if (!status || status.kind === 'none_needed' || status.kind === 'untracked') return null
+    if (!status || status.kind === 'none_needed') return null
     const busy = !!row.id && transferBusy[row.id] === true
     const payer = isPayer(row)
+    // A past month is only reachable from its detail view, so the payer's
+    // "mark as transferred" must live here too (the card line covers this month).
+    if (status.kind === 'untracked') {
+      return payer ? (
+        <div className="ln-resend">
+          <button type="button" className="btn btn-ghost" disabled={busy} aria-busy={busy} onClick={() => confirmTransfer(row)}>
+            {t.confirm.markDone}
+          </button>
+        </div>
+      ) : null
+    }
     return (
       <div className="ln-resend">
         <div className="detail-subhead">{t.confirm.heading}</div>
@@ -711,6 +722,11 @@ export default function Loner() {
         {payer && status.kind === 'confirmed' && (
           <button type="button" className="btn btn-ghost" disabled={busy} aria-busy={busy} onClick={() => { void undoTransfer(row) }}>
             {t.confirm.undo}
+          </button>
+        )}
+        {payer && status.kind === 'awaiting' && (
+          <button type="button" className="btn btn-primary" disabled={busy} aria-busy={busy} onClick={() => confirmTransfer(row)}>
+            {t.confirm.markDone}
           </button>
         )}
         {payer && status.kind === 'stale' && (

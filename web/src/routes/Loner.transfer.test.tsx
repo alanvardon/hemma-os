@@ -265,6 +265,28 @@ describe('Detail view, undo and resend', () => {
     expect(await screen.findByText('Bekräftelsemejlet skickas till den som betalar inom några minuter.')).toBeInTheDocument()
   })
 
+  it('awaiting: the payer can mark the month as transferred from its detail view (past months have no card)', async () => {
+    vi.mocked(transferStore.confirm).mockResolvedValue({ status: 'confirmed', confirmed_at: CONFIRMED_AT })
+    renderRoute()
+    await openDetail()
+    await userEvent.setup().click(within(detail()).getByRole('button', { name: 'Markera som överförd' }))
+    expect(transferStore.confirm).toHaveBeenCalledWith('sub-1', 'a', 4250)
+  })
+
+  it('untracked: the payer gets a quiet mark button in the detail view, the payee none', async () => {
+    vi.mocked(transferStore.list).mockResolvedValue(new Map())
+    renderRoute()
+    await openDetail()
+    expect(within(detail()).getByRole('button', { name: 'Markera som överförd' })).toBeInTheDocument()
+  })
+
+  it('the payee gets no mark button in the detail view', async () => {
+    vi.mocked(usePersonIdentity).mockReturnValue(identityView('b'))
+    renderRoute()
+    await openDetail()
+    expect(within(detail()).queryByRole('button', { name: 'Markera som överförd' })).not.toBeInTheDocument()
+  })
+
   it('a failed resend shows a toast', async () => {
     vi.mocked(transferStore.resendEmail).mockRejectedValue(new Error('network'))
     renderRoute()
