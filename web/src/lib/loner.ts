@@ -161,3 +161,98 @@ export function replaceHalf(row: SalarySubmission, owner: Slot, items: IncomeIte
     note: built.note,
   }
 }
+
+// ── Transfer confirmation (plan 172) ─────────────────────────────────────────
+//
+// Display state only (D8): nothing here feeds a kronor figure. A month's
+// salary_transfer_confirmations row records that the payer said they made
+// the transfer, with a snapshot (confirmed_from, confirmed_amount) of the
+// figure they confirmed (D2), so an edit after confirming shows as 'stale'.
+
+export interface SalaryTransferConfirmation {
+  submission_id: string
+  requested_at: string | null
+  confirmed_at: string | null
+  confirmed_from: Slot | null
+  confirmed_amount: number | null
+  confirmed_via: 'email' | 'app' | null
+}
+
+export type TransferStatus =
+  | { kind: 'none_needed' }                     // transfer_amount < 0.5 (D4)
+  | { kind: 'untracked' }                       // no row, or malformed (D5)
+  | { kind: 'awaiting' }                        // requested, not confirmed
+  | { kind: 'confirmed'; at: string; via: 'email' | 'app' }
+  | { kind: 'stale'; confirmedAmount: number; at: string } // D2
+
+const isSlot = (v: unknown): v is Slot => v === 'a' || v === 'b'
+const isNonEmptyString = (v: unknown): v is string => typeof v === 'string' && v !== ''
+const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+/** The month's transfer-confirmation status. Never guesses 'confirmed': a
+    non-finite amount or a bad slot on the submission, or an incomplete
+    confirmation snapshot, is 'untracked'. */
+export function transferStatus(row: SalarySubmission, confirmation: SalaryTransferConfirmation | null): TransferStatus {
+  const amount: unknown = row.transfer_amount
+  if (!isFiniteNumber(amount) || !isSlot(row.transfer_from)) return { kind: 'untracked' }
+  // Same < 0.5 rule as transferSentence: nothing to transfer.
+  if (amount < 0.5) return { kind: 'none_needed' }
+  if (!confirmation) return { kind: 'untracked' }
+  const { confirmed_at: at, confirmed_from: from, confirmed_amount: confirmedAmount, confirmed_via: via } = confirmation
+  if (!at) return confirmation.requested_at ? { kind: 'awaiting' } : { kind: 'untracked' }
+  if (!isSlot(from) || !isFiniteNumber(confirmedAmount) || (via !== 'email' && via !== 'app')) return { kind: 'untracked' }
+  // A confirmation without requested_at (a legacy month confirmed in-app)
+  // behaves like any other. Exact `===` on purpose: transfer_amount and
+  // confirmed_amount are both Postgres `numeric` read through PostgREST, and
+  // the snapshot is copied from transfer_amount server-side with no float
+  // arithmetic in between — so equal figures are bit-identical, and any
+  // difference (even half a krona) is a real edit that must read as 'stale'.
+  if (from === row.transfer_from && confirmedAmount === amount) return { kind: 'confirmed', at, via }
+  return { kind: 'stale', confirmedAmount, at }
+}
+
+/** Defensive parse of one salary_transfer_confirmations row from PostgREST.
+    Numeric columns arrive as JSON numbers (the contract salary-store relies on
+    for transfer_amount, and isCompleteResultsFigures enforces server-side), so
+    a string amount is rejected rather than coerced. Mirrors the table's
+    checks: at least one of requested_at / confirmed_at, and the snapshot
+    (confirmed_at, _from, _amount ≥ 0.5, _via) all set or all null. Anything
+    else → null, never a guessed confirmation. */
+export function parseTransferConfirmation(raw: unknown): SalaryTransferConfirmation | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const r = raw as Record<string, unknown>
+  if (!isNonEmptyString(r.submission_id)) return null
+  const optString = (v: unknown): string | null | undefined =>
+    v === null || v === undefined ? null : isNonEmptyString(v) ? v : undefined
+  const requestedAt = optString(r.requested_at)
+  const confirmedAt = optString(r.confirmed_at)
+  if (requestedAt === undefined || confirmedAt === undefined) return null
+  if (requestedAt === null && confirmedAt === null) return null
+
+  if (confirmedAt === null) {
+    const snapshotEmpty = r.confirmed_from == null && r.confirmed_amount == null && r.confirmed_via == null
+    if (!snapshotEmpty) return null
+    return {
+      submission_id: r.submission_id, requested_at: requestedAt, confirmed_at: null,
+      confirmed_from: null, confirmed_amount: null, confirmed_via: null,
+    }
+  }
+  const amount = r.confirmed_amount
+  if (!isSlot(r.confirmed_from)) return null
+  if (!isFiniteNumber(amount) || amount < 0.5) return null
+  if (r.confirmed_via !== 'email' && r.confirmed_via !== 'app') return null
+  return {
+    submission_id: r.submission_id, requested_at: requestedAt, confirmed_at: confirmedAt,
+    confirmed_from: r.confirmed_from, confirmed_amount: amount, confirmed_via: r.confirmed_via,
+  }
+}
+
+/** D8's count line ("N månader väntar på bekräftad överföring"): months whose
+    current transfer still needs the payer's confirmation — 'awaiting', plus
+    'stale' (the confirmed figure no longer matches, so the current one is
+    unconfirmed). A count, never a kronor sum. */
+export function countAwaitingTransfers(statuses: Iterable<TransferStatus>): number {
+  let n = 0
+  for (const s of statuses) if (s.kind === 'awaiting' || s.kind === 'stale') n++
+  return n
+}

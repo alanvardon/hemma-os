@@ -25,6 +25,7 @@ import {
   salaryEmailDecision,
   buildPartnerSubmittedEmail,
   buildMonthResultsEmail,
+  buildTransferConfirmEmail,
   formatKronor,
   stockholmDateEn,
   type SalaryEmailRow,
@@ -712,5 +713,141 @@ describe('buildMonthResultsEmail', () => {
     expect(e.html).toContain('&lt;i&gt;A pays B&amp;B')
     expect(e.html).not.toContain('<i>')
     expect(() => build({ ...BASE, equal_share: null })).toThrow()
+  })
+})
+
+// ── Plan 172: transfer_confirm (payer confirms the salary transfer) ─────────
+
+const confirmRow = (over: Partial<SalaryEmailRow> = {}): SalaryEmailRow => ({
+  kind: 'transfer_confirm', trigger: 'auto', submitter_slot: null, submission_id: 'sub-1', actor_user_id: null, ...over,
+})
+// Golden: A 52 000 / B 43 500 → gap 8 500 → A pays B 4 250; equal 95 500 / 2 = 47 750.
+const T_BASE: SalaryResultsFigures = {
+  person_a_name: 'Anna', person_b_name: 'Bo',
+  income_a: 52000, income_b: 43500, transfer_from: 'a', transfer_to: 'b', transfer_amount: 4250, equal_share: 47750,
+}
+// B edits to 43 000 → gap 9 000 → A pays B 4 500; equal 95 000 / 2 = 47 500.
+const T_EDITED: SalaryResultsFigures = { ...T_BASE, income_b: 43000, transfer_amount: 4500, equal_share: 47500 }
+// B > A: 40 000 / 45 000 → gap −5 000 → B pays A 2 500; equal 42 500.
+const T_B_PAYS: SalaryResultsFigures = {
+  ...T_BASE, income_a: 40000, income_b: 45000, transfer_from: 'b', transfer_to: 'a', transfer_amount: 2500, equal_share: 42500,
+}
+
+describe('salaryEmailDecision — transfer_confirm (plan 172)', () => {
+  const ANNA = { slot: 'a', email: 'anna@example.test', userId: 'u-a' }
+  const BO = { slot: 'b', email: 'bo@example.test', userId: 'u-b' }
+
+  it('sends to the payer only — never the payee', () => {
+    expect(decide({ row: confirmRow(), submission: T_BASE })).toEqual({ action: 'send', recipients: [ANNA] })
+    expect(decide({ row: confirmRow(), submission: T_B_PAYS })).toEqual({ action: 'send', recipients: [BO] })
+    // Manual resend: still the payer only, even when the payee asked for it.
+    expect(decide({ row: confirmRow({ trigger: 'manual', actor_user_id: 'u-b' }), submission: T_BASE }))
+      .toEqual({ action: 'send', recipients: [ANNA] })
+  })
+
+  it('skips with no_recipient when the payer is not a current member (the payee is never a fallback)', () => {
+    expect(decide({ row: confirmRow(), submission: T_BASE, members: [MEMBERS[1]] }))
+      .toEqual({ action: 'skip', reason: 'no_recipient' })
+    expect(decide({ row: confirmRow(), submission: T_BASE, people: [PEOPLE[1]] }))
+      .toEqual({ action: 'skip', reason: 'no_recipient' })
+  })
+
+  it('skips a deleted, malformed or zero-transfer month', () => {
+    expect(decide({ row: confirmRow(), submission: null })).toEqual({ action: 'skip', reason: 'submission_deleted' })
+    expect(decide({ row: confirmRow({ submission_id: null }), submission: T_BASE })).toEqual({ action: 'skip', reason: 'malformed' })
+    expect(decide({ row: confirmRow({ trigger: 'cron' as never }), submission: T_BASE })).toEqual({ action: 'skip', reason: 'malformed' })
+    expect(decide({ row: confirmRow(), submission: { ...T_BASE, transfer_amount: Number.NaN } }))
+      .toEqual({ action: 'skip', reason: 'submission_malformed' })
+    expect(decide({ row: confirmRow(), submission: { ...T_BASE, transfer_amount: '4250' } }))
+      .toEqual({ action: 'skip', reason: 'submission_malformed' })
+    expect(decide({ row: confirmRow(), submission: { ...T_BASE, transfer_from: 'x' } }))
+      .toEqual({ action: 'skip', reason: 'submission_malformed' })
+    // < 0.5 kr is "nothing to transfer"; 0.5 is a transfer.
+    expect(decide({ row: confirmRow({ trigger: 'manual' }), submission: { ...T_BASE, transfer_amount: 0.49 } }))
+      .toEqual({ action: 'skip', reason: 'nothing_to_transfer' })
+    expect(decide({ row: confirmRow(), submission: { ...T_BASE, transfer_amount: 0 } }))
+      .toEqual({ action: 'skip', reason: 'nothing_to_transfer' })
+    expect(decide({ row: confirmRow(), submission: { ...T_BASE, transfer_amount: 0.5 } }).action).toBe('send')
+  })
+
+  it('skips when the current figure is already confirmed (exact match only)', () => {
+    const confirmed = { confirmed_from: 'a', confirmed_amount: 4250 }
+    expect(decide({ row: confirmRow(), submission: T_BASE, confirmation: confirmed }))
+      .toEqual({ action: 'skip', reason: 'already_confirmed' })
+    expect(decide({ row: confirmRow({ trigger: 'manual' }), submission: T_BASE, confirmation: confirmed }))
+      .toEqual({ action: 'skip', reason: 'already_confirmed' })
+    // B edited to 43 000: 4 250 was confirmed, 4 500 is now owed → send again.
+    expect(decide({ row: confirmRow({ trigger: 'manual' }), submission: T_EDITED, confirmation: confirmed }))
+      .toEqual({ action: 'send', recipients: [ANNA] })
+    // Direction flipped with the same amount → not the confirmed figure.
+    expect(decide({ row: confirmRow(), submission: { ...T_B_PAYS, transfer_amount: 4250 }, confirmation: confirmed }).action)
+      .toBe('send')
+    // Requested-but-unconfirmed and malformed snapshots are not "confirmed".
+    expect(decide({ row: confirmRow(), submission: T_BASE, confirmation: { confirmed_from: null, confirmed_amount: null } }).action)
+      .toBe('send')
+    expect(decide({ row: confirmRow(), submission: T_BASE, confirmation: { confirmed_from: 'a', confirmed_amount: '4250' } }).action)
+      .toBe('send')
+  })
+
+  it('toggle off stops only the automatic email; a manual resend always sends; missing means on', () => {
+    const off = { request_transfer_confirm: false }
+    expect(decide({ row: confirmRow(), submission: T_BASE, settings: off })).toEqual({ action: 'skip', reason: 'opted_out' })
+    expect(decide({ row: confirmRow({ trigger: 'manual' }), submission: T_BASE, settings: off }))
+      .toEqual({ action: 'send', recipients: [ANNA] })
+    expect(decide({ row: confirmRow(), submission: T_BASE, settings: {} }).action).toBe('send')
+    expect(decide({ row: confirmRow(), submission: T_BASE, settings: { request_transfer_confirm: null } }).action).toBe('send')
+    // The other toggles do not affect it.
+    expect(decide({ row: confirmRow(), submission: T_BASE, settings: { email_results: false, notify_partner: false } }).action)
+      .toBe('send')
+  })
+
+  it('request_transfer_confirm off does not stop the results email', () => {
+    expect(decide({ row: resultsRow(), submission: T_BASE, settings: { request_transfer_confirm: false } }).action).toBe('send')
+  })
+})
+
+describe('buildTransferConfirmEmail', () => {
+  const CONFIRM_LINK = 'http://localhost:5174/#/overforing/' + 'x'.repeat(43)
+  const build = (over: Partial<Parameters<typeof buildTransferConfirmEmail>[0]> = {}) =>
+    buildTransferConfirmEmail({ payerName: 'Anna', payeeName: 'Bo', month: '2026-11', amount: 4250, link: CONFIRM_LINK, ...over })
+
+  it('golden: subject, amount via formatKronor, one button, the no-auto-confirm line', () => {
+    const e = build()
+    expect(e.subject).toBe(`Confirm your transfer of ${fmt(4250)} to Bo — November 2026`)
+    expect(nbsp(e.subject)).toBe('Confirm your transfer of 4 250 kr to Bo — November 2026')
+    expect(e.text).toContain('Hi Anna,')
+    expect(nbsp(e.text)).toContain('you pay Bo 4 250 kr')
+    expect(e.text).toContain(`Confirm the transfer: ${CONFIRM_LINK}`)
+    expect(e.text).toContain('The link only opens a page — nothing is confirmed until you press the button there.')
+    expect(e.html).toContain(`href="${CONFIRM_LINK}"`)
+    expect(e.html.match(/<a /g)).toHaveLength(1)
+    expect(e.html).toContain('>Confirm the transfer</a>')
+    expect(e.html).toContain('nothing is confirmed until you press the button there')
+  })
+
+  it('rounds for display only (fmt rounding)', () => {
+    expect(build({ amount: 4250.5 }).subject).toContain(fmt(4250.5))
+    expect(nbsp(build({ amount: 0.5 }).subject)).toContain(`of ${nbsp(fmt(0.5))} to`)
+  })
+
+  it('never contains incomes or notes, even if a careless caller passes them', () => {
+    const e = build({ ...({ income_a: 52000, income_b: 43500, note: 'Bonus HEMLIG', income_items: [{ owner: 'a', label: 'Barnbidrag', amount: 1250 }] } as object) })
+    for (const s of [e.subject, e.text, e.html]) {
+      expect(nbsp(s)).not.toContain('52 000')
+      expect(nbsp(s)).not.toContain('43 500')
+      expect(s).not.toContain('52000')
+      expect(s).not.toContain('HEMLIG')
+      expect(s).not.toContain('Barnbidrag')
+      expect(nbsp(s)).not.toContain('1 250')
+      expect(s).not.toMatch(/Lön/)
+    }
+  })
+
+  it('escapes names and the link in the HTML', () => {
+    const e = build({ payerName: '<b>Anna', payeeName: 'B&"o\'', link: 'http://x/"><script>' })
+    expect(e.html).not.toContain('<b>')
+    expect(e.html).not.toContain('<script>')
+    expect(e.html).toContain('&lt;b&gt;Anna')
+    expect(e.html).toContain('B&amp;&quot;o&#39;')
   })
 })
