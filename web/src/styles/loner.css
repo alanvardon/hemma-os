@@ -285,6 +285,16 @@
   .ln-resend-feedback[data-kind="error"]::before { content: "! "; }
   .ln-resend-feedback[data-kind="ok"]::before { content: "✓ "; }
 
+  /* ── Transfer confirmation (plan 172): text + glyph, never colour alone ── */
+  .ln-transfer { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; margin-top: 0.6rem; min-width: 0; }
+  .ln-transfer-text { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink-mid); min-width: 0; }
+  .ln-transfer-text[data-state="confirmed"] { color: var(--accent); font-weight: 600; }
+  .ln-transfer-text[data-state="stale"] { color: var(--warn); font-weight: 600; }
+  .ln-transfer .btn { max-width: 100%; white-space: normal; text-align: left; }
+  .ln-transfer-marker { font-size: 11px; font-weight: 600; color: var(--ink-mid); white-space: nowrap; }
+  .ln-transfer-marker[data-state="confirmed"] { color: var(--accent); }
+  .ln-transfer-count { color: var(--ink-mid); }
+
   /* The post-edit offer: a toast that can be clicked (hb-toast ignores pointer events). */
   .ln-offer {
     position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
