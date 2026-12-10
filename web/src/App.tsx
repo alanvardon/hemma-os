@@ -9,6 +9,9 @@ import { LanguageProvider } from './components/LanguageProvider'
 // never renders <AppShell/>, so the page never talks to the authenticated
 // client (plan 132, D7).
 const SalarySubmitPage = lazy(() => import('./routes/SalarySubmitPage'))
+// Plan 172: the same rules for the payer's transfer-confirmation page
+// (TransferConfirmPage.import-boundary.test.ts).
+const TransferConfirmPage = lazy(() => import('./routes/TransferConfirmPage'))
 
 // `#/lon/<token>` — the public salary-submission link emailed to each person
 // (plan 132). Checked before AuthGate/the router render at all. The token is
@@ -18,6 +21,14 @@ const SALARY_LINK_RE = /^#\/lon\/([A-Za-z0-9_-]{20,})$/
 
 function matchSalaryToken(hash: string): string | null {
   const m = SALARY_LINK_RE.exec(hash)
+  return m ? m[1] : null
+}
+
+// `#/overforing/<token>` — the payer's "I made the transfer" link (plan 172).
+const TRANSFER_LINK_RE = /^#\/overforing\/([A-Za-z0-9_-]{20,})$/
+
+function matchTransferToken(hash: string): string | null {
+  const m = TRANSFER_LINK_RE.exec(hash)
   return m ? m[1] : null
 }
 
@@ -42,6 +53,7 @@ export default function App() {
   // this page is (the token page is never linked to from inside the app, and
   // the app is never linked to from this page without a full reload).
   const [salaryToken] = useState<string | null>(() => matchSalaryToken(window.location.hash))
+  const [transferToken] = useState<string | null>(() => matchTransferToken(window.location.hash))
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -60,7 +72,13 @@ export default function App() {
               <SalarySubmitPage token={salaryToken} />
             </Suspense>
           )
-          : <AppShell />}
+          : transferToken
+            ? (
+              <Suspense fallback={<div className="auth-splash" aria-hidden="true" />}>
+                <TransferConfirmPage token={transferToken} />
+              </Suspense>
+            )
+            : <AppShell />}
       </LanguageProvider>
     </ThemeContext.Provider>
   )
