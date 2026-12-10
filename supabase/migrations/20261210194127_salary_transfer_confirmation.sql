@@ -153,6 +153,22 @@ alter table public.salary_emails add constraint salary_emails_shape_check check 
   or (kind = 'transfer_confirm' and submitter_slot is null and submission_id is not null)
 );
 
+-- The drops above are `if exists` by generated name. If a database ever named
+-- the old checks differently, they would silently survive and reject every
+-- 'transfer_confirm' row — and finalize enqueues one, so every salary save
+-- with a transfer would fail. Fail the migration loudly instead.
+do $$
+begin
+  if exists (
+    select 1 from pg_catalog.pg_constraint c
+     where c.conrelid = 'public.salary_emails'::regclass and c.contype = 'c'
+       and c.conname not in ('salary_emails_kind_check', 'salary_emails_shape_check')
+       and pg_catalog.pg_get_constraintdef(c.oid) like '%month_results%'
+  ) then
+    raise exception 'plan 172: an old salary_emails kind/shape check survived; drop it by name';
+  end if;
+end $$;
+
 -- At most one UNSENT transfer email per month row in the queue (like
 -- salary_emails_results_one_unsent, but per row: it names one figure).
 create unique index if not exists salary_emails_transfer_one_unsent
