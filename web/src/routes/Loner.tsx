@@ -395,7 +395,11 @@ export default function Loner() {
     if (!id) return
     await runTransfer(id, async () => {
       const answer = await salaryTransferStore.resendEmail(id)
-      showToast(answer === 'queued' ? t.confirm.resendQueued : t.confirm.resendAlready)
+      // S15: any member may resend; the payee's toast names who is reminded.
+      const queued = !isPayer(row) && (row.transfer_from === 'a' || row.transfer_from === 'b')
+        ? t.confirm.remindQueued(nameOf(row.transfer_from))
+        : t.confirm.resendQueued
+      showToast(answer === 'queued' ? queued : t.confirm.resendAlready)
     }, t.confirm.resendFailed)
   }
 
@@ -736,7 +740,10 @@ export default function Loner() {
         )}
         {(status.kind === 'awaiting' || status.kind === 'stale') && (
           <button type="button" className="btn btn-ghost" disabled={busy} aria-busy={busy} onClick={() => { void resendTransferEmail(row) }}>
-            {t.confirm.resend}
+            {/* S15: the payer resends their own email; anyone else reminds the payer. */}
+            {payer || (row.transfer_from !== 'a' && row.transfer_from !== 'b')
+              ? t.confirm.resend
+              : t.confirm.remindPayer(nameOf(row.transfer_from))}
           </button>
         )}
       </div>

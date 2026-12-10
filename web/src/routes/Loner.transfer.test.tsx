@@ -21,6 +21,7 @@ import { usePersonIdentity } from '../components/usePersonIdentity'
 import type { PersonIdentityView } from '../components/usePersonIdentity'
 import Loner from './Loner'
 import { currentMonth } from './loner-labels'
+import { m as lonerMessages } from './Loner.messages'
 
 vi.mock('../lib/hushallsbudget-store')
 vi.mock('../lib/salary-store')
@@ -254,15 +255,31 @@ describe('Detail view, undo and resend', () => {
     expect(within(card()).getByText('✓ Överfört · bekräftat 27 nov')).toBeInTheDocument()
   })
 
-  it('the payee gets no undo, but can still ask for the email again while awaiting', async () => {
+  it('the payee gets no undo, but can remind the payer by name while awaiting (S15)', async () => {
     vi.mocked(usePersonIdentity).mockReturnValue(identityView('b'))
     vi.mocked(transferStore.resendEmail).mockResolvedValue('queued')
     renderRoute()
     await openDetail()
     expect(within(detail()).queryByRole('button', { name: 'Ångra bekräftelse' })).not.toBeInTheDocument()
+    expect(within(detail()).queryByRole('button', { name: 'Skicka bekräftelsemejlet igen' })).not.toBeInTheDocument()
+    await userEvent.setup().click(within(detail()).getByRole('button', { name: 'Påminn Alex om överföringen' }))
+    expect(transferStore.resendEmail).toHaveBeenCalledWith('sub-1')
+    expect(await screen.findByText('Alex får en påminnelse via mejl inom några minuter.')).toBeInTheDocument()
+  })
+
+  it('the payer keeps the "resend the confirmation email" label and toast', async () => {
+    vi.mocked(transferStore.resendEmail).mockResolvedValue('queued')
+    renderRoute()
+    await openDetail()
+    expect(within(detail()).queryByRole('button', { name: /Påminn/ })).not.toBeInTheDocument()
     await userEvent.setup().click(within(detail()).getByRole('button', { name: 'Skicka bekräftelsemejlet igen' }))
     expect(transferStore.resendEmail).toHaveBeenCalledWith('sub-1')
     expect(await screen.findByText('Bekräftelsemejlet skickas till den som betalar inom några minuter.')).toBeInTheDocument()
+  })
+
+  it('the payee reminder copy exists in English too', () => {
+    expect(lonerMessages.en.confirm.remindPayer('Alex')).toBe('Remind Alex about the transfer')
+    expect(lonerMessages.en.confirm.remindQueued('Alex')).toBe('Alex will get an email reminder within a few minutes.')
   })
 
   it('awaiting: the payer can mark the month as transferred from its detail view (past months have no card)', async () => {
