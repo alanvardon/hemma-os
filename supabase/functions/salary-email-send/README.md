@@ -1,11 +1,13 @@
-# salary-email-send — runbook (plan 139, D7 + D8)
+# salary-email-send — runbook (plan 139, D7 + D8; plan 172)
 
-One Edge Function sends both salary emails that plan 139 adds:
+One Edge Function sends the two salary emails that plan 139 adds, and plan
+172's transfer-confirmation email:
 
 | Kind | When it is queued | Who gets it | Content |
 |---|---|---|---|
 | `partner_submitted` (D7) | a person's half is **first** submitted, in the app or by the email link (AFTER INSERT trigger on `salary_submission_drafts`; edits never queue one) | the **other** slot's assigned email, if it is a current member and not the person who acted | who submitted, the month, an "Open Löner" button to `<APP_ORIGIN>/#/loner`. **No amounts** |
 | `month_results` (D8) | `finalize_salary_month` completes a month (`trigger = 'auto'`), or someone clicks "Skicka resultatet igen" (`public.request_salary_results_email`, `trigger = 'manual'`) | both slots' assigned emails that are current members, in **one** email | each total, "Each takes home", who pays whom (or "Nothing to transfer"). No itemised lines, no notes. A resend after an earlier one is subjected "Updated: …" |
+| `transfer_confirm` (plan 172) | `finalize_salary_month` completes a month whose transfer is ≥ 0.5 kr (`trigger = 'auto'`), or a member clicks "Skicka bekräftelsemejlet igen" (`public.request_salary_transfer_email`, `trigger = 'manual'`) | the **payer** slot's assigned email only (never the payee), if it is a current member | the payer and payee names, the month, the amount, one "Confirm the transfer" button to `<APP_ORIGIN>/#/overforing/<token>` (no login; the page is served by [`salary-transfer-confirm`](../salary-transfer-confirm/README.md)). No incomes, no notes |
 
 | Caller | Auth |
 |---|---|
@@ -62,8 +64,9 @@ Confirm with `supabase secrets list` that these names exist:
 - `RESEND_API_KEY`, `RESEND_FROM`: the shared Resend sender.
 - `APP_ORIGIN`: the app origin, e.g. `https://www.vardon-family.se` (no
   trailing path). The function **refuses to run** without it (before claiming
-  anything) and builds the button link as `<APP_ORIGIN>/#/loner`. That page
-  needs a login; there is no token in these emails.
+  anything) and builds the button link as `<APP_ORIGIN>/#/loner` (needs a
+  login; no token) for the plan 139 emails, and as
+  `<APP_ORIGIN>/#/overforing/<token>` for `transfer_confirm`.
 
 `EMAIL_DRY_RUN` must **not** be set in prod. With it set, the function marks
 rows **sent** but sends nothing, so those emails would silently never go out.
@@ -128,9 +131,28 @@ register this job there.)
      for the same row was sent before, the subject is "Updated: salary results
      for <Month YYYY>" and it says "These figures replace the ones we sent on
      <date>".
+   - `transfer_confirm` also loads the row's `salary_transfer_confirmations`
+     snapshot and `request_transfer_confirm`. It is **skipped** when the row
+     was deleted or lacks a figure; when the transfer is < 0.5 kr
+     (`nothing_to_transfer`); when the **current** figure is already
+     confirmed (`already_confirmed`); for `trigger = 'auto'` only, when
+     `request_transfer_confirm` is off (`opted_out`); or when the payer slot
+     isn't a current member (`no_recipient`). Otherwise the function **mints
+     first**: 32 random bytes → base64url token, then
+     `mint_salary_transfer_token(submission_id, sha256_hex(token), payer email)`,
+     which reads the current figure under the month lock, re-checks the
+     recipient is the payer's assigned member, stores only the hash (60-day
+     expiry) and revokes the row's older tokens. The email is built from the
+     **mint result** (names, month, amount), so the email and the token always
+     carry the same figure. A mint error from a race maps to a skip (`P0002`
+     → `submission_deleted`, `22023` → `nothing_to_transfer`, `42501` →
+     `no_recipient`); any other mint error is a `failed` attempt. If the send
+     fails, the token is deleted (`discard_salary_transfer_token`) and the row
+     is `failed` as usual, so the retry mints a fresh token.
 3. `complete_salary_email(id, outcome, detail)`: `sent` → `sent_at`; `skipped`
    → `skipped_reason` (e.g. `opted_out`, `month_complete`, `no_recipient`,
-   `submission_deleted`); `failed` → `last_error` (status code only, e.g.
+   `submission_deleted`, `already_confirmed`, `nothing_to_transfer`);
+   `failed` → `last_error` (status code only, e.g.
    `Resend 503`) and the lease is released, so the **next** run retries it, up
    to 5 attempts in all. A run that dies mid-send leaves the lease, and the row
    is retried once the lease is 15 minutes old.
@@ -174,8 +196,18 @@ supabase functions serve salary-email-send --env-file /tmp/salary-email.env
 ```
 
 With `EMAIL_DRY_RUN=1`, `sendEmail` returns before any network call and logs
-only `[email dry-run] would send "<subject>" to <N> recipient(s)`. The
-partner-email subject names the submitter; neither subject carries an amount.
+only `[email dry-run] would send an email to <N> recipient(s)` (no subject:
+the transfer-confirmation subject carries a name and an amount). For a
+`transfer_confirm` row the function also logs the one local-only link line,
+exactly like `salary-reminder-send`:
+
+```text
+[local dry-run] a link: http://localhost:5174/#/overforing/<token>
+```
+
+It is printed **only** when `EMAIL_DRY_RUN=1` **and** `SUPABASE_URL`'s host is
+not `supabase.co` or a subdomain of it (`localDryRunLinkLine`). A token in prod
+logs would be a live credential.
 
 Fictional fixture (local DB only, `docker exec -i supabase_db_hemma-os psql -U postgres`):
 a household with two fictional member accounts assigned to `household_people`
@@ -190,8 +222,12 @@ curl -X POST http://127.0.0.1:54321/functions/v1/salary-email-send -H "apikey: $
 Expected: one half → one partner dry-run line; the second half → one results
 line ("Salary results for …") and the second submitter's partner row skipped as
 `month_complete`; `select public.request_salary_results_email('<id>')` as a
-member, then invoke → one "Updated: salary results for …" line. Run
-`supabase db reset` afterwards to get back to the seed.
+member, then invoke → one more dry-run line (the "Updated: …" results email).
+A month with a transfer ≥ 0.5 kr also queues a `transfer_confirm` row, so the
+second half's run sends two emails (results + transfer) and prints one
+`[local dry-run] <payer slot> link:` line; drive that link through
+`salary-transfer-confirm` (see its README). Run `supabase db reset` afterwards
+to get back to the seed.
 
 ## Security notes
 
@@ -204,9 +240,19 @@ member, then invoke → one "Updated: salary results for …" line. Run
   2026-10-25 (plan 139 D8). Resend's dashboard logs, and both mailboxes, keep
   those figures. Itemised income lines and notes are never included. The
   partner email carries no amounts.
-- Logs carry the outbox row id, household id, kind, slot(s) and Resend status
-  codes only. Never an address, an email body or an amount. Resend error
-  bodies are cut to their status code, and `last_error` stores only that code.
+- Logs carry the outbox row id, household id, kind, slot(s), token id and
+  Resend / Postgres status codes only. Never an address, a name, an email
+  body, a token, a token hash or an amount (the one exception is the
+  local-only dry-run link line above). Resend error bodies are cut to their
+  status code, and `last_error` stores only that code.
+- The transfer-confirmation email (plan 172) carries the transfer amount and
+  both names, and a **bearer link**: whoever has it can confirm that one
+  figure (no login). The raw token is never stored (sha256 only), expires
+  after 60 days, and is revoked by a newer mint, an in-app confirm or undo.
+  Opening the link confirms nothing; only the page's button does.
+- Transfer duplicate risk: if the send succeeds but recording `sent` fails,
+  the retry mints a new token, which **revokes** the first email's link. The
+  payer then has two emails, and only the newer link works.
 - Duplicate risk: if a send succeeds but recording `sent` fails (database
   unavailable at that instant), the row is retried after its lease expires and
   the email can go out twice. Accepted; the reverse (losing an email) is worse.

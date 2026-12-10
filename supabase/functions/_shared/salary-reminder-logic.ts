@@ -738,3 +738,129 @@ export function buildTransferConfirmEmail({ payerName, payeeName, month, amount,
   ].join('')
   return { subject, html, text }
 }
+
+// ── Transfer confirmation: sender and endpoint mapping (plan 172 Stage 3) ────
+
+/**
+ * What salary-email-send does when public.mint_salary_transfer_token raises.
+ * The decision already ran on send-time data, so these only fire on a race
+ * (the row changed between the decision and the mint):
+ *   P0002 — the month row is gone → skip 'submission_deleted';
+ *   22023 — nothing to transfer any more (a bad hash or empty recipient, the
+ *           other 22023 causes, are never produced by the sender) → skip
+ *           'nothing_to_transfer';
+ *   42501 — the recipient is no longer the payer's assigned member → skip
+ *           'no_recipient';
+ *   anything else (23505 duplicate hash at 2^-256, network, 5xx) → retry on
+ *   the next run.
+ */
+export type TransferMintErrorOutcome =
+  | { action: 'skip'; reason: 'submission_deleted' | 'nothing_to_transfer' | 'no_recipient' }
+  | { action: 'retry' }
+
+export function transferMintErrorOutcome(code: string | null | undefined): TransferMintErrorOutcome {
+  switch (code) {
+    case 'P0002': return { action: 'skip', reason: 'submission_deleted' }
+    case '22023': return { action: 'skip', reason: 'nothing_to_transfer' }
+    case '42501': return { action: 'skip', reason: 'no_recipient' }
+    default: return { action: 'retry' }
+  }
+}
+
+/** The mint result fields the sender needs, validated; null when malformed. */
+export interface MintedTransferToken {
+  tokenId: string
+  month: string
+  payerSlot: SalarySlot
+  payerName: string
+  payeeName: string
+  amount: number
+}
+
+export function parseMintedTransferToken(raw: unknown): MintedTransferToken | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const r = raw as Record<string, unknown>
+  if (typeof r.token_id !== 'string' || !r.token_id) return null
+  if (typeof r.month !== 'string' || !MONTH_RE.test(r.month)) return null
+  if (!isSlot(r.payer_slot)) return null
+  if (typeof r.payer_name !== 'string' || typeof r.payee_name !== 'string') return null
+  if (!isFiniteNumber(r.amount) || r.amount < 0.5) return null
+  return {
+    tokenId: r.token_id,
+    month: r.month,
+    payerSlot: r.payer_slot,
+    payerName: r.payer_name,
+    payeeName: r.payee_name,
+    amount: r.amount,
+  }
+}
+
+/**
+ * The token_id of a mint or context result alone (never sent to a client).
+ * Lets the sender discard a token whose mint result is otherwise malformed.
+ */
+export function resultTokenId(raw: unknown): string | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const id = (raw as Record<string, unknown>).token_id
+  return typeof id === 'string' && id ? id : null
+}
+
+export type TransferPageStatus = 'awaiting' | 'confirmed' | 'changed'
+
+/**
+ * The salary-transfer-confirm `context` response, projected from
+ * public.salary_transfer_token_context's (non-null) result. Only these fields
+ * leave the server: no ids, slots, household or address. `amount` is the
+ * MINTED figure (what the email said); confirmedAt only when status is
+ * 'confirmed'. Null when the result is malformed (the endpoint answers 500).
+ */
+export interface TransferContextResponse {
+  month: string
+  payerName: string
+  payeeName: string
+  amount: number
+  status: TransferPageStatus
+  confirmedAt?: string
+}
+
+export function transferContextResponse(raw: unknown): TransferContextResponse | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const r = raw as Record<string, unknown>
+  if (typeof r.month !== 'string' || !MONTH_RE.test(r.month)) return null
+  if (typeof r.payer_name !== 'string' || typeof r.payee_name !== 'string') return null
+  if (!isFiniteNumber(r.amount)) return null
+  if (r.status !== 'awaiting' && r.status !== 'confirmed' && r.status !== 'changed') return null
+  const out: TransferContextResponse = {
+    month: r.month,
+    payerName: r.payer_name,
+    payeeName: r.payee_name,
+    amount: r.amount,
+    status: r.status,
+  }
+  if (r.status === 'confirmed') {
+    const at = typeof r.confirmed_at === 'string' ? Date.parse(r.confirmed_at) : NaN
+    if (!Number.isFinite(at)) return null
+    out.confirmedAt = new Date(at).toISOString()
+  }
+  return out
+}
+
+/**
+ * The salary-transfer-confirm `confirm` response, from
+ * public.confirm_salary_transfer_by_token's result. confirmedAt for
+ * 'confirmed' and 'already_confirmed'; none for 'changed'. Null when malformed.
+ */
+export interface TransferConfirmResponse {
+  status: 'confirmed' | 'already_confirmed' | 'changed'
+  confirmedAt?: string
+}
+
+export function transferConfirmResponse(raw: unknown): TransferConfirmResponse | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const r = raw as Record<string, unknown>
+  if (r.status === 'changed') return { status: 'changed' }
+  if (r.status !== 'confirmed' && r.status !== 'already_confirmed') return null
+  const at = typeof r.confirmed_at === 'string' ? Date.parse(r.confirmed_at) : NaN
+  if (!Number.isFinite(at)) return null
+  return { status: r.status, confirmedAt: new Date(at).toISOString() }
+}

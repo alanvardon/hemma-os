@@ -408,6 +408,13 @@ allow_dynamic_registration = false
 [functions.salary-reminder]
 verify_jwt = false
 
+# Plan 172: the public, token-checked transfer confirmation endpoint behind the
+# emailed `#/overforing/<token>` page. Same pattern as salary-reminder: the
+# link token in the request body is the only credential, so the gateway JWT
+# check is off.
+[functions.salary-transfer-confirm]
+verify_jwt = false
+
 # salary-reminder-send is called by pg_cron with a secret key (`sb_secret_…`) in
 # the apikey header, which the gateway's JWT check would reject. The function
 # authenticates the caller itself (isTrustedServerCaller: project secret keys or

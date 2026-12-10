@@ -30,8 +30,9 @@ export async function sendEmail(
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
   if (env.dryRun) {
-    // Never log addresses or bodies — they are household data.
-    console.log(`[email dry-run] would send "${email.subject}" to ${to.length} recipient(s)`)
+    // Never log addresses, bodies or subjects — they are household data (a
+    // subject can carry a name and, since plan 172, an amount).
+    console.log(`[email dry-run] would send an email to ${to.length} recipient(s)`)
     return
   }
   const { url, init } = buildResendRequest(env, to, email)

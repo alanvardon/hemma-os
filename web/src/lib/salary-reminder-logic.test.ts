@@ -26,6 +26,11 @@ import {
   buildPartnerSubmittedEmail,
   buildMonthResultsEmail,
   buildTransferConfirmEmail,
+  parseMintedTransferToken,
+  resultTokenId,
+  transferConfirmResponse,
+  transferContextResponse,
+  transferMintErrorOutcome,
   formatKronor,
   stockholmDateEn,
   type SalaryEmailRow,
@@ -849,5 +854,88 @@ describe('buildTransferConfirmEmail', () => {
     expect(e.html).not.toContain('<script>')
     expect(e.html).toContain('&lt;b&gt;Anna')
     expect(e.html).toContain('B&amp;&quot;o&#39;')
+  })
+})
+
+describe('transferMintErrorOutcome (plan 172 sender)', () => {
+  it('maps the mint race errors to skips and everything else to a retry', () => {
+    expect(transferMintErrorOutcome('P0002')).toEqual({ action: 'skip', reason: 'submission_deleted' })
+    expect(transferMintErrorOutcome('22023')).toEqual({ action: 'skip', reason: 'nothing_to_transfer' })
+    expect(transferMintErrorOutcome('42501')).toEqual({ action: 'skip', reason: 'no_recipient' })
+    for (const code of ['23505', '40001', 'PGRST301', '', null, undefined]) {
+      expect(transferMintErrorOutcome(code)).toEqual({ action: 'retry' })
+    }
+  })
+})
+
+describe('parseMintedTransferToken / resultTokenId', () => {
+  const MINT = {
+    token_id: 't-1', household_id: 'h-1', submission_id: 's-1', month: '2026-11',
+    payer_slot: 'a', payee_slot: 'b', payer_name: 'Anna', payee_name: 'Bo', amount: 4250,
+    expires_at: '2027-02-08T20:00:00+00:00',
+  }
+
+  it('golden: projects the fields the email needs', () => {
+    expect(parseMintedTransferToken(MINT)).toEqual({
+      tokenId: 't-1', month: '2026-11', payerSlot: 'a', payerName: 'Anna', payeeName: 'Bo', amount: 4250,
+    })
+    expect(parseMintedTransferToken({ ...MINT, amount: 0.5 })?.amount).toBe(0.5)
+  })
+
+  it('rejects malformed results, but the token id is still recoverable to discard it', () => {
+    for (const bad of [
+      null, 'x', [MINT], { ...MINT, token_id: '' }, { ...MINT, month: '2026-13' }, { ...MINT, payer_slot: 'c' },
+      { ...MINT, payer_name: null }, { ...MINT, amount: '4250' }, { ...MINT, amount: 0.49 }, { ...MINT, amount: Number.NaN },
+    ]) {
+      expect(parseMintedTransferToken(bad)).toBeNull()
+    }
+    expect(resultTokenId({ ...MINT, amount: '4250' })).toBe('t-1')
+    expect(resultTokenId({ token_id: 5 })).toBeNull()
+    expect(resultTokenId(null)).toBeNull()
+  })
+})
+
+describe('transferContextResponse (salary-transfer-confirm context)', () => {
+  const CTX = {
+    token_id: 't-1', household_id: 'h-1', submission_id: 's-1', month: '2026-11',
+    payer_slot: 'a', payee_slot: 'b', payer_name: 'Anna', payee_name: 'Bo', amount: 4250,
+    status: 'awaiting', confirmed_at: null,
+  }
+
+  it('awaiting/changed: exactly the public fields — no ids, slots or household', () => {
+    expect(transferContextResponse(CTX)).toEqual({ month: '2026-11', payerName: 'Anna', payeeName: 'Bo', amount: 4250, status: 'awaiting' })
+    const changed = transferContextResponse({ ...CTX, status: 'changed' })
+    expect(changed).toEqual({ month: '2026-11', payerName: 'Anna', payeeName: 'Bo', amount: 4250, status: 'changed' })
+    expect(Object.keys(changed!)).toEqual(['month', 'payerName', 'payeeName', 'amount', 'status'])
+  })
+
+  it('confirmed carries confirmedAt as ISO', () => {
+    expect(transferContextResponse({ ...CTX, status: 'confirmed', confirmed_at: '2026-11-27T09:15:00.123+00:00' }))
+      .toEqual({ month: '2026-11', payerName: 'Anna', payeeName: 'Bo', amount: 4250, status: 'confirmed', confirmedAt: '2026-11-27T09:15:00.123Z' })
+  })
+
+  it('malformed → null (the endpoint answers 500, not a misleading status)', () => {
+    for (const bad of [
+      null, [], { ...CTX, status: 'done' }, { ...CTX, month: 'nov' }, { ...CTX, amount: '4250' },
+      { ...CTX, payee_name: 1 }, { ...CTX, status: 'confirmed', confirmed_at: null }, { ...CTX, status: 'confirmed', confirmed_at: 'x' },
+    ]) {
+      expect(transferContextResponse(bad)).toBeNull()
+    }
+  })
+})
+
+describe('transferConfirmResponse (salary-transfer-confirm confirm)', () => {
+  it('maps the three outcomes', () => {
+    expect(transferConfirmResponse({ status: 'confirmed', confirmed_at: '2026-11-27T09:15:00+00:00' }))
+      .toEqual({ status: 'confirmed', confirmedAt: '2026-11-27T09:15:00.000Z' })
+    expect(transferConfirmResponse({ status: 'already_confirmed', confirmed_at: '2026-11-27T09:15:00+00:00' }))
+      .toEqual({ status: 'already_confirmed', confirmedAt: '2026-11-27T09:15:00.000Z' })
+    expect(transferConfirmResponse({ status: 'changed', confirmed_at: null })).toEqual({ status: 'changed' })
+  })
+
+  it('malformed → null', () => {
+    for (const bad of [null, {}, { status: 'awaiting' }, { status: 'confirmed', confirmed_at: null }, { status: 'confirmed' }]) {
+      expect(transferConfirmResponse(bad)).toBeNull()
+    }
   })
 })

@@ -49,7 +49,7 @@ describe('buildResendRequest', () => {
 })
 
 describe('sendEmail', () => {
-  it('in dry-run mode never calls fetchImpl and logs neither addresses nor body', async () => {
+  it('in dry-run mode never calls fetchImpl and logs neither addresses, body nor subject', async () => {
     const fetchImpl = vi.fn()
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
 
@@ -66,8 +66,9 @@ describe('sendEmail', () => {
     expect(logged).not.toContain('@')
     expect(logged).not.toContain(email.text)
     expect(logged).not.toContain(email.html)
-    expect(logged).toContain(email.subject)
-    expect(logged).toContain('1 recipient')
+    // Plan 172: a subject can carry a name and an amount, so it is not logged.
+    expect(logged).not.toContain(email.subject)
+    expect(logged).toBe('[email dry-run] would send an email to 1 recipient(s)')
 
     logSpy.mockRestore()
   })

@@ -146,7 +146,7 @@ supabase functions serve --env-file /tmp/salary.env
 ```
 
 With `EMAIL_DRY_RUN=1`, `sendEmail` returns before any network call and logs
-only the subject and recipient count. To get the link for testing, the send
+only the recipient count. To get the link for testing, the send
 job logs exactly one extra line per minted token:
 
 ```text
