@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { ChevronRight, EllipsisVertical, Lock, Pencil, Settings2, ShoppingCart, TriangleAlert, X } from 'lucide-react'
+import { ChevronRight, Clock, EllipsisVertical, Lock, Pencil, Settings2, ShoppingCart, TriangleAlert, X } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 import { useToolPageActive } from '../lib/toolTransition'
 import {
@@ -763,10 +763,10 @@ export default function Manadsavslut() {
                         <td className="col-type">
                           {it.paid ? (it.split ? t.treat.split : t.treat.all) : (
                             // Pending → toggle shows NEITHER side active (a choice is owed); picking
-                            // either resolves it. A decided open row also gets an ⏰ to re-park it.
+                            // either resolves it. A decided open row also gets a clock button to re-park it.
                             <>
                               <Segmented small value={it.pending ? '' : (it.split ? 'split' : 'full')} onChange={v => toggleType(it, v === 'split')} options={[{ v: 'split' as const, label: t.treat.split }, { v: 'full' as const, label: t.treat.all }]} />
-                              {!it.pending && <button type="button" className="icon-btn ask-btn" title={t.items.askLaterTitle} aria-label={t.items.askLaterTitle} onClick={() => flagPending(it)}>⏰</button>}
+                              {!it.pending && <button type="button" className="icon-btn ask-btn" title={t.items.askLaterTitle} aria-label={t.items.askLaterTitle} onClick={() => flagPending(it)}><Icon icon={Clock} /></button>}
                             </>
                           )}
                         </td>
