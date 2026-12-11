@@ -427,24 +427,40 @@ export function adminKey(env: ServerKeyEnv): string | null {
 //   'month_results'     — the month is complete; tell both people the totals,
 //     "each takes home" and who pays whom (D8; amounts in email are
 //     owner-approved). No itemised lines, no notes.
+//   'transfer_confirm'  — plan 172: ask the PAYER (only) to confirm the
+//     month's salary transfer via a no-login link. The payee never gets it.
 // salaryEmailDecision decides send/skip from data the caller loads at SEND
 // time, so a resend always carries the row as it is now.
 
 export type SalarySlot = 'a' | 'b'
 
 export interface SalaryEmailRow {
-  kind: 'partner_submitted' | 'month_results'
+  kind: 'partner_submitted' | 'month_results' | 'transfer_confirm'
   trigger: 'auto' | 'manual'
   /** The slot whose half was submitted (partner_submitted only). */
   submitter_slot: SalarySlot | null
-  /** The salary_submissions.id the results email reports (month_results only). */
+  /** The salary_submissions.id the email reports (month_results and transfer_confirm). */
   submission_id: string | null
   /** auth.uid() at enqueue time; null on the email-link (service role) path. */
   actor_user_id: string | null
 }
 
 /** salary_reminder_settings toggles; a missing row or field means ON (D7/D8 defaults). */
-export interface SalaryEmailSettings { notify_partner?: boolean | null; email_results?: boolean | null }
+export interface SalaryEmailSettings {
+  notify_partner?: boolean | null
+  email_results?: boolean | null
+  /** Plan 172: only an explicit false stops the AUTOMATIC transfer_confirm email. */
+  request_transfer_confirm?: boolean | null
+}
+
+/**
+ * The month's salary_transfer_confirmations snapshot, as read at send time
+ * (raw: validated here). Only the D2 snapshot matters for the decision.
+ */
+export interface SalaryTransferConfirmationSnapshot {
+  confirmed_from: unknown
+  confirmed_amount: unknown
+}
 
 /** Figures of a salary_submissions row, as read at send time (raw: validated here). */
 export interface SalaryResultsFigures {
@@ -473,6 +489,8 @@ export type SalaryEmailSkipReason =
   | 'submission_deleted'
   | 'submission_malformed'
   | 'no_recipient'
+  | 'already_confirmed'
+  | 'nothing_to_transfer'
 
 export type SalaryEmailDecision =
   | { action: 'send'; recipients: SalaryEmailRecipient[] }
@@ -512,6 +530,15 @@ export function isCompleteResultsFigures(s: SalaryResultsFigures | null | undefi
  * 'auto' row when email_results is off (a 'manual' resend is an explicit
  * request and always sends). Otherwise send ONE email to both slots that are
  * current members (deduplicated), dropping a non-member slot; skip if none.
+ *
+ * transfer_confirm (plan 172): `submission` is the row with id =
+ * submission_id, `confirmation` its salary_transfer_confirmations row (or
+ * null). Skip when the row was deleted or lacks a figure; when the transfer
+ * is < 0.5 kr (nothing to transfer, the app's transferSentence rule); when the
+ * CURRENT figure is already confirmed (exact === on from and amount: both come
+ * from the same numeric column type, no arithmetic in between); for an 'auto'
+ * row when request_transfer_confirm is off; and when the payer slot is not a
+ * current member. Otherwise send to the PAYER ONLY — never the payee.
  */
 export function salaryEmailDecision(input: {
   row: SalaryEmailRow
@@ -520,8 +547,10 @@ export function salaryEmailDecision(input: {
   people: ReadonlyArray<{ slot: string; assigned_email: string | null }>
   submission: SalaryResultsFigures | null
   draftSlots: ReadonlyArray<string>
+  /** transfer_confirm only: the month's confirmation row, or null/absent. */
+  confirmation?: SalaryTransferConfirmationSnapshot | null
 }): SalaryEmailDecision {
-  const { row, settings, members, people, submission, draftSlots } = input
+  const { row, settings, members, people, submission, draftSlots, confirmation } = input
   const memberByEmail = new Map<string, string>()
   for (const m of members) if (m.email) memberByEmail.set(m.email.trim().toLowerCase(), m.user_id)
   const recipientFor = (slot: SalarySlot): SalaryEmailRecipient | null => {
@@ -557,6 +586,27 @@ export function salaryEmailDecision(input: {
       if (r && !recipients.some((x) => x.email === r.email)) recipients.push(r)
     }
     return recipients.length ? { action: 'send', recipients } : { action: 'skip', reason: 'no_recipient' }
+  }
+
+  if (row.kind === 'transfer_confirm') {
+    if (!row.submission_id || (row.trigger !== 'auto' && row.trigger !== 'manual')) {
+      return { action: 'skip', reason: 'malformed' }
+    }
+    if (!submission) return { action: 'skip', reason: 'submission_deleted' }
+    if (!isCompleteResultsFigures(submission)) return { action: 'skip', reason: 'submission_malformed' }
+    if (submission.transfer_amount < 0.5) return { action: 'skip', reason: 'nothing_to_transfer' }
+    // Exact equality on purpose (see the doc comment). A malformed snapshot
+    // (non-number amount, bad slot) never matches, so it is not "confirmed".
+    if (confirmation && confirmation.confirmed_from === submission.transfer_from
+      && isFiniteNumber(confirmation.confirmed_amount)
+      && confirmation.confirmed_amount === submission.transfer_amount) {
+      return { action: 'skip', reason: 'already_confirmed' }
+    }
+    if (row.trigger === 'auto' && settings?.request_transfer_confirm === false) {
+      return { action: 'skip', reason: 'opted_out' }
+    }
+    const payer = recipientFor(submission.transfer_from)
+    return payer ? { action: 'send', recipients: [payer] } : { action: 'skip', reason: 'no_recipient' }
   }
 
   return { action: 'skip', reason: 'malformed' }
@@ -659,4 +709,158 @@ export function buildMonthResultsEmail({ month, nameA, nameB, submission, previo
     `<p><a href="${escapeHtml(link)}" style="${BUTTON_STYLE}">Open Löner</a></p>`,
   ].join('')
   return { subject, html, text }
+}
+
+/**
+ * Plan 172: ask the payer to confirm the month's transfer. English, like the
+ * other salary emails. Names, the month, the amount (formatKronor: display
+ * rounding only) and ONE button to the no-login confirm page. There is no
+ * parameter for incomes or notes, so neither can appear. The link only opens
+ * a page; nothing is confirmed until the payer presses the button there, and
+ * the email says so (link scanners and previews must not confirm).
+ */
+export function buildTransferConfirmEmail({ payerName, payeeName, month, amount, link }: {
+  payerName: string; payeeName: string; month: string; amount: number; link: string
+}): ReminderEmail {
+  const monthText = monthLabelEn(month)
+  const kronor = formatKronor(amount)
+  const subject = `Confirm your transfer of ${kronor} to ${payeeName} — ${monthText}`
+  const greeting = `Hi ${payerName},`
+  const body = `Your salary split for ${monthText} is done in Hemma OS: you pay ${payeeName} ${kronor}. Once you have made the transfer, confirm it so ${payeeName} can see it has been paid.`
+  const safety = 'The link only opens a page — nothing is confirmed until you press the button there.'
+
+  const text = `${greeting}\n\n${body}\n\nConfirm the transfer: ${link}\n\n${safety}\n`
+  const html = [
+    `<p>${escapeHtml(greeting)}</p>`,
+    `<p>${escapeHtml(body)}</p>`,
+    `<p><a href="${escapeHtml(link)}" style="${BUTTON_STYLE}">Confirm the transfer</a></p>`,
+    `<p style="color:#5b6660;font-size:14px">${escapeHtml(safety)}</p>`,
+  ].join('')
+  return { subject, html, text }
+}
+
+// ── Transfer confirmation: sender and endpoint mapping (plan 172 Stage 3) ────
+
+/**
+ * What salary-email-send does when public.mint_salary_transfer_token raises.
+ * The decision already ran on send-time data, so these only fire on a race
+ * (the row changed between the decision and the mint):
+ *   P0002 — the month row is gone → skip 'submission_deleted';
+ *   22023 — nothing to transfer any more (a bad hash or empty recipient, the
+ *           other 22023 causes, are never produced by the sender) → skip
+ *           'nothing_to_transfer';
+ *   42501 — the recipient is no longer the payer's assigned member → skip
+ *           'no_recipient';
+ *   anything else (23505 duplicate hash at 2^-256, network, 5xx) → retry on
+ *   the next run.
+ */
+export type TransferMintErrorOutcome =
+  | { action: 'skip'; reason: 'submission_deleted' | 'nothing_to_transfer' | 'no_recipient' }
+  | { action: 'retry' }
+
+export function transferMintErrorOutcome(code: string | null | undefined): TransferMintErrorOutcome {
+  switch (code) {
+    case 'P0002': return { action: 'skip', reason: 'submission_deleted' }
+    case '22023': return { action: 'skip', reason: 'nothing_to_transfer' }
+    case '42501': return { action: 'skip', reason: 'no_recipient' }
+    default: return { action: 'retry' }
+  }
+}
+
+/** The mint result fields the sender needs, validated; null when malformed. */
+export interface MintedTransferToken {
+  tokenId: string
+  month: string
+  payerSlot: SalarySlot
+  payerName: string
+  payeeName: string
+  amount: number
+}
+
+export function parseMintedTransferToken(raw: unknown): MintedTransferToken | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const r = raw as Record<string, unknown>
+  if (typeof r.token_id !== 'string' || !r.token_id) return null
+  if (typeof r.month !== 'string' || !MONTH_RE.test(r.month)) return null
+  if (!isSlot(r.payer_slot)) return null
+  if (typeof r.payer_name !== 'string' || typeof r.payee_name !== 'string') return null
+  if (!isFiniteNumber(r.amount) || r.amount < 0.5) return null
+  return {
+    tokenId: r.token_id,
+    month: r.month,
+    payerSlot: r.payer_slot,
+    payerName: r.payer_name,
+    payeeName: r.payee_name,
+    amount: r.amount,
+  }
+}
+
+/**
+ * The token_id of a mint or context result alone (never sent to a client).
+ * Lets the sender discard a token whose mint result is otherwise malformed.
+ */
+export function resultTokenId(raw: unknown): string | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const id = (raw as Record<string, unknown>).token_id
+  return typeof id === 'string' && id ? id : null
+}
+
+export type TransferPageStatus = 'awaiting' | 'confirmed' | 'changed'
+
+/**
+ * The salary-transfer-confirm `context` response, projected from
+ * public.salary_transfer_token_context's (non-null) result. Only these fields
+ * leave the server: no ids, slots, household or address. `amount` is the
+ * MINTED figure (what the email said); confirmedAt only when status is
+ * 'confirmed'. Null when the result is malformed (the endpoint answers 500).
+ */
+export interface TransferContextResponse {
+  month: string
+  payerName: string
+  payeeName: string
+  amount: number
+  status: TransferPageStatus
+  confirmedAt?: string
+}
+
+export function transferContextResponse(raw: unknown): TransferContextResponse | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const r = raw as Record<string, unknown>
+  if (typeof r.month !== 'string' || !MONTH_RE.test(r.month)) return null
+  if (typeof r.payer_name !== 'string' || typeof r.payee_name !== 'string') return null
+  if (!isFiniteNumber(r.amount)) return null
+  if (r.status !== 'awaiting' && r.status !== 'confirmed' && r.status !== 'changed') return null
+  const out: TransferContextResponse = {
+    month: r.month,
+    payerName: r.payer_name,
+    payeeName: r.payee_name,
+    amount: r.amount,
+    status: r.status,
+  }
+  if (r.status === 'confirmed') {
+    const at = typeof r.confirmed_at === 'string' ? Date.parse(r.confirmed_at) : NaN
+    if (!Number.isFinite(at)) return null
+    out.confirmedAt = new Date(at).toISOString()
+  }
+  return out
+}
+
+/**
+ * The salary-transfer-confirm `confirm` response, from
+ * public.confirm_salary_transfer_by_token's result. confirmedAt for
+ * 'confirmed' and 'already_confirmed'; none for 'changed'. Null when malformed.
+ */
+export interface TransferConfirmResponse {
+  status: 'confirmed' | 'already_confirmed' | 'changed'
+  confirmedAt?: string
+}
+
+export function transferConfirmResponse(raw: unknown): TransferConfirmResponse | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const r = raw as Record<string, unknown>
+  if (r.status === 'changed') return { status: 'changed' }
+  if (r.status !== 'confirmed' && r.status !== 'already_confirmed') return null
+  const at = typeof r.confirmed_at === 'string' ? Date.parse(r.confirmed_at) : NaN
+  if (!Number.isFinite(at)) return null
+  return { status: r.status, confirmedAt: new Date(at).toISOString() }
 }

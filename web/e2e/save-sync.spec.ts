@@ -122,6 +122,8 @@ async function mockBackend(page: Page): Promise<Backend> {
   const monthendItems: Record<string, unknown>[] = []
   const salaryRows: Record<string, unknown>[] = []
   const salaryDrafts: Record<string, unknown>[] = []
+  // Plan 172: written only by the (mocked) SECURITY DEFINER RPCs, like the real table.
+  const transferConfirmations: Record<string, unknown>[] = []
   const atticPlans: Record<string, unknown>[] = []
   const cvDocuments: Record<string, unknown>[] = []
   const cvThemes: Record<string, unknown>[] = []
@@ -129,6 +131,7 @@ async function mockBackend(page: Page): Promise<Backend> {
   const resources: Record<string, Record<string, unknown>[]> = {
     salary_submissions: salaryRows,
     salary_submission_drafts: salaryDrafts,
+    salary_transfer_confirmations: transferConfirmations,
     mortgage_loan_parts: parts,
     mortgage_payments: payments,
     mortgage_banks: banks,
@@ -162,6 +165,13 @@ async function mockBackend(page: Page): Promise<Backend> {
         .map((i) => ({ owner: d.slot, label: i.label, amount: i.amount }))),
     })
     for (let i = salaryDrafts.length - 1; i >= 0; i--) if (salaryDrafts[i].month === month) salaryDrafts.splice(i, 1)
+    // private.request_salary_transfer_confirmation: only when something is to be transferred.
+    if (Math.abs(incomeA - incomeB) / 2 >= 0.5) {
+      transferConfirmations.push({
+        submission_id: `sub-${month}`, requested_at: at, confirmed_at: null,
+        confirmed_from: null, confirmed_amount: null, confirmed_via: null,
+      })
+    }
     return 'finalized'
   }
   const backend: Backend = {
@@ -465,6 +475,37 @@ async function mockBackend(page: Page): Promise<Backend> {
       return route.fulfill({ json: outcome === 'pending' ? { status: 'pending', updated_at: updatedAt }
         : outcome === 'zero_total' ? { status: 'zero_total', updated_at: updatedAt }
         : { status: 'finalized', updated_at: null } })
+    }
+    // ── Plan 172 transfer confirmation RPCs (payer rule: Alex = slot a) ──
+    if (path === '/rest/v1/rpc/confirm_salary_transfer' && req.method() === 'POST') {
+      const b = req.postDataJSON() as { p_submission_id: string; p_expected_from: string; p_expected_amount: number }
+      const sub = salaryRows.find((r) => r.id === b.p_submission_id)
+      if (!sub) return route.fulfill({ status: 400, json: { code: '22023', message: 'unknown submission' } })
+      if (sub.transfer_from !== b.p_expected_from || sub.transfer_amount !== b.p_expected_amount) {
+        return route.fulfill({ status: 400, json: { code: '40001', message: 'the transfer changed' } })
+      }
+      const at = transferConfirmations.findIndex((c) => c.submission_id === b.p_submission_id)
+      const prior = at >= 0 ? transferConfirmations[at] : null
+      if (prior?.confirmed_at && prior.confirmed_from === b.p_expected_from && prior.confirmed_amount === b.p_expected_amount) {
+        return route.fulfill({ json: { status: 'already_confirmed', confirmed_at: prior.confirmed_at } })
+      }
+      const confirmedAt = new Date().toISOString()
+      const next = {
+        submission_id: b.p_submission_id, requested_at: prior?.requested_at ?? null, confirmed_at: confirmedAt,
+        confirmed_from: b.p_expected_from, confirmed_amount: b.p_expected_amount, confirmed_via: 'app',
+      }
+      if (at >= 0) transferConfirmations[at] = next; else transferConfirmations.push(next)
+      return route.fulfill({ json: { status: 'confirmed', confirmed_at: confirmedAt } })
+    }
+    if (path === '/rest/v1/rpc/undo_salary_transfer_confirmation' && req.method() === 'POST') {
+      const b = req.postDataJSON() as { p_submission_id: string }
+      const row = transferConfirmations.find((c) => c.submission_id === b.p_submission_id)
+      if (!row?.confirmed_at) return route.fulfill({ json: 'not_confirmed' })
+      Object.assign(row, { confirmed_at: null, confirmed_from: null, confirmed_amount: null, confirmed_via: null })
+      return route.fulfill({ json: 'undone' })
+    }
+    if (path === '/rest/v1/rpc/request_salary_transfer_email' && req.method() === 'POST') {
+      return route.fulfill({ json: 'queued' })
     }
     // ── Plan 111 identity RPCs (stateful, keyed to the seeded household) ──
     if (path === '/rest/v1/rpc/household_identity' && req.method() === 'POST') {
@@ -1123,6 +1164,41 @@ test('Löner: own half survives reload as waiting, the partner half completes it
   await expect(card).toContainText(/Alex betalar Sam 2\s725\skr/)
   await expect(card).toContainText(kr('36 975'))
   await expect(card).not.toContainText(/betalar Sam 4\s250/)
+
+  expect(errors).toEqual([])
+})
+
+// ── Plan 172 — Löner: the payer confirms the transfer ───────────────────────
+
+test('Löner: confirming the transfer in-app survives a reload, and an undo puts it back', async ({ page }) => {
+  const errors = trackPageErrors(page)
+  const backend = await mockBackend(page)
+  lonerIdentity(backend)
+  // Both halves are in: Alex 39 700, Sam 31 200 → Alex (the signed-in payer) owes 4 250.
+  backend.partnerEmailsHalf(LONER_MONTH, 'a', [{ label: 'Lön', amount: 39700 }])
+  backend.partnerEmailsHalf(LONER_MONTH, 'b', [{ label: 'Lön', amount: 31200 }])
+  await page.goto('/#/loner')
+
+  const card = page.locator('.ln-card')
+  await expect(card).toContainText(/Alex betalar Sam 4\s250\skr/)
+  await expect(card).toContainText('Väntar på överföring')
+  await card.getByRole('button', { name: 'Markera som överförd' }).click()
+  await expect(card).toContainText(/✓ Överfört · bekräftat \d+ \w+/)
+  await expect(card).not.toContainText('Väntar på överföring')
+
+  // Confirmation is server state: it is still there after a reload, and the figure never moved.
+  await page.reload()
+  await expect(card).toContainText(/✓ Överfört · bekräftat/)
+  await expect(card).toContainText(/Alex betalar Sam 4\s250\skr/)
+
+  // Undo from the month detail, through the confirm dialog.
+  await page.getByRole('button', { name: /Alex betalar Sam/ }).click()
+  await page.getByRole('button', { name: 'Ångra bekräftelse' }).click()
+  await page.getByRole('button', { name: 'Ångra bekräftelse' }).last().click()
+  await expect(card).toContainText('Väntar på överföring')
+  await page.reload()
+  await expect(card).toContainText('Väntar på överföring')
+  await expect(card).toContainText(/Alex betalar Sam 4\s250\skr/)
 
   expect(errors).toEqual([])
 })

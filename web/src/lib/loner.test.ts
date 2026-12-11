@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { buildSubmission, type IncomeItem, type SalarySubmission } from './hushallsbudget'
-import { buildMonthViews, replaceHalf } from './loner'
+import {
+  buildMonthViews, countAwaitingTransfers, parseTransferConfirmation, replaceHalf, transferStatus,
+  type SalaryTransferConfirmation,
+} from './loner'
 import type { SalaryDraft } from './salary-drafts-store'
 
 // Golden values for plan 139. Every expected figure is hand-checked in the
@@ -244,5 +247,125 @@ describe('buildMonthViews', () => {
       ['2026-08', 'complete'],
       ['2026-07', 'waiting'],
     ])
+  })
+})
+
+// ── Plan 172: transfer confirmation status ────────────────────────────────────
+
+describe('transferStatus', () => {
+  // Golden: A 52 000 / B 43 500 → gap 8 500 → A pays B 4 250.
+  const row = stored([{ label: 'Lön', amount: 52000 }], [{ label: 'Lön', amount: 43500 }], { id: 'sub-nov', month: '2026-11' })
+  const requested: SalaryTransferConfirmation = {
+    submission_id: 'sub-nov', requested_at: '2026-11-25T10:00:00+00:00', confirmed_at: null,
+    confirmed_from: null, confirmed_amount: null, confirmed_via: null,
+  }
+  const confirmed: SalaryTransferConfirmation = {
+    ...requested, confirmed_at: '2026-11-27T09:15:00+00:00', confirmed_from: 'a', confirmed_amount: 4250, confirmed_via: 'email',
+  }
+
+  it('golden: 52 000 / 43 500 → A pays 4 250, awaiting once requested', () => {
+    expect(row.transfer_from).toBe('a')
+    expect(row.transfer_amount).toBe(4250)
+    expect(transferStatus(row, requested)).toEqual({ kind: 'awaiting' })
+  })
+
+  it('confirmed when the snapshot matches the current figure exactly', () => {
+    expect(transferStatus(row, confirmed)).toEqual({ kind: 'confirmed', at: '2026-11-27T09:15:00+00:00', via: 'email' })
+  })
+
+  it('stale after B edits to 43 000 (4 250 confirmed, 4 500 now owed)', () => {
+    const edited = replaceHalf(row, 'b', [{ label: 'Lön', amount: 43000 }], row.note)
+    expect(edited.transfer_amount).toBe(4500) // gap 9 000 / 2
+    expect(edited.transfer_from).toBe('a')
+    expect(transferStatus(edited, confirmed)).toEqual({ kind: 'stale', confirmedAmount: 4250, at: '2026-11-27T09:15:00+00:00' })
+    // Confirming the new figure in-app makes it confirmed again.
+    expect(transferStatus(edited, { ...confirmed, confirmed_amount: 4500, confirmed_via: 'app' }).kind).toBe('confirmed')
+  })
+
+  it('stale when the direction flips with the same amount', () => {
+    expect(transferStatus({ ...row, transfer_from: 'b', transfer_to: 'a' }, confirmed).kind).toBe('stale')
+  })
+
+  it('no exact match means stale, even by half a krona (no tolerance)', () => {
+    expect(transferStatus({ ...row, transfer_amount: 4250.5 }, confirmed).kind).toBe('stale')
+  })
+
+  it('0.49 → none_needed; 0.5 → awaiting (the transferSentence threshold)', () => {
+    expect(transferStatus({ ...row, transfer_amount: 0.49 }, requested)).toEqual({ kind: 'none_needed' })
+    expect(transferStatus({ ...row, transfer_amount: 0 }, null)).toEqual({ kind: 'none_needed' })
+    expect(transferStatus({ ...row, transfer_amount: 0.5 }, requested)).toEqual({ kind: 'awaiting' })
+  })
+
+  it('NaN, non-finite or bad slot → untracked, never a guessed confirmed', () => {
+    expect(transferStatus({ ...row, transfer_amount: Number.NaN }, confirmed)).toEqual({ kind: 'untracked' })
+    expect(transferStatus({ ...row, transfer_amount: Number.POSITIVE_INFINITY }, confirmed)).toEqual({ kind: 'untracked' })
+    expect(transferStatus({ ...row, transfer_amount: '4250' as unknown as number }, confirmed)).toEqual({ kind: 'untracked' })
+    expect(transferStatus({ ...row, transfer_from: 'x' as never }, confirmed)).toEqual({ kind: 'untracked' })
+  })
+
+  it('no row → untracked (months before the migration)', () => {
+    expect(transferStatus(row, null)).toEqual({ kind: 'untracked' })
+  })
+
+  it('a confirmation without requested_at (legacy month confirmed in-app) behaves the same', () => {
+    const legacy = { ...confirmed, requested_at: null, confirmed_via: 'app' as const }
+    expect(transferStatus(row, legacy)).toEqual({ kind: 'confirmed', at: legacy.confirmed_at, via: 'app' })
+    expect(transferStatus({ ...row, transfer_amount: 4500 }, legacy).kind).toBe('stale')
+  })
+
+  it('an incomplete snapshot is untracked, not confirmed or stale', () => {
+    expect(transferStatus(row, { ...confirmed, confirmed_amount: null })).toEqual({ kind: 'untracked' })
+    expect(transferStatus(row, { ...confirmed, confirmed_from: null })).toEqual({ kind: 'untracked' })
+    expect(transferStatus(row, { ...confirmed, confirmed_via: null })).toEqual({ kind: 'untracked' })
+    expect(transferStatus(row, { ...requested, requested_at: null })).toEqual({ kind: 'untracked' })
+  })
+})
+
+describe('parseTransferConfirmation', () => {
+  const REQ = { submission_id: 'sub-nov', household_id: 'hh-1', requested_at: '2026-11-25T10:00:00+00:00', confirmed_at: null, confirmed_from: null, confirmed_amount: null, confirmed_via: null, confirmed_by_user_id: null, updated_at: '2026-11-25T10:00:00+00:00' }
+  const CONF = { ...REQ, confirmed_at: '2026-11-27T09:15:00+00:00', confirmed_from: 'a', confirmed_amount: 4250, confirmed_via: 'app', confirmed_by_user_id: 'u-a' }
+
+  it('parses requested and confirmed rows, dropping extra columns', () => {
+    expect(parseTransferConfirmation(REQ)).toEqual({
+      submission_id: 'sub-nov', requested_at: REQ.requested_at, confirmed_at: null,
+      confirmed_from: null, confirmed_amount: null, confirmed_via: null,
+    })
+    expect(parseTransferConfirmation(CONF)).toEqual({
+      submission_id: 'sub-nov', requested_at: REQ.requested_at, confirmed_at: CONF.confirmed_at,
+      confirmed_from: 'a', confirmed_amount: 4250, confirmed_via: 'app',
+    })
+    expect(parseTransferConfirmation({ ...CONF, requested_at: null })?.requested_at).toBeNull()
+    expect(parseTransferConfirmation({ ...CONF, confirmed_amount: 0.5 })?.confirmed_amount).toBe(0.5)
+  })
+
+  it('rejects malformed rows instead of guessing', () => {
+    for (const bad of [
+      null, undefined, 'x', 42, [], {},
+      { ...REQ, submission_id: '' },
+      { ...REQ, requested_at: null },                       // neither timestamp
+      { ...REQ, requested_at: 12 },
+      { ...REQ, confirmed_amount: 4250 },                   // snapshot without confirmed_at
+      { ...CONF, confirmed_amount: '4250' },                // numeric must be a JSON number
+      { ...CONF, confirmed_amount: Number.NaN },
+      { ...CONF, confirmed_amount: 0.49 },
+      { ...CONF, confirmed_amount: null },
+      { ...CONF, confirmed_from: 'c' },
+      { ...CONF, confirmed_via: 'sms' },
+      { ...CONF, confirmed_via: null },
+    ]) expect(parseTransferConfirmation(bad)).toBeNull()
+  })
+})
+
+describe('countAwaitingTransfers (D8 count line)', () => {
+  it('counts awaiting and stale months only', () => {
+    expect(countAwaitingTransfers([
+      { kind: 'awaiting' },
+      { kind: 'stale', confirmedAmount: 4250, at: '2026-11-27T09:15:00+00:00' },
+      { kind: 'confirmed', at: '2026-10-27T09:15:00+00:00', via: 'email' },
+      { kind: 'none_needed' },
+      { kind: 'untracked' },
+      { kind: 'awaiting' },
+    ])).toBe(3)
+    expect(countAwaitingTransfers([])).toBe(0)
   })
 })

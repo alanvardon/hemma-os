@@ -3,8 +3,8 @@ import { useToolPageActive } from '../lib/toolTransition'
 import { computeBudget, money as fmt } from '../lib/hushallsbudget'
 import type { IncomeItem, SalarySubmission } from '../lib/hushallsbudget'
 import { loadBudget } from '../lib/hushallsbudget-store'
-import { buildMonthViews, replaceHalf } from '../lib/loner'
-import type { HalfSource, HalfView, MonthView, Slot } from '../lib/loner'
+import { buildMonthViews, countAwaitingTransfers, replaceHalf, transferStatus } from '../lib/loner'
+import type { HalfSource, HalfView, MonthView, SalaryTransferConfirmation, Slot, TransferStatus } from '../lib/loner'
 import { toPersistenceError } from '../lib/persistence-error'
 import * as salaryStore from '../lib/salary-store'
 import * as salaryDraftsStore from '../lib/salary-drafts-store'
@@ -13,6 +13,7 @@ import * as salaryReminderSettingsStore from '../lib/salary-reminder-settings-st
 import type { SalaryReminderSettings } from '../lib/salary-reminder-settings-store'
 import * as salaryEmailStore from '../lib/salary-email-store'
 import type { ResultsEmailStatus } from '../lib/salary-email-store'
+import * as salaryTransferStore from '../lib/salary-transfer-store'
 import { SYNC_STATUS_EVENT } from '../lib/sync'
 import DialogShell from '../components/DialogShell'
 import PageHeader from '../components/PageHeader'
@@ -338,6 +339,70 @@ export default function Loner() {
     showToast(result.text)
   }
 
+  // ── Transfer confirmation (plan 172) ───────────────────────────────────────
+  // Server state only, no cache. null = not loaded or the read failed: then NO
+  // status is shown at all (never a misleading "Väntar…"). Display state only
+  // (D8): nothing here changes a kronor figure.
+  const [confirmations, setConfirmations] = useState<Map<string, SalaryTransferConfirmation> | null>(null)
+  const [transferBusy, setTransferBusy] = useState<Record<string, boolean>>({})
+  const refreshConfirmations = useCallback(async () => {
+    try { setConfirmations(await salaryTransferStore.list()) } catch { setConfirmations(null) }
+  }, [])
+  useEffect(() => { void refreshConfirmations() }, [refreshConfirmations])
+
+  const transferOfRow = (row: SalarySubmission): TransferStatus | null => {
+    if (confirmations === null || !row.id) return null
+    return transferStatus(row, confirmations.get(row.id) ?? null)
+  }
+
+  async function runTransfer(id: string, action: () => Promise<void>, failure: string) {
+    if (transferBusy[id]) return
+    setTransferBusy((b) => ({ ...b, [id]: true }))
+    try {
+      await action()
+    } catch (err) {
+      const code = err instanceof salaryTransferStore.SalaryTransferError ? err.code : null
+      if (code === '40001') {
+        // The figure changed since the user saw it: show the new one, ask again.
+        await Promise.all([reload(), refreshConfirmations()])
+        showToast(t.confirm.changed)
+      } else if (code === '42501') showToast(t.confirm.notPayer)
+      else showToast(failure)
+    } finally {
+      setTransferBusy((b) => ({ ...b, [id]: false }))
+    }
+  }
+  function confirmTransfer(row: SalarySubmission) {
+    const id = row.id
+    const from = row.transfer_from
+    if (!id || (from !== 'a' && from !== 'b')) return
+    void runTransfer(id, async () => {
+      await salaryTransferStore.confirm(id, from, row.transfer_amount)
+      await refreshConfirmations()
+    }, t.confirm.confirmFailed)
+  }
+  async function undoTransfer(row: SalarySubmission) {
+    const id = row.id
+    if (!id) return
+    if (!(await confirm({ title: t.confirm.undoTitle, message: t.confirm.undoMessage, confirmLabel: t.confirm.undo }))) return
+    await runTransfer(id, async () => {
+      await salaryTransferStore.undo(id)
+      await refreshConfirmations()
+    }, t.confirm.undoFailed)
+  }
+  async function resendTransferEmail(row: SalarySubmission) {
+    const id = row.id
+    if (!id) return
+    await runTransfer(id, async () => {
+      const answer = await salaryTransferStore.resendEmail(id)
+      // S15: any member may resend; the payee's toast names who is reminded.
+      const queued = !isPayer(row) && (row.transfer_from === 'a' || row.transfer_from === 'b')
+        ? t.confirm.remindQueued(nameOf(row.transfer_from))
+        : t.confirm.resendQueued
+      showToast(answer === 'queued' ? queued : t.confirm.resendAlready)
+    }, t.confirm.resendFailed)
+  }
+
   // ── Who is who ─────────────────────────────────────────────────────────────
   // The caller's canonical slot comes from the household identity, not from a
   // tool binding (D2/D3).
@@ -359,6 +424,11 @@ export default function Loner() {
   // slot is never shown for a moment and then taken away.
   const identityReady = identity.status === 'ready'
   const canCreate = (slot: Slot) => identityReady && (mySlot === slot || (personOf(slot)?.assigned_email ?? null) === null)
+  // The payer slot is row.transfer_from. Same rule as the server's
+  // caller_may_create_salary_half: your own slot, or one nobody is assigned to.
+  // (The server enforces it; this only hides the payer buttons from the payee.)
+  const isPayer = (row: SalarySubmission) =>
+    (row.transfer_from === 'a' || row.transfer_from === 'b') && canCreate(row.transfer_from)
   const editLabel = (slot: Slot) => (isSelf(slot) ? t.editor.editOwn : t.editor.editOther(genitive(nameOf(slot), lang)))
   const submitLabel = (slot: Slot) => (isSelf(slot) ? t.editor.submitOwn : t.editor.submitFor(nameOf(slot)))
   const you = (slot: Slot) => (isSelf(slot) ? t.you : '')
@@ -481,6 +551,10 @@ export default function Loner() {
     ? t.page.evenYear
     : (net > 0 ? yearNameA + ' → ' + yearNameB : yearNameB + ' → ' + yearNameA) + '  ' + fmt(Math.abs(net))
 
+  // D8: a count of months still needing the payer's confirmation, never a sum.
+  const awaitingCount = confirmations === null ? 0 : countAwaitingTransfers(
+    subs.map((row) => transferOfRow(row)).filter((s): s is TransferStatus => s !== null))
+
   function detailRow(label: string, value: string, key?: string | number, text = false) {
     return <div className="detail-row" key={key}><span className="detail-label">{label}</span><span className={'detail-val' + (text ? ' is-text' : '')}>{value}</span></div>
   }
@@ -518,6 +592,42 @@ export default function Loner() {
     )
   }
 
+  // The month's transfer status as text (+ the payer's button). Nothing for
+  // none_needed, or while the confirmations are not (successfully) loaded.
+  function transferLine(row: SalarySubmission) {
+    const status = transferOfRow(row)
+    if (!status || status.kind === 'none_needed') return null
+    const busy = !!row.id && transferBusy[row.id] === true
+    const payer = isPayer(row)
+    const button = (label: string, quiet: boolean) => payer && (
+      <button type="button" className={'btn ' + (quiet ? 'btn-ghost' : 'btn-secondary')} disabled={busy} aria-busy={busy}
+        onClick={() => confirmTransfer(row)}>
+        {label}
+      </button>
+    )
+    if (status.kind === 'untracked') {
+      // A quiet, payer-only way to mark a month that predates the feature.
+      return payer ? <div className="ln-transfer">{button(t.confirm.markDone, true)}</div> : null
+    }
+    if (status.kind === 'confirmed') {
+      return <div className="ln-transfer"><p className="ln-transfer-text" data-state="confirmed">{t.confirm.confirmed(shortDate(status.at, lang))}</p></div>
+    }
+    if (status.kind === 'stale') {
+      return (
+        <div className="ln-transfer">
+          <p className="ln-transfer-text" data-state="stale">{t.confirm.stale(fmt(status.confirmedAmount), fmt(row.transfer_amount))}</p>
+          {button(t.confirm.confirmNew, false)}
+        </div>
+      )
+    }
+    return (
+      <div className="ln-transfer">
+        <p className="ln-transfer-text" data-state="awaiting">{t.confirm.awaiting}</p>
+        {button(t.confirm.markDone, false)}
+      </div>
+    )
+  }
+
   const missingSlots = currentView ? (['a', 'b'] as const).filter((slot) => !currentView.halves[slot]) : []
   const hasNoSlotHint = identityReady && mySlot === null && missingSlots.length > 0 && missingSlots.every((slot) => !canCreate(slot))
 
@@ -539,6 +649,7 @@ export default function Loner() {
           </span>
         </div>
       )}
+      {currentView.status === 'complete' && currentView.submission && transferLine(currentView.submission)}
       {(currentView.status === 'waiting' || currentView.status === 'empty') && (
         <p className="section-note ln-hint">{t.page.waitingHint}</p>
       )}
@@ -557,6 +668,14 @@ export default function Loner() {
       ? view.duplicates.map((row, i) => ({ key: row.id ?? `${view.month}-${i}`, view, row: row as SalarySubmission | null, duplicate: i > 0 }))
       : [{ key: view.month, view, row: null as SalarySubmission | null, duplicate: false }])
 
+  function historyMarker(row: SalarySubmission) {
+    const status = transferOfRow(row)
+    if (!status) return null
+    if (status.kind === 'confirmed') return <span className="ln-transfer-marker" data-state="confirmed">{t.confirm.markerDone}</span>
+    if (status.kind === 'awaiting' || status.kind === 'stale') return <span className="ln-transfer-marker" data-state="awaiting">{t.confirm.markerAwaiting}</span>
+    return null
+  }
+
   function resendBlock(row: SalarySubmission) {
     const id = row.id
     if (!id) return null
@@ -572,6 +691,61 @@ export default function Loner() {
           {t.email.resend}
         </button>
         <p className="ln-resend-feedback" data-kind={result?.kind} role="status" aria-live="polite">{result?.text ?? ''}</p>
+      </div>
+    )
+  }
+
+  function transferDetail(row: SalarySubmission) {
+    const status = transferOfRow(row)
+    if (!status || status.kind === 'none_needed') return null
+    const busy = !!row.id && transferBusy[row.id] === true
+    const payer = isPayer(row)
+    // A past month is only reachable from its detail view, so the payer's
+    // "mark as transferred" must live here too (the card line covers this month).
+    if (status.kind === 'untracked') {
+      return payer ? (
+        <div className="ln-resend">
+          <button type="button" className="btn btn-ghost" disabled={busy} aria-busy={busy} onClick={() => confirmTransfer(row)}>
+            {t.confirm.markDone}
+          </button>
+        </div>
+      ) : null
+    }
+    return (
+      <div className="ln-resend">
+        <div className="detail-subhead">{t.confirm.heading}</div>
+        {status.kind === 'confirmed' && detailRow(
+          t.confirm.detailLabel,
+          `${shortDate(status.at, lang)} · ${status.via === 'email' ? t.confirm.viaEmail : t.confirm.viaApp}`,
+          undefined, true,
+        )}
+        {status.kind === 'stale' && (
+          <p className="ln-resend-status" data-changed>{'! '}{t.confirm.stale(fmt(status.confirmedAmount), fmt(row.transfer_amount))}</p>
+        )}
+        {status.kind === 'awaiting' && <p className="ln-resend-status">{t.confirm.awaiting}</p>}
+        {payer && status.kind === 'confirmed' && (
+          <button type="button" className="btn btn-ghost" disabled={busy} aria-busy={busy} onClick={() => { void undoTransfer(row) }}>
+            {t.confirm.undo}
+          </button>
+        )}
+        {payer && status.kind === 'awaiting' && (
+          <button type="button" className="btn btn-primary" disabled={busy} aria-busy={busy} onClick={() => confirmTransfer(row)}>
+            {t.confirm.markDone}
+          </button>
+        )}
+        {payer && status.kind === 'stale' && (
+          <button type="button" className="btn btn-primary" disabled={busy} aria-busy={busy} onClick={() => confirmTransfer(row)}>
+            {t.confirm.confirmNew}
+          </button>
+        )}
+        {(status.kind === 'awaiting' || status.kind === 'stale') && (
+          <button type="button" className="btn btn-ghost" disabled={busy} aria-busy={busy} onClick={() => { void resendTransferEmail(row) }}>
+            {/* S15: the payer resends their own email; anyone else reminds the payer. */}
+            {payer || (row.transfer_from !== 'a' && row.transfer_from !== 'b')
+              ? t.confirm.resend
+              : t.confirm.remindPayer(nameOf(row.transfer_from))}
+          </button>
+        )}
       </div>
     )
   }
@@ -602,6 +776,7 @@ export default function Loner() {
               <p className="detail-note">{row.note}</p>
             </>
           )}
+          {transferDetail(row)}
           {resendBlock(row)}
           <button type="button" className="btn btn-ghost ln-delete" onClick={() => { void removeRow(row.id) }}>{t.page.removeMonth}</button>
         </>
@@ -678,6 +853,7 @@ export default function Loner() {
                           {duplicate && <span className="ln-chip" data-status="duplicate">{t.page.duplicate}</span>}
                           <span className="ln-chip" data-status={view.status}>{statusOf(view)}</span>
                           {row && <span className="history-amount">{transferOf(row)}</span>}
+                          {row && historyMarker(row)}
                           <span className="history-chevron" aria-hidden="true">⌄</span>
                         </button>
                       </div>
@@ -688,6 +864,7 @@ export default function Loner() {
                   )
                 })}
           </div>
+          {awaitingCount > 0 && <p className="section-note ln-hint ln-transfer-count" role="status">{t.confirm.count(awaitingCount)}</p>}
           <div className="ln-io">
             <button type="button" className="btn btn-ghost" onClick={() => importInputRef.current?.click()}>{t.page.import}</button>
             <button type="button" className="btn btn-ghost" onClick={() => { void exportCSV() }}>CSV</button>
@@ -747,10 +924,12 @@ export default function Loner() {
             )}
           </div>
 
-          {(['notify_partner', 'email_results'] as const).map((key) => {
+          {(['notify_partner', 'email_results', 'request_transfer_confirm'] as const).map((key) => {
             const copy = key === 'notify_partner'
               ? { id: 'salary-notify-partner', title: t.reminder.notifyTitle, sub: t.reminder.notifySub }
-              : { id: 'salary-email-results', title: t.reminder.resultsTitle, sub: t.reminder.resultsSub }
+              : key === 'email_results'
+                ? { id: 'salary-email-results', title: t.reminder.resultsTitle, sub: t.reminder.resultsSub }
+                : { id: 'salary-transfer-confirm', title: t.reminder.transferTitle, sub: t.reminder.transferSub }
             return (
               <div
                 key={key}

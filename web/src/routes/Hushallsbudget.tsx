@@ -13,7 +13,8 @@ import { loadMortgageSyncSnapshot } from '../lib/mortgage-store'
 import { todayISO } from '../lib/date'
 import * as salaryStore from '../lib/salary-store'
 import * as salaryDraftsStore from '../lib/salary-drafts-store'
-import { buildMonthViews } from '../lib/loner'
+import * as salaryTransferStore from '../lib/salary-transfer-store'
+import { buildMonthViews, transferStatus } from '../lib/loner'
 import type { MonthView } from '../lib/loner'
 import { Money, Percent } from '../components/AnimatedNumber'
 import BudgetDonutChart, { type DonutSegment } from '../components/charts/BudgetDonutChart'
@@ -180,11 +181,24 @@ export default function Hushallsbudget() {
   // Plan 139 — the current month's salary status, shown as a compact row that
   // links to Löner (where salaries are now submitted, edited and exported).
   const [salaryMonth, setSalaryMonth] = useState<MonthView | null>(null)
+  // Plan 172: the month is still waiting for the payer's transfer confirmation.
+  // A failed confirmation read leaves this false (never a guessed "väntar").
+  const [salaryAwaitingTransfer, setSalaryAwaitingTransfer] = useState(false)
   useEffect(() => {
     let alive = true
     const cur = currentMonth()
     Promise.all([salaryStore.list(), salaryDraftsStore.listDrafts(cur)]).then(([rows, pending]) => {
-      if (alive) setSalaryMonth(buildMonthViews(rows, pending, cur).find((v) => v.month === cur) ?? null)
+      if (!alive) return
+      const view = buildMonthViews(rows, pending, cur).find((v) => v.month === cur) ?? null
+      setSalaryMonth(view)
+      const row = view?.status === 'complete' ? view.submission : null
+      if (!row?.id) return
+      const id = row.id
+      Promise.resolve().then(() => salaryTransferStore.list()).then((confirmations) => {
+        if (alive && confirmations instanceof Map) {
+          setSalaryAwaitingTransfer(transferStatus(row, confirmations.get(id) ?? null).kind === 'awaiting')
+        }
+      }).catch(() => { /* no transfer suffix */ })
     }).catch(() => { /* status row simply stays hidden */ })
     return () => { alive = false }
   }, [])
@@ -508,7 +522,7 @@ export default function Hushallsbudget() {
 
             {salaryMonth && (
               <div className="salary-link-row">
-                <span>{t.salaryRow.label}{monthLabel(currentMonth(), lang)}: <strong>{monthStatusText(salaryMonth, (slot) => (slot === 'a' ? nameA : nameB), t.salaryRow)}</strong></span>
+                <span>{t.salaryRow.label}{monthLabel(currentMonth(), lang)}: <strong>{monthStatusText(salaryMonth, (slot) => (slot === 'a' ? nameA : nameB), t.salaryRow)}{salaryAwaitingTransfer ? t.salaryRow.awaitingTransfer : ''}</strong></span>
                 <Link className="link-btn" to="/loner">{t.salaryRow.open}</Link>
               </div>
             )}

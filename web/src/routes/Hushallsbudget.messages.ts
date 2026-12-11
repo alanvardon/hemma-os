@@ -54,6 +54,7 @@ export const m = defineMessages({
       waitingFor: (name: string) => `Väntar på ${name}`,
       waitingMonth: 'Väntar på att månaden slutförs',
       notSubmitted: 'Ej inskickad',
+      awaitingTransfer: ' · väntar på överföring',
     },
     costs: {
       title: 'Kostnader',
@@ -180,6 +181,7 @@ export const m = defineMessages({
       waitingFor: (name: string) => `Waiting for ${name}`,
       waitingMonth: 'Waiting for the month to be completed',
       notSubmitted: 'Not submitted',
+      awaitingTransfer: ' · waiting for the transfer',
     },
     costs: {
       title: 'Costs',

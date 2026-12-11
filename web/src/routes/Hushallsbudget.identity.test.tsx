@@ -4,13 +4,14 @@
 // (stable A-then-B order, self column tinted + "Du") and that an unmapped
 // household shows plain A/B names with no Du. usePersonIdentity and the stores
 // are mocked; computeBudget/defaultState stay real.
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defaultState } from '../lib/hushallsbudget'
+import { buildSubmission, defaultState } from '../lib/hushallsbudget'
 import * as budgetStore from '../lib/hushallsbudget-store'
 import * as salaryStore from '../lib/salary-store'
 import * as draftsStore from '../lib/salary-drafts-store'
+import * as transferStore from '../lib/salary-transfer-store'
 import { usePersonIdentity } from '../components/usePersonIdentity'
 import type { PersonIdentityView } from '../components/usePersonIdentity'
 import Hushallsbudget from './Hushallsbudget'
@@ -19,6 +20,7 @@ vi.mock('../lib/hushallsbudget-store')
 vi.mock('../lib/mortgage-store', () => ({ loadMortgageSyncSnapshot: () => Promise.resolve(null) }))
 vi.mock('../lib/salary-store')
 vi.mock('../lib/salary-drafts-store')
+vi.mock('../lib/salary-transfer-store')
 vi.mock('../components/usePersonIdentity')
 // visx charts need a real ResizeObserver (absent in jsdom) — stub the donut.
 vi.mock('../components/charts/BudgetDonutChart', () => ({ default: () => null }))
@@ -120,5 +122,41 @@ describe('Hushållsbudget — Löner link row', () => {
     renderRoute()
     const row = (await screen.findByText(/^Löner för /)).closest('.salary-link-row') as HTMLElement
     expect(within(row).getByText('Väntar på Alex')).toBeInTheDocument()
+  })
+
+  // Plan 172: an awaiting month gets " · väntar på överföring"; nothing else changes.
+  describe('transfer confirmation suffix', () => {
+    const month = new Date().toISOString().slice(0, 7)
+    const completeRow = {
+      ...buildSubmission({
+        month, incomesA: [{ label: 'Lön', amount: 39700 }], incomesB: [{ label: 'Lön', amount: 31200 }],
+        personAName: 'Alex', personBName: 'Sam',
+      }),
+      id: 'sub-1',
+    }
+    const requested = {
+      submission_id: 'sub-1', requested_at: '2026-11-25T08:00:00Z', confirmed_at: null,
+      confirmed_from: null, confirmed_amount: null, confirmed_via: null,
+    }
+
+    it('awaiting: appended to the complete-month status', async () => {
+      vi.mocked(usePersonIdentity).mockReturnValue(identityView(null))
+      vi.mocked(salaryStore.list).mockResolvedValue([completeRow])
+      vi.mocked(transferStore.list).mockResolvedValue(new Map([['sub-1', requested]]))
+      renderRoute()
+      const row = (await screen.findByText(/^Löner för /)).closest('.salary-link-row') as HTMLElement
+      await within(row).findByText('Klar · väntar på överföring')
+    })
+
+    it('confirmed, or confirmations unreadable: plain "Klar"', async () => {
+      vi.mocked(usePersonIdentity).mockReturnValue(identityView(null))
+      vi.mocked(salaryStore.list).mockResolvedValue([completeRow])
+      vi.mocked(transferStore.list).mockRejectedValue(new Error('offline'))
+      renderRoute()
+      const row = (await screen.findByText(/^Löner för /)).closest('.salary-link-row') as HTMLElement
+      await within(row).findByText('Klar')
+      await waitFor(() => expect(transferStore.list).toHaveBeenCalled())
+      expect(within(row).queryByText(/väntar på överföring/)).not.toBeInTheDocument()
+    })
   })
 })

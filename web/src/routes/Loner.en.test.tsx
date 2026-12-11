@@ -10,6 +10,7 @@ import * as budgetStore from '../lib/hushallsbudget-store'
 import * as salaryStore from '../lib/salary-store'
 import * as draftsStore from '../lib/salary-drafts-store'
 import * as emailStore from '../lib/salary-email-store'
+import * as transferStore from '../lib/salary-transfer-store'
 import * as settingsStore from '../lib/salary-reminder-settings-store'
 import { usePersonIdentity } from '../components/usePersonIdentity'
 import type { PersonIdentityView } from '../components/usePersonIdentity'
@@ -26,6 +27,11 @@ vi.mock('../lib/salary-drafts-store', async (importActual) => {
 })
 vi.mock('../lib/salary-reminder-settings-store')
 vi.mock('../lib/salary-email-store')
+// Keep the real typed error (the route matches it with instanceof); mock the I/O.
+vi.mock('../lib/salary-transfer-store', async (importActual) => {
+  const actual = await importActual<typeof import('../lib/salary-transfer-store')>()
+  return { ...actual, list: vi.fn(), confirm: vi.fn(), undo: vi.fn(), resendEmail: vi.fn() }
+})
 vi.mock('../components/usePersonIdentity')
 
 const THIS_MONTH = currentMonth()
@@ -64,8 +70,9 @@ beforeEach(() => {
   vi.mocked(salaryStore.list).mockResolvedValue([baseRow()])
   vi.mocked(usePersonIdentity).mockReturnValue(identity)
   vi.mocked(draftsStore.listDrafts).mockResolvedValue([])
-  vi.mocked(settingsStore.loadSalaryReminderSettings).mockResolvedValue({ settings: { enabled: true, send_day: 25, notify_partner: true, email_results: true }, unknown: false })
+  vi.mocked(settingsStore.loadSalaryReminderSettings).mockResolvedValue({ settings: { enabled: true, send_day: 25, notify_partner: true, email_results: true, request_transfer_confirm: true }, unknown: false })
   vi.mocked(emailStore.listResultsEmailStatus).mockResolvedValue(new Map())
+  vi.mocked(transferStore.list).mockResolvedValue(new Map())
 })
 
 describe('Löner language', () => {
@@ -101,5 +108,34 @@ describe('Löner language', () => {
     expect(await screen.findByText(/Alex betalar Sam 4.250 kr/, { selector: '.pot-transfer-text' })).toBeInTheDocument()
     expect(screen.getByText('Månatlig lönepåminnelse')).toBeInTheDocument()
     expect(document.title).toBe('Löner — Hemma·OS')
+  })
+})
+
+describe('Löner transfer confirmation language (plan 172)', () => {
+  const requested = {
+    submission_id: 'sub-1', requested_at: '2026-11-25T08:00:00Z', confirmed_at: null,
+    confirmed_from: null, confirmed_amount: null, confirmed_via: null,
+  }
+
+  it('reads as English with no Swedish left (awaiting, marker, count, toggle)', async () => {
+    vi.mocked(transferStore.list).mockResolvedValue(new Map([['sub-1', requested]]))
+    renderRoute('en')
+    expect(await screen.findByText('Waiting for the transfer')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mark as transferred' })).toBeInTheDocument()
+    expect(screen.getByText('waiting')).toBeInTheDocument()
+    expect(screen.getByText('1 month is waiting for a confirmed transfer')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'Ask for a confirmed transfer' })).toBeInTheDocument()
+    const text = document.body.textContent ?? ''
+    for (const swedish of ['överför', 'Överför', 'väntar', 'Väntar', 'Bekräfta', 'bekräfta']) {
+      expect(text).not.toContain(swedish)
+    }
+  })
+
+  it('confirmed reads "Transferred · confirmed"', async () => {
+    vi.mocked(transferStore.list).mockResolvedValue(new Map([['sub-1', {
+      ...requested, confirmed_at: '2026-11-27T09:00:00.000Z', confirmed_from: 'a' as const, confirmed_amount: 4250, confirmed_via: 'email' as const,
+    }]]))
+    renderRoute('en')
+    expect(await screen.findByText('✓ Transferred · confirmed 27 Nov')).toBeInTheDocument()
   })
 })

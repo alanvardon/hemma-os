@@ -12,8 +12,10 @@ function-specific runbook that links back here.
 Set `EMAIL_DRY_RUN=1` when running a function locally
 (`supabase functions serve <function> --env-file <path>`). With it set, `sendEmail`
 never calls the network and never requires `RESEND_API_KEY`/`RESEND_FROM` to be
-set — it only logs `[email dry-run] would send "<subject>" to <N> recipient(s)`.
-It never logs an address or the email body (plan 131, decision D7). Local runs
+set — it only logs `[email dry-run] would send an email to <N> recipient(s)`.
+It never logs an address, the subject or the email body (plan 131, decision
+D7; since plan 172 the subject is dropped too, because a transfer-confirmation
+subject carries a name and an amount). Local runs
 of `supabase functions serve` must never send real mail — always set this
 locally.
 

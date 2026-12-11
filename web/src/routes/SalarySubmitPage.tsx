@@ -1,4 +1,5 @@
-// SalarySubmitPage — plan 132's public, token-only page at `#/lon/<token>`.
+// SalarySubmitPage — plan 132's public, token-only page at `#/lon/<token>`
+// (rewritten to `#/lon` on mount, see linkToken.ts).
 // Rendered by App.tsx BEFORE AuthGate, the router, or any store: this module's
 // import graph must never reach `lib/supabase` or a `*-store.ts` (there is no
 // Supabase session here — the link token in the request body is the only
@@ -19,6 +20,7 @@ import { useLang, useMessages } from '../components/LanguageProvider'
 import LanguageToggle from '../components/LanguageToggle'
 import type { Messages } from '../lib/i18n/lang'
 import { m, monthLabel } from './SalarySubmitPage.messages'
+import { SALARY_LINK, stashLinkToken } from './linkToken'
 
 type T = Messages<typeof m.sv>
 
@@ -114,7 +116,9 @@ function itemsFromContext(items: ContextItem[]): SalaryItem[] {
   return items.map((it) => ({ uid: uidCounter++, label: it.label, amount: it.amount }))
 }
 
-export default function SalarySubmitPage({ token }: { token: string }) {
+// token is null when the tab is at the token-free `#/lon` with no stored
+// token (App.tsx): there is nothing to load, so the link is invalid.
+export default function SalarySubmitPage({ token }: { token: string | null }) {
   const { lang } = useLang()
   const t = useMessages(m)
   const [phase, setPhase] = useState<'loading' | 'invalid_link' | 'context_error' | 'already_logged' | 'finalized' | 'form'>('loading')
@@ -127,7 +131,13 @@ export default function SalarySubmitPage({ token }: { token: string }) {
   const [saving, setSaving] = useState(false)
   const firstAmountRef = useRef<HTMLInputElement>(null)
 
+  // Review S12: move the token out of the URL/history into this tab's
+  // sessionStorage. It is kept after a terminal state, so a reload still
+  // shows that state.
+  useEffect(() => { if (token) stashLinkToken(SALARY_LINK, token) }, [token])
+
   const loadContext = useCallback(async () => {
+    if (!token) { setPhase('invalid_link'); return }
     setPhase('loading')
     try {
       const { httpStatus, body } = await postSalaryReminder({ action: 'context', token })
@@ -172,6 +182,7 @@ export default function SalarySubmitPage({ token }: { token: string }) {
   const total = items.reduce((t, it) => t + (it.amount || 0), 0)
 
   async function submit() {
+    if (!token) return
     setSaving(true)
     setSaveError(null)
     try {
