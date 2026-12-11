@@ -108,7 +108,7 @@
   .col-act { width: 1%; white-space: nowrap; text-align: right; }
   /* .icon-btn base + :hover are in the shared tool shell (components.css). */
   .icon-btn[data-del]:hover { color: var(--warn); }
-  .row-lock { color: var(--ink-faint); font-size: 12px; }
+  .row-lock { display: inline-flex; align-items: center; color: var(--ink-faint); }
   .row-note { color: var(--ink-soft); font-size: 12px; font-style: italic; }
   .personal-flag { margin-left: 0.4rem; color: var(--accent); font-size: 11px; font-weight: 550; white-space: nowrap; }
 
@@ -165,7 +165,12 @@
     border: 1px solid var(--rule); border-radius: var(--r-md);
     padding: 1.1rem 1.3rem; margin-bottom: 1.4rem;
   }
-  .ih-icon { font-size: 1.9rem; line-height: 1; }
+  .ih-icon {
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    width: 44px; height: 44px; border-radius: 12px;
+    background: var(--accent-faint); color: var(--accent);
+    border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  }
   .ih-main { display: flex; flex-direction: column; gap: 1px; }
   .ih-label { font-size: 12px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; color: var(--ink-soft); }
   .ih-amount { font-family: var(--font-display); font-size: 1.9rem; line-height: 1.1; color: var(--accent); white-space: nowrap; }
