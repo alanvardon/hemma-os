@@ -6,72 +6,13 @@
 
 /* Keyframes are global CSS identifiers; keep them outside the nested route
    selector because Lightning CSS rejects @keyframes inside a style rule. */
-@keyframes drift-a { to { transform: translate(-8vmax, 6vmax) scale(1.12); } }
-@keyframes drift-b { to { transform: translate(6vmax, -5vmax) scale(0.92); } }
-@keyframes drift-c { to { transform: translate(-10vmax, -8vmax) scale(1.18); } }
 @keyframes cue-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(6px); } }
 @keyframes rise-in-hub { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: none; } }
 @keyframes h1-line-in { from { clip-path: inset(0 0 100% 0); transform: translateY(14px); } to { clip-path: inset(0 0 0 0); transform: none; } }
 @keyframes h1-underline-draw { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes icon-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
-@keyframes pulse-dot { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-light) 45%, transparent); } 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
 
-/* ── Ambient background orbs ────────────────────────────────── */
-/* This lives inside .hub-pan (Home.tsx), so the hub-pan camera move (a
-   `transform`) makes it that element's containing block despite `fixed` —
-   the whole orb layer pans along with the page. No overflow:hidden: each
-   .orb is already oversized and offset well past its own edges by design,
-   and clipping this box to exactly the viewport cut that overscan off,
-   giving a hard edge once a pan (e.g. toward a bottom-row card) revealed the
-   area past the box's original bounds — see plan 26. body's own
-   `overflow-x: hidden` still guards against a horizontal scrollbar. */
 .hub-root {
-  .orbs {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  }
-
-.orb {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(90px);
-  will-change: transform;
-}
-
-.orb-a {
-  width: 55vmax; height: 55vmax;
-  top: -22vmax; right: -12vmax;
-  background: var(--orb-a);
-  animation: drift-a 26s ease-in-out infinite alternate;
-}
-
-.orb-b {
-  width: 42vmax; height: 42vmax;
-  bottom: -18vmax; left: -10vmax;
-  background: var(--orb-b);
-  animation: drift-b 32s ease-in-out infinite alternate;
-}
-
-.orb-c {
-  width: 30vmax; height: 30vmax;
-  top: 40%; left: 55%;
-  background: var(--orb-c);
-  animation: drift-c 38s ease-in-out infinite alternate;
-}
-
-/* Film grain */
-  &::after {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: 999;
-  pointer-events: none;
-  opacity: 0.05;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-
 /* ── Site header ────────────────────────────────────────────── */
 .site-header {
   position: sticky;
@@ -397,32 +338,6 @@
   padding: 0 clamp(1.25rem, 4vw, 3rem) clamp(3rem, 8vh, 5rem);
 }
 
-/* Aurora bleed (plan 31): the hero's light appears to fall onto the Tools
-   grid. Pure CSS set dressing driven by per-theme tokens (--bleed-a/-b in
-   tokens.css) — the scene stays the only owner of the canvas; nothing here
-   reads GL state, and nothing animates (the orbs/grain/canvas already move). */
-/* Full-bleed to the viewport, not the 1200px .apps container — otherwise the
-   glow stops short of the screen edges on wide displays and reads as a stray
-   rectangle. body's overflow-x:hidden absorbs the 100vw scrollbar sliver. */
-.apps::before {
-  content: '';
-  position: absolute;
-  top: -140px;
-  bottom: 35%;
-  left: 50%;
-  width: 100vw;
-  transform: translateX(-50%);
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(560px 300px at 18% 0%, var(--bleed-a), transparent 70%),
-    radial-gradient(640px 320px at 82% 4%, var(--bleed-b), transparent 70%);
-  /* The radials peak at the box's top edge, so without this the clip reads as
-     a hard horizontal line. Fade the top ~240px in so the veil arrives softly. */
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, black 240px);
-  mask-image: linear-gradient(to bottom, transparent 0, black 240px);
-}
-
 /* Dark-mode card lift: --paper-card in dark is nearly the page background, so
    cards read as holes. An accent-tinted border + a 1px inner top highlight
    makes them objects under sky-light. (Hover/focus border rules are more
@@ -489,41 +404,13 @@ a.app-card:hover {
 }
 
 /* Keyboard focus gets the same lift + accent border as pointer hover, plus
-   the --ring token — but never the pointer-only spotlight/sheen (those stay
-   scoped to :hover). */
+   the --ring token. */
 a.app-card:focus-visible {
   outline: none;
   transform: perspective(700px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translateY(-5px);
   box-shadow: var(--shadow-lg), var(--ring);
   border-color: color-mix(in srgb, var(--accent) 45%, var(--rule));
 }
-
-/* pointer-tracked spotlight */
-a.app-card::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(290px circle at var(--mx, 50%) var(--my, 50%),
-              color-mix(in srgb, var(--accent-light) 11%, transparent), transparent 65%);
-  opacity: 0;
-  transition: opacity 0.3s;
-  pointer-events: none;
-}
-
-a.app-card:hover::before { opacity: 1; }
-
-/* sheen sweep on hover */
-a.app-card::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(105deg, transparent 42%, color-mix(in srgb, var(--accent-light) 14%, transparent) 50%, transparent 58%);
-  transform: translateX(-110%);
-  transition: transform 0.7s ease;
-  pointer-events: none;
-}
-
-a.app-card:hover::after { transform: translateX(110%); }
 
 .app-icon {
   width: 46px; height: 46px;
@@ -678,13 +565,11 @@ a.app-card:hover::after { transform: translateX(110%); }
   font-variant-numeric: tabular-nums;
 }
 
-.footer-badge .pulse {
+.footer-badge .dot {
   display: inline-block;
   width: 7px; height: 7px;
   border-radius: 50%;
   background: var(--accent-light);
-  box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-light) 50%, transparent);
-  animation: pulse-dot 2.6s infinite;
 }
 
 /* ── Responsive ─────────────────────────────────────────────── */
