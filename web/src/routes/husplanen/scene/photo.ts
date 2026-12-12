@@ -21,6 +21,7 @@
 
 import * as THREE from 'three'
 import { WebGLPathTracer } from 'three-gpu-pathtracer'
+import { filterPhoto } from './photoFilter'
 import { matchGain, photoPhase, shownSamples, type PhotoSettings } from '../photoMode'
 
 /**
@@ -145,6 +146,18 @@ $1`,
   return true
 }
 
+/** The tracer snapshots geometry once. Give the live swaps a chance to
+ * finish, but keep the procedural fallback if a request stalls or fails. */
+export async function waitForArtwork(loads: Promise<unknown>[]): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<void>((resolve) => { timer = setTimeout(resolve, 1500) })
+  try {
+    await Promise.race([Promise.allSettled(loads), deadline])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * Build the path-traced scene (blocking, ~1 s for the example plan) and start
  * a session. Throws if the tracer cannot take the scene; the scene is then
@@ -211,10 +224,12 @@ export function startPhoto(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: 
     if (l.isLight && !(l as THREE.HemisphereLight).isHemisphereLight) lights.push([l, l.color.clone()])
   })
 
+  let removeFilter: (() => void) | undefined
   let stopped = false
   const restore = () => {
     if (stopped) return
     stopped = true
+    removeFilter?.()
     hidden.forEach((o) => {
       o.visible = true
     })
@@ -273,6 +288,7 @@ export function startPhoto(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: 
     }
     pt.updateLights()
     pt.updateEnvironment()
+    removeFilter = filterPhoto(pt, raster, settings.tiles === 2)
   }
 
   let aspect = camera.aspect

@@ -34,8 +34,7 @@ CC0 1.0 from Poly Haven, packed from the 1k glTF variant into self-contained
 `.glb` files under `models/` (embedded JPEG textures ≤ 1024 px, no
 Draco/meshopt/KTX2 — the CSP blocks their WASM decoders). Normalised: Y-up,
 metres, origin at the floor centre of the footprint, front facing +z.
-Downloaded 2026-11-25. Bed and wardrobe stay procedural: no CC0 model matched
-the style.
+Downloaded 2026-11-25. Wardrobes, rugs and unsupported bed sizes stay procedural.
 
 | File | Slug / page | Author | Licence | w × h × d (m) | Look |
 |---|---|---|---|---|---|
@@ -44,3 +43,24 @@ the style.
 | `dresser-painted.glb` | `painted_wooden_cabinet` — https://polyhaven.com/a/painted_wooden_cabinet | Kirill Sannikov | CC0 | 1.195 × 1.182 × 0.617 | White painted sideboard, 2 drawers over 2 doors |
 | `nightstand.glb` | `painted_wooden_nightstand` — https://polyhaven.com/a/painted_wooden_nightstand | Kirill Sannikov | CC0 | 0.505 × 0.616 × 0.509 | Blue painted bedside table, one drawer |
 | `nightstand-light.glb` | `side_table_01` — https://polyhaven.com/a/side_table_01 | James Ray Cock | CC0 | 0.550 × 0.551 × 0.450 | Light-oak open two-shelf side table |
+
+## Bedroom pilot (plan 173)
+
+The two original models were generated on 2026-12-12 with
+`web/tools/husplanen/bedroom.py`. Their oak and linen textures are derived
+from the CC0 Poly Haven `floor-oak` and `fabric` scans credited above. The
+woven throw uses a generated herringbone texture. Both GLBs are self-contained,
+Y up in metres with the footprint centred on the floor, front at +Z.
+
+| Model | Size W × H × D (m) | Triangles | Bytes | Details |
+|---|---|---:|---:|---|
+| `models/bed-160.glb` | 1.60 × 1.00 × 2.00 | 61,420 | 1,490,432 | Only the 160 × 200 cm bed. Body height 0.56 m, headboard at −Z, linen pillows, folded duvet and a woven throw. |
+| `models/dresser-oak.glb` | 0.80 × 0.80 × 0.45 | 6,392 | 411,716 | Three oak drawers and turned brass pulls, included in the footprint. |
+
+To regenerate from the repository root in an isolated Python 3.11 environment
+with Blender `bpy==4.5.17` and `numpy==1.26.4`, run
+`python web/tools/husplanen/bedroom.py`. This replaces both GLBs. Use a
+fresh process as the generator starts with an empty Blender scene. The app
+and its build use the checked-in GLBs and need no Python or Blender install.
+From `web/`, run `npm run test -- modelFit.test.ts furnitureModels.test.ts`
+to check size selection and the exported geometry in Three.js.

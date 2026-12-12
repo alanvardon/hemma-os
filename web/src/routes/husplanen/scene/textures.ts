@@ -55,6 +55,7 @@ export interface TexSetCache {
   peek(name: SetName, res: TexRes): TexSet | undefined
   /** Forget every set of another resolution (after a quality change). */
   keepOnly(res: TexRes): void
+  artwork(): Promise<unknown>[]
   dispose(): void
 }
 
@@ -77,6 +78,7 @@ export function createTexSetCache(): TexSetCache {
     return t
   }
   return {
+    artwork: () => [...cache.values()].map((entry) => entry.promise),
     loadSet(name, res, aniso) {
       const key = `${name}@${res}`
       const hit = cache.get(key)

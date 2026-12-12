@@ -12,7 +12,9 @@ import { clipBox, stairHoles } from '../../../lib/husplanen/stairs'
 import { computeZones, ZONE_BOA, ZONE_STAND } from '../../../lib/husplanen/zones'
 import type { SceneLabels } from './labels'
 import type { SceneMats } from './materials'
-import { box, floorGeo, floorShape, label, metreUv, planeM, profileGeo, rectPath, shadowy, type Built } from './util'
+import { SETS } from './textures'
+import { moulding, skirting } from './trim'
+import { box, rb, floorGeo, floorShape, label, metreUv, planeM, profileGeo, rectPath, shadowy, type Built } from './util'
 
 type Slice = Pick<PlanV2, 'items' | 'options'>
 type SideKey = 'S' | 'N'
@@ -24,6 +26,26 @@ const SIDES: [SideKey, number][] = [
 // ---------- Rafters
 
 /**
+ * Crop a single board from the pine scan for each beam. The source has dark
+ * gaps between boards and at both ends. Keep the same UVs for colour, normal
+ * and occlusion, inset from those gaps even after a change of roof pitch.
+ * V runs up from the bottom of the photograph. U follows the timber length.
+ */
+function timber(width: number, height: number, depth: number, index: number) {
+  const box = metreUv(new THREE.BoxGeometry(width, height, depth))
+  const uv = box.attributes.uv
+  const size = SETS['floor-pine'].size
+  const centres = [0.93, 0.47, 0.69, 0.145, 0.365, 0.81]
+  const centre = centres[index % centres.length]
+  const [length, breadth] = [width, height, depth].sort((a, b) => b - a)
+  for (let i = 0; i < uv.count; i++) {
+    // metreUv centres both axes at zero and the material divides by size.
+    uv.setXY(i, size * (0.5 + 0.95 * uv.getX(i) / length), size * (centre + 0.074 * uv.getY(i) / breadth))
+  }
+  return box
+}
+
+/**
  * The rafters of both slopes (v41 line 681). `board`: a rafter between two
  * insulated bays is hidden (v41 buildBoard 723); `today` shows every rafter
  * (the Measure tab's attic steps).
@@ -32,9 +54,9 @@ export function buildRafters(geo: Geometry, mats: SceneMats, board: readonly num
   const { RAFT_X, RAFT_W, RAFT_D, SLEN, THETA, H, HALF, EDGES } = geo
   const B = new Set(board)
   const out = { S: new THREE.Group(), N: new THREE.Group() }
-  RAFT_X.forEach((x) => {
+  RAFT_X.forEach((x, index) => {
     SIDES.forEach(([side, sign]) => {
-      const m = new THREE.Mesh(metreUv(new THREE.BoxGeometry(RAFT_W, RAFT_D, SLEN)), mats.rafter)
+      const m = new THREE.Mesh(timber(RAFT_W, RAFT_D, SLEN, index + (sign < 0 ? 3 : 0)), mats.rafter)
       m.rotation.x = sign * THETA
       m.position.set(x, H / 2, (sign * HALF) / 2)
       const ly = new THREE.Vector3(0, 1, 0).applyEuler(m.rotation)
@@ -96,20 +118,18 @@ export function buildEast(geo: Geometry, gable: Gable, mats: SceneMats): Built {
     const cy = g.sill + g.h / 2
     const t = 0.025
     // reveal (lining) through the wall thickness, then the frame and glass near the outside face
-    parts.push(
-      box(D, t, g.w, M.trim, L + D / 2, g.sill + g.h + t / 2, g.off),
-      box(D, g.h, t, M.trim, L + D / 2, cy, g.off - g.w / 2 - t / 2),
-      box(D, g.h, t, M.trim, L + D / 2, cy, g.off + g.w / 2 + t / 2),
-    )
-    parts.push(box(D + 0.06, 0.03, g.w + 0.06, M.sill, L + D / 2 - 0.03, g.sill - 0.015, g.off))
+    const lining = moulding(g.w + 2 * t, g.h + t, t, D + 0.008, M.trim, true)
+    lining.rotation.y = Math.PI / 2
+    lining.position.set(L + D / 2 - 0.004, cy + t / 2, g.off)
     const fx = L + D - 0.04
     const f = 0.055
+    const sash = moulding(g.w, g.h, f, 0.06, M.frame)
+    sash.rotation.y = Math.PI / 2
+    sash.position.set(fx, cy, g.off)
     parts.push(
-      box(0.06, f, g.w, M.frame, fx, g.sill + f / 2, g.off),
-      box(0.06, f, g.w, M.frame, fx, g.sill + g.h - f / 2, g.off),
-      box(0.06, g.h, f, M.frame, fx, cy, g.off - g.w / 2 + f / 2),
-      box(0.06, g.h, f, M.frame, fx, cy, g.off + g.w / 2 - f / 2),
-      box(0.05, g.h, 0.04, M.frame, fx, cy, g.off),
+      lining, sash,
+      rb(D + 0.06, 0.03, g.w + 0.06, 0.005, M.sill, L + D / 2 - 0.03, g.sill - 0.015, g.off),
+      rb(0.05, g.h - 2 * f, 0.04, 0.003, M.frame, fx, cy, g.off),
     )
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(g.w, g.h), M.glass)
     glass.rotation.y = -Math.PI / 2
@@ -184,7 +204,7 @@ export function buildBoard(geo: Geometry, plan: Slice, mats: SceneMats, today: b
     else ridge.push([EDGES[i], EDGES[i + 1]])
   })
   ridge.forEach(([a, b]) => {
-    const m = new THREE.Mesh(metreUv(new THREE.BoxGeometry(b - a, 0.12, 0.045)), mats.rafter)
+    const m = new THREE.Mesh(timber(b - a, 0.12, 0.045, 2), mats.rafter)
     m.position.set((a + b) / 2, H - 0.1, 0)
     m.castShadow = m.receiveShadow = true
     out.ridge.add(m)
@@ -293,7 +313,12 @@ export function buildKnee(geo: Geometry, plan: Slice, mats: SceneMats, today: bo
       knee.position.set(xc, KNEE_H / 2, sign * KZ)
       knee.receiveShadow = true
       g.add(knee)
-      g.add(box(w, 0.07, 0.014, M.trim, xc, 0.035, sign * (KZ - 0.007)))
+      if (KNEE_H >= 0.07) {
+        const skirt = skirting(w, M.trim)
+        skirt.rotation.y = sign * Math.PI / 2
+        skirt.position.set(xc, 0, sign * KZ)
+        g.add(skirt)
+      }
       ;(
         [
           [x0, x0 > 0.01],

@@ -34,6 +34,9 @@ jobs:
       - name: Scan emitted assets for privileged secrets
         run: npm --prefix web run verify:build-security
 
+      - name: Assemble site and verify House Plan assets
+        run: node web/scripts/assemble-site.mjs
+
   # E2E golden path (plan 79): Playwright against the production bundle with
   # the Supabase network boundary mocked via page.route — no live Supabase.
   # `needs: quality` so the slow browser install never runs for a build that's
