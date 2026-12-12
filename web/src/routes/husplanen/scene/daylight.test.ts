@@ -1,7 +1,8 @@
-import { DepthTexture, DirectionalLight, LessEqualCompare, PerspectiveCamera, WebGLRenderTarget } from 'three'
+import { DepthTexture, DirectionalLight, LessEqualCompare, PerspectiveCamera, RectAreaLight, Vector3, WebGLRenderTarget } from 'three'
 import { expect, it } from 'vitest'
 import { ATTIC_DEF, deriveGeometry } from '../../../lib/husplanen/attic'
 import { daylightPass } from './daylight'
+import { tuneWindowLight } from './lighting'
 import { daylightFill, ENV_INTENSITY, realSunLook, SUN_STYLE } from './materials'
 
 it('only scatters daylight inside the measured roof with an active shadow map', () => {
@@ -48,4 +49,31 @@ it('trades uniform fill for directional window light without blacking out closed
   expect(daylightFill(midday, 10)).toEqual(many)
   expect(daylightFill(realSunLook(Math.PI / 3), 3)).toEqual(many)
   expect(daylightFill(SUN_STYLE.overcast, 3).env).toBeGreaterThan(many.env)
+})
+
+it('moves warm fill between roof slopes as the sun moves and restores neutral overcast light', () => {
+  const roof = new RectAreaLight()
+  roof.lookAt(0, -1, -1)
+  const toward = new Vector3(0, 1, 1).normalize()
+  const away = new Vector3(0, 1, -1).normalize()
+  tuneWindowLight(roof, toward, SUN_STYLE.midday)
+  const sunny = roof.intensity
+  expect(sunny).toBeGreaterThan(7)
+  expect(roof.color.r).toBeGreaterThan(roof.color.b)
+  tuneWindowLight(roof, away, SUN_STYLE.midday)
+  expect(roof.intensity).toBeLessThan(7)
+  expect(roof.color.r).toBeLessThan(roof.color.b)
+  tuneWindowLight(roof, toward, SUN_STYLE.midday)
+  expect(roof.intensity).toBe(sunny)
+  tuneWindowLight(roof, toward, SUN_STYLE.overcast)
+  expect(roof.intensity).toBe(7)
+  expect(roof.color.getHexString()).toBe('e3edf8')
+})
+
+it('preserves the vertical gable window output and evening glow', () => {
+  const gable = new RectAreaLight('#e3edf8', 5.5)
+  gable.lookAt(-1, 0, 0)
+  tuneWindowLight(gable, new Vector3(1, 0, 0), SUN_STYLE.evening)
+  expect(gable.intensity).toBe(5.5)
+  expect(gable.color.getHexString()).toBe('ffc58c')
 })

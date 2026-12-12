@@ -326,6 +326,10 @@ export function buildBelow(geo: Geometry, plan: Slice, baseMats: SceneMats): Bel
         lamp.position.set(p.x, p.y, p.z)
         lamp.userData.hallwayLamp = 'light'
         lamp.castShadow = true // as v41: `add()` set it on everything
+        // The default 50 cm near plane skips the ceiling just 20 cm above
+        // the bulb, leaking a band of light onto the attic gable.
+        lamp.shadow.camera.near = 0.04
+        lamp.shadow.camera.updateProjectionMatrix()
         root.add(lamp) // in the floor-below group, never in a cut-away layer
         return
       }

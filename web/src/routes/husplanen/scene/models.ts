@@ -13,6 +13,7 @@
 
 import * as THREE from 'three'
 import { GLTFLoader, type GLTFParser } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { shelfBooks } from './shelfBooks'
 import { markTemplate } from './util'
 
 const modelUrl = (file: string) => `${import.meta.env.BASE_URL}vindsplanen/models/${file}`
@@ -94,6 +95,7 @@ export function createModels(maxAnisotropy: number): SceneModels {
         p = loader.loadAsync(url).then(
           (gltf) => {
             const root = gltf.scene
+            if (file === 'nightstand-light.glb') root.add(shelfBooks())
             root.traverse((o) => {
               const mesh = o as THREE.Mesh
               if (!mesh.isMesh) return

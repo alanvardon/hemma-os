@@ -513,8 +513,8 @@ export function daylightFill(mood: { env: number; hemi: number }, openings: numb
  */
 export const SUN_STYLE = {
   morning: { off: [7, 3.6, 3.2], int: 4.25, color: '#ffcf94', hemi: HEMI, env: 1 },
-  midday: { off: [0.6, 6.4, 5.6], int: 4.35, color: '#ffe4bd', hemi: HEMI, env: 1 },
-  evening: { off: [-7, 3.0, 3.6], int: 3.8, color: '#ffbf78', hemi: 0.19, env: 0.72 },
+  midday: { off: [0.6, 6.4, 5.6], int: 5.75, color: '#ffe4bd', hemi: HEMI, env: 1 },
+  evening: { off: [-7, 3.0, 3.6], int: 3.8, color: '#ffbf78', warmSky: true, hemi: 0.19, env: 0.72 },
   overcast: { off: [1, 8, 2], int: 0, color: '#ffffff', hemi: HEMI_OVERCAST, env: 1.6 },
   night: { off: [-7, 1.2, 3.6], int: 0.15, color: '#ff9a5a', hemi: 0.04, env: 0.22 },
 } as const

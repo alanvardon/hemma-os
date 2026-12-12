@@ -45,6 +45,17 @@ describe('floor-below environment dimming', () => {
   }
   const geo = deriveGeometry(examplePlan().options.attic)
 
+  it('includes the ceiling 20 cm above the hallway lamp in its shadow projection', () => {
+    const mats = fakeMats()
+    const built = buildBelow(geo, examplePlan(), mats)
+    const lamp = built.root.getObjectByProperty('isPointLight', true) as THREE.PointLight
+    const camera = lamp.shadow.camera
+    const ceiling = new THREE.Vector3(0, 0, -0.2).applyMatrix4(camera.projectionMatrix)
+    expect(ceiling.z).toBeGreaterThan(-1)
+    expect(ceiling.z).toBeLessThan(1)
+    disposeBelow(built, mats.shared)
+  })
+
   it('envFactor maps 0..1 to 0.35..1 and clamps', () => {
     expect(envFactor(1)).toBe(1)
     expect(envFactor(0)).toBeCloseTo(0.35)

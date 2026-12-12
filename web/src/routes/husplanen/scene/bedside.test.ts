@@ -1,9 +1,10 @@
-import { Box3, Mesh, MeshStandardMaterial } from 'three'
-import { expect, it } from 'vitest'
+import { Box3, DataTexture, Mesh, MeshStandardMaterial } from 'three'
+import { expect, it, vi } from 'vitest'
 import { ATTIC_DEF, deriveGeometry } from '../../../lib/husplanen/attic'
 import { lampSpots, TABLE_LAMP_RISE } from '../../../lib/husplanen/lamps'
 import { examplePlan, type FurnitureItem } from '../../../lib/husplanen/plan'
 import { bedsideFixtures } from './bedside'
+import { disposeObject } from './util'
 
 const geo = deriveGeometry(ATTIC_DEF)
 const { items } = examplePlan()
@@ -24,6 +25,22 @@ it('centres the pleated shades on the existing bulbs and rests each foot on the 
     expect((shade.material as MeshStandardMaterial).emissiveIntensity > 0).toBe(lit)
     expect(lamp.position.toArray()).toEqual([stand.x, stand.h, stand.z])
   }
+})
+
+it('attenuates the bulb at the bound edges and releases the lamp textures on rebuild', () => {
+  const lamps = bedsideFixtures(geo, [], items, spots, true, null)
+  const material = (index: number, name: string) => (lamps.children[index].getObjectByName(name) as Mesh).material as MeshStandardMaterial
+  const glow = material(0, 'Shade').emissiveMap as DataTexture
+  const { data, width, height } = glow.image
+  expect.assert(data)
+  const middle = data[4 * width * (height / 2)]
+  expect(middle).toBeGreaterThan(data[0])
+  expect(middle).toBeGreaterThan(data[4 * width * (height - 1)])
+  const glaze = material(0, 'Stoneware').map!
+  expect(material(1, 'Stoneware').map!.source).toBe(glaze.source)
+  const spies = [vi.spyOn(glaze, 'dispose'), vi.spyOn(glow, 'dispose')]
+  disposeObject(lamps, new Set())
+  spies.forEach(spy => expect(spy).toHaveBeenCalledOnce())
 })
 
 it('leaves measurements, the lamp limit and hidden previews alone', () => {

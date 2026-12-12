@@ -9,6 +9,24 @@
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import type { LampSpot } from '../../../lib/husplanen/lamps'
+import { SUN_STYLE } from './materials'
+
+/** Window lights face into the room, so local +Z points out towards the sky.
+ * Use the same unit direction as the sun for both presets and real time. */
+export function tuneWindowLight(light: THREE.RectAreaLight, toSun: THREE.Vector3, mood: { int: number; color: string; warmSky?: boolean }) {
+  const outward = new THREE.Vector3(0, 0, 1).applyQuaternion(light.quaternion)
+  light.color.set(mood.warmSky ? '#ffc58c' : '#e3edf8')
+  if (outward.y < 0.001) return // vertical gable window has its own output
+
+  // Keep the diffuse sky at 7 under cloud. In direct sun a shaded slope
+  // receives cool skylight, while a sun-facing reveal scatters warmer light.
+  const strength = mood.int / SUN_STYLE.midday.int
+  const facing = Math.max(0, outward.dot(toSun))
+  light.intensity = 7 + strength * (7.2 * facing - 3.2)
+  const sky = new THREE.Color(mood.warmSky ? '#edceb0' : '#c6def8')
+  const warm = new THREE.Color(mood.color).lerp(new THREE.Color('#fff5e3'), 0.3)
+  light.color.lerp(sky.lerp(warm, facing), strength)
+}
 
 /** A PMREM of three's RoomEnvironment. `dispose()` frees its render target. */
 export function roomEnvMap(gl: THREE.WebGLRenderer): { texture: THREE.Texture; dispose(): void } {
