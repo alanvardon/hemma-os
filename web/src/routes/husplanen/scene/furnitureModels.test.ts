@@ -13,7 +13,7 @@ import { furnWarnings } from '../../../lib/husplanen/warnings'
 import { furnitureChecks } from '../../../lib/husplanen/items'
 import { buildItem } from './itemsScene'
 import type { SceneMats } from './materials'
-import { prepareVertexColours, type SceneModels } from './models'
+import { createModels, prepareVertexColours, type SceneModels } from './models'
 import { disposeBuilt, disposeObject, markTemplate } from './util'
 
 const { plan, geo } = goldPlan('example')
@@ -124,6 +124,34 @@ describe('buildFurniture model swap', () => {
 
   const bed: BedItem = { id: 'b', type: 'bed', x: 2, z: 0, rot: 90, size: '160×200' }
 
+  it('seats the books on the light nightstand shelf and shares them until the cache is disposed', async () => {
+    const bytes = readFileSync(resolve(__dirname, '../../../../public/vindsplanen/models/nightstand-light.glb'))
+    const loader = new GLTFLoader().register(() => ({ name: 'geometry-only', loadTexture: async () => new THREE.Texture() }))
+    const gltf = await loader.parseAsync(Uint8Array.from(bytes).buffer, '')
+    const bounds = new THREE.Box3().setFromObject(gltf.scene)
+    const ray = new THREE.Raycaster(new THREE.Vector3(0, .45, .05), new THREE.Vector3(0, -1, 0))
+    const shelf = ray.intersectObject(gltf.scene)[0].point.y
+    const load = vi.spyOn(GLTFLoader.prototype, 'loadAsync').mockResolvedValueOnce(gltf)
+    const cache = createModels(4)
+    try {
+      const root = (await cache.template('nightstand-light.glb'))!
+      const books = root.getObjectByName('ShelfBooks') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+      const stack = new THREE.Box3().setFromObject(books)
+      expect(stack.min.y).toBeCloseTo(shelf, 5)
+      expect(bounds.containsBox(stack)).toBe(true)
+      const colour = books.geometry.getAttribute('color')
+      expect(colour.array).toBeInstanceOf(Float32Array)
+      expect(colour.itemSize).toBe(4)
+      const release = vi.spyOn(books.geometry, 'dispose')
+      disposeObject(root.clone(true), new Set())
+      expect(release).not.toHaveBeenCalled()
+      cache.dispose()
+      expect(release).toHaveBeenCalledOnce()
+    } finally {
+      load.mockRestore()
+    }
+  })
+
   it('loads the exported bed in metres with the headboard at −z and the footprint centred on the floor', async () => {
     const bytes = readFileSync(resolve(__dirname, '../../../../public/vindsplanen/models/bed-160.glb'))
     expect(bytes.byteLength).toBeLessThan(2 * 1024 * 1024)
@@ -141,6 +169,10 @@ describe('buildFurniture model swap', () => {
     // The local contact bake and woven relief must survive the Blender export.
     const duvet = scene.getObjectByName('Duvet') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
     expect(duvet.material.normalMap).toBeInstanceOf(THREE.Texture)
+    const throwMesh = scene.getObjectByName('Woven_throw') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+    expect(throwMesh.material.normalMap).toBeInstanceOf(THREE.Texture)
+    expect(throwMesh.material.normalMap).not.toBe(duvet.material.normalMap)
+    expect(scene.getObjectByName('Knotted_edge')).toBeInstanceOf(THREE.Mesh)
     expect(duvet.material.vertexColors).toBe(true)
     const colours = duvet.geometry.getAttribute('color')
     expect(colours.count).toBe(duvet.geometry.getAttribute('position').count)

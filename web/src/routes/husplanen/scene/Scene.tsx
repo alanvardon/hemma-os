@@ -38,7 +38,7 @@ import { daylightPass } from './daylight'
 import { buildGhost } from './ghostScene'
 import type { FixPreview } from '../../../lib/husplanen/fixes'
 import { createModels, type SceneModels } from './models'
-import { buildLamps, roomEnvMap } from './lighting'
+import { buildLamps, roomEnvMap, tuneWindowLight } from './lighting'
 import { createMats, daylightFill, ENV_INTENSITY, EXPOSURE, realSunLook, skyTexture, SUN_STYLE, type SceneMats } from './materials'
 import { sunVector } from '../../../lib/husplanen/sun'
 import { stockholmYear, sunAt } from '../sunText'
@@ -360,26 +360,24 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   const night = !realOn && view.sun === 'night'
   const darkSky = night || (!!real && real.altitude <= 0)
   const mood = useMemo(() => real ? realSunLook(real.altitude) : SUN_STYLE[view.sun], [real, view.sun])
+  const solarOffset = useMemo(() => {
+    if (real) return new THREE.Vector3(...sunVector(real.altitude, real.azimuth, site.ridgeBearing)).multiplyScalar(13.6)
+    return new THREE.Vector3(...SUN_STYLE[view.sun].off).multiplyScalar(1.6)
+  }, [real, site.ridgeBearing, view.sun])
   const openings = useMemo(() => skyHolesOk(geo, skyItems).size, [geo, skyItems])
   useEffect(() => {
     const { hemi, sun } = lights
     const c = new THREE.Vector3(geo.L / 2, 0, 0)
     sun.target.position.copy(c)
     sun.target.updateMatrixWorld()
-    if (real) {
-      // a unit vector towards the sun in scene axes, at the preset suns' distance (~13.6)
-      const v = sunVector(real.altitude, real.azimuth, site.ridgeBearing)
-      sun.position.copy(c).add(new THREE.Vector3(...v).multiplyScalar(13.6))
-    } else {
-      sun.position.copy(c).add(new THREE.Vector3(...SUN_STYLE[view.sun].off).multiplyScalar(1.6))
-    }
+    sun.position.copy(c).add(solarOffset)
     sun.intensity = mood.int
     sun.color.set(mood.color)
     sun.visible = mood.int > 0
     const fill = daylightFill(mood, darkSky ? 0 : openings)
     hemi.intensity = fill.hemi
     scene.environmentIntensity = fill.env
-  }, [lights, scene, mood, darkSky, openings, view.sun, geo.L, real, site.ridgeBearing])
+  }, [lights, scene, mood, darkSky, openings, geo.L, solarOffset])
   useEffect(() => {
     const { sun } = lights
     const sz = nice ? 2048 : 1024
@@ -460,14 +458,13 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     ls.forEach((l) => graph.winLights.add(l))
     return () => ls.forEach((l) => graph.winLights.remove(l))
   }, [east, graph])
-  // The west gable can shade the entire bedroom at sunset. Warm the light
-  // entering through the windows too, including after a window is rebuilt.
-  const evening = !realOn && view.sun === 'evening'
+  // Reapply after either the sun moves or a window is rebuilt.
   useEffect(() => {
+    const toSun = solarOffset.clone().normalize()
     for (const light of graph.winLights.children) {
-      if (light instanceof THREE.RectAreaLight) light.color.set(evening ? '#ffc58c' : '#e3edf8')
+      if (light instanceof THREE.RectAreaLight) tuneWindowLight(light, toSun, mood)
     }
-  }, [graph, evening, east, skySlice])
+  }, [graph, solarOffset, mood, east, skySlice])
   const slopes = useMemo(() => buildSlopes(geo, skyItems, mats), [geo, mats, skyItems])
   useOwned(slopes, (s) => Object.values(s).forEach((m) => disposeObject(m, mats.shared)), dirty)
   const board = useMemo(() => buildBoard(geo, skySlice, mats, today), [geo, mats, skySlice, today])

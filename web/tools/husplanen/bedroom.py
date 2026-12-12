@@ -29,27 +29,76 @@ def scan(name):
     return pixels.reshape(1024, 1024, 4)[:, :, :3].mean(axis=2)
 
 
+def normal_texture(name, height):
+    # Height is in texels, with Y pointing up in the source Blender image.
+    gy, gx = np.gradient(height)
+    normals = np.stack((-gx, -gy, np.ones_like(gx)), axis=2)
+    normals /= np.linalg.norm(normals, axis=2, keepdims=True)
+    image = bpy.data.images.new(name, width=height.shape[1], height=len(height), alpha=False)
+    image.colorspace_settings.name = 'Non-Color'
+    rgba = np.ones((*height.shape, 4), dtype=np.float32)
+    rgba[:, :, :3] = .5 + .5*normals
+    image.pixels.foreach_set(rgba.ravel())
+    image.pack()
+    return image
+
+
+def washed_linen():
+    # One continuous piece of washed cloth across the whole duvet. Each
+    # crease has a tight valley, a soft rolled lip and two tapered ends.
+    n = 768
+    rng = np.random.default_rng(175)
+    y, x = np.indices((n, n))
+    height = np.zeros((n, n))
+    for _ in range(310):
+        cx, cy = rng.uniform(0, n, 2)
+        angle = rng.uniform(0, pi)
+        span = rng.uniform(13, 69)
+        width = rng.uniform(1.7, 5.)
+        # Cluster the fine folds in fans along the pull of the linen.
+        size = int(2*span+18)
+        ys = slice(max(0, int(cy)-size), int(cy)+size)
+        xs = slice(max(0, int(cx)-size), int(cx)+size)
+        dx, dy = x[ys, xs]-cx, y[ys, xs]-cy
+        along = (dx*cos(angle)+dy*sin(angle))/span
+        across = (dy*cos(angle)-dx*sin(angle))/width
+        across += rng.uniform(-1, 1)*along**2 + .26*np.sin(4*along+cx)
+        crest = .52*np.exp(-.4*(across-1.6)**2) - np.exp(-across**2)
+        crest -= .29*np.exp(-1.6*(across+2.9-.81*along)**2)
+        height[ys, xs] += width*rng.uniform(.25, .75)*crest*np.exp(-along**2)
+    # A softer field of small, interconnected puckers between the folds.
+    for scale, depth in [(4, .09), (11, .24), (28, .27)]:
+        tile = rng.standard_normal((n//scale+2, n//scale+2))
+        u, v = x//scale, y//scale
+        a, b = .5-.5*np.cos(pi*(x%scale)/scale), .5-.5*np.cos(pi*(y%scale)/scale)
+        height += depth*((1-b)*((1-a)*tile[v,u] + a*tile[v,u+1])
+                         + b*((1-a)*tile[v+1,u] + a*tile[v+1,u+1]))
+    # Thread relief, local darkening in the valleys and slight dye variation.
+    flax = scan("fabric")[::4, ::4]
+    fibres = np.tile(flax/flax.mean()-1, (3, 3))
+    tone = .885 + .45*fibres + .046*np.tanh(height)
+    return texture("Washed flax", tone), normal_texture("Linen folds", height + .55*fibres)
+
+
 grain = scan("floor-oak")
 boards = np.vstack([grain[708:822, 34:802], grain[838:952, 110:878]])
 oak = texture("Oak", .78 * (boards / boards.mean())**.62)
-weave = scan("fabric")
-flax = weave.reshape(512, 2, 512, 2).mean(axis=(1, 3))
-linen = texture("Flax", .86 * (flax / flax.mean())**1.25)
-linen_normal = bpy.data.images.load(str(OUT.parents[1] / "tex/fabric/1k/normal.jpg"))
-linen_normal.colorspace_settings.name = 'Non-Color'
-linen_normal.scale(256, 256)
-linen_normal.pack()
+linen, linen_normal = washed_linen()
+# The taut upholstery shows threads and seams, but no duvet creases.
+canvas = scan("fabric").reshape(256, 4, 256, 4).mean(axis=(1,3))
+canvas = texture("Upholstery", .87*(canvas/canvas.mean())**1.25)
 
 # A narrow double stripe in a woven herringbone runner.
 v, u = np.indices((256, 256)) / 256
-rib = np.cos(2*pi*(v*65 + 4*np.abs(np.mod(8*u, 1)-.5)))
+rib = np.cos(2*pi*(v*45 + 3*np.abs(np.mod(6*u, 1)-.5)))
 border = np.minimum(v, 1-v)
 stripe = ((border > .079) & (border < .112)) | ((border > .126) & (border < .137))
-wool = texture("Twill", .92 + .054*rib + .035*np.sin(u*198*pi)
-               - stripe*.61 + np.random.default_rng(173).normal(0, .027, u.shape))
+yarn = np.random.default_rng(173).normal(0, .04, u.shape)
+wool = texture("Twill", .89 + .11*rib + .044*np.sin(u*160*pi) - stripe*.41 + yarn)
+wool_normal = normal_texture("Twill ribs", .38*rib + .15*np.sin(u*160*pi) - stripe*.42 + yarn)
 
 
-def material(name, colour, image=linen):
+def material(name, colour, image=linen, strength=.85):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     nodes = mat.node_tree.nodes
@@ -64,22 +113,22 @@ def material(name, colour, image=linen):
     tint.inputs[7].default_value = (*colour, 1)
     mat.node_tree.links.new(tex.outputs["Color"], tint.inputs[6])
     mat.node_tree.links.new(tint.outputs[2], shader.inputs["Base Color"])
-    if image == linen:
+    if image in (linen, wool):
         normal = nodes.new("ShaderNodeTexImage")
-        normal.image = linen_normal
+        normal.image = linen_normal if image == linen else wool_normal
         relief = nodes.new("ShaderNodeNormalMap")
-        relief.inputs["Strength"].default_value = .46
+        relief.inputs["Strength"].default_value = strength
         mat.node_tree.links.new(normal.outputs["Color"], relief.inputs["Color"])
         mat.node_tree.links.new(relief.outputs["Normal"], shader.inputs["Normal"])
     return mat
 
 
 frame = material("Oiled oak", (.78, .484, .262), oak)
-throw = material("Oatmeal twill", (.65, .427, .235), wool)
-sage = material("Sage upholstery", (.19, .31, .247))
-cotton = material("Ivory linen", (1, .967, .876))
-blue = material("Washed blue linen", (.31, .49, .61))
-hem = material("Folded linen", (.52, .68, .75))
+throw = material("Oatmeal twill", (.79, .536, .32), wool)
+sage = material("Sage upholstery", (.19, .31, .247), canvas)
+cotton = material("Ivory linen", (1, .967, .876), strength=.52)
+blue = material("Washed blue linen", (.37, .538, .63))
+hem = material("Folded linen", (.53, .68, .74))
 
 
 def mesh(name, mat, points, faces, coords):
@@ -121,11 +170,11 @@ def panel(name, mat, center, size, bevel):
                     a += .095*sin(14*y)
                 uv = (.5 + a*.48, mid + b*.95)
             else:
-                uv = (a * 4, b * 4)
+                uv = (a*3, b*3)
             data.uv_layers.active.data[i].uv = uv
     rounded = obj.modifiers.new("Soft edges", "BEVEL")
     rounded.width = bevel
-    rounded.segments = 3
+    rounded.segments = 2 if name in {"Rail", "Foot", "Reveal", "Cap", "Platform", "Apron"} else 3
     rounded.harden_normals = True
 
 
@@ -167,10 +216,10 @@ def upholstery(u, v):
     t = .5 - .5*cos(pi*v)
     y = .37 + .613*t
     depth = (.017 + .044*abs(sin(8*pi*u))**.72)*sin(pi*v)**.64
-    return (x, y, -.921 + depth), (x*4, y*4)
+    return (x, y, -.921 + depth), (x*3, y*3)
 
 
-grid("Channel tufting", sage, 96, 20, upholstery, True)
+grid("Channel tufting", sage, 80, 14, upholstery, True)
 
 
 def pillow(side):
@@ -198,10 +247,10 @@ def pillow(side):
             return (x-.028, .591+y+.41*depth+.008*a, -.371-lean*b+.91*depth+.019*a), (u*2,v)
         y += .611 + .66*depth + .019*side*a + side*.011 + .023*a*a*b
         z = -.647 - lean*b + .75*depth + .027*a + .012*side
-        return (x,y,z), (u*2.7, v*1.9)
+        return (x,y,z), (.37*(1+side)+.25*u, .34+.17*side+.25*v)
 
     for sign in [1, -1]:
-        grid("Cushion" if accent else "Pillow", mat, 48, 32 if sign>0 else 12,
+        grid("Cushion" if accent else "Pillow", mat, 42, 30 if sign>0 else 8,
              lambda u,v: face(u,v,sign), sign > 0)
 
     def piping(u, v):
@@ -210,9 +259,9 @@ def pillow(side):
         (x, y, z), _ = face(a, b, 1)
         radius = .0028*cos(2*pi*v)
         thickness = .0028*sin(2*pi*v)
-        return (x+radius*(2*a-1), y+radius*(2*b-1)+thickness, z+thickness-radius*(2*b-1)), (u*6, v*.04)
+        return (x+radius*(2*a-1), y+radius*(2*b-1)+thickness, z+thickness-radius*(2*b-1)), (u*.65, v*.008)
 
-    grid("Pillow welt", mat, 112, 5, piping, True)
+    grid("Pillow welt", mat, 96, 4, piping, True)
 
 
 for side in [-1, 1, 0]:
@@ -242,7 +291,7 @@ def duvet(u, v, lap=False):
     radius = hypot(dx, dz)
     stretch = 1 if radius < .024 else (drape(.677+radius)[0]-.677)/radius
     x = (width + dx*(stretch-1))*(1 if a > 0 else -1)
-    z = t + dz*(stretch-1)
+    z = t + dz*(stretch-1) - .014*min(1,max(0,(t-.67)/.20))
     fall = drape(.677+(dx**6+dz**6)**(1/6))[1]
 
     # Broad twisting folds and narrower creases radiating from gathered edges.
@@ -282,11 +331,11 @@ def duvet(u, v, lap=False):
     # Compress the loft progressively near the measured clearance.
     if y > .532:
         y = .532 + .028*(1-exp(-((y-.532)/.018)))
-    return (x, y, z), (7.5*u, t*3.9)
+    return (x, y, z), (u, .24-.21*v if lap else v)
 
 
 for lap in [False, True]:
-    cloth = grid("Turnback" if lap else "Duvet", hem if lap else blue, 114, 20 if lap else 98,
+    cloth = grid("Turnback" if lap else "Duvet", hem if lap else blue, 106, 19 if lap else 96,
                  lambda u,v: duvet(u,v,lap))
     pad = cloth.modifiers.new("Quilt thickness", "SOLIDIFY")
     pad.thickness = .014 if lap else .026
@@ -295,10 +344,10 @@ for lap in [False, True]:
 
 # Lay the throw on the actual duvet surface, sharing its side drops.
 # A weighted hem, short gathers and a slight skew break the straight line.
-def runner(u, v):
+def runner(u, v, tail=0):
     s = .009 + .978*u
     t = .552 + .286*v + .059*sin(4*s+.6) + .013*sin(12*s+3*v) + .034*s
-    (x, y, z), _ = duvet(s, t)
+    (x, y, z), _ = duvet(s, t + tail)
     gather = .034*exp(-((v-.26-.09*sin(8*s))/.11)**2)
     gather += .012*(.8+sin(18*v+4*s+1.8*sin(8*s))) * sin(v*pi)**2
     gather += .012*exp(-((v-.86+.054*cos(11*s))/.072)**2)
@@ -307,7 +356,13 @@ def runner(u, v):
     y += (.016+gather*.88+.004*sin(33*s+9*v))*(1-edge)
     if y > .539:
         y = .539 + .021*(1-exp(-((y-.539)/.021)))
-    return (x, y, z), (s*5, v)
+    # At the foot the surface turns from horizontal to vertical. Maintain
+    # clearance from the duvet around that curve as the fringe drapes down.
+    roll = min(1., max(0., (t+tail-.82)*9))
+    z += (.012+.005*min(1,tail*58))*roll
+    if tail:
+        y -= (.007+gather*.88)*(1-edge)*min(1,tail*30)*(1-roll)
+    return (x, y, z), (s*4, v)
 
 
 blanket = grid("Woven throw", throw, 98, 28, runner)
@@ -315,6 +370,32 @@ pad = blanket.modifiers.new("Hem", "SOLIDIFY")
 pad.use_rim_only = True
 pad.thickness = .009
 pad.offset = -1
+
+
+def fringe():
+    points, faces, coords = [], [], []
+    rng = np.random.default_rng(411)
+    # Twisted bundles joined in the same mesh for a single draw.
+    for i in range(125):
+        u = (i+.5+rng.uniform(-.24, .24))/125
+        length = rng.uniform(.023, .053)
+        lean = rng.uniform(-.005, .005)
+        for t, radius in [(0,.0048), (.23,.0021), (.64,.0038), (1,.0024)]:
+            k = len(points)
+            at = u + lean*t + .0013*sin(t*5+i)
+            (x, y, z), uv = runner(at, 1, t*length)
+            for j in range(3):
+                angle = 2*pi*j/3 + t + i
+                lift = radius*sin(angle)
+                points.append((x+radius*cos(angle), y+lift, z+lift))
+                coords.append((uv[0]+j*.018, .32+t*.11))
+                if t:
+                    q = (j+1)%3
+                    faces.append((k-3+j,k-3+q,k+q,k+j))
+    mesh("Knotted edge", throw, points, faces, coords)
+
+
+fringe()
 
 
 def contact_shading():
@@ -359,7 +440,7 @@ def contact_shading():
 
 def export(path):
     bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB", export_apply=True,
-                              export_image_format="JPEG", export_jpeg_quality=86, export_yup=True,
+                              export_image_format="JPEG", export_jpeg_quality=80 if path == OUT else 86, export_yup=True,
                               export_vertex_color="ACTIVE" if path == OUT else "MATERIAL")
     print(path, path.stat().st_size)
 
