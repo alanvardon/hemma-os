@@ -65,25 +65,8 @@ jobs:
       - name: Reject privileged secrets in emitted assets
         run: npm --prefix web run verify:build-security
 
-      - name: Assemble the Hemma·OS site
-        run: |
-          mkdir -p _site
-          # SPA is the entry point — its index.html IS the hub (/ route).
-          cp web/dist/index.html _site/index.html
-          cp -r web/dist/bk-assets _site/bk-assets
-          # Icons and manifest
-          cp icon.svg manifest.webmanifest _site/
-          # Security response headers (plan 130 Stage 1) — generated at build
-          # time so the hash matches the meta CSP. Cloudflare's Workers static
-          # assets reads this the same way Pages does; it is not served as a
-          # regular asset.
-          cp web/dist/_headers _site/_headers
-          # All tools have now shipped as React routes — nothing vanilla left to copy.
-          # bostadskalkyl.html is now the SPA at /#/bostadskalkyl — no vanilla file needed
-          # lonevaxling.html is now the SPA at /#/lonevaxling — no vanilla file needed
-          # mortgagetracker.html is now the SPA at /#/bolanekoll — no vanilla file needed
-          # manadsavslut.html is now the SPA at /#/manadsavslut — no vanilla file needed
-          # hushallsbudget.html is now the SPA at /#/hushallsbudget — no vanilla file needed
+      - name: Assemble site and verify House Plan assets
+        run: node web/scripts/assemble-site.mjs
 
       # The retired GitHub Pages origin serves only the redirect stub (plan 130
       # cutover step 6), never the app — a second app origin would split
