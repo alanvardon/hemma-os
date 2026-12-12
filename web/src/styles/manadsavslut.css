@@ -159,9 +159,7 @@
   /* ── Insights ───────────────────────────────────────────────── */
   .insight-highlight {
     display: flex; align-items: center; gap: 1rem;
-    background:
-      radial-gradient(500px 160px at 0% 0%, var(--accent-faint), transparent 70%),
-      var(--paper-warm);
+    background: var(--paper-warm);
     border: 1px solid var(--rule); border-radius: var(--r-md);
     padding: 1.1rem 1.3rem; margin-bottom: 1.4rem;
   }
