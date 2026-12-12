@@ -489,7 +489,7 @@ export default function Home() {
             {me.days === 0 ? t.stat.today : <>{t.stat.inBefore}<Num value={me.days} /> {me.days === 1 ? t.stat.day : t.stat.days}</>}
           </span>
           {me.settle && (
-            <span className="stat-sub">{settleName(me.settle.fromSlot, me.settle.from)} → {settleName(me.settle.toSlot, me.settle.to)} · <Money value={me.settle.amount} /></span>
+            <span className="stat-sub">{t.stat.lastSettled}{settleName(me.settle.fromSlot, me.settle.from)} → {settleName(me.settle.toSlot, me.settle.to)} · <Money value={me.settle.amount} /></span>
           )}
         </div>
       )
@@ -498,8 +498,7 @@ export default function Home() {
   }
 
   // The stat block on a STANDARD card — the same label + value anatomy as the
-  // wide cards, scaled down and sitting ABOVE the footer (never inline with the
-  // "Open →" cta). Returns null when the store has no real content, so the card
+  // wide cards, scaled down, below the description. Returns null when the store has no real content, so the card
   // keeps its description prose (plan 68 item 1).
   function standardStatFor(path: string): ReactNode {
     if (path === '/hushallsbudget' && stats.budget) {
@@ -567,9 +566,6 @@ export default function Home() {
         <span className="app-name">{t.tools[tool.id].name}</span>
         <span className="app-desc">{t.tools[tool.id].desc}</span>
         {!wide && stat}
-        <span className="app-foot">
-          <span className="app-cta">{t.open} <span className="arrow">→</span></span>
-        </span>
       </>
     )
     return (

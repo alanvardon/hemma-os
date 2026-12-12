@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { ChevronRight, Copy, EllipsisVertical, Pencil, Percent, Settings2, X } from 'lucide-react'
+import { Check, ChevronRight, Copy, EllipsisVertical, Pencil, Percent, Settings2, TriangleAlert, X } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 import EquityStackChart, { type EquityPoint } from '../components/charts/EquityStackChart'
 import RiksbankChart from '../components/charts/RiksbankChart'
@@ -1452,8 +1452,8 @@ export default function Bolanekoll() {
                             {tri.specText || kindLabel(tri.kind, t)}
                             {tri.duplicate && <span className="row-flag">{t.imp.duplicate}</span>}
                             {tri.recon && (tri.recon.ok
-                              ? <span className="row-flag row-flag-match">✓ {tri.recon.predicted ? t.imp.replacesApproved : t.imp.matches}</span>
-                              : <span className="row-flag row-flag-drift">{t.imp.drift(fmtMoney(Math.abs(tri.recon.drift)))}{tri.recon.predicted ? t.imp.expected(fmtMoney(tri.amount - tri.recon.drift)) : ''}</span>)}
+                              ? <span className="row-flag row-flag-match"><Icon icon={Check} size={11} className="flag-icon" />{tri.recon.predicted ? t.imp.replacesApproved : t.imp.matches}</span>
+                              : <span className="row-flag row-flag-drift"><Icon icon={TriangleAlert} size={11} className="flag-icon" />{t.imp.drift(fmtMoney(Math.abs(tri.recon.drift)))}{tri.recon.predicted ? t.imp.expected(fmtMoney(tri.amount - tri.recon.drift)) : ''}</span>)}
                             {auto && tri.hasAmount && <span className={'row-flag' + (tri.partMatched ? ' row-flag-refund' : '')}>{(tri.partMatched ? '→ ' : t.imp.noLoanNo) + partNameById(tri.loan_part_id)}</span>}
                           </td>
                           <td className="num col-amt">{tri.hasAmount && tri.amount ? fmtMoney(tri.amount) : '—'}</td>
@@ -1501,7 +1501,7 @@ export default function Bolanekoll() {
                 <span className="agreement-parts-count">{t.agreement.parts(activeParts.length)}</span>
                 {effectiveProfile && effectiveProfile.drift.length > 0 && (
                   <button type="button" className="agreement-drift-badge" onClick={() => setProfileDlg(true)}
-                    title={t.agreement.driftTitle}>{t.agreement.driftBadge}</button>
+                    title={t.agreement.driftTitle}><Icon icon={TriangleAlert} size={11} className="flag-icon" />{t.agreement.driftBadge}</button>
                 )}
               </div>
               <div className="agreement-actions">
@@ -1655,7 +1655,7 @@ export default function Bolanekoll() {
                                     <span className="ld-member-label">
                                       <span className="ld-name">{p.label || c.noName}{p.loan_number && <span className="ld-loanno">#{p.loan_number}</span>}</span>
                                       {rateBadge(per?.rate ?? null, per?.rate_type ?? null)}
-                                      {p.mortgage_id == null && <span className="row-flag row-flag-estimated" title={t.agreement.notLinkedTitle}>{c.notLinked}</span>}
+                                      {p.mortgage_id == null && <span className="row-flag row-flag-estimated" title={t.agreement.notLinkedTitle}><Icon icon={TriangleAlert} size={11} className="flag-icon" />{c.notLinked}</span>}
                                     </span>
                                   </CellReveal>
                                 </td>
@@ -2077,7 +2077,7 @@ export default function Bolanekoll() {
                           loan part — the Lånedel column was misleading and is
                           gone; the unlinked-agreement warning it used to carry
                           moves here next to the row's own edit action. */}
-                      {!p.mortgage_id && <span className="row-flag row-flag-estimated" title={t.insats.notLinkedTitle}>{c.notLinked}</span>}
+                      {!p.mortgage_id && <span className="row-flag row-flag-estimated" title={t.insats.notLinkedTitle}><Icon icon={TriangleAlert} size={11} className="flag-icon" />{c.notLinked}</span>}
                       <button type="button" className="icon-btn" title={t.insats.editInPayments} aria-label={t.insats.editInPayments} onClick={() => setPayDlg({ open: true, id: p.id })}><Icon icon={Pencil} /></button>
                       <button type="button" className="icon-btn" title={c.delete} aria-label={c.delete} onClick={async () => { if (await confirm({ title: c.deletePaymentTitle })) handleDeletePay(p.id) }}><Icon icon={X} /></button>
                     </td>

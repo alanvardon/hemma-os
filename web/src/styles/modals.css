@@ -429,3 +429,33 @@
 .confirm-actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1.25rem; }
 .confirm-danger { background: var(--warn); border-color: var(--warn); }
 .confirm-danger:hover:not(:disabled) { background: var(--warn-light); border-color: var(--warn-light); }
+
+/* Shared native <dialog>s (ConfirmDialog, persistence conflict) — same backdrop
+   and rise + fade as the per-tool dialogs (bk-/ma-/hk-dialog), so a delete
+   confirmation no longer pops in and out while every other dialog animates.
+   display/overlay ride along via allow-discrete so the exit is visible;
+   browsers without @starting-style simply appear/vanish. */
+.confirm-dialog::backdrop { background: var(--modal-backdrop); }
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.confirm-dialog, dialog.persistence-conflict-dialog {
+    transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+      overlay 0.22s ease allow-discrete, display 0.22s ease allow-discrete;
+  }
+  dialog.confirm-dialog:not([open]), dialog.persistence-conflict-dialog:not([open]) {
+    opacity: 0; transform: translateY(8px) scale(0.985);
+  }
+  @starting-style {
+    dialog.confirm-dialog[open], dialog.persistence-conflict-dialog[open] {
+      opacity: 0; transform: translateY(8px) scale(0.985);
+    }
+  }
+
+  .confirm-dialog::backdrop, .persistence-conflict-dialog::backdrop {
+    transition: opacity 0.22s ease, overlay 0.22s ease allow-discrete, display 0.22s ease allow-discrete;
+  }
+  .confirm-dialog:not([open])::backdrop, .persistence-conflict-dialog:not([open])::backdrop { opacity: 0; }
+  @starting-style {
+    .confirm-dialog[open]::backdrop, .persistence-conflict-dialog[open]::backdrop { opacity: 0; }
+  }
+}

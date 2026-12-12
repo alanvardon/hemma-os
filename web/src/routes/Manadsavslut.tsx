@@ -33,6 +33,7 @@ import { m as sharedM } from '../components/messages'
 import { saveErrorText } from './bolanekoll/messages'
 import { m, NO_DESCRIPTION, readErrorText } from './manadsavslut/messages'
 import ItemDialog from './manadsavslut/ItemDialog'
+import AutoHeight from './manadsavslut/AutoHeight'
 import SettleDialog from './manadsavslut/SettleDialog'
 import SettingsDialog from './manadsavslut/SettingsDialog'
 import BankConnectionsDialog from './manadsavslut/BankConnectionsDialog'
@@ -745,6 +746,7 @@ export default function Manadsavslut() {
               </DropdownMenu.Root>
             </div>
           </div>
+          <AutoHeight>
           <motion.div key={currentFilter} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }}
             transition={{ duration: reduceMotion ? 0 : 0.13, ease: [0.22, 1, 0.36, 1] }}>
             {!filteredItems.length ? (
@@ -771,7 +773,7 @@ export default function Manadsavslut() {
                           )}
                         </td>
                         <td className="num col-charge">{fmtMoney(it.enter_amount)}</td>
-                        <td className="num col-owed">{fmtMoney(it.amount)}</td>
+                        <td className="num col-owed" data-label={t.items.colOwed}>{fmtMoney(it.amount)}</td>
                         <td className="col-status">{it.paid ? <span className="tag tag-settled">{t.items.statusSettled}</span> : it.pending ? <span className="tag tag-pending">{t.items.askLater}</span> : <span className="tag tag-open">{t.items.statusOpen}</span>}</td>
                         <td className="col-act">
                           {it.paid
@@ -788,6 +790,7 @@ export default function Manadsavslut() {
               </div>
             )}
           </motion.div>
+          </AutoHeight>
         </section>
 
         {/* ── Insights ── */}
@@ -818,10 +821,12 @@ export default function Manadsavslut() {
                 {cats.map((c, i) => {
                   const max = cats.length ? cats[0].total : 0
                   const pct = max > 0 ? Math.max(2, Math.round(c.total / max * 100)) : 0
-                  // Colour by rank from the shared data-viz ramp — largest is the
-                  // strongest green, stepping down the staircase; never plain grey
-                  // for real data (plan 63). cats is already sorted largest-first.
-                  const barColor = 'var(--cat-' + (Math.min(i, 7) + 1) + ')'
+                  // Colour by rank in ONE hue: the largest category is the full
+                  // accent green and each next rank steps lighter. Alternating
+                  // green/copper implied a category difference that isn't there;
+                  // still never plain grey for real data (plan 63). cats is
+                  // already sorted largest-first.
+                  const barColor = i === 0 ? 'var(--cat-1)' : 'color-mix(in oklch, var(--cat-1) ' + Math.max(35, 100 - i * 13) + '%, transparent)'
                   return (
                     <div key={c.key} className="bar-row">
                       <span className="bar-label">{categoryName(c.key, c.label)}</span>

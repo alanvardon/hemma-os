@@ -712,8 +712,8 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
 
     const linkedRow = table.querySelector('[data-source-payment-id="linked"]') as HTMLElement
     const unlinkedRow = table.querySelector('[data-source-payment-id="unlinked"]') as HTMLElement
-    expect(within(linkedRow).queryByText('⚠ ej kopplad')).not.toBeInTheDocument()
-    expect(within(unlinkedRow).getByText('⚠ ej kopplad')).toBeInTheDocument()
+    expect(within(linkedRow).queryByText('ej kopplad')).not.toBeInTheDocument()
+    expect(within(unlinkedRow).getByText('ej kopplad')).toBeInTheDocument()
     // The row stays editable via the Betalningar dialog despite losing its own column.
     expect(within(unlinkedRow).getByRole('button', { name: 'Redigera i Betalningar' })).toBeInTheDocument()
   })
