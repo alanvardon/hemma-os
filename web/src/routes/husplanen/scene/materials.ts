@@ -40,7 +40,7 @@ export const SURFACES: Record<MaterialCategory, Record<string, Omit<SurfaceStyle
     board: { base: '#f2f0eb', kind: 'solid', rough: 0.92 },
   },
   rafter: {
-    natural: { base: '#b98152', kind: 'solid', rough: 0.7 },
+    natural: { base: '#ae8864', kind: 'solid', rough: 0.7 },
     white: { base: '#efece6', kind: 'solid', rough: 0.85 },
     black: { base: '#2b2826', kind: 'solid', rough: 0.8 },
     ceiling: { base: null, kind: 'solid', rough: 0.85 },
@@ -215,7 +215,7 @@ export function pbrLook(cat: MaterialCategory, key: string, opt: SurfaceStyle): 
     if (key === 'chip') return look('chipboard', true)
     return look(key === 'pine' || key === 'smoked' ? 'floor-pine' : 'floor-oak', true)
   }
-  if (cat === 'rafter') return look('floor-pine', false, 0.25) // solid timber: grain relief only, the option's colour
+  if (cat === 'rafter') return look('floor-pine', key === 'natural', key === 'natural' ? 0.55 : 0.2)
   if (key === 'pine') return look('panel', true) // panel or walls in pine panelling
   if (cat === 'panel' && key !== 'board') return look('panel', false) // painted panelling
   return look('plaster', false, PLASTER_RELIEF)
@@ -485,15 +485,10 @@ export function createMats(maxAnisotropy: number, initialRes: TexRes = '1k'): Sc
 
 // ---------- Sky and sun (v41 lines 402–407, 552–582)
 
-/**
- * Light balance (plan 141). v41 lit the scene with its sky gradient as the
- * environment at 0.75 and a hemisphere light at 0.9 (1.3 when overcast). The
- * environment is now RoomEnvironment (lighting.ts), which is brighter than the
- * gradient, so it runs lower and the flat hemisphere fill drops to leave room
- * for it; together they keep the overall exposure of the v41 look.
- */
-export const ENV_INTENSITY = 0.65
-export const HEMI = 0.55
+// Keep the window lights directional by limiting uniform studio and sky fill.
+// Retain more sky light when overcast, when there is no direct sunlight.
+export const ENV_INTENSITY = 0.54
+export const HEMI = 0.45
 export const HEMI_OVERCAST = 0.75
 export const EXPOSURE = 1.12
 
@@ -506,7 +501,7 @@ export const EXPOSURE = 1.12
 export const SUN_STYLE = {
   morning: { off: [7, 3.6, 3.2], int: 3.4, color: '#ffe6c4', hemi: HEMI, env: 1 },
   midday: { off: [0.6, 6.4, 5.6], int: 3.6, color: '#fff4e4', hemi: HEMI, env: 1 },
-  evening: { off: [-7, 3.0, 3.6], int: 3.0, color: '#ffd2a1', hemi: HEMI, env: 1 },
+  evening: { off: [-7, 3.0, 3.6], int: 3.0, color: '#ffd2a1', hemi: 0.34, env: 0.74 },
   overcast: { off: [1, 8, 2], int: 0, color: '#ffffff', hemi: HEMI_OVERCAST, env: 1 },
   night: { off: [-7, 1.2, 3.6], int: 0.15, color: '#ff9a5a', hemi: 0.04, env: 0.12 },
 } as const

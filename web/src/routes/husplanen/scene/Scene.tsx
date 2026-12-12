@@ -342,8 +342,8 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     const hemi = new THREE.HemisphereLight('#e4edf7', '#a08c74', SUN_STYLE.morning.hemi)
     const sun = new THREE.DirectionalLight('#fff0dc', 3.2)
     sun.castShadow = true
-    sun.shadow.bias = -0.0004
-    sun.shadow.normalBias = 0.025
+    sun.shadow.bias = -0.0002
+    sun.shadow.normalBias = 0.012
     sun.shadow.radius = 3
     Object.assign(sun.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, near: 0.5, far: 40 })
     sun.shadow.camera.updateProjectionMatrix()
@@ -462,6 +462,14 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     ls.forEach((l) => graph.winLights.add(l))
     return () => ls.forEach((l) => graph.winLights.remove(l))
   }, [east, graph])
+  // The west gable can shade the entire bedroom at sunset. Warm the light
+  // entering through the windows too, including after a window is rebuilt.
+  const evening = !realOn && view.sun === 'evening'
+  useEffect(() => {
+    for (const light of graph.winLights.children) {
+      if (light instanceof THREE.RectAreaLight) light.color.set(evening ? '#ffc58c' : '#e3edf8')
+    }
+  }, [graph, evening, east, skySlice])
   const slopes = useMemo(() => buildSlopes(geo, skyItems, mats), [geo, mats, skyItems])
   useOwned(slopes, (s) => Object.values(s).forEach((m) => disposeObject(m, mats.shared)), dirty)
   const board = useMemo(() => buildBoard(geo, skySlice, mats, today), [geo, mats, skySlice, today])
@@ -800,7 +808,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     if (!nice) return
     const composer = new EffectComposer(gl)
     const gtao = new GTAOPass(scene, camera, 16, 16)
-    gtao.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.4, thickness: 1.2, scale: 1.1, samples: 16 })
+    gtao.updateGtaoMaterial({ radius: 0.33, distanceExponent: 1.65, thickness: 0.32, scale: 1.35, samples: 16 })
     gtao.blendIntensity = 0.9
     const passes: Pass[] = [
       new RenderPass(scene, camera),
