@@ -441,7 +441,7 @@ export default function Home() {
     try { sessionStorage.setItem(CUE_KEY, '1') } catch { /* private mode */ }
   }
 
-  // App-card 3-D tilt via CSS custom properties
+  // App-card spotlight + 3-D tilt via CSS custom properties
   const cardRef = useRef<EventTarget | null>(null)
   function onCardMove(e: React.PointerEvent<HTMLElement>) {
     if (!fineHover) return
@@ -449,6 +449,8 @@ export default function Home() {
     const r = card.getBoundingClientRect()
     const px = (e.clientX - r.left) / r.width
     const py = (e.clientY - r.top) / r.height
+    card.style.setProperty('--mx', `${(px * 100).toFixed(1)}%`)
+    card.style.setProperty('--my', `${(py * 100).toFixed(1)}%`)
     card.style.setProperty('--tilt-x', `${((0.5 - py) * 4).toFixed(2)}deg`)
     card.style.setProperty('--tilt-y', `${((px - 0.5) * 5).toFixed(2)}deg`)
     cardRef.current = card

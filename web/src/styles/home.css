@@ -404,13 +404,41 @@ a.app-card:hover {
 }
 
 /* Keyboard focus gets the same lift + accent border as pointer hover, plus
-   the --ring token. */
+   the --ring token — but never the pointer-only spotlight/sheen (those stay
+   scoped to :hover). */
 a.app-card:focus-visible {
   outline: none;
   transform: perspective(700px) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg)) translateY(-5px);
   box-shadow: var(--shadow-lg), var(--ring);
   border-color: color-mix(in srgb, var(--accent) 45%, var(--rule));
 }
+
+/* pointer-tracked spotlight */
+a.app-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(290px circle at var(--mx, 50%) var(--my, 50%),
+              color-mix(in srgb, var(--accent-light) 11%, transparent), transparent 65%);
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+}
+
+a.app-card:hover::before { opacity: 1; }
+
+/* sheen sweep on hover */
+a.app-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 42%, color-mix(in srgb, var(--accent-light) 14%, transparent) 50%, transparent 58%);
+  transform: translateX(-110%);
+  transition: transform 0.7s ease;
+  pointer-events: none;
+}
+
+a.app-card:hover::after { transform: translateX(110%); }
 
 .app-icon {
   width: 46px; height: 46px;
