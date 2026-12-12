@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { ChevronRight, EllipsisVertical, Pencil, Settings2, TriangleAlert, X } from 'lucide-react'
+import { ChevronRight, Clock, EllipsisVertical, Lock, Pencil, Settings2, ShoppingCart, TriangleAlert, X } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 import { useToolPageActive } from '../lib/toolTransition'
 import {
@@ -763,10 +763,10 @@ export default function Manadsavslut() {
                         <td className="col-type">
                           {it.paid ? (it.split ? t.treat.split : t.treat.all) : (
                             // Pending → toggle shows NEITHER side active (a choice is owed); picking
-                            // either resolves it. A decided open row also gets an ⏰ to re-park it.
+                            // either resolves it. A decided open row also gets a clock button to re-park it.
                             <>
                               <Segmented small value={it.pending ? '' : (it.split ? 'split' : 'full')} onChange={v => toggleType(it, v === 'split')} options={[{ v: 'split' as const, label: t.treat.split }, { v: 'full' as const, label: t.treat.all }]} />
-                              {!it.pending && <button type="button" className="icon-btn ask-btn" title={t.items.askLaterTitle} aria-label={t.items.askLaterTitle} onClick={() => flagPending(it)}>⏰</button>}
+                              {!it.pending && <button type="button" className="icon-btn ask-btn" title={t.items.askLaterTitle} aria-label={t.items.askLaterTitle} onClick={() => flagPending(it)}><Icon icon={Clock} /></button>}
                             </>
                           )}
                         </td>
@@ -775,7 +775,7 @@ export default function Manadsavslut() {
                         <td className="col-status">{it.paid ? <span className="tag tag-settled">{t.items.statusSettled}</span> : it.pending ? <span className="tag tag-pending">{t.items.askLater}</span> : <span className="tag tag-open">{t.items.statusOpen}</span>}</td>
                         <td className="col-act">
                           {it.paid
-                            ? <span className="row-lock" title={t.items.lockTitle}>🔒</span>
+                            ? <span className="row-lock" role="img" title={t.items.lockTitle} aria-label={t.items.lockTitle}><Icon icon={Lock} size={14} /></span>
                             : <>
                                 <button type="button" className="icon-btn" title={t.items.edit} aria-label={t.items.edit} onClick={() => setItemDlg({ open: true, id: it.id })}><Icon icon={Pencil} /></button>
                                 <button type="button" className="icon-btn" data-del title={t.items.delete} aria-label={t.items.delete} onClick={() => deleteItem(it.id)}><Icon icon={X} /></button>
@@ -805,7 +805,7 @@ export default function Manadsavslut() {
             <>
               {groc && groc.total > 0 && (
                 <div className="insight-highlight">
-                  <span className="ih-icon" aria-hidden="true">🛒</span>
+                  <span className="ih-icon" aria-hidden="true"><Icon icon={ShoppingCart} size={22} /></span>
                   <div className="ih-main">
                     <span className="ih-label">{t.insights.groceries}</span>
                     <span className="ih-amount">{M(groc.total)}</span>
