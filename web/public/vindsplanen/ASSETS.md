@@ -44,13 +44,16 @@ Downloaded 2026-11-25. Wardrobes, rugs and unsupported bed sizes stay procedural
 | `nightstand.glb` | `painted_wooden_nightstand` — https://polyhaven.com/a/painted_wooden_nightstand | Kirill Sannikov | CC0 | 0.505 × 0.616 × 0.509 | Blue painted bedside table, one drawer |
 | `nightstand-light.glb` | `side_table_01` — https://polyhaven.com/a/side_table_01 | James Ray Cock | CC0 | 0.550 × 0.551 × 0.450 | Light-oak open two-shelf side table |
 
-## Bedroom furniture (plans 173 and 174)
+## Bedroom furniture (plans 173–175)
 
 The two original models were generated on 2026-12-12 with
 `web/tools/husplanen/bedroom.py`. Their oak and linen textures are derived
 from the CC0 Poly Haven `floor-oak` and `fabric` scans credited above. The
-woven throw and lumbar cushion share a generated herringbone texture.
-The bed uses a resampled 256 px linen normal map from the same scan.
+woven throw and lumbar cushion share generated herringbone colour and
+normal maps. The duvet and pillows use a 768 px colour and normal pair
+combining the scanned linen threads with seeded irregular folds. The
+upholstery has a separate, taut weave. The throw has 125 modelled yarn
+bundles at the hem.
 The generator bakes local ambient occlusion into textile vertex colours
 using rays against the bed geometry within 18 cm. The room, floor shadows
 and sunlight stay dynamic. Both GLBs are self-contained,
@@ -58,7 +61,7 @@ Y up in metres with the footprint centred on the floor, front at +Z.
 
 | Model | Size W × H × D (m) | Triangles | Bytes | Details |
 |---|---|---:|---:|---|
-| `models/bed-160.glb` | 1.60 × 1.00 × 2.00 | 56,972 | 1,653,024 | Only the 160 × 200 cm bed. Body height 0.56 m, headboard at −Z, linen pillows, lumbar cushion, folded duvet and woven throw. |
+| `models/bed-160.glb` | 1.60 × 1.00 × 2.00 | 49,830 | 1,595,052 | Only the 160 × 200 cm bed. Body height 0.56 m, headboard at −Z, linen pillows, lumbar cushion, folded duvet and woven throw. |
 | `models/dresser-oak.glb` | 0.80 × 0.80 × 0.45 | 6,392 | 411,716 | Three oak drawers and turned brass pulls, included in the footprint. |
 
 To regenerate from the repository root in an isolated Python 3.11 environment

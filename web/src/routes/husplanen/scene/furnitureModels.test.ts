@@ -141,6 +141,10 @@ describe('buildFurniture model swap', () => {
     // The local contact bake and woven relief must survive the Blender export.
     const duvet = scene.getObjectByName('Duvet') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
     expect(duvet.material.normalMap).toBeInstanceOf(THREE.Texture)
+    const throwMesh = scene.getObjectByName('Woven_throw') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+    expect(throwMesh.material.normalMap).toBeInstanceOf(THREE.Texture)
+    expect(throwMesh.material.normalMap).not.toBe(duvet.material.normalMap)
+    expect(scene.getObjectByName('Knotted_edge')).toBeInstanceOf(THREE.Mesh)
     expect(duvet.material.vertexColors).toBe(true)
     const colours = duvet.geometry.getAttribute('color')
     expect(colours.count).toBe(duvet.geometry.getAttribute('position').count)
