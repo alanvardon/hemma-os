@@ -33,8 +33,10 @@ vi.mock('../lib/mortgage-store', () => ({
   listPayments: () => Promise.resolve([]),
   listValuations: () => Promise.resolve([]),
 }))
+// Mutable so a test can seed a settled month; reset in beforeEach.
+const monthEnd = vi.hoisted(() => ({ snapshot: { items: [] as unknown[], payments: [] as unknown[], settings: null as unknown } }))
 vi.mock('../lib/manadsavslut-store', () => ({
-  cachedSnapshot: () => ({ items: [], payments: [], settings: null }),
+  cachedSnapshot: () => monthEnd.snapshot,
   listItems: () => Promise.resolve([]),
   listPayments: () => Promise.resolve([]),
   getSettings: () => Promise.resolve(null),
@@ -50,6 +52,7 @@ beforeEach(() => {
     addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false,
   })) as unknown as typeof window.matchMedia
   sessionStorage.clear()
+  monthEnd.snapshot = { items: [], payments: [], settings: null }
 })
 
 function renderHome(lang: Lang) {
@@ -70,8 +73,7 @@ describe('Home bilingual copy (plan 157)', () => {
     expect(within(grid).getByText('House plan')).toBeTruthy()
     expect(within(grid).getByText('Student loan')).toBeTruthy()
     expect(within(grid).queryByText('Bostadskalkyl')).toBeNull()
-    expect(within(grid).getAllByText(/^Open/).length).toBe(11)
-    expect(within(grid).queryByText(/^Öppna/)).toBeNull()
+    expect(grid.querySelectorAll('a.app-card').length).toBe(11)
     expect(screen.getByText('Skip to tools')).toBeTruthy()
     expect(screen.getByText(/Coming soon/)).toBeTruthy()
     expect(document.title).toBe('Hemma·OS — family hub')
@@ -85,11 +87,41 @@ describe('Home bilingual copy (plan 157)', () => {
     const grid = document.querySelector('.app-grid') as HTMLElement
     expect(within(grid).getByText('Bostadskalkyl')).toBeTruthy()
     expect(within(grid).getByText('Studielån')).toBeTruthy()
-    expect(within(grid).getAllByText(/^Öppna/).length).toBe(11)
-    expect(within(grid).queryByText(/^Open/)).toBeNull()
+    expect(within(grid).queryByText('Student loan')).toBeNull()
+    expect(grid.querySelectorAll('a.app-card').length).toBe(11)
     expect(screen.getByText('Hoppa till verktyg')).toBeTruthy()
     expect(screen.getByText(/Kommer snart/)).toBeTruthy()
     expect(document.title).toBe('Hemma·OS — familjens nav')
     expect(screen.getByText(/^God (natt|morgon|dag|kväll)$/)).toBeTruthy()
+  })
+})
+
+describe('Month-end card settlement line', () => {
+  // The card's headline is the countdown to the NEXT close; the transfer shown
+  // under it is the LATEST past settlement, so it must say so (it used to read
+  // as the upcoming amount).
+  function seedSettled() {
+    monthEnd.snapshot = {
+      items: [],
+      payments: [{
+        id: 'p1', created_at: '2026-11-30T12:00:00Z', item_ids: ['i1'],
+        from_person: 'b', to_person: 'a', amount: 6197.48, period_label: 'november 2026', note: '',
+      }],
+      settings: { person_a_name: 'Alva', person_b_name: 'Bo' },
+    }
+  }
+
+  it('labels the transfer as the last settlement in English', () => {
+    seedSettled()
+    renderHome('en')
+    const line = screen.getByText((_, el) => el?.classList.contains('stat-sub') === true && /^Last settled: Bo → Alva · /.test(el.textContent ?? ''))
+    expect(line.textContent).toMatch(/6\s197/)
+    expect(screen.getByText('Next settlement')).toBeTruthy()
+  })
+
+  it('labels the transfer as the last settlement in Swedish', () => {
+    seedSettled()
+    renderHome('sv')
+    expect(screen.getByText((_, el) => el?.classList.contains('stat-sub') === true && /^Senast uppgjort: Bo → Alva · /.test(el.textContent ?? ''))).toBeTruthy()
   })
 })

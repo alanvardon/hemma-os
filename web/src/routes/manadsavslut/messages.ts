@@ -223,7 +223,7 @@ export const m = defineMessages({
       noneInPeriod: 'Inga utgifter i den här perioden.',
       noneYet: 'Inga utgifter att analysera än. Importera ett kontoutdrag för att se vart pengarna går.',
       groceries: 'Matvaror',
-      share: (pct: number, n: number) => `${pct} % av gemensamma utgifter · ${n} köp`,
+      share: (pct: number, n: number) => `${pct}\u00a0% av gemensamma utgifter · ${n}\u00a0köp`,
       byCategory: 'Utgifter per kategori',
       groceriesByMonth: 'Matvaror per månad',
       categories: {
@@ -561,7 +561,7 @@ export const m = defineMessages({
       noneInPeriod: 'No spending in this period.',
       noneYet: 'No spending to analyse yet. Import a statement to see where the money goes.',
       groceries: 'Groceries',
-      share: (pct: number, n: number) => `${pct}% of shared spending · ${n} purchase${n === 1 ? '' : 's'}`,
+      share: (pct: number, n: number) => `${pct}% of shared spending · ${n}\u00a0purchase${n === 1 ? '' : 's'}`,
       byCategory: 'Spending by category',
       groceriesByMonth: 'Groceries by month',
       categories: {

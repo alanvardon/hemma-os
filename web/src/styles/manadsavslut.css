@@ -97,7 +97,9 @@
   /* History suggestion: quieter than the warnings, a hint rather than a problem. */
   .row-flag-suggest { color: var(--ink-soft); background: transparent; border-color: var(--rule); font-weight: 500; }
   .tag { font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
-  .tag-open { color: var(--copper); background: var(--warn-faint); border: 1px solid var(--warn-light); }
+  /* Open is the default state of almost every row, so it is quiet text; the
+     exceptions (Ask later, Settled) keep their chips and stand out. */
+  .tag-open { color: var(--ink-soft); font-weight: 500; padding-left: 0; padding-right: 0; }
   .tag-settled { color: var(--accent); background: var(--accent-faint); border: 1px solid var(--accent-light); }
   /* Dashed border signals a still-provisional ("ask later") decision. */
   .tag-pending { color: var(--copper); background: var(--warn-faint); border: 1px dashed var(--copper); }
@@ -287,8 +289,10 @@ dialog.ma-dialog {
 
 /* ── Mobile item cards (plan 73) ────────────────────────────────────────────
    ≤760px each Poster row is a card (shared plumbing in components.css):
-     line 1  description (wraps, no ellipsis)         charge, right (quiet)
-     line 2  date · paid-by → owes             owes <owed amount>, right
+     line 1  description (wraps, no ellipsis)      OWED <owed amount>, right
+     line 2  date · paid-by → owes                       charge, right (quiet)
+   The owed figure settles the month, so it leads on line 1; the shorter,
+   unlabelled charge sits on line 2 so both names fit without truncating.
      line 3  Treatment control          status chip + row actions, right */
 }
 
@@ -296,17 +300,17 @@ dialog.ma-dialog {
   .ma-root .items-table tr {
     grid-template-columns: auto auto 1fr auto;
     grid-template-areas:
-      'desc  desc  desc   charge'
-      'date  payer owes   owed'
+      'desc  desc  desc   owed'
+      'date  payer owes   charge'
       'type  type  status act';
     row-gap: 0.45rem;
   }
   .ma-root .items-table .col-desc { grid-area: desc; color: var(--ink); font-weight: 550; }
-  .ma-root .items-table .col-charge { grid-area: charge; align-self: start; }
+  .ma-root .items-table .col-charge { grid-area: charge; }
   .ma-root .items-table .col-date { grid-area: date; }
   .ma-root .items-table .col-payer { grid-area: payer; white-space: nowrap; }
-  .ma-root .items-table .col-owes { grid-area: owes; }
-  .ma-root .items-table .col-owed { grid-area: owed; }
+  .ma-root .items-table .col-owes { grid-area: owes; white-space: nowrap; }
+  .ma-root .items-table .col-owed { grid-area: owed; align-self: start; white-space: nowrap; }
   .ma-root .items-table .col-type { grid-area: type; }
   .ma-root .items-table .col-status { grid-area: status; justify-self: end; }
   .ma-root .items-table .col-act { grid-area: act; }
@@ -319,7 +323,7 @@ dialog.ma-dialog {
   .ma-root .items-table .col-date::after { content: ' ·'; color: var(--ink-faint); }
   .ma-root .items-table .col-payer::after { content: ' →'; color: var(--ink-faint); }
   .ma-root .items-table .col-owed::before {
-    content: 'owes '; font-size: 10px; font-weight: 600; letter-spacing: 0.04em;
+    content: attr(data-label) ' '; font-size: 10px; font-weight: 600; letter-spacing: 0.04em;
     text-transform: uppercase; color: var(--ink-soft);
   }
   /* "Open" is the default state of nearly every row — the chip is noise on a
@@ -354,8 +358,16 @@ dialog.ma-dialog {
   .ma-root .balance-card { flex-direction: column; align-items: stretch; }
   .ma-root .balance-settle { width: 100%; }
   .ma-root .card-actions { width: 100%; }
-  .ma-root .bar-row { grid-template-columns: 84px 1fr auto; gap: 0.5rem; }
-  .ma-root .bar-label { font-size: 12px; }
+  /* Label and amount share line 1, the bar runs full width below, so long
+     category names never truncate on a phone. */
+  .ma-root .bar-row {
+    grid-template-columns: 1fr auto;
+    grid-template-areas: 'label val' 'track track';
+    gap: 0.3rem 0.5rem;
+  }
+  .ma-root .bar-label { grid-area: label; font-size: 12.5px; white-space: normal; }
+  .ma-root .bar-val { grid-area: val; }
+  .ma-root .bar-track { grid-area: track; }
 }
 
 /* ── Bank feed (plan 169) ───────────────────────────────────────────────── */

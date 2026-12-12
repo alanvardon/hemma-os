@@ -499,18 +499,6 @@ a.app-card:hover::after { transform: translateX(110%); }
   flex: 1;
 }
 
-.app-cta {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  font-weight: 550;
-  color: var(--accent);
-}
-
-.app-cta .arrow { transition: transform 0.25s; }
-a.app-card:hover .app-cta .arrow { transform: translateX(4px); }
-
 /* ── Living-bento stats (plan 30) ───────────────────────────── */
 /* Wide card = content column + right-aligned stat column. */
 .app-card.wide { flex-direction: row; align-items: stretch; gap: 1.25rem; }
@@ -579,13 +567,6 @@ a.app-card:hover .app-cta .arrow { transform: translateX(4px); }
 }
 
 /* Footer row: just the "Open →" cta now — the stat moved above it (plan 68). */
-.app-foot {
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem 0.75rem;
-  flex-wrap: wrap;
-}
-
 /* ── Footer ─────────────────────────────────────────────────── */
 .site-footer {
   margin-top: auto;
@@ -630,7 +611,6 @@ a.app-card:hover .app-cta .arrow { transform: translateX(4px); }
      the name and the Open cta (flex order), instead of trailing the cta. */
   .app-card.wide .app-card-main { display: contents; }
   .app-card.wide .card-stat { order: 1; }
-  .app-card.wide .app-foot { order: 2; }
   .card-stat { align-items: flex-start; text-align: left; }
   /* Cap the hero block so the subline→TOOLS gap stays tight (plan 69 item 4):
      at ≤600px the 2D canvas contributes only a faint void below the copy, so
