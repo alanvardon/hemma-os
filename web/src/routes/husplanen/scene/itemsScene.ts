@@ -9,7 +9,7 @@ import { BED_SIZES, closetGeom, furnitureChecks, railContext, skyHolesOk, storag
 import type { ClosetItem, CurvedItem, Item, PlanV2, SkylightItem, SpiralItem, StairsItem, StorageItem, WallItem } from '../../../lib/husplanen/plan'
 import { planOf, railSegments } from '../../../lib/husplanen/stairs'
 import { furnWarnings, skyInfo, stairInfo, wallInfo, WALL_DOOR_W } from '../../../lib/husplanen/warnings'
-import { fitModel, MODEL_VARIANTS } from '../../../lib/husplanen/modelFit'
+import { bedModel, fitModel, variantsFor } from '../../../lib/husplanen/modelFit'
 import { renderTreads } from './belowScene'
 import type { SceneMats } from './materials'
 import type { SceneModels } from './models'
@@ -28,7 +28,7 @@ const CORNERS: [number, number][] = [
 // ---------- Furniture
 
 /**
- * Furniture: a procedural box group, returned at once. When a CC0 model fits
+ * Furniture: a procedural box group, returned at once. When a model fits
  * the item's size (modelFit.ts) and loads, it replaces the box parts inside
  * the same group, so the group's itemId, picking, selection and the clash
  * overlay carry on unchanged. Models face +z like the boxes (backs at −z).
@@ -109,10 +109,10 @@ export function buildFurniture(geo: Geometry, plan: Slice, it: Furn, mats: Scene
 
 /** Start loading the best-fitting model for a box item; returns the cancel for `Built.onDispose`. */
 function swapInModel(g: THREE.Group, it: Furn, w: number, h: number, d: number, mats: SceneMats, models: SceneModels): (() => void) | undefined {
-  const variants = MODEL_VARIANTS.filter((v) => v.type === it.type)
+  const variants = variantsFor(it.type)
   const fit = fitModel(variants, [w, h, d])
-  const variant = fit && variants.find((v) => v.id === fit.id)
-  if (!fit || !variant) return undefined
+  const variant = it.type === 'bed' ? bedModel(it.size) : variants.find((v) => v.id === fit?.id)
+  if (!variant) return undefined
   // Disposed and detached = the item was replaced or removed meanwhile: leave it alone.
   // Disposed but still attached = a StrictMode effect replay (dev), whose group
   // is still the one on screen: swap anyway.
@@ -126,7 +126,7 @@ function swapInModel(g: THREE.Group, it: Furn, w: number, h: number, d: number, 
       disposeObject(c, mats.shared)
     })
     const inst = tpl.clone(true)
-    inst.scale.set(...fit.scale)
+    if (fit) inst.scale.set(...fit.scale)
     inst.userData.model = variant.id
     g.add(inst)
   })

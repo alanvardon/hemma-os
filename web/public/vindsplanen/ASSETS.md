@@ -34,8 +34,7 @@ CC0 1.0 from Poly Haven, packed from the 1k glTF variant into self-contained
 `.glb` files under `models/` (embedded JPEG textures ≤ 1024 px, no
 Draco/meshopt/KTX2 — the CSP blocks their WASM decoders). Normalised: Y-up,
 metres, origin at the floor centre of the footprint, front facing +z.
-Downloaded 2026-11-25. Bed and wardrobe stay procedural: no CC0 model matched
-the style.
+Downloaded 2026-11-25. Wardrobes, rugs and unsupported bed sizes stay procedural.
 
 | File | Slug / page | Author | Licence | w × h × d (m) | Look |
 |---|---|---|---|---|---|
@@ -44,3 +43,23 @@ the style.
 | `dresser-painted.glb` | `painted_wooden_cabinet` — https://polyhaven.com/a/painted_wooden_cabinet | Kirill Sannikov | CC0 | 1.195 × 1.182 × 0.617 | White painted sideboard, 2 drawers over 2 doors |
 | `nightstand.glb` | `painted_wooden_nightstand` — https://polyhaven.com/a/painted_wooden_nightstand | Kirill Sannikov | CC0 | 0.505 × 0.616 × 0.509 | Blue painted bedside table, one drawer |
 | `nightstand-light.glb` | `side_table_01` — https://polyhaven.com/a/side_table_01 | James Ray Cock | CC0 | 0.550 × 0.551 × 0.450 | Light-oak open two-shelf side table |
+
+## Bedroom pilot (plan 173)
+
+`models/bed-160.glb` is original Hemma OS artwork generated 2026-12-12.
+The oak grain, linen weave, upholstered headboard, two pillows and duvet are
+generated entirely by `web/tools/husplanen/bed.py`. No household references
+or third-party assets are embedded. The self-contained GLB includes two
+256 × 256 JPEG textures and 71,644 triangles (1,751,744 bytes).
+
+The footprint is centred on the floor, Y up, headboard at −Z and foot at +Z.
+The bed is 1.60 m wide and 2.00 m long, with a 1.00 m headboard and a body
+height of 0.56 m. This artwork is for the 160 × 200 cm size only.
+
+To regenerate from the repository root in an isolated Python 3.11 environment
+with Blender `bpy==4.5.17` and `numpy==1.26.4`, run
+`python web/tools/husplanen/bed.py`. This replaces the GLB directly. Use a
+fresh process as the generator starts with an empty Blender scene. The app
+and its build use the checked-in GLB and need no Python or Blender install.
+From `web/`, run `npm run test -- modelFit.test.ts furnitureModels.test.ts`
+to check size selection and the exported geometry in Three.js.

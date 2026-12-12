@@ -1,4 +1,4 @@
-// CC0 furniture models (plan 142): one GLTFLoader cache per scene. Each .glb
+// Furniture models (plans 142 and 173): one GLTFLoader cache per scene. Each .glb
 // loads once into a template that lives as long as the scene; items get
 // `template.clone(true)`, which shares the template's geometries, materials
 // and textures. Those are registered with `markTemplate`, so disposing an

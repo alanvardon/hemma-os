@@ -1,4 +1,4 @@
-// Which CC0 furniture model stands in for a box item, and how it is scaled
+// Which furniture model stands in for a box item, and how it is scaled
 // (plan 142). Pure: no three.js. The models live in
 // public/vindsplanen/models/ (see ASSETS.md there): Y-up, metres, origin at
 // the floor centre of the footprint, front facing +z.
@@ -9,7 +9,7 @@
 // fronts at +z). The item's `rot` turns the whole group, so a model sits in
 // the group unrotated and only scales per axis.
 
-import type { FurnitureType } from './items'
+import type { BedSize, FurnitureType } from './items'
 
 export interface ModelVariant {
   id: string
@@ -31,7 +31,15 @@ export interface ModelFit {
 /** Beyond this the box is kept: no axis may stretch or squash by more than 40 % (the default 2.0 × 0.9 m sofa needs 36.8 % depth). */
 export const MAX_DISTORTION = Math.log(1.4)
 
-/** The committed models (ASSETS.md, plan 142). Beds, wardrobes and rugs stay procedural. */
+// A bed's body height excludes its headboard. Fitting the entire model to
+// that height would flatten it, so beds use exact mattress sizes at 1:1.
+export const BED_MODELS = [
+  { size: '160×200', id: 'bed-160', file: 'bed-160.glb' },
+] as const satisfies readonly { size: BedSize; id: string; file: string }[]
+
+export const bedModel = (size: BedSize) => BED_MODELS.find((v) => v.size === size)
+
+/** Stretchable models (ASSETS.md, plan 142). Wardrobes and rugs stay procedural. */
 export const MODEL_VARIANTS: readonly ModelVariant[] = Object.freeze([
   { id: 'sofa-classic', type: 'sofa', file: 'sofa-classic.glb', size: [1.571, 0.797, 0.658] },
   { id: 'desk', type: 'desk', file: 'desk.glb', size: [1.134, 0.8, 0.706] },

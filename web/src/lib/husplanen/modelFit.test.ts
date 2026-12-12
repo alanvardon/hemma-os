@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { FURNITURE_DEFAULTS } from './items'
-import { fitModel, MAX_DISTORTION, MODEL_VARIANTS, variantsFor, type ModelVariant } from './modelFit'
+import { BED_SIZES, FURNITURE_DEFAULTS, type BedSize } from './items'
+import { bedModel, fitModel, MAX_DISTORTION, MODEL_VARIANTS, variantsFor, type ModelVariant } from './modelFit'
 
 const target = (t: { w: number; h: number; d: number }): [number, number, number] => [t.w, t.h, t.d]
 
@@ -77,7 +77,13 @@ describe('fitModel', () => {
     expectFit(fitModel([v], [...v.size]), 'desk', [1, 1, 1], 0)
   })
 
-  it('has no model for beds, wardrobes or rugs', () => {
+  it('only uses the exact bed size, outside the stretchable variants', () => {
+    for (const size of Object.keys(BED_SIZES) as BedSize[]) {
+      expect(bedModel(size)?.file).toBe(size === '160×200' ? 'bed-160.glb' : undefined)
+    }
+  })
+
+  it('has no stretchable model for beds, wardrobes or rugs', () => {
     expect(variantsFor('bed')).toEqual([])
     expect(variantsFor('wardrobe')).toEqual([])
     expect(variantsFor('rug')).toEqual([])

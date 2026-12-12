@@ -1,10 +1,13 @@
 // The model swap in buildFurniture and the template-skipping disposal (plan
 // 142): a wrong dispose would free a shared template and blank every copy.
 
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import * as THREE from 'three'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { describe, expect, it, vi } from 'vitest'
 import { roofZAt } from '../../../lib/husplanen/attic'
-import type { Item } from '../../../lib/husplanen/plan'
+import type { BedItem, Item } from '../../../lib/husplanen/plan'
 import { goldPlan } from '../../../lib/husplanen/testkit'
 import { furnWarnings } from '../../../lib/husplanen/warnings'
 import { furnitureChecks } from '../../../lib/husplanen/items'
@@ -119,11 +122,63 @@ describe('buildFurniture model swap', () => {
     expect(b.obj.children).toEqual(before)
   })
 
-  it('does not load a model when none fits, or for beds, wardrobes and rugs', () => {
+  const bed: BedItem = { id: 'b', type: 'bed', x: 2, z: 0, rot: 90, size: '160×200' }
+
+  it('loads the exported bed in metres with the headboard at −z and the footprint centred on the floor', async () => {
+    const bytes = readFileSync(resolve(__dirname, '../../../../public/vindsplanen/models/bed-160.glb'))
+    expect(bytes.byteLength).toBeLessThan(2 * 1024 * 1024)
+    // Keep real geometry and transforms. Only browser image decoding is stubbed.
+    const loader = new GLTFLoader().register(() => ({ name: 'geometry-only', loadTexture: async () => new THREE.Texture() }))
+    const { scene } = await loader.parseAsync(Uint8Array.from(bytes).buffer, '')
+    const bounds = new THREE.Box3().setFromObject(scene)
+    expect(bounds.min.toArray()).toEqual([expect.closeTo(-0.8, 4), expect.closeTo(0, 4), expect.closeTo(-1, 4)])
+    expect(bounds.max.toArray()).toEqual([expect.closeTo(0.8, 4), expect.closeTo(1, 4), expect.closeTo(1, 4)])
+    const head = new THREE.Box3().setFromObject(scene.getObjectByName('Headboard')!)
+    expect(head.max.y).toBeCloseTo(1, 4)
+    expect(head.max.z).toBeLessThan(-0.9)
+    const body = new THREE.Box3().setFromObject(scene.getObjectByName('Turnback')!)
+    expect(body.max.y).toBeCloseTo(furnitureChecks(bed).h, 2)
+  })
+
+  it('keeps the bed orientation and clearance overlay, sharing full-height geometry', async () => {
+    const { models, release } = fakeModels(template())
+    const mats = fakeMats()
+    const first = buildItem(geo, slice, { ...bed, z: roofZAt(geo, 0.6) }, mats, models)
+    const second = buildItem(geo, slice, { ...bed, id: 'b2' }, mats, models)
+    expect(models.template).toHaveBeenCalledWith('bed-160.glb')
+    const clash = first.obj.children.find((c) => c.userData.overlay)
+    expect(clash).toBeDefined()
+    await release()
+    expect(first.obj.children).toContain(clash)
+    const inst = first.obj.children.find((c) => c.userData.model === 'bed-160')!
+    expect(first.obj.userData.itemId).toBe('b')
+    expect(first.obj.rotation.y).toBeCloseTo(Math.PI / 2)
+    expect(inst.scale.toArray()).toEqual([1, 1, 1])
+    expect(inst).not.toBe(second.obj.children[0])
+    expect(meshes(inst)[0].geometry).toBe(meshes(second.obj)[0].geometry)
+  })
+
+  it('ignores a late bed after a resize and keeps procedural beds on failure', async () => {
+    const { models, release } = fakeModels(template())
+    const mats = fakeMats()
+    const old = buildItem(geo, slice, bed, mats, models)
+    disposeBuilt(old, mats.shared)
+    const small = buildItem(geo, slice, { ...bed, size: '140×200' }, mats, models)
+    await release()
+    expect(models.template).toHaveBeenCalledTimes(1)
+    expect([...old.obj.children, ...small.obj.children].some((c) => c.userData.model)).toBe(false)
+    const failed = fakeModels(null)
+    const fallback = buildItem(geo, slice, bed, mats, failed.models)
+    const before = [...fallback.obj.children]
+    await failed.release()
+    expect(fallback.obj.children).toEqual(before)
+  })
+
+  it('does not load a model when none fits, or for wardrobes and rugs', () => {
     const { models } = fakeModels(template())
     const mats = fakeMats()
     buildItem(geo, slice, { id: 's', type: 'sofa', x: 2, z: 0, rot: 0, w: 3, d: 0.75, h: 0.82 }, mats, models)
-    buildItem(geo, slice, { id: 'b', type: 'bed', x: 2, z: 0, rot: 0, size: '160×200' } as Item, mats, models)
+    buildItem(geo, slice, { ...bed, size: '180×200' }, mats, models)
     buildItem(geo, slice, { id: 'w', type: 'wardrobe', x: 2, z: 0, rot: 0, w: 1, d: 0.6, h: 2 }, mats, models)
     buildItem(geo, slice, { id: 'r', type: 'rug', x: 2, z: 0, rot: 0, w: 2, d: 1.4, h: 0.01 }, mats, models)
     expect(models.template).not.toHaveBeenCalled()

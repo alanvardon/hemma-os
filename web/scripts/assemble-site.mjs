@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { cpSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { MODEL_VARIANTS } from '../src/lib/husplanen/modelFit.ts'
+import { BED_MODELS, MODEL_VARIANTS } from '../src/lib/husplanen/modelFit.ts'
 import { SETS } from '../src/routes/husplanen/scene/textures.ts'
 
 // To check an existing package without copying files, pass --verify-only [directory].
@@ -22,7 +22,7 @@ if (!verifyOnly) {
 
 // Check against the scene's registries, independently of what made it into
 // dist. A missing asset otherwise silently leaves the procedural fallback.
-const models = MODEL_VARIANTS.map(({ file }) => `models/${file}`)
+const models = [...MODEL_VARIANTS, ...BED_MODELS].map(({ file }) => `models/${file}`)
 const textures = []
 for (const set of Object.keys(SETS)) {
   for (const res of ['1k', '2k']) {
