@@ -520,6 +520,21 @@
   background: var(--modal-backdrop);
 }
 
+/* Rise + fade on open, reverse on close — matches the app's other dialogs. */
+@media (prefers-reduced-motion: no-preference) {
+  :where(.cv-editor) dialog.cv-dialog {
+    transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+      overlay 0.22s ease allow-discrete, display 0.22s ease allow-discrete;
+  }
+  :where(.cv-editor) dialog.cv-dialog:not([open]) { opacity: 0; transform: translateY(8px) scale(0.985); }
+  @starting-style { :where(.cv-editor) dialog.cv-dialog[open] { opacity: 0; transform: translateY(8px) scale(0.985); } }
+  :where(.cv-editor) .cv-dialog::backdrop {
+    transition: opacity 0.22s ease, overlay 0.22s ease allow-discrete, display 0.22s ease allow-discrete;
+  }
+  :where(.cv-editor) .cv-dialog:not([open])::backdrop { opacity: 0; }
+  @starting-style { :where(.cv-editor) .cv-dialog[open]::backdrop { opacity: 0; } }
+}
+
 :where(.cv-editor) .cv-dialog-body {
   padding: 1.15rem;
   display: grid;

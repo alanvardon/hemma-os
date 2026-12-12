@@ -258,6 +258,10 @@
     color: var(--warn); background: var(--warn-faint);
     border: 1px solid var(--warn-light); border-radius: 999px; padding: 1px 7px;
   }
+  /* Status flags/badges lead with a small line icon (one set, text colour). */
+  .row-flag .flag-icon, .agreement-drift-badge .flag-icon {
+    display: inline-block; vertical-align: -1px; margin-right: 3px;
+  }
   .row-flag-refund { color: var(--accent); background: var(--accent-faint); border-color: var(--accent-light); }
   .row-flag-kop { color: var(--accent); background: var(--accent-faint); border-color: var(--accent-light); }
   /* Forecast reconcile badges (plan 23): ✓ match reuses accent, ⚠ drift keeps

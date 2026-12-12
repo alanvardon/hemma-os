@@ -18,7 +18,6 @@ export const m = defineMessages({
       cue: 'Verktyg',
     },
     toolsLabel: 'Verktyg',
-    open: 'Öppna',
     you: 'du',
     footer: {
       badge: 'Lokalt först · Synkat via Supabase',
@@ -78,6 +77,7 @@ export const m = defineMessages({
       policyRate: TERMS.styrranta.sv,
       nextDecision: ' · nästa besked ',
       nextClose: 'Nästa avslut',
+      lastSettled: 'Senast uppgjort: ',
       today: 'idag',
       inBefore: 'om ',
       day: 'dag',
@@ -107,7 +107,6 @@ export const m = defineMessages({
       cue: 'Tools',
     },
     toolsLabel: 'Tools',
-    open: 'Open',
     you: 'you',
     footer: {
       badge: 'Local-first · Synced via Supabase',
@@ -167,6 +166,7 @@ export const m = defineMessages({
       policyRate: TERMS.styrranta.en,
       nextDecision: ' · next decision ',
       nextClose: 'Next settlement',
+      lastSettled: 'Last settled: ',
       today: 'today',
       inBefore: 'in ',
       day: 'day',
