@@ -20,6 +20,8 @@ const modelUrl = (file: string) => `${import.meta.env.BASE_URL}vindsplanen/model
 export interface SceneModels {
   /** The template for a model file, or null if it failed to load (warned once; not retried). */
   template(file: string): Promise<THREE.Group | null>
+  /** Loads already requested when Photo mode starts. */
+  artwork(): Promise<unknown>[]
   /** Free the templates' GPU resources (scene unmount). */
   dispose(): void
 }
@@ -69,6 +71,7 @@ export function createModels(maxAnisotropy: number): SceneModels {
   }
 
   return {
+    artwork: () => [...cache.values()],
     template(file) {
       const url = modelUrl(file)
       let p = cache.get(url)

@@ -33,6 +33,7 @@ import { buildSwings } from './swingsScene'
 import type { SceneLabels } from './labels'
 import { buildDims, buildHighlights, isFocus, type MeasureHighlight } from './dims'
 import { buildItem } from './itemsScene'
+import { daylightPass } from './daylight'
 import { buildGhost } from './ghostScene'
 import type { FixPreview } from '../../../lib/husplanen/fixes'
 import { createModels, type SceneModels } from './models'
@@ -724,6 +725,8 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     load
       .then(async (mod) => {
         photoMod.current = mod
+        if (photo.current !== ph) return
+        await mod.waitForArtwork([...models.artwork(), ...mats.artwork()])
         await twoFrames()
         if (photo.current !== ph) return
         ph.session = mod.startPhoto(gl, scene, camera, {
@@ -804,15 +807,18 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   // on the brightest spots (sunlit patches, the lamp bulbs), tone mapping, then
   // SMAA (the composer's render target loses the canvas's MSAA)
   const composerRef = useRef<EffectComposer | null>(null)
+  const daylight = useRef<ReturnType<typeof daylightPass> | null>(null)
   useEffect(() => {
     if (!nice) return
     const composer = new EffectComposer(gl)
     const gtao = new GTAOPass(scene, camera, 16, 16)
     gtao.updateGtaoMaterial({ radius: 0.33, distanceExponent: 1.65, thickness: 0.32, scale: 1.35, samples: 16 })
     gtao.blendIntensity = 0.9
+    daylight.current = daylightPass(camera, lights.sun, gtao.depthTexture)
     const passes: Pass[] = [
       new RenderPass(scene, camera),
       gtao,
+      daylight.current.pass,
       new UnrealBloomPass(new THREE.Vector2(256, 256), BLOOM.strength, BLOOM.radius, BLOOM.threshold),
       new OutputPass(),
     ]
@@ -834,11 +840,12 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     )
     return () => {
       alive = false
+      daylight.current = null
       composerRef.current = null
       passes.forEach((p) => p.dispose())
       composer.dispose()
     }
-  }, [gl, scene, camera, nice])
+  }, [gl, scene, camera, lights, nice])
   useEffect(() => {
     const c = composerRef.current
     if (!c) return
@@ -934,8 +941,10 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     }
     syncHallwayEnv(below.dimMats, scene.environment, scene.environmentIntensity, p.view.belowLamp)
     const composer = composerRef.current
-    if (p.view.quality === 'nice' && composer) composer.render(dt)
-    else gl.render(scene, camera)
+    if (p.view.quality === 'nice' && composer) {
+      daylight.current?.update(live.current.geo)
+      composer.render(dt)
+    } else gl.render(scene, camera)
     // place the labels: hidden with their group, or behind the camera
     const layer = layerRef.current
     if (layer) {

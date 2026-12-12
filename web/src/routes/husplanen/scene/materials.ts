@@ -184,6 +184,7 @@ export interface SceneMats {
   apply(materials: Materials): void
   /** The PBR texture resolution; a change reloads the sets and swaps them in when ready. */
   setRes(res: TexRes): void
+  artwork(): Promise<unknown>[]
   dispose(): void
 }
 
@@ -449,6 +450,7 @@ export function createMats(maxAnisotropy: number, initialRes: TexRes = '1k'): Sc
 
   return {
     ...mats,
+    artwork: sets.artwork,
     M,
     M2,
     dim,
@@ -487,8 +489,8 @@ export function createMats(maxAnisotropy: number, initialRes: TexRes = '1k'): Sc
 
 // Keep the window lights directional by limiting uniform studio and sky fill.
 // Retain more sky light when overcast, when there is no direct sunlight.
-export const ENV_INTENSITY = 0.54
-export const HEMI = 0.45
+export const ENV_INTENSITY = 0.29
+export const HEMI = 0.24
 export const HEMI_OVERCAST = 0.75
 export const EXPOSURE = 1.12
 
@@ -499,11 +501,11 @@ export const EXPOSURE = 1.12
  * the west, little daylight, and the lamps (lighting.ts) do the rest.
  */
 export const SUN_STYLE = {
-  morning: { off: [7, 3.6, 3.2], int: 3.4, color: '#ffe6c4', hemi: HEMI, env: 1 },
-  midday: { off: [0.6, 6.4, 5.6], int: 3.6, color: '#fff4e4', hemi: HEMI, env: 1 },
-  evening: { off: [-7, 3.0, 3.6], int: 3.0, color: '#ffd2a1', hemi: 0.34, env: 0.74 },
-  overcast: { off: [1, 8, 2], int: 0, color: '#ffffff', hemi: HEMI_OVERCAST, env: 1 },
-  night: { off: [-7, 1.2, 3.6], int: 0.15, color: '#ff9a5a', hemi: 0.04, env: 0.12 },
+  morning: { off: [7, 3.6, 3.2], int: 6.4, color: '#ffcf94', hemi: HEMI, env: 1 },
+  midday: { off: [0.6, 6.4, 5.6], int: 6.7, color: '#ffe4bd', hemi: HEMI, env: 1 },
+  evening: { off: [-7, 3.0, 3.6], int: 5.2, color: '#ffbf78', hemi: 0.19, env: 0.72 },
+  overcast: { off: [1, 8, 2], int: 0, color: '#ffffff', hemi: HEMI_OVERCAST, env: 1.6 },
+  night: { off: [-7, 1.2, 3.6], int: 0.15, color: '#ff9a5a', hemi: 0.04, env: 0.22 },
 } as const
 
 /**

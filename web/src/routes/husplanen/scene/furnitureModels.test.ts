@@ -46,7 +46,7 @@ function template(): THREE.Group {
 function fakeModels(result: THREE.Group | null) {
   let release!: () => void
   const gate = new Promise<void>((r) => (release = r))
-  const models: SceneModels = { template: vi.fn(() => gate.then(() => result)), dispose: vi.fn() }
+  const models: SceneModels = { artwork: () => [], template: vi.fn(() => gate.then(() => result)), dispose: vi.fn() }
   return { models, release: async () => (release(), await gate, await Promise.resolve(), await Promise.resolve()) }
 }
 

@@ -9,7 +9,11 @@ import type { SceneMats } from './materials'
 import { buildKnee, buildSlopes } from './shell'
 
 const trim = new MeshStandardMaterial()
-const mats = { M: { trim } } as SceneMats
+const wall = new MeshStandardMaterial()
+const mats = {
+  wall, panel: wall, board: wall,
+  M: { trim, frame: trim, metal: trim, oak: trim, glass: trim, linen: trim, rug: trim },
+} as unknown as SceneMats
 const plan = examplePlan()
 
 it.each(['N', 'S'] as const)('leaves the clear aperture through the %s roof after moving a skylight', (slope) => {
