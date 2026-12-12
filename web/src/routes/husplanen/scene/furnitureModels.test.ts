@@ -138,6 +138,15 @@ describe('buildFurniture model swap', () => {
     expect(head.max.z).toBeLessThan(-0.9)
     const body = new THREE.Box3().setFromObject(scene.getObjectByName('Turnback')!)
     expect(body.max.y).toBeCloseTo(furnitureChecks(bed).h, 2)
+    // The local contact bake and woven relief must survive the Blender export.
+    const duvet = scene.getObjectByName('Duvet') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+    expect(duvet.material.normalMap).toBeInstanceOf(THREE.Texture)
+    expect(duvet.material.vertexColors).toBe(true)
+    const colours = duvet.geometry.getAttribute('color')
+    expect(colours.count).toBe(duvet.geometry.getAttribute('position').count)
+    const shading = Array.from({ length: colours.count }, (_, i) => colours.getX(i))
+    expect(shading.some(value => value < 0.7)).toBe(true)
+    expect(shading.some(value => value > 0.95)).toBe(true)
   })
 
   it('fits the compact dresser, including its pulls, and keeps both bedroom models within budget', async () => {
