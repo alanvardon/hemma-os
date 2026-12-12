@@ -1323,14 +1323,23 @@ test('Husplanen: a new copy of the plan survives reload, and so does deleting it
   await page.goto('/#/husplanen')
   await page.getByRole('button', { name: 'Börja med exemplet' }).click()
   await expect(page.locator('.vp-list')).toBeVisible()
-  await expect.poll(() => backend.atticPlans.length, { timeout: VP_POLL }).toBe(1)
 
   const bar = page.getByRole('region', { name: 'Planvarianter' })
   const picker = bar.getByLabel('Plan', { exact: true })
+  // The mock receives the write before the editor processes its response.
+  // Wait for both stages: under SwiftShader the picker can remain disabled
+  // with its old options while the 3D scene is rendering.
+  const expectSettledPlans = async (names: string[]) => {
+    await expect.poll(() => backend.atticPlans.map((r) => r.name), { timeout: VP_POLL }).toEqual(names)
+    await expect(picker).toBeEnabled({ timeout: VP_POLL })
+    await expect(picker.locator('option')).toHaveText(names)
+  }
+
+  await expectSettledPlans(['Husplanen'])
+  const originalId = await picker.inputValue()
   await bar.getByRole('button', { name: 'Ny kopia' }).click()
+  await expectSettledPlans(['Husplanen', 'Husplanen (kopia)'])
   await expect(picker.locator('option:checked')).toHaveText('Husplanen (kopia)')
-  await expect.poll(() => backend.atticPlans.map((r) => r.name), { timeout: VP_POLL })
-    .toEqual(['Husplanen', 'Husplanen (kopia)'])
 
   await page.reload()
   await expect(picker.locator('option')).toHaveText(['Husplanen', 'Husplanen (kopia)'])
@@ -1339,11 +1348,12 @@ test('Husplanen: a new copy of the plan survives reload, and so does deleting it
 
   await bar.getByRole('button', { name: 'Ta bort', exact: true }).click()
   await page.getByRole('button', { name: 'Ta bort planen' }).click()
-  await expect(picker.locator('option')).toHaveText(['Husplanen'])
-  await expect.poll(() => backend.atticPlans.map((r) => r.name), { timeout: VP_POLL }).toEqual(['Husplanen'])
+  await expectSettledPlans(['Husplanen'])
+  expect(backend.atticPlans[0].id).toBe(originalId)
 
   await page.reload()
   await expect(picker.locator('option')).toHaveText(['Husplanen'])
+  await expect(picker).toHaveValue(originalId)
   await expect(page.locator('.vp-list')).toContainText('Takfönster')
   // one variant left: delete is not offered
   await expect(bar.getByRole('button', { name: 'Ta bort', exact: true })).toHaveCount(0)

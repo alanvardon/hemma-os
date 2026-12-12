@@ -24,7 +24,8 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { photoFileName, photoSettings, type PhotoPhase } from '../photoMode'
 import type { PhotoSession } from './photo'
 import { atticOf, clamp, deriveGeometry, snap, type Geometry } from '../../../lib/husplanen/attic'
-import { withFittedClosets } from '../../../lib/husplanen/items'
+import { skyHolesOk, withFittedClosets } from '../../../lib/husplanen/items'
+import { bedsideFixtures } from './bedside'
 import { lampSpots } from '../../../lib/husplanen/lamps'
 import { cameraPresets, type Camera } from '../../../lib/husplanen/measure'
 import type { Item, PlanV2, ViewPrefs } from '../../../lib/husplanen/plan'
@@ -38,7 +39,7 @@ import { buildGhost } from './ghostScene'
 import type { FixPreview } from '../../../lib/husplanen/fixes'
 import { createModels, type SceneModels } from './models'
 import { buildLamps, roomEnvMap } from './lighting'
-import { createMats, ENV_INTENSITY, EXPOSURE, realSunLook, skyTexture, SUN_STYLE, type SceneMats } from './materials'
+import { createMats, daylightFill, ENV_INTENSITY, EXPOSURE, realSunLook, skyTexture, SUN_STYLE, type SceneMats } from './materials'
 import { sunVector } from '../../../lib/husplanen/sun'
 import { stockholmYear, sunAt } from '../sunText'
 import type { TexRes } from './textures'
@@ -356,32 +357,29 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   const year = useMemo(() => stockholmYear(), [])
   const realOn = view.sunMode === 'real'
   const real = useMemo(() => (realOn ? sunAt(year, view.sunDate, view.sunMinutes, site) : null), [realOn, year, view.sunDate, view.sunMinutes, site])
-  const sunDown = !!real && real.altitude <= 0
+  const night = !realOn && view.sun === 'night'
+  const darkSky = night || (!!real && real.altitude <= 0)
+  const mood = useMemo(() => real ? realSunLook(real.altitude) : SUN_STYLE[view.sun], [real, view.sun])
+  const openings = useMemo(() => skyHolesOk(geo, skyItems).size, [geo, skyItems])
   useEffect(() => {
     const { hemi, sun } = lights
     const c = new THREE.Vector3(geo.L / 2, 0, 0)
     sun.target.position.copy(c)
     sun.target.updateMatrixWorld()
     if (real) {
-      const look = realSunLook(real.altitude)
       // a unit vector towards the sun in scene axes, at the preset suns' distance (~13.6)
       const v = sunVector(real.altitude, real.azimuth, site.ridgeBearing)
       sun.position.copy(c).add(new THREE.Vector3(...v).multiplyScalar(13.6))
-      sun.intensity = look.int
-      sun.color.set(look.color)
-      sun.visible = look.int > 0
-      hemi.intensity = look.hemi
-      scene.environmentIntensity = ENV_INTENSITY * look.env
-      return
+    } else {
+      sun.position.copy(c).add(new THREE.Vector3(...SUN_STYLE[view.sun].off).multiplyScalar(1.6))
     }
-    const s = SUN_STYLE[view.sun]
-    sun.position.copy(c).add(new THREE.Vector3(...s.off).multiplyScalar(1.6))
-    sun.intensity = s.int
-    sun.color.set(s.color)
-    sun.visible = s.int > 0
-    hemi.intensity = s.hemi
-    scene.environmentIntensity = ENV_INTENSITY * s.env
-  }, [lights, scene, view.sun, geo.L, real, site.ridgeBearing])
+    sun.intensity = mood.int
+    sun.color.set(mood.color)
+    sun.visible = mood.int > 0
+    const fill = daylightFill(mood, darkSky ? 0 : openings)
+    hemi.intensity = fill.hemi
+    scene.environmentIntensity = fill.env
+  }, [lights, scene, mood, darkSky, openings, view.sun, geo.L, real, site.ridgeBearing])
   useEffect(() => {
     const { sun } = lights
     const sz = nice ? 2048 : 1024
@@ -424,8 +422,6 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   }, [gl])
 
   // the sky gradient as background; RoomEnvironment as the image-based light (plan 141)
-  const night = !realOn && view.sun === 'night'
-  const darkSky = night || sunDown
   useEffect(() => {
     const sky = skyTexture(darkSky)
     scene.background = sky
@@ -444,8 +440,9 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   }, [gl, scene])
 
   // the evening lamps: warm point lights, only in the 'night' mood
-  const lampItems = useJson(night ? rplan.items.filter((i) => i.type === 'wall' || i.type === 'nightstand' || i.type === 'desk' || i.type === 'sofa') : null)
-  const lamps = useMemo(() => (lampItems ? buildLamps(lampSpots(geo, lampItems), nice) : null), [geo, lampItems, nice])
+  const lampItems = useJson(rplan.items.filter((i) => i.type === 'wall' || i.type === 'nightstand' || i.type === 'desk' || i.type === 'sofa'))
+  const spots = useMemo(() => lampSpots(geo, lampItems), [geo, lampItems])
+  const lamps = useMemo(() => (night ? buildLamps(spots, nice) : null), [night, spots, nice])
   useEffect(() => () => lamps?.dispose(), [lamps])
   // daylight through the windows (their area lights) is gone at night
   graph.winLights.visible = !darkSky
@@ -499,6 +496,11 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   const ghostBuilt = useMemo(() => (ghostStable && !today ? buildGhost(geo, full, ghostStable, mats) : null), [ghostStable, today, geo, full, mats])
   useOwned(ghostBuilt, (g) => g?.dispose(), dirty)
   const fadeId = ghostBuilt?.fadeId ?? null
+  const fixtures = useMemo(
+    () => today ? null : bedsideFixtures(geo, options.board, lampItems, spots, night, fadeId),
+    [today, geo, options.board, lampItems, spots, night, fadeId],
+  )
+  useOwned(fixtures, (g) => g && disposeObject(g, mats.shared), dirty)
 
   // ----- selection helper
   const [helper] = useState(() => {
@@ -812,7 +814,12 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     if (!nice) return
     const composer = new EffectComposer(gl)
     const gtao = new GTAOPass(scene, camera, 16, 16)
-    gtao.updateGtaoMaterial({ radius: 0.33, distanceExponent: 1.65, thickness: 0.32, scale: 1.35, samples: 16 })
+    // The west gable and single-plane walls are seen from their back inside.
+    // The normal/depth override must keep both sides just like their materials,
+    // or contact shadows and light shafts stop at the sky behind them.
+    gtao.normalMaterial.side = THREE.DoubleSide
+    gtao.updateGtaoMaterial({ radius: 0.56, distanceExponent: 1.55, thickness: 0.48, scale: 1.75, samples: 20 })
+    gtao.updatePdMaterial({ radius: 7, lumaPhi: 4, depthPhi: 0.08, normalPhi: 5, samples: 24 })
     gtao.blendIntensity = 0.9
     daylight.current = daylightPass(camera, lights.sun, gtao.depthTexture)
     const passes: Pass[] = [
@@ -939,7 +946,8 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
       dims.attic.visible = !p.highlights && camera.position.y >= 0
       dims.below.visible = !p.highlights && camera.position.y < 0
     }
-    syncHallwayEnv(below.dimMats, scene.environment, scene.environmentIntensity, p.view.belowLamp)
+    // The downstairs dimmer stays independent of the attic's roof windows.
+    syncHallwayEnv(below.dimMats, scene.environment, ENV_INTENSITY * mood.env, p.view.belowLamp)
     const composer = composerRef.current
     if (p.view.quality === 'nice' && composer) {
       daylight.current?.update(live.current.geo)
@@ -998,6 +1006,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
       <primitive object={lights.sun.target} />
       <primitive object={graph.winLights} />
       {lamps && <primitive object={lamps.group} />}
+      {fixtures && <primitive object={fixtures} />}
       <primitive object={helper} />
       <primitive object={graph.shell}>
         <primitive object={graph.slope.S}>

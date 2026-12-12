@@ -2,6 +2,7 @@ import { DepthTexture, DirectionalLight, LessEqualCompare, PerspectiveCamera, We
 import { expect, it } from 'vitest'
 import { ATTIC_DEF, deriveGeometry } from '../../../lib/husplanen/attic'
 import { daylightPass } from './daylight'
+import { daylightFill, ENV_INTENSITY, realSunLook, SUN_STYLE } from './materials'
 
 it('only scatters daylight inside the measured roof with an active shadow map', () => {
   const geo = deriveGeometry(ATTIC_DEF)
@@ -31,4 +32,20 @@ it('only scatters daylight inside the measured roof with an active shadow map', 
   expect(pass.enabled).toBe(false)
   pass.dispose()
   sun.shadow.dispose()
+})
+
+it('trades uniform fill for directional window light without blacking out closed rooms', () => {
+  const midday = SUN_STYLE.midday
+  expect(daylightFill(midday, 0)).toEqual({ env: ENV_INTENSITY, hemi: midday.hemi })
+  const one = daylightFill(midday, 1)
+  const many = daylightFill(midday, 3)
+  expect(one.env).toBeLessThan(ENV_INTENSITY)
+  expect(one.hemi).toBeLessThan(midday.hemi)
+  expect(many.env).toBeLessThan(one.env)
+  expect(many.hemi).toBeLessThan(one.hemi)
+  expect(many.env).toBeGreaterThan(0)
+  expect(many.hemi).toBeGreaterThan(0)
+  expect(daylightFill(midday, 10)).toEqual(many)
+  expect(daylightFill(realSunLook(Math.PI / 3), 3)).toEqual(many)
+  expect(daylightFill(SUN_STYLE.overcast, 3).env).toBeGreaterThan(many.env)
 })
