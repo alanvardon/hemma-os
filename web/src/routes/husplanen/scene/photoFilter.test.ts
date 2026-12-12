@@ -18,7 +18,11 @@ it.each([false, true])('filters only the final composite and restores the tracer
   const target = new THREE.WebGLRenderTarget(2, 2)
   const base = new THREE.MeshBasicMaterial({ opacity: 0.4, blending: THREE.NormalBlending })
   const quad = new FullScreenQuad(base)
-  const renderer = {} as THREE.WebGLRenderer
+  const previous = new THREE.WebGLRenderTarget(1, 1)
+  const setTarget = vi.fn<(target: THREE.WebGLRenderTarget) => void>()
+  const renderer = { getRenderTarget: () => previous, setRenderTarget: setTarget } as unknown as THREE.WebGLRenderer
+  const firstPass: THREE.ShaderMaterial[] = []
+  vi.spyOn(quad, 'render').mockImplementation(() => { firstPass.push(quad.material as THREE.ShaderMaterial) })
   const drawn: THREE.Material[] = []
   const original = () => drawn.push(quad.material)
   const pt = { target, renderToCanvasCallback: original } as unknown as WebGLPathTracer
@@ -28,22 +32,44 @@ it.each([false, true])('filters only the final composite and restores the tracer
   const filter = drawn[0] as THREE.ShaderMaterial
   expect(filter.uniforms.fade.value).toBe(0.4)
   expect(filter.blending).toBe(base.blending)
-  expect(filter.defines.RADIUS).toBe(mobile ? 1 : 2)
+  expect(filter.defines.RADIUS).toBe(mobile ? 5 : 10)
+  const scratch = setTarget.mock.calls[0][0]
+  expect(scratch).not.toBe(target)
+  expect(scratch.texture.type).toBe(THREE.HalfFloatType)
+  expect(setTarget.mock.calls[1][0]).toBe(previous)
+  const horizontal = firstPass[0]
+  expect(horizontal.uniforms.traceMap.value).toBe(target.texture)
+  expect(filter.uniforms.traceMap.value).toBe(scratch.texture)
+  expect(horizontal.defines.HORIZONTAL).toBe(1)
+  expect(filter.defines.HORIZONTAL).toBe(0)
+  expect(horizontal.blending).toBe(THREE.NoBlending)
+  const freeScratch = vi.spyOn(scratch, 'dispose')
+  const freeHorizontal = vi.spyOn(horizontal, 'dispose')
   const freeGuide = vi.spyOn(filter.uniforms.guide.value, 'dispose')
   const freeFilter = vi.spyOn(filter, 'dispose')
   // The accumulation buffer can alternate as the tracer blends samples.
   const next = new THREE.WebGLRenderTarget(2, 2)
   base.opacity = 1
   pt.renderToCanvasCallback(next, renderer, quad)
-  expect(filter.uniforms.traceMap.value).toBe(next.texture)
+  expect(horizontal.uniforms.traceMap.value).toBe(next.texture)
+  expect(filter.uniforms.traceMap.value).toBe(scratch.texture)
+  expect(setTarget.mock.calls[2][0]).toBe(scratch)
   expect(filter.uniforms.fade.value).toBe(1)
   next.setSize(4, 2)
   pt.renderToCanvasCallback(next, renderer, quad)
   expect(drawn[2]).toBe(base)
+  expect(firstPass).toHaveLength(2)
+  // Even a failed first pass must not strand the editor on a scratch target.
+  vi.mocked(quad.render).mockImplementationOnce(() => { throw new Error('render failed') })
+  expect(() => pt.renderToCanvasCallback(target, renderer, quad)).toThrow('render failed')
+  expect(quad.material).toBe(base)
+  expect(setTarget.mock.lastCall?.[0]).toBe(previous)
   stop()
   expect(pt.renderToCanvasCallback).toBe(original)
   expect(freeGuide).toHaveBeenCalledOnce()
   expect(freeFilter).toHaveBeenCalledOnce()
+  expect(freeScratch).toHaveBeenCalledOnce()
+  expect(freeHorizontal).toHaveBeenCalledOnce()
 })
 
 it('lets a late model swap in even if a separate texture failed', async () => {

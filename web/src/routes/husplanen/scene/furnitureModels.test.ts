@@ -13,7 +13,7 @@ import { furnWarnings } from '../../../lib/husplanen/warnings'
 import { furnitureChecks } from '../../../lib/husplanen/items'
 import { buildItem } from './itemsScene'
 import type { SceneMats } from './materials'
-import type { SceneModels } from './models'
+import { prepareVertexColours, type SceneModels } from './models'
 import { disposeBuilt, disposeObject, markTemplate } from './util'
 
 const { plan, geo } = goldPlan('example')
@@ -147,6 +147,23 @@ describe('buildFurniture model swap', () => {
     const shading = Array.from({ length: colours.count }, (_, i) => colours.getX(i))
     expect(shading.some(value => value < 0.7)).toBe(true)
     expect(shading.some(value => value > 0.95)).toBe(true)
+
+    // Photo mode merges raw arrays. That view and WebGL must see the same
+    // brightness even if Blender packed the bake into normalized integers.
+    prepareVertexColours(duvet.geometry)
+    const linear = duvet.geometry.getAttribute('color')
+    expect(linear.array).toBeInstanceOf(Float32Array)
+    expect(linear.normalized).toBe(false)
+    expect(shading.every((v, i) => Math.abs(linear.array[i * 4] - v) < 1e-6)).toBe(true)
+    prepareVertexColours(duvet.geometry)
+    expect(duvet.geometry.getAttribute('color')).toBe(linear)
+  })
+
+  it('expands RGB colours to opaque RGBA for merging with uncoloured geometry', () => {
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('color', new THREE.Uint8BufferAttribute([255, 0, 51], 3, true))
+    prepareVertexColours(geo)
+    expect(Array.from(geo.getAttribute('color').array)).toEqual([1, 0, expect.closeTo(0.2), 1])
   })
 
   it('fits the compact dresser, including its pulls, and keeps both bedroom models within budget', async () => {

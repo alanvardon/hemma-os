@@ -52,6 +52,21 @@ function cspImages(parser: GLTFParser) {
   return { name: 'VP_csp_images' }
 }
 
+/**
+ * The path tracer copies raw vertex buffers when merging meshes, losing
+ * glTF's normalized flag (a white ushort then contributes 65535 per bounce).
+ * Expand once per shared template. Attribute getters apply normalization.
+ */
+export function prepareVertexColours(geometry: THREE.BufferGeometry) {
+  const colour = geometry.getAttribute('color')
+  if (!colour || (!colour.normalized && colour.itemSize === 4)) return
+  const linear = new THREE.BufferAttribute(new Float32Array(colour.count * 4), 4)
+  for (let i = 0; i < colour.count; i++) {
+    linear.setXYZW(i, colour.getX(i), colour.getY(i), colour.getZ(i), colour.itemSize === 4 ? colour.getW(i) : 1)
+  }
+  geometry.setAttribute('color', linear)
+}
+
 export function createModels(maxAnisotropy: number): SceneModels {
   const loader = new GLTFLoader().register(cspImages)
   const cache = new Map<string, Promise<THREE.Group | null>>()
@@ -83,6 +98,7 @@ export function createModels(maxAnisotropy: number): SceneModels {
               const mesh = o as THREE.Mesh
               if (!mesh.isMesh) return
               mesh.castShadow = mesh.receiveShadow = true
+              prepareVertexColours(mesh.geometry)
               markTemplate(mesh.geometry)
               for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
                 markTemplate(m)

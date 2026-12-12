@@ -238,7 +238,7 @@ export function buildSkylight(geo: Geometry, plan: Slice, it: SkylightItem, mats
   g.add(glass)
   const lights: THREE.Light[] = []
   if (ok.has(it.id)) {
-    const lt = new THREE.RectAreaLight('#e3edf8', 4.5, w, h)
+    const lt = new THREE.RectAreaLight('#e3edf8', 7, w, h)
     g.updateMatrix()
     const centre = new THREE.Vector3(0, 0, -o * (D0 + 0.02)).applyMatrix4(g.matrix) // the slope group is at the origin
     const inward = new THREE.Vector3(0, -COS, -sign * SIN)

@@ -23,15 +23,20 @@ export function filterPhoto(pt: WebGLPathTracer, raster: Float32Array, mobile: b
   const guide = new THREE.DataTexture(packGuide(raster), width, height)
   guide.needsUpdate = true
   const original = pt.renderToCanvasCallback
-  const filter = new THREE.ShaderMaterial({
+  // Approximate a wide joint bilateral with one horizontal and one vertical
+  // pass: 42 taps instead of 441 at full resolution. Reuse a single linear
+  // scratch texture for the session, never overwriting accumulated radiance.
+  const scratch = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, depthBuffer: false })
+  const axisFilter = (horizontal: boolean) => new THREE.ShaderMaterial({
     depthTest: false,
     depthWrite: false,
-    transparent: true,
-    // At half resolution on a phone a 3×3 filter already spans six pixels.
-    defines: { RADIUS: mobile ? 1 : 2 },
+    transparent: !horizontal,
+    blending: THREE.NoBlending,
+    // At half resolution on a phone each texel covers two canvas pixels.
+    defines: { RADIUS: mobile ? 5 : 10, HORIZONTAL: horizontal ? 1 : 0 },
     uniforms: {
       guide: { value: guide },
-      traceMap: { value: pt.target.texture },
+      traceMap: { value: horizontal ? pt.target.texture : scratch.texture },
       fade: { value: 1 },
     },
     vertexShader: `
@@ -47,44 +52,64 @@ export function filterPhoto(pt: WebGLPathTracer, raster: Float32Array, mobile: b
       uniform sampler2D traceMap;
       uniform float fade;
       void main() {
-        vec2 stepUV = 1.0 / vec2(textureSize(guide, 0));
+        vec2 axis = HORIZONTAL == 1 ? vec2(1., 0.) : vec2(0., 1.);
+        vec2 stepUV = axis / vec2(textureSize(guide, 0));
         vec4 centre = texture2D(guide, vUv);
         vec4 sum = vec4(0.0);
         float total = 0.0;
-        for (int y = -RADIUS; y <= RADIUS; y++) {
-          for (int x = -RADIUS; x <= RADIUS; x++) {
-            vec2 offset = vec2(x, y);
-            vec2 at = vUv + offset * stepUV;
-            vec4 delta = texture2D(guide, at) - centre;
-            float weight = exp(-0.15 * dot(offset, offset) - 160.0 * dot(delta, delta));
+        vec3 reference = vec3(0.0);
+        for (int i = -RADIUS; i <= RADIUS; i++) {
+          float offset = float(i) / float(RADIUS);
+          vec2 at = vUv + float(i) * stepUV;
+          vec4 neighbour = texture2D(guide, at);
+          vec4 delta = neighbour - centre;
+          float weight = exp(-2. * offset * offset - 130. * dot(delta, delta));
+          vec4 sampleLight = texture2D(traceMap, at);
+          #if HORIZONTAL == 1
             // Bound isolated hot paths before they spread into bright blocks.
-            // Leave room for genuinely bright surfaces in the raster guide.
-            vec4 sampleLight = texture2D(traceMap, at);
             float peak = max(sampleLight.r, max(sampleLight.g, sampleLight.b));
-            float highlight = max(centre.r, max(centre.g, centre.b));
+            float highlight = max(neighbour.r, max(neighbour.g, neighbour.b));
             float limit = 1.5 + 3. * highlight / max(.05, 1. - highlight);
             sampleLight.rgb *= min(1., limit / max(.001, peak));
-            sum += weight * sampleLight;
-            total += weight;
-          }
+          #endif
+          sum += weight * sampleLight;
+          reference += weight * neighbour.rgb;
+          total += weight;
         }
         gl_FragColor = sum / total;
-        gl_FragColor.a *= fade;
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-        #include <premultiplied_alpha_fragment>
+        // Put fine grain and weave back using local contrast in the noiseless
+        // guide. Limit it so the guide cannot replace the traced light.
+        vec3 contrast = (centre.rgb + .035) / (reference / total + .035);
+        gl_FragColor.rgb *= clamp(contrast, .8, 1.2);
+        #if HORIZONTAL == 0
+          gl_FragColor.a *= fade;
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+          #include <premultiplied_alpha_fragment>
+        #endif
       }
     `,
   })
+  const horizontal = axisFilter(true)
+  const vertical = axisFilter(false)
   pt.renderToCanvasCallback = (target, renderer, quad) => {
-    const base = quad.material
     // A resize invalidates the alignment of the raster guide.
     if (target.width !== width || target.height !== height) return original(target, renderer, quad)
-    filter.uniforms.traceMap.value = target.texture
-    filter.uniforms.fade.value = base.opacity
-    filter.blending = base.blending
-    filter.premultipliedAlpha = base.premultipliedAlpha
-    quad.material = filter
+    const base = quad.material
+    const previous = renderer.getRenderTarget()
+    try {
+      horizontal.uniforms.traceMap.value = target.texture
+      quad.material = horizontal
+      renderer.setRenderTarget(scratch)
+      quad.render(renderer)
+    } finally {
+      quad.material = base
+      renderer.setRenderTarget(previous)
+    }
+    vertical.uniforms.fade.value = base.opacity
+    vertical.blending = base.blending
+    vertical.premultipliedAlpha = base.premultipliedAlpha
+    quad.material = vertical
     try {
       original(target, renderer, quad)
     } finally {
@@ -94,6 +119,8 @@ export function filterPhoto(pt: WebGLPathTracer, raster: Float32Array, mobile: b
   return () => {
     pt.renderToCanvasCallback = original
     guide.dispose()
-    filter.dispose()
+    scratch.dispose()
+    horizontal.dispose()
+    vertical.dispose()
   }
 }
