@@ -140,6 +140,17 @@ describe('buildFurniture model swap', () => {
     expect(body.max.y).toBeCloseTo(furnitureChecks(bed).h, 2)
   })
 
+  it('fits the compact dresser, including its pulls, and keeps both bedroom models within budget', async () => {
+    const models = resolve(__dirname, '../../../../public/vindsplanen/models')
+    const bytes = readFileSync(resolve(models, 'dresser-oak.glb'))
+    expect(bytes.length + readFileSync(resolve(models, 'bed-160.glb')).length).toBeLessThan(2 * 1024 * 1024)
+    const loader = new GLTFLoader().register(() => ({ name: 'geometry-only', loadTexture: async () => new THREE.Texture() }))
+    const { scene } = await loader.parseAsync(Uint8Array.from(bytes).buffer, '')
+    const bounds = new THREE.Box3().setFromObject(scene, true)
+    expect(bounds.min.toArray()).toEqual([expect.closeTo(-0.4, 4), expect.closeTo(0, 4), expect.closeTo(-0.225, 4)])
+    expect(bounds.max.toArray()).toEqual([expect.closeTo(0.4, 4), expect.closeTo(0.8, 4), expect.closeTo(0.225, 4)])
+  })
+
   it('keeps the bed orientation and clearance overlay, sharing full-height geometry', async () => {
     const { models, release } = fakeModels(template())
     const mats = fakeMats()

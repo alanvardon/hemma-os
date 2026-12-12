@@ -43,11 +43,12 @@ describe('fitModel', () => {
     expect(fitModel(variantsFor('sofa'), [3.0, 0.82, 0.75])).toBeNull()
   })
 
-  it('keeps the box for the default dresser 0.8 × 0.8 × 0.45: the model is a wide sideboard', () => {
-    // dresser-painted.glb is 1.195 × 1.182 × 0.617:
-    // x 0.8/1.195 = 0.669456 (ln −0.401290) → null
-    expect(FURNITURE_DEFAULTS.dresser).toEqual({ w: 0.8, d: 0.45, h: 0.8 })
-    expect(fitModel(variantsFor('dresser'), target(FURNITURE_DEFAULTS.dresser))).toBeNull()
+  it('uses the full-scale three-drawer chest at the default size', () => {
+    const targetSize = target(FURNITURE_DEFAULTS.dresser)
+    const choices = variantsFor('dresser')
+    expectFit(fitModel(choices, targetSize), 'dresser-oak', [1, 1, 1], 0)
+    // The full-size painted sideboard still cannot be squeezed into this space.
+    expect(fitModel(choices.filter((v) => v.id === 'dresser-painted'), targetSize)).toBeNull()
   })
 
   it('fits a sideboard-sized dresser 1.2 × 1.0 × 0.5', () => {

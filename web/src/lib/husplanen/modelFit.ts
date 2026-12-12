@@ -43,6 +43,7 @@ export const bedModel = (size: BedSize) => BED_MODELS.find((v) => v.size === siz
 export const MODEL_VARIANTS: readonly ModelVariant[] = Object.freeze([
   { id: 'sofa-classic', type: 'sofa', file: 'sofa-classic.glb', size: [1.571, 0.797, 0.658] },
   { id: 'desk', type: 'desk', file: 'desk.glb', size: [1.134, 0.8, 0.706] },
+  { id: 'dresser-oak', type: 'dresser', file: 'dresser-oak.glb', size: [0.8, 0.8, 0.45] },
   { id: 'dresser-painted', type: 'dresser', file: 'dresser-painted.glb', size: [1.195, 1.182, 0.617] },
   { id: 'nightstand-light', type: 'nightstand', file: 'nightstand-light.glb', size: [0.55, 0.551, 0.45] },
   { id: 'nightstand', type: 'nightstand', file: 'nightstand.glb', size: [0.505, 0.616, 0.509] },

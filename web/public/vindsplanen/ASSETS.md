@@ -46,20 +46,21 @@ Downloaded 2026-11-25. Wardrobes, rugs and unsupported bed sizes stay procedural
 
 ## Bedroom pilot (plan 173)
 
-`models/bed-160.glb` is original Hemma OS artwork generated 2026-12-12.
-The oak grain, linen weave, upholstered headboard, two pillows and duvet are
-generated entirely by `web/tools/husplanen/bed.py`. No household references
-or third-party assets are embedded. The self-contained GLB includes two
-256 × 256 JPEG textures and 71,644 triangles (1,751,744 bytes).
+The two original models were generated on 2026-12-12 with
+`web/tools/husplanen/bedroom.py`. Their oak and linen textures are derived
+from the CC0 Poly Haven `floor-oak` and `fabric` scans credited above. The
+woven throw uses a generated herringbone texture. Both GLBs are self-contained,
+Y up in metres with the footprint centred on the floor, front at +Z.
 
-The footprint is centred on the floor, Y up, headboard at −Z and foot at +Z.
-The bed is 1.60 m wide and 2.00 m long, with a 1.00 m headboard and a body
-height of 0.56 m. This artwork is for the 160 × 200 cm size only.
+| Model | Size W × H × D (m) | Triangles | Bytes | Details |
+|---|---|---:|---:|---|
+| `models/bed-160.glb` | 1.60 × 1.00 × 2.00 | 61,420 | 1,490,432 | Only the 160 × 200 cm bed. Body height 0.56 m, headboard at −Z, linen pillows, folded duvet and a woven throw. |
+| `models/dresser-oak.glb` | 0.80 × 0.80 × 0.45 | 6,392 | 411,716 | Three oak drawers and turned brass pulls, included in the footprint. |
 
 To regenerate from the repository root in an isolated Python 3.11 environment
 with Blender `bpy==4.5.17` and `numpy==1.26.4`, run
-`python web/tools/husplanen/bed.py`. This replaces the GLB directly. Use a
+`python web/tools/husplanen/bedroom.py`. This replaces both GLBs. Use a
 fresh process as the generator starts with an empty Blender scene. The app
-and its build use the checked-in GLB and need no Python or Blender install.
+and its build use the checked-in GLBs and need no Python or Blender install.
 From `web/`, run `npm run test -- modelFit.test.ts furnitureModels.test.ts`
 to check size selection and the exported geometry in Three.js.
