@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { FURNITURE_DEFAULTS } from './items'
-import { fitModel, MAX_DISTORTION, MODEL_VARIANTS, variantsFor, type ModelVariant } from './modelFit'
+import { BED_SIZES, FURNITURE_DEFAULTS, type BedSize } from './items'
+import { bedModel, fitModel, MAX_DISTORTION, MODEL_VARIANTS, variantsFor, type ModelVariant } from './modelFit'
 
 const target = (t: { w: number; h: number; d: number }): [number, number, number] => [t.w, t.h, t.d]
 
@@ -43,11 +43,12 @@ describe('fitModel', () => {
     expect(fitModel(variantsFor('sofa'), [3.0, 0.82, 0.75])).toBeNull()
   })
 
-  it('keeps the box for the default dresser 0.8 × 0.8 × 0.45: the model is a wide sideboard', () => {
-    // dresser-painted.glb is 1.195 × 1.182 × 0.617:
-    // x 0.8/1.195 = 0.669456 (ln −0.401290) → null
-    expect(FURNITURE_DEFAULTS.dresser).toEqual({ w: 0.8, d: 0.45, h: 0.8 })
-    expect(fitModel(variantsFor('dresser'), target(FURNITURE_DEFAULTS.dresser))).toBeNull()
+  it('uses the full-scale three-drawer chest at the default size', () => {
+    const targetSize = target(FURNITURE_DEFAULTS.dresser)
+    const choices = variantsFor('dresser')
+    expectFit(fitModel(choices, targetSize), 'dresser-oak', [1, 1, 1], 0)
+    // The full-size painted sideboard still cannot be squeezed into this space.
+    expect(fitModel(choices.filter((v) => v.id === 'dresser-painted'), targetSize)).toBeNull()
   })
 
   it('fits a sideboard-sized dresser 1.2 × 1.0 × 0.5', () => {
@@ -77,7 +78,13 @@ describe('fitModel', () => {
     expectFit(fitModel([v], [...v.size]), 'desk', [1, 1, 1], 0)
   })
 
-  it('has no model for beds, wardrobes or rugs', () => {
+  it('only uses the exact bed size, outside the stretchable variants', () => {
+    for (const size of Object.keys(BED_SIZES) as BedSize[]) {
+      expect(bedModel(size)?.file).toBe(size === '160×200' ? 'bed-160.glb' : undefined)
+    }
+  })
+
+  it('has no stretchable model for beds, wardrobes or rugs', () => {
     expect(variantsFor('bed')).toEqual([])
     expect(variantsFor('wardrobe')).toEqual([])
     expect(variantsFor('rug')).toEqual([])

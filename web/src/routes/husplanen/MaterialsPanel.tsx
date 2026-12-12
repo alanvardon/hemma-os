@@ -15,7 +15,7 @@ import { m } from './messages'
 const COLOR: Record<MaterialCategory, Record<string, string>> = {
   floor: { oak: '#b98c5a', whiteoak: '#dcc8a8', pine: '#d6aa72', smoked: '#6e4b31', grey: '#aba59c', lino: '#8e9f88', chip: '#c8a679' },
   panel: { pine: '#dcc093', white: '#efede7', grey: '#cdd2ce', green: '#3e5a4b', board: '#f2f0eb' },
-  rafter: { natural: '#b98152', white: '#efece6', black: '#2b2826', ceiling: '#d8d4cc' },
+  rafter: { natural: '#ae8864', white: '#efece6', black: '#2b2826', ceiling: '#d8d4cc' },
   walls: { white: '#eeebe5', warm: '#ece2d3', sage: '#a8b49f', clay: '#c79f86', navy: '#36455c', pine: '#dcc093' },
 }
 

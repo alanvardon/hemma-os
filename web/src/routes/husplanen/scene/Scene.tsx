@@ -33,6 +33,7 @@ import { buildSwings } from './swingsScene'
 import type { SceneLabels } from './labels'
 import { buildDims, buildHighlights, isFocus, type MeasureHighlight } from './dims'
 import { buildItem } from './itemsScene'
+import { daylightPass } from './daylight'
 import { buildGhost } from './ghostScene'
 import type { FixPreview } from '../../../lib/husplanen/fixes'
 import { createModels, type SceneModels } from './models'
@@ -342,8 +343,8 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     const hemi = new THREE.HemisphereLight('#e4edf7', '#a08c74', SUN_STYLE.morning.hemi)
     const sun = new THREE.DirectionalLight('#fff0dc', 3.2)
     sun.castShadow = true
-    sun.shadow.bias = -0.0004
-    sun.shadow.normalBias = 0.025
+    sun.shadow.bias = -0.0002
+    sun.shadow.normalBias = 0.012
     sun.shadow.radius = 3
     Object.assign(sun.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, near: 0.5, far: 40 })
     sun.shadow.camera.updateProjectionMatrix()
@@ -462,6 +463,14 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     ls.forEach((l) => graph.winLights.add(l))
     return () => ls.forEach((l) => graph.winLights.remove(l))
   }, [east, graph])
+  // The west gable can shade the entire bedroom at sunset. Warm the light
+  // entering through the windows too, including after a window is rebuilt.
+  const evening = !realOn && view.sun === 'evening'
+  useEffect(() => {
+    for (const light of graph.winLights.children) {
+      if (light instanceof THREE.RectAreaLight) light.color.set(evening ? '#ffc58c' : '#e3edf8')
+    }
+  }, [graph, evening, east, skySlice])
   const slopes = useMemo(() => buildSlopes(geo, skyItems, mats), [geo, mats, skyItems])
   useOwned(slopes, (s) => Object.values(s).forEach((m) => disposeObject(m, mats.shared)), dirty)
   const board = useMemo(() => buildBoard(geo, skySlice, mats, today), [geo, mats, skySlice, today])
@@ -716,6 +725,8 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     load
       .then(async (mod) => {
         photoMod.current = mod
+        if (photo.current !== ph) return
+        await mod.waitForArtwork([...models.artwork(), ...mats.artwork()])
         await twoFrames()
         if (photo.current !== ph) return
         ph.session = mod.startPhoto(gl, scene, camera, {
@@ -796,15 +807,18 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   // on the brightest spots (sunlit patches, the lamp bulbs), tone mapping, then
   // SMAA (the composer's render target loses the canvas's MSAA)
   const composerRef = useRef<EffectComposer | null>(null)
+  const daylight = useRef<ReturnType<typeof daylightPass> | null>(null)
   useEffect(() => {
     if (!nice) return
     const composer = new EffectComposer(gl)
     const gtao = new GTAOPass(scene, camera, 16, 16)
-    gtao.updateGtaoMaterial({ radius: 0.45, distanceExponent: 1.4, thickness: 1.2, scale: 1.1, samples: 16 })
+    gtao.updateGtaoMaterial({ radius: 0.33, distanceExponent: 1.65, thickness: 0.32, scale: 1.35, samples: 16 })
     gtao.blendIntensity = 0.9
+    daylight.current = daylightPass(camera, lights.sun, gtao.depthTexture)
     const passes: Pass[] = [
       new RenderPass(scene, camera),
       gtao,
+      daylight.current.pass,
       new UnrealBloomPass(new THREE.Vector2(256, 256), BLOOM.strength, BLOOM.radius, BLOOM.threshold),
       new OutputPass(),
     ]
@@ -826,11 +840,12 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     )
     return () => {
       alive = false
+      daylight.current = null
       composerRef.current = null
       passes.forEach((p) => p.dispose())
       composer.dispose()
     }
-  }, [gl, scene, camera, nice])
+  }, [gl, scene, camera, lights, nice])
   useEffect(() => {
     const c = composerRef.current
     if (!c) return
@@ -926,8 +941,10 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     }
     syncHallwayEnv(below.dimMats, scene.environment, scene.environmentIntensity, p.view.belowLamp)
     const composer = composerRef.current
-    if (p.view.quality === 'nice' && composer) composer.render(dt)
-    else gl.render(scene, camera)
+    if (p.view.quality === 'nice' && composer) {
+      daylight.current?.update(live.current.geo)
+      composer.render(dt)
+    } else gl.render(scene, camera)
     // place the labels: hidden with their group, or behind the camera
     const layer = layerRef.current
     if (layer) {

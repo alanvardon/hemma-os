@@ -1,0 +1,313 @@
+"""Generate the 160 × 200 cm bed and oak chest with Blender 4.5.17 LTS (see ASSETS.md)."""
+from math import cos, exp, hypot, pi, sin
+from pathlib import Path
+import bpy
+import numpy as np
+
+OUT = Path(__file__).resolve().parents[2] / "public/vindsplanen/models/bed-160.glb"
+bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def texture(name, values):
+    image = bpy.data.images.new(name, width=values.shape[1], height=len(values), alpha=False)
+    rgba = np.ones((*values.shape, 4), dtype=np.float32)
+    rgba[:, :, :3] = np.clip(values, 0, 1)[:, :, None]
+    image.pixels.foreach_set(rgba.ravel())
+    image.pack()
+    return image
+
+
+# Poly Haven scans already shipped for the room. Sample board interiors
+# without the seams between them, and preserve the irregular flax threads.
+def scan(name):
+    source = bpy.data.images.load(str(OUT.parents[1] / "tex" / name / "1k/color.jpg"))
+    pixels = np.empty(1024 * 1024 * 4, dtype=np.float32)
+    source.pixels.foreach_get(pixels)
+    return pixels.reshape(1024, 1024, 4)[:, :, :3].mean(axis=2)
+
+
+grain = scan("floor-oak")
+boards = np.vstack([grain[708:822, 34:802], grain[838:952, 110:878]])
+oak = texture("Oak", .78 * (boards / boards.mean())**.62)
+weave = scan("fabric")
+flax = weave.reshape(512, 2, 512, 2).mean(axis=(1, 3))
+linen = texture("Flax", .88 * (flax / flax.mean())**.9 + .036*np.cos(2*pi*np.indices(flax.shape)[1]*.135))
+
+# A narrow double stripe in a woven herringbone runner.
+v, u = np.indices((256, 256)) / 256
+rib = np.cos(2*pi*(v*65 + 4*np.abs(np.mod(8*u, 1)-.5)))
+border = np.minimum(v, 1-v)
+stripe = ((border > .048) & (border < .078)) | ((border > .092) & (border < .101))
+wool = texture("Twill", .92 + .054*rib + .035*np.sin(u*198*pi)
+               - stripe*.45 + np.random.default_rng(173).normal(0, .027, u.shape))
+
+
+def material(name, colour, image=linen):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    nodes = mat.node_tree.nodes
+    shader = nodes.get("Principled BSDF")
+    shader.inputs["Roughness"].default_value = .58 if image == oak else .9
+    tex = nodes.new("ShaderNodeTexImage")
+    tex.image = image
+    tint = nodes.new("ShaderNodeMix")
+    tint.data_type = "RGBA"
+    tint.blend_type = "MULTIPLY"
+    tint.inputs[0].default_value = 1
+    tint.inputs[7].default_value = (*colour, 1)
+    mat.node_tree.links.new(tex.outputs["Color"], tint.inputs[6])
+    mat.node_tree.links.new(tint.outputs[2], shader.inputs["Base Color"])
+    return mat
+
+
+frame = material("Oiled oak", (.78, .484, .262), oak)
+throw = material("Oatmeal twill", (.82, .674, .481), wool)
+sage = material("Sage upholstery", (.19, .325, .265))
+cotton = material("Ivory linen", (1, .967, .876))
+blue = material("Washed blue linen", (.455, .622, .745))
+hem = material("Folded linen", (.61, .739, .818))
+
+
+def mesh(name, mat, points, faces, coords):
+    # Work in planner coordinates. Blender is Z-up and the export is Y-up.
+    data = bpy.data.meshes.new(name)
+    data.from_pydata([(x, -z, y) for x, y, z in points], [], faces)
+    obj = bpy.data.objects.new(name, data)
+    bpy.context.collection.objects.link(obj)
+    data.materials.append(mat)
+    uv = data.uv_layers.new()
+    for loop in data.loops:
+        uv.data[loop.index].uv = coords[loop.vertex_index]
+    for poly in data.polygons:
+        poly.use_smooth = True
+    return obj
+
+
+def panel(name, mat, center, size, bevel):
+    x, y, z = center
+    w, h, d = size
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(x, -z, y))
+    obj = bpy.context.object
+    obj.name = name
+    obj.dimensions = w, d, h
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    data = obj.data
+    data.materials.append(mat)
+    for face in data.polygons:
+        for i in face.loop_indices:
+            u, v, t = data.vertices[data.loops[i].vertex_index].co
+            a, b = (v, t) if abs(face.normal.x) > .5 else (u, v if abs(face.normal.z) > .5 else t)
+            if mat == frame:
+                # The long axis follows the board, also on the sides.
+                if abs(face.normal.x) > .5 and h > d:
+                    a, b = b, a
+                mid = .25 if y < .43 else .75
+                if name in {"Side", "Top", "Backing", "Drawer"}:
+                    b *= .42 if name in {"Side", "Top"} else .95
+                    a += .095*sin(14*y)
+                uv = (.5 + a*.48, mid + b*.95)
+            else:
+                uv = (a * 4, b * 4)
+            data.uv_layers.active.data[i].uv = uv
+    rounded = obj.modifiers.new("Soft edges", "BEVEL")
+    rounded.width = bevel
+    rounded.segments = 3
+    rounded.harden_normals = True
+
+
+def grid(name, mat, nx, ny, surface, reverse=False):
+    points, faces, uv = [], [], []
+    for j in range(ny+1):
+        for i in range(nx+1):
+            u, v = i/nx, j/ny
+            point, coord = surface(u, v)
+            points.append(point)
+            uv.append(coord)
+            if i and j:
+                k = len(points)-1
+                face = (k-nx-2, k-1, k, k-nx-1)
+                faces.append(face[::-1] if reverse else face)
+    return mesh(name, mat, points, faces, uv)
+
+
+# A floating oak surround on four recessed legs and a slim shadow line.
+for side in [-1, 1]:
+    panel("Rail", frame, (side*.762, .18, 0), (.06, .146, 1.89), .008)
+    for end in [-1, 1]:
+        panel("Foot", frame, (side*.667, .06, end*.84), (.078, .12, .078), .012)
+    panel("Apron", frame, (0, .18, side*.97), (1.584, .146, .06), .008)
+panel("Platform", frame, (0, .231, 0), (1.48, .035, 1.9), .006)
+panel("Mattress", cotton, (0, .333, .008), (1.47, .208, 1.87), .046)
+panel("Headboard", sage, (0, .617, -.955), (1.6, .766, .09), .044)
+
+
+def upholstery(u, v):
+    # Vertical sewn channels with soft rolls and recessed stitching.
+    x = (u-.5)*1.566
+    y = .37+.612*v
+    depth = (.007 + .025*abs(sin(8*pi*u))**.45)*sin(pi*v)**.32
+    return (x, y, -.922 + depth), (x*4, y*4)
+
+
+grid("Channel tufting", sage, 96, 16, upholstery, True)
+
+
+def pillow(side):
+    # Two sides of one pinched pillowcase, sharing a puckered perimeter.
+    def face(u, v, front):
+        a, b = 2*u-1, 2*v-1
+        fluff = ((1-a*a)*(1-b*b))**.45
+        edge = max(abs(a), abs(b))
+        crease = .012*sin(18*a+5*b+side*2)*b**4 + .011*sin(14*b-6*a)*a**4
+        crease += .006*sin(25*a+4*b+side)*b**6
+        depth = front*(.105+crease*2)*fluff + .4*crease
+        x = side*.37 + .35*a*(.951+.045*b*b) + .012*b*side
+        y = .588 + .147*b*(.93+.07*a*a) + .75*depth + .009*side*a + side*.008
+        z = -.672 - .173*b + .66*depth + .012*a
+        y += .012*sin(4*a-2*b+side)*edge
+        return (x, y, z), (u*2.7, v*1.9)
+
+    for sign in [1, -1]:
+        grid("Pillow", cotton, 42, 30, lambda u,v: face(u,v,sign), sign > 0)
+
+    def piping(u, v):
+        s = 4*u
+        a, b = (s, 0) if s < 1 else (1, s-1) if s < 2 else (3-s, 1) if s < 3 else (0, 4-s)
+        (x, y, z), _ = face(a, b, 1)
+        radius = .0038*cos(2*pi*v)
+        thickness = .0038*sin(2*pi*v)
+        return (x+radius*(2*a-1), y+radius*(2*b-1)+thickness, z+thickness-radius*(2*b-1)), (u*6, v*.04)
+
+    grid("Pillow welt", cotton, 144, 6, piping, True)
+
+
+pillow(-1)
+pillow(1)
+
+
+def drape(t):
+    # Round the edge of the mattress before dropping the free skirt.
+    arc = min(1, max(0, (t-.701)/.115)) * pi/2
+    return min(t, .701)+.066*sin(arc), .072*(1-cos(arc))+max(0, t-.816)
+
+
+def duvet(u, v, lap=False):
+    a = 2*u-1
+    edge = abs(a)
+    turn = -.445 + .042*sin(3*a+.3) + .015*sin(8*a) + .009*a
+    if lap:
+        t = turn + v*(.24+.023*sin(6*a-.5))
+    else:
+        t = turn + (1.14-turn)*v
+
+    # Turn the skirt around the two foot corners with a continuous radius.
+    # A sixth-norm keeps the extra fabric clear of the legs at the corners.
+    width = edge*.961
+    dx = max(0, width-.677)
+    dz = max(0, t-.873)
+    radius = hypot(dx, dz)
+    stretch = 1 if radius < .024 else (drape(.677+radius)[0]-.677)/radius
+    x = (width + dx*(stretch-1))*(1 if a > 0 else -1)
+    z = t + dz*(stretch-1)
+    fall = drape(.677+(dx**6+dz**6)**(1/6))[1]
+
+    # Broad twisting folds and narrower creases radiating from gathered edges.
+    ripple = .008*sin(12*x + 5*t + 1.8*sin(5*t)) + .005*sin(14*t-6*x+.9*cos(9*x))
+    # Narrow tension lines from the two corners interrupt the broad folds.
+    for sign in (-1, 1):
+        diagonal = x*sign - .48 + .42*t - .046*sin(8*t + sign)
+        ripple += .009*sin(48*diagonal+1.6*sin(12*t)) * exp(-54*diagonal**2 - 7*(t-.21)**2)
+    ripple += .003*sin(24*x+18*t + 2*sin(12*t)) + .002*sin(34*t-7*x)
+    for at, slope, scale, amplitude in [(-.65,.38,.04,.021),(.55,-.49,.055,.026),
+            (.14,.21,.038,.012),(-.21,-.57,.026,.014),(.92,-.37,.029,.017)]:
+        f = (a-at-slope*t+.043*sin(9*t+at))/scale
+        ripple += amplitude*(.64*exp(-.18*f*f)-exp(-1.9*f*f))
+    ripple += (.009*sin(25*t-6*a)+.005*sin(47*t+8*a))*edge**4
+    x += min(dx,fall)*(.043*sin(20*t)+.024*sin(42*t-4*a))
+    z += min(dz,fall)*(.041*sin(21*a-.4)+.02*sin(37*a))
+    y = .502 - fall + ripple
+    y -= .018*(edge**7)*sin(9*t+.8) + .051*min(dz,fall)*sin(8*a)
+    if lap:
+        y += .009 + .029*sin(pi*v)**.36 - .005*exp(-((v-.88)/.04)**2)
+    else:
+        y -= .045*exp(-v*60)
+    return (x, y, z), (7.5*u, t*3.9)
+
+
+for lap in [False, True]:
+    cloth = grid("Turnback" if lap else "Duvet", hem if lap else blue, 86, 15 if lap else 77,
+                 lambda u,v: duvet(u,v,lap))
+    pad = cloth.modifiers.new("Quilt thickness", "SOLIDIFY")
+    pad.thickness = .014 if lap else .026
+    pad.offset = -1
+
+# Lay the throw on the actual duvet surface, sharing its side drops.
+# A weighted hem, short gathers and a slight skew break the straight line.
+def runner(u, v):
+    s = .009 + .978*u
+    t = .625 + .226*v + .025*sin(4*s+.6) + .008*sin(12*s+3*v)
+    (x, y, z), _ = duvet(s, t)
+    gather = .018*exp(-((v-.26-.09*sin(8*s))/.11)**2)
+    gather += .009*sin(18*v+4*s) * sin(v*pi)**2
+    gather += .012*exp(-((v-.86+.054*cos(11*s))/.072)**2)
+    edge = min(1., max(0., (abs(x)-.69)*13))
+    x += (.012 + gather*.54)*edge*(1 if u>.5 else -1)
+    y += (.016+gather*.88+.004*sin(33*s+9*v))*(1-edge)
+    return (x, y, z), (s*5, v)
+
+
+blanket = grid("Woven throw", throw, 92, 26, runner)
+pad = blanket.modifiers.new("Hem", "SOLIDIFY")
+pad.thickness = .009
+pad.offset = -1
+
+
+def export(path):
+    bpy.ops.export_scene.gltf(filepath=str(path), export_format="GLB", export_apply=True,
+                              export_image_format="JPEG", export_jpeg_quality=86, export_yup=True)
+    print(path, path.stat().st_size)
+
+
+export(OUT)
+
+# A separate compact chest. Recess each drawer face, and reserve the last
+# 30 mm of the measured depth for the two sets of turned brass pulls.
+bpy.ops.object.select_all(action="SELECT")
+bpy.ops.object.delete()
+brass = bpy.data.materials.new("Brushed brass")
+brass.use_nodes = True
+metal = brass.node_tree.nodes.get("Principled BSDF")
+metal.inputs["Base Color"].default_value = (.61, .325, .095, 1)
+metal.inputs["Metallic"].default_value = .85
+metal.inputs["Roughness"].default_value = .29
+shadow = material("Recess", (.23, .144, .078), oak)
+panel("Case", shadow, (0, .437, -.025), (.732, .626, .376), .004)
+# The back is visible when the chest is placed facing a wall.
+for i in range(3):
+    panel("Backing", frame, (0, .236 + .207*i, -.219), (.72, .206, .007), .001)
+panel("Top", frame, (0, .785, -.008), (.8, .03, .434), .006)
+panel("Plinth", frame, (0, .116, -.012), (.77, .032, .401), .003)
+panel("Lip", frame, (0, .762, -.012), (.778, .016, .405), .002)
+for side in [-1, 1]:
+    panel("Side", frame, (side*.373, .443, -.013), (.026, .622, .409), .003)
+    for end in [-1, 1]:
+        panel("Leg", frame, (side*.33, .05, end*.16-.017), (.047, .1, .047), .004)
+for i in range(3):
+    y = .236 + .207*i
+    panel("Drawer", frame, (0, y, .178), (.712, .202, .029), .004)
+    for side in [-1, 1]:
+        x = side*.205
+        for z, radius, length in [(.194, .016, .004), (.202, .006, .016), (.217, .014, .016)]:
+            bpy.ops.mesh.primitive_cylinder_add(vertices=16, radius=radius, depth=length,
+                                               location=(x, -z, y), rotation=(pi/2, 0, 0))
+            knob = bpy.context.object
+            knob.data.materials.append(brass)
+            bevel = knob.modifiers.new("Rim", "BEVEL")
+            bevel.width = .0015
+            bevel.segments = 2
+# Combine static components by material to limit draw calls.
+bpy.ops.object.select_all(action="SELECT")
+bpy.ops.object.convert(target="MESH")
+bpy.ops.object.join()
+bpy.context.object.name = "Three drawer chest"
+export(OUT.with_name("dresser-oak.glb"))
