@@ -1,0 +1,72 @@
+import { Box3, Mesh, MeshStandardMaterial, Raycaster, Vector3 } from 'three'
+import { expect, it } from 'vitest'
+import { ATTIC_DEF, deriveGeometry, slopePoint } from '../../../lib/husplanen/attic'
+import { partitionDoor, PARTITION_DOOR_W } from '../../../lib/husplanen/doors'
+import { skyRect } from '../../../lib/husplanen/items'
+import { examplePlan, type SkylightItem, type WallItem } from '../../../lib/husplanen/plan'
+import { buildFurniture, buildSkylight, buildWall } from './itemsScene'
+import type { SceneMats } from './materials'
+import { buildKnee, buildSlopes } from './shell'
+
+const trim = new MeshStandardMaterial()
+const mats = { M: { trim } } as SceneMats
+const plan = examplePlan()
+
+it.each(['N', 'S'] as const)('leaves the clear aperture through the %s roof after moving a skylight', (slope) => {
+  for (const [ridge, bay] of [[2.6, 1], [3.1, 3]]) {
+    const geo = deriveGeometry({ ...ATTIC_DEF, ridge })
+    const sky: SkylightItem = { type: 'skylight', id: 's', slope, bay, size: '78×118', bottom: 1.1 }
+    const items = [sky]
+    const { obj } = buildSkylight(geo, { items, options: { ...plan.options, board: [bay] } }, sky, mats)
+    const panel = buildSlopes(geo, items, mats)[slope]
+    obj.updateMatrixWorld()
+    const { x0, s0, s1 } = skyRect(geo, sky)
+    const intoRoof = (inset: number) => {
+      const point = (d: number) => new Vector3(...slopePoint(geo, slope, x0 + inset, (s0 + s1) / 2, d))
+      const ray = new Raycaster(point(1), point(0).sub(point(1)).normalize())
+      return ray.intersectObjects([obj, panel]).map((hit) => hit.object)
+    }
+    // The 60 mm sash and bead meet the glass immediately inside the measured edge.
+    expect(intoRoof(0.055).some((o) => !o.userData.glass)).toBe(true)
+    const aperture = intoRoof(0.065)
+    expect(aperture).toHaveLength(1)
+    expect(aperture[0].userData.glass).toBe(true)
+    expect(obj.children.length).toBeLessThanOrEqual(5)
+  }
+})
+
+it.each([-0.9, 0, 0.9])('keeps both faces of the doorway clear at offset %s', (doorZ) => {
+  const geo = deriveGeometry(ATTIC_DEF)
+  const wall: WallItem = { type: 'wall', id: 'w', x: 3, door: true, doorZ, swingTo: 'E', hinge: 'N' }
+  const { obj } = buildWall(geo, wall, mats)
+  const { zc, dh } = partitionDoor(geo, wall)
+  obj.updateMatrixWorld()
+  for (const side of [-1, 1]) {
+    const z = zc + side * (PARTITION_DOOR_W / 2 - 0.001)
+    for (const height of [0.02, dh - 0.001]) {
+      const ray = new Raycaster(new Vector3(2, height, z), new Vector3(1, 0, 0))
+      expect(ray.intersectObject(obj)).toHaveLength(0)
+    }
+  }
+})
+
+it('breaks skirting at opened bays and follows the knee wall length', () => {
+  const geo = deriveGeometry({ ...ATTIC_DEF, len: 10 })
+  const walls = buildKnee(geo, { ...plan, options: { ...plan.options, knee: { S: [1], N: [] } } }, mats, false)
+  const spans = walls.children.filter((m) => (m as Mesh).material === trim && m.position.z === geo.KZ)
+  expect(spans).toHaveLength(2)
+  expect(new Box3().setFromObject(spans[0]).max.x).toBeCloseTo(geo.EDGES[1])
+  expect(new Box3().setFromObject(spans[1]).min.x).toBeCloseTo(geo.EDGES[2])
+  expect(new Box3().setFromObject(spans[1]).max.x).toBeCloseTo(geo.L)
+})
+
+it.each([0.1, 1.6])('keeps the woven edge inside a %s m rug', (w) => {
+  const geo = deriveGeometry(ATTIC_DEF)
+  const { obj } = buildFurniture(geo, plan, { id: 'r', type: 'rug', x: 2, z: 0, rot: 90, w, h: 0.01, d: 1.1 }, mats)
+  const bounds = new Box3().setFromObject(obj)
+  const size = bounds.getSize(new Vector3())
+  expect(size.x).toBeCloseTo(1.1, 4)
+  expect(size.y).toBeCloseTo(0.012, 4)
+  expect(size.z).toBeCloseTo(w, 4)
+  expect(bounds.min.y).toBeCloseTo(0, 4)
+})

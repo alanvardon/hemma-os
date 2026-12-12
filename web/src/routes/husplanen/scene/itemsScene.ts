@@ -13,6 +13,7 @@ import { bedModel, fitModel, variantsFor } from '../../../lib/husplanen/modelFit
 import { renderTreads } from './belowScene'
 import type { SceneMats } from './materials'
 import type { SceneModels } from './models'
+import { moulding, skirting } from './trim'
 import { bar, box, disposeObject, profileGeo, rb, rectPath, type Built } from './util'
 
 type Slice = Pick<PlanV2, 'items' | 'options'>
@@ -80,7 +81,12 @@ export function buildFurniture(geo: Geometry, plan: Slice, it: Furn, mats: Scene
     g.add(rb(0.18, 0.44, d, 0.06, M.sofa, -w / 2 + 0.09, 0.36, 0), rb(0.18, 0.44, d, 0.06, M.sofa, w / 2 - 0.09, 0.36, 0))
     CORNERS.forEach(([a, b]) => g.add(box(0.04, 0.06, 0.04, M.walnut, a * (w / 2 - 0.06), 0.03, b * (d / 2 - 0.06))))
   } else if (it.type === 'rug') {
-    g.add(rb(w, 0.012, d, 0.005, M.rug, 0, 0.006, 0))
+    // Raised woven border inside the pile, including on the smallest rug.
+    const inset = Math.min(0.045, w / 6, d / 6)
+    const binding = moulding(w - 2 * inset, d - 2 * inset, inset * 0.6, 0.003, M.linen)
+    binding.rotation.x = -Math.PI / 2
+    binding.position.y = 0.0105
+    g.add(rb(w, 0.01, d, 0.004, M.rug, 0, 0.005, 0), binding)
   } else {
     g.add(rb(w, h - 0.06, d, 0.012, M.oak, 0, (h - 0.06) / 2 + 0.06, 0))
     CORNERS.forEach(([a, b]) => g.add(box(0.035, 0.06, 0.035, M.oakDark, a * (w / 2 - 0.04), 0.03, b * (d / 2 - 0.04))))
@@ -163,27 +169,31 @@ export function buildWall(geo: Geometry, it: WallItem, mats: SceneMats): Built {
   const wall = new THREE.Mesh(geom, mats.wall)
   wall.castShadow = wall.receiveShadow = true
   g.add(wall)
-  // skirting on both faces, broken by the door, plus architraves round the opening
+  // Finish the skirts against the casing rather than running underneath it.
+  // Leave room for the roof to descend beyond the top corners of the door.
+  const aw = Math.min(0.05, 0.095 / (1 + geo.SLOPE))
   const spans: [number, number][] = it.door
     ? [
-        [-KZ, zc - dw / 2],
-        [zc + dw / 2, KZ],
+        [-KZ, zc - dw / 2 - aw],
+        [zc + dw / 2 + aw, KZ],
       ]
     : [[-KZ, KZ]]
   ;[-1, 1].forEach((f) => {
     spans.forEach(([a, b]) => {
-      if (b - a > 0.02) g.add(box(0.014, 0.07, b - a, M.trim, f * (t / 2 + 0.007), 0.035, (a + b) / 2))
+      if (b - a <= 0.02) return
+      const skirt = skirting(b - a, M.trim)
+      skirt.rotation.y = f < 0 ? Math.PI : 0
+      skirt.position.set(f * t / 2, 0, (a + b) / 2)
+      g.add(skirt)
     })
-    if (it.door) {
-      const aw = 0.06
-      g.add(
-        box(0.014, dh + aw, aw, M.trim, f * (t / 2 + 0.007), (dh + aw) / 2, zc - dw / 2 - aw / 2),
-        box(0.014, dh + aw, aw, M.trim, f * (t / 2 + 0.007), (dh + aw) / 2, zc + dw / 2 + aw / 2),
-        box(0.014, aw, dw + aw * 2, M.trim, f * (t / 2 + 0.007), dh + aw / 2, zc),
-      )
+    if (it.door && dh > 0) {
+      const casing = moulding(dw + 2 * aw, dh + aw, aw, 0.018, M.trim, true)
+      casing.rotation.y = Math.PI / 2
+      casing.position.set(f * (t / 2 + 0.009), (dh + aw) / 2, zc)
+      g.add(casing)
     }
   })
-  if (it.door) g.add(box(t, 0.012, dw, M.oak, 0, 0.006, zc))
+  if (it.door) g.add(rb(t, 0.012, dw, 0.004, M.oak, 0, 0.006, zc))
   g.position.x = it.x
   return { obj: g }
 }
@@ -208,22 +218,21 @@ export function buildSkylight(geo: Geometry, plan: Slice, it: SkylightItem, mats
   const D0 = plan.options.board.includes(it.bay) ? BOARD_D : 0
   const LD = D + D0
   const lz = (o * (D - D0)) / 2
-  // lining through the roof build-up (and the insulated ceiling, if any), then a white frame and glass at the outer face
-  g.add(
-    box(w, t, LD, M.trim, 0, -h / 2 - t / 2, lz),
-    box(w, t, LD, M.trim, 0, h / 2 + t / 2, lz),
-    box(t, h + 2 * t, LD, M.trim, -w / 2 - t / 2, 0, lz),
-    box(t, h + 2 * t, LD, M.trim, w / 2 + t / 2, 0, lz),
-  )
+  // A bevelled lining projects slightly past the finished ceiling. The
+  // recessed sash and raised glazing bead share the original clear aperture.
+  const lining = moulding(w + 2 * t, h + 2 * t, t, LD + 0.008, M.trim)
+  lining.position.z = lz - o * 0.004
   const fz = o * (D - 0.05)
-  g.add(
-    box(w, f, 0.07, M.frame, 0, -h / 2 + f / 2, fz),
-    box(w, f, 0.07, M.frame, 0, h / 2 - f / 2, fz),
-    box(f, h, 0.07, M.frame, -w / 2 + f / 2, 0, fz),
-    box(f, h, 0.07, M.frame, w / 2 - f / 2, 0, fz),
-  )
-  g.add(box(w - 0.1, 0.035, 0.03, M.metal, 0, h / 2 - f - 0.03, fz - o * 0.03))
+  const beadWidth = 0.016
+  const sash = moulding(w, h, f - beadWidth, 0.07, M.frame)
+  sash.position.z = fz
+  const bead = moulding(w - 2 * (f - beadWidth), h - 2 * (f - beadWidth), beadWidth, 0.056, M.frame)
+  bead.position.z = fz - o * 0.015
+  g.add(lining, sash, bead)
+  g.add(rb(w - 2 * f, 0.035, 0.03, 0.005, M.metal, 0, h / 2 - f - 0.03, fz - o * 0.03))
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.08, h - 0.08), M.glass)
+  // The pane is single-sided. Face it into the room on both slopes.
+  if (sign > 0) glass.rotation.y = Math.PI
   glass.position.z = o * (D - 0.03)
   glass.userData.glass = true
   g.add(glass)

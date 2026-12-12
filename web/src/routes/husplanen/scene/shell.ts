@@ -13,7 +13,8 @@ import { computeZones, ZONE_BOA, ZONE_STAND } from '../../../lib/husplanen/zones
 import type { SceneLabels } from './labels'
 import type { SceneMats } from './materials'
 import { SETS } from './textures'
-import { box, floorGeo, floorShape, label, metreUv, planeM, profileGeo, rectPath, shadowy, type Built } from './util'
+import { moulding, skirting } from './trim'
+import { box, rb, floorGeo, floorShape, label, metreUv, planeM, profileGeo, rectPath, shadowy, type Built } from './util'
 
 type Slice = Pick<PlanV2, 'items' | 'options'>
 type SideKey = 'S' | 'N'
@@ -117,20 +118,18 @@ export function buildEast(geo: Geometry, gable: Gable, mats: SceneMats): Built {
     const cy = g.sill + g.h / 2
     const t = 0.025
     // reveal (lining) through the wall thickness, then the frame and glass near the outside face
-    parts.push(
-      box(D, t, g.w, M.trim, L + D / 2, g.sill + g.h + t / 2, g.off),
-      box(D, g.h, t, M.trim, L + D / 2, cy, g.off - g.w / 2 - t / 2),
-      box(D, g.h, t, M.trim, L + D / 2, cy, g.off + g.w / 2 + t / 2),
-    )
-    parts.push(box(D + 0.06, 0.03, g.w + 0.06, M.sill, L + D / 2 - 0.03, g.sill - 0.015, g.off))
+    const lining = moulding(g.w + 2 * t, g.h + t, t, D + 0.008, M.trim, true)
+    lining.rotation.y = Math.PI / 2
+    lining.position.set(L + D / 2 - 0.004, cy + t / 2, g.off)
     const fx = L + D - 0.04
     const f = 0.055
+    const sash = moulding(g.w, g.h, f, 0.06, M.frame)
+    sash.rotation.y = Math.PI / 2
+    sash.position.set(fx, cy, g.off)
     parts.push(
-      box(0.06, f, g.w, M.frame, fx, g.sill + f / 2, g.off),
-      box(0.06, f, g.w, M.frame, fx, g.sill + g.h - f / 2, g.off),
-      box(0.06, g.h, f, M.frame, fx, cy, g.off - g.w / 2 + f / 2),
-      box(0.06, g.h, f, M.frame, fx, cy, g.off + g.w / 2 - f / 2),
-      box(0.05, g.h, 0.04, M.frame, fx, cy, g.off),
+      lining, sash,
+      rb(D + 0.06, 0.03, g.w + 0.06, 0.005, M.sill, L + D / 2 - 0.03, g.sill - 0.015, g.off),
+      rb(0.05, g.h - 2 * f, 0.04, 0.003, M.frame, fx, cy, g.off),
     )
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(g.w, g.h), M.glass)
     glass.rotation.y = -Math.PI / 2
@@ -314,7 +313,12 @@ export function buildKnee(geo: Geometry, plan: Slice, mats: SceneMats, today: bo
       knee.position.set(xc, KNEE_H / 2, sign * KZ)
       knee.receiveShadow = true
       g.add(knee)
-      g.add(box(w, 0.07, 0.014, M.trim, xc, 0.035, sign * (KZ - 0.007)))
+      if (KNEE_H >= 0.07) {
+        const skirt = skirting(w, M.trim)
+        skirt.rotation.y = sign * Math.PI / 2
+        skirt.position.set(xc, 0, sign * KZ)
+        g.add(skirt)
+      }
       ;(
         [
           [x0, x0 > 0.01],
