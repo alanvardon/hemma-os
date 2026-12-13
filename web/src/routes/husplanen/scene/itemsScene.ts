@@ -13,7 +13,7 @@ import { bedModel, fitModel, variantsFor } from '../../../lib/husplanen/modelFit
 import { renderTreads } from './belowScene'
 import type { SceneMats } from './materials'
 import type { SceneModels } from './models'
-import { moulding, skirting } from './trim'
+import { moulding, sashPull, skirting } from './trim'
 import { bar, box, disposeObject, profileGeo, rb, rectPath, type Built } from './util'
 
 type Slice = Pick<PlanV2, 'items' | 'options'>
@@ -229,7 +229,10 @@ export function buildSkylight(geo: Geometry, plan: Slice, it: SkylightItem, mats
   const bead = moulding(w - 2 * (f - beadWidth), h - 2 * (f - beadWidth), beadWidth, 0.056, M.frame)
   bead.position.z = fz - o * 0.015
   g.add(lining, sash, bead)
-  g.add(rb(w - 2 * f, 0.035, 0.03, 0.005, M.metal, 0, h / 2 - f - 0.03, fz - o * 0.03))
+  const pull = sashPull(w - 2 * f, M.frame)
+  pull.rotation.y = o * Math.PI / 2
+  pull.position.set(0, h / 2 - f + 0.029, fz - o * 0.035)
+  g.add(pull)
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.08, h - 0.08), M.glass)
   // The pane is single-sided. Face it into the room on both slopes.
   if (sign > 0) glass.rotation.y = Math.PI

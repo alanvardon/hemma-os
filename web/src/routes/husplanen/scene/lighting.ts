@@ -9,14 +9,14 @@
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import type { LampSpot } from '../../../lib/husplanen/lamps'
-import { SUN_STYLE } from './materials'
+import { SUN_STYLE, SURFACES } from './materials'
 
 /** Window lights face into the room, so local +Z points out towards the sky.
  * Use the same unit direction as the sun for both presets and real time. */
 export function tuneWindowLight(light: THREE.RectAreaLight, toSun: THREE.Vector3, mood: { int: number; color: string; warmSky?: boolean }) {
   const outward = new THREE.Vector3(0, 0, 1).applyQuaternion(light.quaternion)
   light.color.set(mood.warmSky ? '#ffc58c' : '#e3edf8')
-  if (outward.y < 0.001) return // vertical gable window has its own output
+  if (outward.y < 0.001) return 0 // vertical gable window has its own output
 
   // Keep the diffuse sky at 7 under cloud. In direct sun a shaded slope
   // receives cool skylight, while a sun-facing reveal scatters warmer light.
@@ -26,6 +26,21 @@ export function tuneWindowLight(light: THREE.RectAreaLight, toSun: THREE.Vector3
   const sky = new THREE.Color(mood.warmSky ? '#edceb0' : '#c6def8')
   const warm = new THREE.Color(mood.color).lerp(new THREE.Color('#fff5e3'), 0.3)
   light.color.lerp(sky.lerp(warm, facing), strength)
+  // Area presented to the sun in square metres.
+  return light.width * light.height * facing
+}
+
+/** Approximate the first diffuse bounce in the walkthrough with the ground
+ * half of the existing hemisphere. Photo mode traces its own bounces. */
+export function reflectedFloorLight(floor: string, projectedArea: number, mood: { int: number; color: string }) {
+  const ground = new THREE.Color('#a08c74')
+  const finish = SURFACES.floor[floor]?.base
+  if (!finish || projectedArea <= 0 || !mood.int) return ground
+  // Limit the boost at two square metres of direct exposure, so adding
+  // more windows cannot flood the entire attic. Work in linear light.
+  const share = Math.min(1, projectedArea / 2) * mood.int / SUN_STYLE.midday.int
+  const bounce = new THREE.Color(finish).multiply(new THREE.Color(mood.color))
+  return ground.add(bounce.multiplyScalar(3.8 * share))
 }
 
 /** A PMREM of three's RoomEnvironment. `dispose()` frees its render target. */

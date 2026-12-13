@@ -35,10 +35,11 @@ import type { SceneLabels } from './labels'
 import { buildDims, buildHighlights, isFocus, type MeasureHighlight } from './dims'
 import { buildItem } from './itemsScene'
 import { daylightPass } from './daylight'
+import { createWindowSky } from './windowSky'
 import { buildGhost } from './ghostScene'
 import type { FixPreview } from '../../../lib/husplanen/fixes'
 import { createModels, type SceneModels } from './models'
-import { buildLamps, roomEnvMap, tuneWindowLight } from './lighting'
+import { buildLamps, reflectedFloorLight, roomEnvMap, tuneWindowLight } from './lighting'
 import { createMats, daylightFill, ENV_INTENSITY, EXPOSURE, realSunLook, skyTexture, SUN_STYLE, type SceneMats } from './materials'
 import { sunVector } from '../../../lib/husplanen/sun'
 import { stockholmYear, sunAt } from '../sunText'
@@ -419,15 +420,17 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     }
   }, [gl])
 
-  // the sky gradient as background; RoomEnvironment as the image-based light (plan 141)
-  useEffect(() => {
-    const sky = skyTexture(darkSky)
-    scene.background = sky
-    return () => {
-      scene.background = null
-      sky.dispose()
-    }
-  }, [scene, darkSky])
+  // Keep the plan backdrop clear when orbiting outside the measured roof.
+  const [windowSky] = useState(createWindowSky)
+  const gradient = useMemo(() => skyTexture(darkSky), [darkSky])
+  const warm = real ? real.altitude < Math.PI / 12 : view.sun === 'morning' || view.sun === 'evening'
+  const skyLight = darkSky ? null : !real && view.sun === 'overcast' ? 'overcast' : warm ? 'warm' : 'day'
+  const background = () => windowSky.at(geo, camera.position, skyLight) ?? gradient
+  useEffect(() => () => windowSky.dispose(), [windowSky])
+  useEffect(() => () => {
+    scene.background = null
+    gradient.dispose()
+  }, [scene, gradient])
   useEffect(() => {
     const env = roomEnvMap(gl)
     scene.environment = env.texture
@@ -461,10 +464,12 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   // Reapply after either the sun moves or a window is rebuilt.
   useEffect(() => {
     const toSun = solarOffset.clone().normalize()
+    let projectedArea = 0
     for (const light of graph.winLights.children) {
-      if (light instanceof THREE.RectAreaLight) tuneWindowLight(light, toSun, mood)
+      if (light instanceof THREE.RectAreaLight) projectedArea += tuneWindowLight(light, toSun, mood)
     }
-  }, [graph, solarOffset, mood, east, skySlice])
+    lights.hemi.groundColor.copy(reflectedFloorLight(materials.floor, darkSky ? 0 : projectedArea, mood))
+  }, [graph, solarOffset, mood, east, skySlice, lights, materials.floor, darkSky])
   const slopes = useMemo(() => buildSlopes(geo, skyItems, mats), [geo, mats, skyItems])
   useOwned(slopes, (s) => Object.values(s).forEach((m) => disposeObject(m, mats.shared)), dirty)
   const board = useMemo(() => buildBoard(geo, skySlice, mats, today), [geo, mats, skySlice, today])
@@ -725,7 +730,8 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
       .then(async (mod) => {
         photoMod.current = mod
         if (photo.current !== ph) return
-        await mod.waitForArtwork([...models.artwork(), ...mats.artwork()])
+        scene.background = background() // a camera flight may have landed inside the attic
+        await mod.waitForArtwork([...models.artwork(), ...mats.artwork(), ...windowSky.artwork()])
         await twoFrames()
         if (photo.current !== ph) return
         ph.session = mod.startPhoto(gl, scene, camera, {
@@ -923,6 +929,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
       dirty.current = false
       syncLabels()
     }
+    scene.background = background()
     camPos.copy(camera.position)
     cuts.forEach((cut) => {
       const hide = p.view.cutaway && v.copy(camPos).sub(cut.p).dot(cut.n) >= 0

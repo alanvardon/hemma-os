@@ -2,7 +2,7 @@ import { DepthTexture, DirectionalLight, LessEqualCompare, PerspectiveCamera, Re
 import { expect, it } from 'vitest'
 import { ATTIC_DEF, deriveGeometry } from '../../../lib/husplanen/attic'
 import { daylightPass } from './daylight'
-import { tuneWindowLight } from './lighting'
+import { reflectedFloorLight, tuneWindowLight } from './lighting'
 import { daylightFill, ENV_INTENSITY, realSunLook, SUN_STYLE } from './materials'
 
 it('only scatters daylight inside the measured roof with an active shadow map', () => {
@@ -76,4 +76,20 @@ it('preserves the vertical gable window output and evening glow', () => {
   tuneWindowLight(gable, new Vector3(1, 0, 0), SUN_STYLE.evening)
   expect(gable.intensity).toBe(5.5)
   expect(gable.color.getHexString()).toBe('ffc58c')
+})
+
+it('reflects sun through the roof according to exposed area and the selected finish', () => {
+  const roof = new RectAreaLight('#fff', 7, .8, 1.25)
+  const toward = new Vector3(0, 1, 1).normalize()
+  roof.lookAt(toward.clone().negate())
+  const sun = SUN_STYLE.midday
+  expect(tuneWindowLight(roof, toward, sun)).toBeCloseTo(1)
+  expect(tuneWindowLight(roof, toward.clone().negate(), sun)).toBe(0)
+  const base = reflectedFloorLight('whiteoak', 0, sun)
+  expect(base.getHexString()).toBe('a08c74')
+  expect(reflectedFloorLight('whiteoak', 2, SUN_STYLE.overcast)).toEqual(base)
+  const light = reflectedFloorLight('whiteoak', 1, sun)
+  expect(light.r).toBeGreaterThan(reflectedFloorLight('smoked', 1, sun).r)
+  expect(light.r).toBeGreaterThan(light.b)
+  expect(reflectedFloorLight('whiteoak', 3, sun)).toEqual(reflectedFloorLight('whiteoak', 2, sun))
 })
