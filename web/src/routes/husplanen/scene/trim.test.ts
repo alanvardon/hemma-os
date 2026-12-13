@@ -2,7 +2,7 @@ import { Box3, DirectionalLight, Mesh, MeshStandardMaterial, NeutralToneMapping,
 import { expect, it } from 'vitest'
 import { ATTIC_DEF, deriveGeometry, slopePoint } from '../../../lib/husplanen/attic'
 import { partitionDoor, PARTITION_DOOR_W } from '../../../lib/husplanen/doors'
-import { skyRect } from '../../../lib/husplanen/items'
+import { SKY_SIZES, skyRect, type SkySize } from '../../../lib/husplanen/items'
 import { examplePlan, type SkylightItem, type WallItem } from '../../../lib/husplanen/plan'
 import { drawInteractive } from './daylight'
 import { buildFurniture, buildSkylight, buildWall } from './itemsScene'
@@ -11,9 +11,10 @@ import { buildKnee, buildSlopes } from './shell'
 
 const trim = new MeshStandardMaterial()
 const wall = new MeshStandardMaterial()
+const sash = new MeshStandardMaterial({ vertexColors: true })
 const mats = {
   wall, panel: wall, board: wall,
-  M: { trim, frame: trim, metal: trim, oak: trim, glass: trim, linen: trim, rug: trim },
+  M: { trim, frame: trim, lining: trim, sash, metal: trim, oak: trim, glass: trim, linen: trim, rug: trim },
 } as unknown as SceneMats
 const plan = examplePlan()
 
@@ -46,6 +47,55 @@ it.each(['N', 'S'] as const)('leaves the clear aperture through the %s roof afte
     expect(aperture).toHaveLength(1)
     expect(aperture[0].userData.glass).toBe(true)
     expect(obj.children.length).toBeLessThanOrEqual(5)
+  }
+})
+
+it.each(Object.keys(SKY_SIZES) as SkySize[])('fits the lining and hardware to a %s roof window in four meshes', size => {
+  const geo = deriveGeometry(ATTIC_DEF)
+  const sky: SkylightItem = { type: 'skylight', id: 's', slope: 'S', bay: 1, size, bottom: 1.1 }
+  const { obj } = buildSkylight(geo, { items: [sky], options: plan.options }, sky, mats)
+  const { w, h } = SKY_SIZES[size]
+  const meshes = obj.children as Mesh[]
+  expect(meshes).toHaveLength(4)
+  for (const mesh of meshes) {
+    expect(mesh.isMesh).toBe(true)
+    expect(Array.isArray(mesh.material)).toBe(false)
+  }
+  const lining = meshes.find(mesh => mesh.material === mats.M.lining)!
+  const bounds = new Box3().setFromObject(lining).getSize(new Vector3())
+  expect(bounds.x).toBeCloseTo(w + .05, 5)
+  expect(bounds.y).toBeCloseTo(h + .05, 5)
+  const pull = meshes.find(mesh => mesh.material === sash && mesh.rotation.y !== 0)!
+  const box = new Box3().setFromObject(pull)
+  expect(box.min.y).toBeGreaterThanOrEqual(h / 2 - .06)
+  expect(box.getSize(new Vector3()).x).toBeCloseTo(w - .12, 5)
+})
+
+it.each(['N', 'S'] as const)('recesses the %s seal behind the bead and the vent behind the pull', (slope) => {
+  const geo = deriveGeometry(ATTIC_DEF)
+  const sky: SkylightItem = { type: 'skylight', id: 's', slope, bay: 1, size: '78×118', bottom: 1.1 }
+  const { obj } = buildSkylight(geo, { items: [sky], options: plan.options }, sky, mats)
+  obj.updateMatrixWorld()
+  const { x0, x1, s0, s1 } = skyRect(geo, sky)
+  const hit = (x: number, s: number) => {
+    const point = (d: number) => new Vector3(...slopePoint(geo, slope, x, s, d))
+    const ray = new Raycaster(point(1), point(0).sub(point(1)).normalize())
+    return ray.intersectObject(obj)[0]
+  }
+  const bead = hit(x0 + .045, s0 + .18)
+  const seal = hit(x0 + .057, s0 + .18)
+  expect(seal.distance).toBeGreaterThan(bead.distance + .02)
+  expect(seal.distance).toBeLessThan(hit(x0 + .065, s0 + .18).distance)
+  const x = (x0 + x1) / 2
+  const vent = hit(x, s1 - .033)
+  const pull = hit(x, s1 - .05)
+  expect(pull.distance).toBeLessThan(vent.distance - .02)
+  expect(hit(x, s1 - .065).object.userData.glass).toBe(true)
+  for (const { object, face } of [seal, vent]) {
+    const mesh = object as Mesh
+    expect(mesh.material).toBe(mats.M.sash)
+    const colors = mesh.geometry.getAttribute('color')
+    expect(colors.getX(face!.a)).toBeLessThan(.2)
   }
 })
 

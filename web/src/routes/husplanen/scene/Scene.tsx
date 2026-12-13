@@ -972,7 +972,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
           sky.withSkyFill(lights.hemi, () => composer.render(dt))
         } else composer.render(dt)
       } else gl.render(scene, camera)
-    })
+    }, { sash: mats.M.sash, sky: mood.env })
     // place the labels: hidden with their group, or behind the camera
     const layer = layerRef.current
     if (layer) {

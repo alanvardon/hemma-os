@@ -4,9 +4,9 @@ import { roofY, type Geometry } from '../../../lib/husplanen/attic'
 type Daylight = 'day' | 'warm' | 'overcast'
 type Pixels = Pick<ImageData, 'data' | 'width' | 'height'>
 
-// Rotate the panorama once around the ridge's vertical axis. Both renderers
-// then sample the same trees regardless of camera position or time of day.
-const ROTATION_DEGREES = 21
+// Aim the roof windows at the canopy. Keep both renderers aligned as the
+// camera and time of day change.
+const ROTATION_DEGREES = 292
 
 async function meadow() {
   const image = await new THREE.ImageLoader().loadAsync(`${import.meta.env.BASE_URL}vindsplanen/tex/meadow.jpg`)

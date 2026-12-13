@@ -1,4 +1,4 @@
-import { ACESFilmicToneMapping, DepthTexture, DirectionalLight, LessEqualCompare, NeutralToneMapping, PerspectiveCamera, RectAreaLight, Scene, Vector3, WebGLRenderTarget } from 'three'
+import { ACESFilmicToneMapping, DepthTexture, DirectionalLight, LessEqualCompare, MeshStandardMaterial, NeutralToneMapping, PerspectiveCamera, RectAreaLight, Scene, Texture, Vector3, WebGLRenderTarget } from 'three'
 import { expect, it } from 'vitest'
 import { ATTIC_DEF, deriveGeometry } from '../../../lib/husplanen/attic'
 import { daylightPass, drawInteractive, roofWindowLight } from './daylight'
@@ -30,10 +30,13 @@ it('lights from the pane in daylight and restores the opening even after an inte
   const pane = new Vector3(1, 1.3, 1.35)
   const roof = roofWindowLight(.78, 1.18, .06, opening, pane)
   const gable = new RectAreaLight()
+  scene.environment = new Texture()
+  const sash = new MeshStandardMaterial()
+  const frame = { sash, sky: 1 }
   const windows = [roof, gable]
   const state = () => [
     gl.toneMapping, gl.toneMappingExposure, scene.environmentIntensity, scene.backgroundIntensity, sun.shadow.radius,
-    roof.position.clone(), roof.width, roof.height,
+    roof.position.clone(), roof.width, roof.height, sash.envMap, sash.envMapIntensity,
   ]
   const initial = state()
   expect(() => drawInteractive(gl, scene, sun, false, windows, true, () => {
@@ -42,10 +45,12 @@ it('lights from the pane in daylight and restores the opening even after an inte
     expect(roof.height).toBeCloseTo(1.06)
     expect(gable.position).toEqual(new Vector3())
     expect(scene.backgroundIntensity).toBeGreaterThan(1)
+    expect(sash.envMap).toBe(scene.environment)
+    expect(sash.envMapIntensity).toBeGreaterThan(scene.environmentIntensity)
     throw Error('interrupted')
-  })).toThrow('interrupted')
+  }, frame)).toThrow('interrupted')
   expect(state()).toEqual(initial)
-  drawInteractive(gl, scene, sun, true, windows, false, () => expect(state()).toEqual(initial))
+  drawInteractive(gl, scene, sun, true, windows, false, () => expect(state()).toEqual(initial), frame)
 })
 
 it('only scatters daylight inside the measured roof with an active shadow map', () => {
