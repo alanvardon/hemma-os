@@ -164,6 +164,25 @@ describe('buildFurniture model swap', () => {
     const head = new THREE.Box3().setFromObject(scene.getObjectByName('Headboard')!)
     expect(head.max.y).toBeCloseTo(1, 4)
     expect(head.max.z).toBeLessThan(-0.9)
+    // Raised channels and their bound edge stay on the padded face.
+    const rolls = scene.getObjectByName('Channel_tufting') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+    expect(rolls.material.normalMap).toBeInstanceOf(THREE.Texture)
+    const welt = scene.getObjectByName('Headboard_welt') as THREE.Mesh
+    expect(welt.material).toBe(rolls.material)
+    const edge = new THREE.Box3().setFromObject(welt)
+    expect(edge.max.y).toBeLessThan(head.max.y)
+    expect(edge.max.z).toBeGreaterThan(head.max.z)
+    const position = rolls.geometry.getAttribute('position')
+    const crest = new THREE.Box3().setFromObject(rolls).max.z
+    // Each sewn join comes back to the backing between two padded ridges.
+    for (let i = 1; i < 8; i++) {
+      const x = (i - 4) * .195
+      const depths = Array.from({ length: position.count }, (_, k) => k)
+        .filter(k => Math.abs(position.getX(k) - x) < .003 && Math.abs(position.getY(k) - .68) < .06)
+        .map(k => position.getZ(k))
+      expect(depths.length).toBeGreaterThan(0)
+      expect(crest - Math.min(...depths)).toBeGreaterThan(.04)
+    }
     const body = new THREE.Box3().setFromObject(scene.getObjectByName('Turnback')!)
     expect(body.max.y).toBeCloseTo(furnitureChecks(bed).h, 2)
     // The local contact bake and woven relief must survive the Blender export.

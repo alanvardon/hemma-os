@@ -84,9 +84,16 @@ grain = scan("floor-oak")
 boards = np.vstack([grain[708:822, 34:802], grain[838:952, 110:878]])
 oak = texture("Oak", .78 * (boards / boards.mean())**.62)
 linen, linen_normal = washed_linen()
-# The taut upholstery shows threads and seams, but no duvet creases.
-canvas = scan("fabric").reshape(256, 4, 256, 4).mean(axis=(1,3))
-canvas = texture("Upholstery", .87*(canvas/canvas.mean())**1.25)
+# Stagger the warp and weft over the scanned flax and vary the yarn
+# thickness between rows. This tight weave is independent of the duvet.
+flax = scan("fabric").reshape(256, 4, 256, 4).mean(axis=(1,3))
+flax = flax/flax.mean() - 1
+v, u = np.indices(flax.shape) * (pi/4)
+warp = np.cos(u + .28*np.sin(.25*v) + 2.4*flax)
+weft = np.cos(v + .22*np.sin(.5*u) - 1.7*flax)
+loop = warp*weft + .45*(warp**2 + weft**2 - 1)
+canvas = texture("Upholstery", .86 + 1.12*flax + .05*loop)
+canvas_normal = normal_texture("Woven slubs", .24*loop + 1.06*flax)
 
 # A narrow double stripe in a woven herringbone runner.
 v, u = np.indices((256, 256)) / 256
@@ -113,9 +120,9 @@ def material(name, colour, image=linen, strength=.85):
     tint.inputs[7].default_value = (*colour, 1)
     mat.node_tree.links.new(tex.outputs["Color"], tint.inputs[6])
     mat.node_tree.links.new(tint.outputs[2], shader.inputs["Base Color"])
-    if image in (linen, wool):
+    if image in (linen, wool, canvas):
         normal = nodes.new("ShaderNodeTexImage")
-        normal.image = linen_normal if image == linen else wool_normal
+        normal.image = {linen: linen_normal, wool: wool_normal, canvas: canvas_normal}[image]
         relief = nodes.new("ShaderNodeNormalMap")
         relief.inputs["Strength"].default_value = strength
         mat.node_tree.links.new(normal.outputs["Color"], relief.inputs["Color"])
@@ -125,8 +132,8 @@ def material(name, colour, image=linen, strength=.85):
 
 frame = material("Oiled oak", (.78, .484, .262), oak)
 throw = material("Oatmeal twill", (.79, .536, .32), wool)
-sage = material("Sage upholstery", (.19, .31, .247), canvas)
-cotton = material("Ivory linen", (1, .967, .876), strength=.52)
+sage = material("Sage upholstery", (.214, .342, .278), canvas, strength=.56)
+cotton = material("Ivory linen", (1, .967, .876), strength=.69)
 blue = material("Washed blue linen", (.37, .538, .63))
 hem = material("Folded linen", (.53, .68, .74))
 
@@ -170,7 +177,8 @@ def panel(name, mat, center, size, bevel):
                     a += .095*sin(14*y)
                 uv = (.5 + a*.48, mid + b*.95)
             else:
-                uv = (a*3, b*3)
+                scale = 5.5 if mat == sage else 3
+                uv = (a*scale, b*scale)
             data.uv_layers.active.data[i].uv = uv
     rounded = obj.modifiers.new("Soft edges", "BEVEL")
     rounded.width = bevel
@@ -210,16 +218,43 @@ panel("Headboard", sage, (0, .617, -.955), (1.6, .766, .09), .044)
 
 
 def upholstery(u, v):
-    # Vertical sewn channels with soft rolls and recessed stitching.
-    x = (u-.5)*1.566
-    # Cluster rows at each end for a smooth return into the backing.
-    t = .5 - .5*cos(pi*v)
-    y = .37 + .613*t
-    depth = (.017 + .044*abs(sin(8*pi*u))**.72)*sin(pi*v)**.64
-    return (x, y, -.921 + depth), (x*3, y*3)
+    # Concentrate samples on the narrow pinch and rolled lips where the
+    # cover is drawn into each seam. Slight gathers run across the stitch.
+    channel = min(7, int(u*8))
+    f = .5 - .5*cos(pi*(u*8-channel))
+    x = ((channel+f)/8-.5)*1.56
+    y = .37 + .607*(.5-.5*cos(pi*v))
+    x += .0013*sin(24*y+16*x)*sin(pi*u)
+    seam = min(f, 1-f)
+    depth = .014 + .047*sin(pi*f)**.46 + .003*exp(-((seam-.054)/.055)**2)
+    depth += .0033*sin(61*y+16*x+sin(17*y))*exp(-12*seam)
+    depth *= sin(pi*v)**.44
+    return (x, y, -.919 + depth), (x*5.5 + .04*sin(2*pi*f), y*5.5)
 
 
-grid("Channel tufting", sage, 80, 14, upholstery, True)
+grid("Channel tufting", sage, 96, 14, upholstery, True)
+
+
+def headboard_welt(u, v):
+    # A continuous fabric cord around both top corners, seated between
+    # the padded face and its backing. Only the returns need short spans.
+    step = round(u*34)
+    if step <= 6:
+        x, y, angle = -.78, .38+.565*step/6, pi
+    elif step >= 28:
+        x, y, angle = .78, .38+.565*(34-step)/6, 0
+    elif 11 <= step <= 23:
+        x, y, angle = .748*(step-17)/6, .977, pi/2
+    else:
+        side = -1 if step < 11 else 1
+        angle = pi/2 - side*(abs(step-17)-6)*pi/10
+        x, y = side*.748+.032*cos(angle), .945+.032*sin(angle)
+    radius = .005*cos(2*pi*v)
+    z = -.91 + .005*sin(2*pi*v)
+    return (x+radius*cos(angle), y+radius*sin(angle), z), ((x+.78)*3+(y-.38)*2, v*.09)
+
+
+grid("Headboard welt", sage, 34, 7, headboard_welt)
 
 
 def pillow(side):
@@ -229,39 +264,68 @@ def pillow(side):
     mat = throw if accent else cotton
     width, rise, lean, loft = (.29, .118, .059, .081) if accent else (.358, .168, .17, .124)
 
+    if not accent:
+        # One case has settled further down the channels than its partner.
+        rise += .011*side
+        lean += .012 - .005*side
+        loft += .013-.006*side
+
     def face(u, v, front):
         a, b = 2*u-1, 2*v-1
         fluff = ((1-a*a)*(1-b*b))**.43
         crease = .007*sin(17*a+5*b+side*2)*b**4 + .011*sin(14*b-6*a)*a**4
         for start, direction in [(-.72,.24), (-.54,-.27), (.21,.17), (.77,-.32)]:
             f = a-start + direction*(b-1) + .09*sin(2*b+side)
-            crease -= .044*exp(-155*f*f-5*(1-b))
+            # A valley from the pinched hem, flanked by twin soft ridges.
+            crease += (.011*exp(-35*f*f)-.063*exp(-235*f*f))*exp(-3.2*(1-b))
             crease -= .035*exp(-210*(f+.07)**2-6*(1+b))
         crease += .009*sin(18*b+3*sin(6*a)+side)*abs(a)**3
         crease += .004*sin(26*a+5*b+side*2)*b**4
+        if not accent:
+            # Heavy filling settles in the lower half. The side seam pulls
+            # a few radiating creases into the bulging front of the case.
+            crease -= .007*b
+            for start, direction in [(-.39,.48), (-.18,-.21), (.44,-.64)]:
+                fold = b-start+.08*side+direction*(1-abs(a))
+                crease -= .031*exp(-154*fold*fold-4*(1-abs(a)))
         depth = front*(loft+crease*1.8)*fluff + .25*crease
         # A gentle sag between opposing corners, with mismatched angles.
         x = side*.37 + width*a*(.93+.055*b*b) + .015*b*side
         y = rise*b*(.93+.07*a*a) + .012*sin(4*a-2*b+side)*max(abs(a), abs(b))
         if accent:
             return (x-.028, .591+y+.41*depth+.008*a, -.371-lean*b+.91*depth+.019*a), (u*2,v)
-        y += .611 + .66*depth + .019*side*a + side*.011 + .023*a*a*b
-        z = -.647 - lean*b + .75*depth + .027*a + .012*side
-        return (x,y,z), (.37*(1+side)+.25*u, .34+.17*side+.25*v)
+        # Slump the inner crown and tuck one upper corner into the filling.
+        slump = exp(-8*(a+.28*side)**2)*(.5+.5*b)**3
+        y += .625 + .66*depth + .017*side*a + .021*a*a*b - .037*slump
+        x += .013*b + .006*side*sin(4*b+a)
+        z = -.647 - lean*b + .75*depth + .023*a - .008*side
+        # The visible width carries nearly a full repeat of the linen.
+        return (x,y,z+.045*slump), (.5+.46*side*a, .5+.27*b+.16*side)
 
+    # Run the welt through every vertex of the visible case perimeter.
+    # The coarser rear grid shares every third row on the vertical edges.
+    nx, ny = 39, 27
+    perimeter = 2*(nx + ny)
     for sign in [1, -1]:
-        grid("Cushion" if accent else "Pillow", mat, 42, 30 if sign>0 else 8,
+        grid("Cushion" if accent else "Pillow", mat, nx, ny if sign > 0 else ny//3,
              lambda u,v: face(u,v,sign), sign > 0)
 
     def piping(u, v):
-        s = 4*u
-        a, b = (s, 0) if s < 1 else (1, s-1) if s < 2 else (3-s, 1) if s < 3 else (0, 4-s)
+        step = round(u*perimeter)
+        if step <= nx:
+            a, b = step/nx, 0
+        elif step <= nx+ny:
+            a, b = 1, (step-nx)/ny
+        elif step <= 2*nx+ny:
+            a, b = (2*nx+ny-step)/nx, 1
+        else:
+            a, b = 0, (perimeter-step)/ny
         (x, y, z), _ = face(a, b, 1)
         radius = .0028*cos(2*pi*v)
         thickness = .0028*sin(2*pi*v)
         return (x+radius*(2*a-1), y+radius*(2*b-1)+thickness, z+thickness-radius*(2*b-1)), (u*.65, v*.008)
 
-    grid("Pillow welt", mat, 96, 4, piping, True)
+    grid("Pillow welt", mat, perimeter, 4, piping, True)
 
 
 for side in [-1, 1, 0]:
