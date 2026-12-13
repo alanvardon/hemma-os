@@ -15,7 +15,7 @@ import { roofWindowLight } from './daylight'
 import { PANE_INSET, ROOF_SASH } from './sunPatches'
 import type { SceneMats } from './materials'
 import type { SceneModels } from './models'
-import { moulding, sashPull, skirting } from './trim'
+import { moulding, roofLining, roofSash, SASH_HALF_DEPTH, sashPull, skirting } from './trim'
 import { bar, box, disposeObject, profileGeo, rb, rectPath, type Built } from './util'
 
 type Slice = Pick<PlanV2, 'items' | 'options'>
@@ -222,19 +222,15 @@ export function buildSkylight(geo: Geometry, plan: Slice, it: SkylightItem, mats
   const lz = (o * (D - D0)) / 2
   // A bevelled lining projects slightly past the finished ceiling. The
   // recessed sash and raised glazing bead share the original clear aperture.
-  const lining = moulding(w + 2 * t, h + 2 * t, t, LD + 0.008, M.trim)
+  const lining = roofLining(w, h, t, LD + 0.008, o, M.lining)
   lining.position.z = lz - o * 0.004
   const fz = o * (D - 0.05)
-  const beadWidth = 0.016
-  const sash = moulding(w, h, f - beadWidth, 0.07, M.frame)
+  const sash = roofSash(w, h, f, o, M.sash)
   sash.position.z = fz
-  const bead = moulding(w - 2 * (f - beadWidth), h - 2 * (f - beadWidth), beadWidth, 0.056, M.frame)
-  bead.position.z = fz - o * 0.015
-  g.add(lining, sash, bead)
-  const pull = sashPull(w - 2 * f, M.frame)
+  const pull = sashPull(w - 2 * f, M.sash)
   pull.rotation.y = o * Math.PI / 2
-  pull.position.set(0, h / 2 - f + 0.029, fz - o * 0.035)
-  g.add(pull)
+  pull.position.set(0, h / 2, fz - o * SASH_HALF_DEPTH)
+  g.add(lining, sash, pull)
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.08, h - 0.08), M.glass)
   // The pane is single-sided. Face it into the room on both slopes.
   if (sign > 0) glass.rotation.y = Math.PI

@@ -26,17 +26,26 @@ export function drawInteractive(
   gl: Pick<THREE.WebGLRenderer, 'toneMapping' | 'toneMappingExposure'>,
   scene: THREE.Scene, sun: THREE.DirectionalLight, darkSky: boolean,
   windows: readonly THREE.Object3D[], panorama: boolean, draw: () => void,
+  frame?: { sash: THREE.MeshStandardMaterial; sky: number },
 ) {
   if (darkSky) return draw()
   const { toneMapping, toneMappingExposure } = gl
   const { environmentIntensity, backgroundIntensity } = scene
   const { shadow } = sun
   const { radius } = shadow
+  const { envMap, envMapIntensity } = frame?.sash ?? { envMap: null, envMapIntensity: 1 }
   try {
     gl.toneMapping = THREE.ACESFilmicToneMapping
     gl.toneMappingExposure = .9
     scene.environmentIntensity *= .9
-    if (panorama) scene.backgroundIntensity = 1.65
+    if (panorama) scene.backgroundIntensity = 1.45
+    // The light at the pane faces into the room. Approximate the return
+    // from the bright lining on the shaded face of the sash, using the
+    // existing prefiltered environment. The tracer computes its own bounce.
+    if (frame && scene.environment) {
+      frame.sash.envMap = scene.environment
+      frame.sash.envMapIntensity = 1.8 * Math.min(1, frame.sky)
+    }
     for (const window of windows) roofLights.get(window)?.(true)
     // Keep a roughly 14 mm filter across the sun's 14 m shadow frustum
     // at both map resolutions. A wide kernel blurs away small contacts.
@@ -48,6 +57,10 @@ export function drawInteractive(
     gl.toneMappingExposure = toneMappingExposure
     scene.environmentIntensity = environmentIntensity
     scene.backgroundIntensity = backgroundIntensity
+    if (frame) {
+      frame.sash.envMap = envMap
+      frame.sash.envMapIntensity = envMapIntensity
+    }
     for (const window of windows) roofLights.get(window)?.(false)
     shadow.radius = radius
   }

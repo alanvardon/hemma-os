@@ -160,7 +160,7 @@ const fabric = (color: string, rough?: number) =>
 
 export type TrimMat =
   | 'sub' | 'lower' | 'trim' | 'oak' | 'oakDark' | 'walnut' | 'metal' | 'brass'
-  | 'linen' | 'duvet' | 'sage' | 'sofa' | 'rug' | 'frame' | 'sill' | 'glass' | 'clash'
+  | 'linen' | 'duvet' | 'sage' | 'sofa' | 'rug' | 'frame' | 'lining' | 'sash' | 'sill' | 'glass' | 'clash'
 
 /** Every shared material of one scene. `shared` lists them so object disposal skips them. */
 export interface SceneMats {
@@ -170,7 +170,7 @@ export interface SceneMats {
   wall: THREE.MeshStandardMaterial
   /** The plasterboard of insulated bays. */
   board: THREE.MeshStandardMaterial
-  M: Record<TrimMat, THREE.Material>
+  M: Record<TrimMat, THREE.Material> & { sash: THREE.MeshStandardMaterial }
   /** The floor below: oak floor, walls, ceiling. */
   M2: { floor: THREE.MeshStandardMaterial; wall: THREE.MeshStandardMaterial; ceil: THREE.MeshStandardMaterial }
   /** Dimension lines and measuring highlights. */
@@ -272,7 +272,7 @@ export function createMats(maxAnisotropy: number, initialRes: TexRes = '1k'): Sc
     return out
   }
 
-  const M: Record<TrimMat, THREE.Material> = {
+  const M: SceneMats['M'] = {
     sub: std({ color: '#b49c7c' }),
     lower: std({ color: '#b5a690', roughness: 0.7 }),
     trim: std({ color: '#f2f0eb', roughness: 0.55 }),
@@ -287,6 +287,8 @@ export function createMats(maxAnisotropy: number, initialRes: TexRes = '1k'): Sc
     sofa: fabric('#8d9ba2'),
     rug: fabric('#c4b096', 1),
     frame: std({ color: '#f4f2ee', roughness: 0.4 }),
+    lining: std({ vertexColors: true, roughness: .65 }),
+    sash: std({ vertexColors: true, roughness: .42 }),
     sill: std({ color: '#f4f2ee', roughness: 0.35 }),
     glass: new THREE.MeshPhysicalMaterial({ color: '#dfeaf2', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.16, depthWrite: false }),
     clash: new THREE.MeshBasicMaterial({ color: '#d2401c', transparent: true, opacity: 0.28, depthWrite: false }),

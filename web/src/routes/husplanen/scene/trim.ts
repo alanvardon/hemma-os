@@ -1,10 +1,12 @@
 // Painted joinery in local metres. Keep the mitred corners in one mesh so
 // the extra bevels don't add draw calls or coplanar faces at the joints.
 import * as THREE from 'three'
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { rectPath } from './util'
 
 /** Outside dimensions in XY, centred on the origin. A casing is open at the foot. */
-export function moulding(w: number, h: number, band: number, depth: number, mat: THREE.Material, casing = false) {
+function profile(w: number, h: number, band: number, depth: number, casing = false) {
   const x = w / 2
   const y = h / 2
   const shape = new THREE.Shape()
@@ -27,8 +29,11 @@ export function moulding(w: number, h: number, band: number, depth: number, mat:
   const geo = new THREE.ExtrudeGeometry(shape, {
     depth: core, bevelThickness: r, bevelSize: r, bevelOffset: -r, bevelSegments: 2,
   })
-  geo.translate(0, 0, -core / 2)
-  const m = new THREE.Mesh(geo, mat)
+  return geo.translate(0, 0, -core / 2)
+}
+
+export function moulding(w: number, h: number, band: number, depth: number, mat: THREE.Material, casing = false) {
+  const m = new THREE.Mesh(profile(w, h, band, depth, casing), mat)
   m.castShadow = m.receiveShadow = true
   return m
 }
@@ -51,27 +56,65 @@ export function skirting(length: number, mat: THREE.Material) {
   return m
 }
 
-/** A folded, painted pull along the top sash, extruded along local Z.
- * The back of the profile seats on the sash at X=0. */
+// Keep the painted profiles, hardware and recessed seals in the
+// same draw. Four colour channels also match the photo scene's vertex layout.
+export const SASH_HALF_DEPTH = .035
+const PAINT = '#f6f5f2'
+const SEAL = '#35393b'
+function tint(geo: THREE.BufferGeometry, colour: string) {
+  const { r, g, b } = new THREE.Color(colour)
+  const colors = new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 4), 4)
+  for (let i = 0; i < colors.count; i++) colors.setXYZW(i, r, g, b, 1)
+  return geo.setAttribute('color', colors)
+}
+
+function assembly(parts: THREE.BufferGeometry[], mat: THREE.Material) {
+  const mesh = new THREE.Mesh(mergeGeometries(parts), mat)
+  mesh.castShadow = mesh.receiveShadow = true
+  return mesh
+}
+
+/** Paint the reveal a cool white and pick out the recessed joint between
+ * the lining and ceiling trim. Keep the outside edge inside the casing. */
+export function roofLining(w: number, h: number, width: number, depth: number, side: number, mat: THREE.Material) {
+  const lip = .009
+  const shoulder = width - lip
+  const body = profile(w + 2 * shoulder, h + 2 * shoulder, shoulder, depth)
+  const edge = profile(w + 2 * width, h + 2 * width, lip, .01)
+  edge.translate(0, 0, side * (.003 - depth / 2))
+  return assembly([tint(body, '#e1e6eb'), tint(edge, PAINT)], mat)
+}
+
+/** The timber, parting line, raised bead and rubber gasket together occupy
+ * the measured frame width. Positive depth runs towards the pane. */
+export function roofSash(w: number, h: number, frame: number, side: number, mat: THREE.Material) {
+  function ring(from: number, to: number, front: number, back: number, colour: string) {
+    const geo = profile(w - 2 * from, h - 2 * from, to - from, back - front)
+    return tint(geo.translate(0, 0, side * (front + back) / 2), colour)
+  }
+  const parts = [
+    ring(0, frame - .028, -SASH_HALF_DEPTH, SASH_HALF_DEPTH, PAINT),
+    ring(frame - .028, frame - .024, -.03, .028, '#898987'),
+    ring(frame - .024, frame - .008, -.041, .018, PAINT),
+    ring(frame - .008, frame, .004, .02, SEAL),
+  ]
+  for (const sign of [-1, 1]) {
+    const hinge = new RoundedBoxGeometry(.024, .088, .012, 1, .003)
+    parts.push(tint(hinge.translate(sign * (w / 2 - .017), 0, -side * (SASH_HALF_DEPTH + .006)), '#dfded9'))
+  }
+  return assembly(parts, mat)
+}
+
+/** The vent backing sits inside the top rail, behind the grip and its
+ * end brackets. X projects into the room, Y descends from the head, Z spans
+ * the opening. The grip stops just short of the glass on either slope. */
 export function sashPull(length: number, mat: THREE.Material) {
-  const shape = new THREE.Shape()
-  shape.moveTo(0, 0)
-  shape.lineTo(.022, 0)
-  shape.quadraticCurveTo(.032, 0, .032, -.01)
-  shape.lineTo(.032, -.029)
-  shape.quadraticCurveTo(.032, -.034, .027, -.034)
-  shape.lineTo(.021, -.034)
-  shape.lineTo(.021, -.027)
-  shape.lineTo(.025, -.027)
-  shape.lineTo(.025, -.011)
-  shape.quadraticCurveTo(.025, -.007, .019, -.007)
-  shape.lineTo(0, -.007)
-  shape.closePath()
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: length, bevelSize: .001, bevelThickness: .001, bevelSegments: 2, curveSegments: 4,
-  })
-  geo.translate(0, 0, -length / 2)
-  const pull = new THREE.Mesh(geo, mat)
-  pull.castShadow = pull.receiveShadow = true
-  return pull
+  const rail = (x: number, y: number, z: number, depth: number, height: number, width: number, colour: string) =>
+    tint(new RoundedBoxGeometry(depth, height, width, 1, .003).translate(x, y, z), colour)
+  return assembly([
+    rail(.012, -.018, 0, .024, .022, length, PAINT),
+    rail(.012, -.038, 0, .009, .023, length - .036, SEAL),
+    rail(.038, -.05, 0, .016, .018, length, '#e1e2e0'),
+    ...[-1, 1].map(end => rail(.022, -.037, end * (length / 2 - .012), .03, .029, .024, PAINT)),
+  ], mat)
 }
