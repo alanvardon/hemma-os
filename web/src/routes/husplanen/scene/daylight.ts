@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { roofY, type Geometry } from '../../../lib/husplanen/attic'
+import { SUN_STYLE, SURFACES } from './materials'
+import { MAX_PATCHES, type SunPatch } from './sunPatches'
 
 /** The live scene needs light to travel down the whole window lining.
  * The tracer already samples the sky behind the glass and keeps its
@@ -54,10 +56,15 @@ export function drawInteractive(
 // High quality only. Reuse the depth from ambient occlusion and the sun's PCF
 // shadow map. Each sample along the sightline contributes only if sunlight
 // reaches it, so moving a window or the sun also moves the shaft of light.
-export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.DirectionalLight, depth: THREE.DepthTexture) {
+export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.DirectionalLight, depth: THREE.DepthTexture, normals?: THREE.Texture) {
   const uniforms = {
     tDiffuse: { value: null },
     depthMap: { value: depth },
+    normals: { value: normals ?? null },
+    patchCount: { value: 0 },
+    apertures: { value: Array.from({ length: MAX_PATCHES }, () => new THREE.Vector4()) },
+    bounds: { value: Array.from({ length: MAX_PATCHES }, () => new THREE.Vector3()) },
+    reflectance: { value: new THREE.Color() },
     sunMap: { value: null as THREE.DepthTexture | null },
     inverseProjection: { value: camera.projectionMatrixInverse },
     cameraWorld: { value: camera.matrixWorld },
@@ -70,9 +77,34 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
     uniforms,
     depthTest: false,
     depthWrite: false,
+    defines: { MAX_PATCHES },
     vertexShader: `
       varying vec2 vUv;
+      uniform highp sampler2DShadow sunMap;
+      uniform mat4 lightSpace;
+      uniform vec3 toSun;
+      uniform int patchCount;
+      uniform vec4 apertures[MAX_PATCHES];
+      uniform vec3 bounds[MAX_PATCHES];
+      varying vec4 patches[MAX_PATCHES];
+
       void main() {
+        // A ray parallel to the sun stays on one shadow texel. Bisect its
+        // depth once per fullscreen vertex, never per screen pixel. Stop
+        // at the floor even when it only receives shadows.
+        for (int i = 0; i < patchCount; i++) {
+          vec4 opening = apertures[i];
+          vec3 start = (lightSpace * vec4(opening.xyz, 1.)).xyz;
+          vec3 stepRay = mat3(lightSpace) * -toSun * bounds[i].z;
+          float lo = 0., hi = 1.;
+          for (int j = 0; j < 6; j++) {
+            float mid = (lo + hi) * .5;
+            if (texture(sunMap, start + mid * stepRay) > .5) lo = mid;
+            else hi = mid;
+          }
+          float weight = texture(sunMap, start) * opening.w;
+          patches[i] = vec4(opening.xyz - toSun * (lo * bounds[i].z), weight);
+        }
         vUv = uv;
         gl_Position = vec4(position.xy, 0., 1.);
       }
@@ -83,6 +115,31 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
       uniform highp sampler2DShadow sunMap;
       uniform mat4 inverseProjection, cameraWorld, lightSpace;
       uniform vec3 sunlight, toSun, room;
+      uniform sampler2D normals;
+      uniform int patchCount;
+      uniform vec3 bounds[MAX_PATCHES];
+      uniform vec3 reflectance;
+      varying vec4 patches[MAX_PATCHES];
+
+      vec3 reflectedSun(vec3 surface) {
+        vec3 normal = mat3(cameraWorld) * (texture2D(normals, vUv).xyz * 2. - 1.);
+        vec3 bounce = vec3(0.);
+        for (int i = 0; i < patchCount; i++) {
+          // Allow for depth reconstruction error on the two gables.
+          if (surface.x < bounds[i].x - .01 || surface.x > bounds[i].y + .01) continue;
+          vec3 offset = patches[i].xyz - surface;
+          float d2 = dot(offset, offset);
+          vec3 toward = offset * inversesqrt(d2 + .12);
+          // Diffuse exchange over a broad patch. The soft horizon and
+          // distance floor avoid a point highlight at the centre.
+          float facing = max(0., .18 + .82 * dot(normal, toward));
+          float up = max(0., .22 - .78 * toward.y);
+          float form = facing * up * patches[i].w / (d2 + .72);
+          vec3 tint = mix(reflectance, vec3(.7), smoothstep(.08, .38, patches[i].y));
+          bounce += tint * form;
+        }
+        return min(bounce * sunlight, vec3(.85));
+      }
 
       void main() {
         vec4 base = texture2D(tDiffuse, vUv);
@@ -98,8 +155,9 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
         float roof = (room.y - abs(surface.z) * room.z - surface.y) / length(vec2(1., room.z));
         float corner = min(max(gable, surface.y), max(gable, roof));
         float shade = 1. - smoothstep(0., .52, max(0., corner));
-        if (depth < 1. && surface.y >= 0. && gable >= -.01 && roof >= -.01) {
+        if (depth < 1. && surface.y >= -.01 && gable >= -.01 && roof >= -.01) {
           base.rgb *= 1. - .27 * shade;
+          if (patchCount > 0) base.rgb += min(base.rgb, vec3(.42)) * reflectedSun(surface);
         }
         float distanceToSurface = min(length(ray), 7.);
         // Orthographic shadow projection is linear along the ray. Stagger
@@ -120,17 +178,50 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
     `,
   }))
 
-  function update(geo: Geometry) {
+  const neutral = new THREE.Color(.55, .55, .55)
+  function update(geo: Geometry, patches: readonly SunPatch[] = [], floor = '') {
     const { x, y, z } = camera.position
     const map = sun.shadow.map?.depthTexture
     // Keep cutaway plans, the floor below and artificial light free of haze.
     pass.enabled = !!map?.compareFunction && sun.visible && sun.intensity > 0.2
       && x > 0 && x < geo.L && y > 0 && y < roofY(geo, z)
-    if (!pass.enabled || !map) return
+    uniforms.patchCount.value = 0
+    if (!pass.enabled || !map) return false
     uniforms.room.value.set(geo.L, geo.H, geo.SLOPE)
     uniforms.sunMap.value = map
     uniforms.sunlight.value.copy(sun.color).multiplyScalar(sun.intensity)
     uniforms.toSun.value.subVectors(sun.position, sun.target.position).normalize()
+    const finish = SURFACES.floor[floor]?.base
+    if (!normals || !finish || !patches.length) return false
+    uniforms.reflectance.value.set(finish).lerp(neutral, .45)
+    uniforms.patchCount.value = Math.min(patches.length, MAX_PATCHES)
+    for (let i = 0; i < uniforms.patchCount.value; i++) {
+      uniforms.apertures.value[i].copy(patches[i].aperture)
+      uniforms.bounds.value[i].copy(patches[i].bounds)
+    }
+    return true
   }
-  return { pass, update }
+  // A sky-facing patch replaces the uniformly warm hemisphere with a
+  // neutral diffuse fill. Blend in linear radiance so a sliver of direct
+  // sun cannot change the whole room as a window or the sun moves.
+  const neutralGround = new THREE.Color('#e3dcd6')
+  const ground = new THREE.Color()
+  function withSkyFill(hemi: THREE.HemisphereLight, draw: () => void) {
+    const { groundColor, intensity } = hemi
+    let area = 0
+    for (let i = 0; i < uniforms.patchCount.value; i++) area += uniforms.apertures.value[i].w
+    const share = Math.min(1, area / 1.2) * Math.min(1, sun.intensity / SUN_STYLE.midday.int)
+    const fill = .49 * share
+    const total = intensity * (1 - share) + fill
+    if (!total || !share) return draw()
+    try {
+      hemi.groundColor = ground.copy(groundColor).lerp(neutralGround, fill / total)
+      hemi.intensity = total
+      draw()
+    } finally {
+      hemi.groundColor = groundColor
+      hemi.intensity = intensity
+    }
+  }
+  return { pass, update, withSkyFill }
 }

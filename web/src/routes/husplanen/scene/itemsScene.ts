@@ -12,6 +12,7 @@ import { furnWarnings, skyInfo, stairInfo, wallInfo, WALL_DOOR_W } from '../../.
 import { bedModel, fitModel, variantsFor } from '../../../lib/husplanen/modelFit'
 import { renderTreads } from './belowScene'
 import { roofWindowLight } from './daylight'
+import { PANE_INSET, ROOF_SASH } from './sunPatches'
 import type { SceneMats } from './materials'
 import type { SceneModels } from './models'
 import { moulding, sashPull, skirting } from './trim'
@@ -215,7 +216,7 @@ export function buildSkylight(geo: Geometry, plan: Slice, it: SkylightItem, mats
   const o = sign
   const D = ROOF_T
   const t = 0.025
-  const f = 0.06
+  const f = ROOF_SASH
   const D0 = plan.options.board.includes(it.bay) ? BOARD_D : 0
   const LD = D + D0
   const lz = (o * (D - D0)) / 2
@@ -237,7 +238,7 @@ export function buildSkylight(geo: Geometry, plan: Slice, it: SkylightItem, mats
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.08, h - 0.08), M.glass)
   // The pane is single-sided. Face it into the room on both slopes.
   if (sign > 0) glass.rotation.y = Math.PI
-  glass.position.z = o * (D - 0.03)
+  glass.position.z = o * (D - PANE_INSET)
   glass.userData.glass = true
   g.add(glass)
   const lights: THREE.Light[] = []

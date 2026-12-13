@@ -35,6 +35,7 @@ import type { SceneLabels } from './labels'
 import { buildDims, buildHighlights, isFocus, type MeasureHighlight } from './dims'
 import { buildItem } from './itemsScene'
 import { daylightPass, drawInteractive } from './daylight'
+import { sunPatches } from './sunPatches'
 import { createWindowSky } from './windowSky'
 import { castsFloorContact, floorContacts } from './floorContacts'
 import { buildGhost } from './ghostScene'
@@ -366,6 +367,8 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     if (real) return new THREE.Vector3(...sunVector(real.altitude, real.azimuth, site.ridgeBearing)).multiplyScalar(13.6)
     return new THREE.Vector3(...SUN_STYLE[view.sun].off).multiplyScalar(1.6)
   }, [real, site.ridgeBearing, view.sun])
+  const patches = useMemo(() => nice && !darkSky && !today && mood.int > .2
+    ? sunPatches(geo, full, solarOffset) : [], [nice, darkSky, today, mood, geo, full, solarOffset])
   const openings = useMemo(() => skyHolesOk(geo, skyItems).size, [geo, skyItems])
   useEffect(() => {
     const { hemi, sun } = lights
@@ -830,7 +833,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     gtao.updateGtaoMaterial({ radius: 0.56, distanceExponent: 1.55, thickness: 0.48, scale: 1.75, samples: 20 })
     gtao.updatePdMaterial({ radius: 7, lumaPhi: 4, depthPhi: 0.08, normalPhi: 5, samples: 24 })
     gtao.blendIntensity = 0.9
-    daylight.current = daylightPass(camera, lights.sun, gtao.depthTexture)
+    daylight.current = daylightPass(camera, lights.sun, gtao.depthTexture, gtao.normalTexture)
     bloom.current = new UnrealBloomPass(new THREE.Vector2(256, 256), BLOOM.strength, BLOOM.radius, BLOOM.threshold)
     const passes: Pass[] = [
       new RenderPass(scene, camera),
@@ -964,8 +967,10 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     drawInteractive(gl, scene, lights.sun, darkSky, graph.winLights.children, scene.background !== gradient, () => {
       if (p.view.quality === 'nice' && composer) {
         if (bloom.current) bloom.current.enabled = darkSky
-        daylight.current?.update(live.current.geo)
-        composer.render(dt)
+        const sky = daylight.current
+        if (sky?.update(live.current.geo, patches, materials.floor)) {
+          sky.withSkyFill(lights.hemi, () => composer.render(dt))
+        } else composer.render(dt)
       } else gl.render(scene, camera)
     })
     // place the labels: hidden with their group, or behind the camera
