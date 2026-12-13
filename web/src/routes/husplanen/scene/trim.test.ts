@@ -22,6 +22,15 @@ it.each(['N', 'S'] as const)('leaves the clear aperture through the %s roof afte
     const sky: SkylightItem = { type: 'skylight', id: 's', slope, bay, size: '78×118', bottom: 1.1 }
     const items = [sky]
     const { obj } = buildSkylight(geo, { items, options: { ...plan.options, board: [bay] } }, sky, mats)
+    // The top pull extends into the room from the sash on either slope.
+    const pull = obj.children.find(child => child.rotation.y !== 0 && !child.userData.glass)!
+    const bounds = new Box3().setFromObject(pull)
+    const innerEdge = slope === 'S' ? bounds.min.z : -bounds.max.z
+    const outerEdge = slope === 'S' ? bounds.max.z : -bounds.min.z
+    const sashFace = geo.ROOF_T - .05 - .035
+    expect(outerEdge).toBeCloseTo(sashFace, 2)
+    expect(innerEdge).toBeLessThan(sashFace - .03)
+    expect(bounds.min.y).toBeGreaterThan(1.18 / 2 - .07)
     const panel = buildSlopes(geo, items, mats)[slope]
     obj.updateMatrixWorld()
     const { x0, s0, s1 } = skyRect(geo, sky)

@@ -7,7 +7,7 @@ All sets are CC0 (public domain) from Poly Haven, downloaded 2026-11-25 as the
 - `normal.jpg` — OpenGL-convention normal map (q90)
 - `orm.jpg` — R = ambient occlusion, G = roughness, B = 0 (q88)
 
-All images are resized to square 1024 or 2048 px (the fabric source is
+All images in those sets are resized to square 1024 or 2048 px (the fabric source is
 ~1:1.002 and was squashed to square; its repeat is unaffected in practice).
 
 | Set | Source | Asset slug | Page | Author(s) | Licence | Downloaded | Real-world size (m) | Mean albedo (1k `color.jpg`) |
@@ -27,6 +27,15 @@ Notes for tinting and repeat (Stage 2):
   `plaster` is a mid grey-beige, so tint by `target / meanAlbedo` in linear
   space, or use normal and orm only (map = null) for painted options.
 - `panel` boards run vertically (tongue and groove).
+
+## Window panorama (plan 176)
+
+`tex/meadow.jpg` is a local 1536 × 768 JPEG of
+[Meadow](https://polyhaven.com/a/meadow) by Sergej Majboroda, Poly Haven,
+CC0. The source is the 8K tonemapped panorama, downloaded 2026-12-13 and
+resampled with macOS sips at JPEG quality 72. The view through the roof
+windows is illustrative. It contains no location or household data from
+the planner. The viewer requests it only from this site.
 
 ## Furniture models (plan 142)
 

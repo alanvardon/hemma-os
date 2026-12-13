@@ -50,3 +50,28 @@ export function skirting(length: number, mat: THREE.Material) {
   m.castShadow = m.receiveShadow = true
   return m
 }
+
+/** A folded, painted pull along the top sash, extruded along local Z.
+ * The back of the profile seats on the sash at X=0. */
+export function sashPull(length: number, mat: THREE.Material) {
+  const shape = new THREE.Shape()
+  shape.moveTo(0, 0)
+  shape.lineTo(.022, 0)
+  shape.quadraticCurveTo(.032, 0, .032, -.01)
+  shape.lineTo(.032, -.029)
+  shape.quadraticCurveTo(.032, -.034, .027, -.034)
+  shape.lineTo(.021, -.034)
+  shape.lineTo(.021, -.027)
+  shape.lineTo(.025, -.027)
+  shape.lineTo(.025, -.011)
+  shape.quadraticCurveTo(.025, -.007, .019, -.007)
+  shape.lineTo(0, -.007)
+  shape.closePath()
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: length, bevelSize: .001, bevelThickness: .001, bevelSegments: 2, curveSegments: 4,
+  })
+  geo.translate(0, 0, -length / 2)
+  const pull = new THREE.Mesh(geo, mat)
+  pull.castShadow = pull.receiveShadow = true
+  return pull
+}

@@ -4,6 +4,7 @@
 // 979–1024. Every dimension comes from lib/husplanen.
 
 import * as THREE from 'three'
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { boardCapProfile, boardSpan, slopePoint, type Geometry } from '../../../lib/husplanen/attic'
 import { hallRect } from '../../../lib/husplanen/below'
 import { gableWindowFit, skyHolesOk, skyRect } from '../../../lib/husplanen/items'
@@ -14,7 +15,7 @@ import type { SceneLabels } from './labels'
 import type { SceneMats } from './materials'
 import { SETS } from './textures'
 import { moulding, skirting } from './trim'
-import { box, rb, floorGeo, floorShape, label, metreUv, planeM, profileGeo, rectPath, shadowy, type Built } from './util'
+import { box, rb, floorGeo, floorShape, label, planeM, profileGeo, rectPath, shadowy, type Built } from './util'
 
 type Slice = Pick<PlanV2, 'items' | 'options'>
 type SideKey = 'S' | 'N'
@@ -25,22 +26,30 @@ const SIDES: [SideKey, number][] = [
 
 // ---------- Rafters
 
-/**
- * Crop a single board from the pine scan for each beam. The source has dark
- * gaps between boards and at both ends. Keep the same UVs for colour, normal
- * and occlusion, inset from those gaps even after a change of roof pitch.
- * V runs up from the bottom of the photograph. U follows the timber length.
- */
-function timber(width: number, height: number, depth: number, index: number) {
-  const box = metreUv(new THREE.BoxGeometry(width, height, depth))
-  const uv = box.attributes.uv
+// Plank boundaries in the pine scan, measured from the top at 1024 px.
+const PINE_ROWS = [0, 140, 257, 381, 485, 589, 714, 818, 920, 1024]
+
+/** Build along local Z, including the ridge pieces before turning them.
+ * A 3 mm eased arris catches a narrow highlight along the planed edge. */
+function timber(width: number, height: number, length: number, index: number) {
+  const box = new RoundedBoxGeometry(width, height, length, 1, 0.003)
+  const { position, uv } = box.attributes
   const size = SETS['floor-pine'].size
-  const centres = [0.93, 0.47, 0.69, 0.145, 0.365, 0.81]
-  const centre = centres[index % centres.length]
-  const [length, breadth] = [width, height, depth].sort((a, b) => b - a)
+  const row = (index * 5) % (PINE_ROWS.length - 1)
+  const low = PINE_ROWS[row], high = PINE_ROWS[row + 1]
+  // Flip alternating boards and stagger their cuts, keeping away from
+  // dark joints at the ends and the sides of each photographed plank.
+  const direction = index % 2 ? -1 : 1
+  const start = 0.46 + (index % 7) * 0.013
   for (let i = 0; i < uv.count; i++) {
-    // metreUv centres both axes at zero and the material divides by size.
-    uv.setXY(i, size * (0.5 + 0.95 * uv.getX(i) / length), size * (centre + 0.074 * uv.getY(i) / breadth))
+    // One diagonal projection across the entire section keeps knots and
+    // growth lines continuous around the eased corners. The slight bias
+    // along X gives the sawn ends area in the texture too.
+    const x = position.getX(i)
+    const u = (position.getZ(i) + 0.6 * x) / (length + 0.6 * width)
+    const v = (position.getY(i) + x) / (height + width)
+    const pixel = (low + high) / 2 + v * (high - low - 24)
+    uv.setXY(i, size * (start + direction * 0.86 * u), size * (1 - pixel / 1024))
   }
   return box
 }
@@ -56,7 +65,7 @@ export function buildRafters(geo: Geometry, mats: SceneMats, board: readonly num
   const out = { S: new THREE.Group(), N: new THREE.Group() }
   RAFT_X.forEach((x, index) => {
     SIDES.forEach(([side, sign]) => {
-      const m = new THREE.Mesh(timber(RAFT_W, RAFT_D, SLEN, index + (sign < 0 ? 3 : 0)), mats.rafter)
+      const m = new THREE.Mesh(timber(RAFT_W, RAFT_D, SLEN, index * 2 + (sign < 0 ? 1 : 0)), mats.rafter)
       m.rotation.x = sign * THETA
       m.position.set(x, H / 2, (sign * HALF) / 2)
       const ly = new THREE.Vector3(0, 1, 0).applyEuler(m.rotation)
@@ -203,8 +212,8 @@ export function buildBoard(geo: Geometry, plan: Slice, mats: SceneMats, today: b
     if (last && last[1] === EDGES[i]) last[1] = EDGES[i + 1]
     else ridge.push([EDGES[i], EDGES[i + 1]])
   })
-  ridge.forEach(([a, b]) => {
-    const m = new THREE.Mesh(timber(b - a, 0.12, 0.045, 2), mats.rafter)
+  ridge.forEach(([a, b], index) => {
+    const m = new THREE.Mesh(timber(0.045, 0.12, b - a, 2 + index).rotateY(Math.PI / 2), mats.rafter)
     m.position.set((a + b) / 2, H - 0.1, 0)
     m.castShadow = m.receiveShadow = true
     out.ridge.add(m)

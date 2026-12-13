@@ -9,7 +9,7 @@
 //
 // The tracer's quirks (plan 143, Stage 1 research findings):
 // - it cannot read the PMREM environment, so a session lights the photo with
-//   the sky gradient (a float equirect it can sample) and puts the PMREM back;
+//   the current sky (a float equirect it can sample) and puts the PMREM back;
 // - it ignores `layers`, so overlays (zones, clash boxes, dims, highlights,
 //   lamp bulbs) and the selection box are hidden with `visible = false` for the
 //   session and shown again after, and the cut-away gets `matte` twins of its
@@ -26,7 +26,7 @@ import { matchGain, photoPhase, shownSamples, type PhotoSettings } from '../phot
 
 /**
  * The sky's share of the light in a photo, relative to the raster view's
- * environment intensity. The photo is lit by the sky gradient itself (what
+ * environment intensity. The photo is lit by the current sky itself (what
  * the windows and the opened-up side really look out on), not RoomEnvironment:
  * that studio box has small, very bright panels which, seen through the
  * cut-away side, flood the attic and add noise.
@@ -206,7 +206,7 @@ export function startPhoto(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: 
   // the windows. Counting the sky twice there only shifts the balance, which
   // the white balance below evens out.
 
-  // the sky gradient (the background) lights the photo
+  // the sky (the background) lights the photo
   const sky = scene.background instanceof THREE.DataTexture ? scene.background : null
   const prevEnv = scene.environment
   const prevIntensity = scene.environmentIntensity
