@@ -53,7 +53,7 @@ Downloaded 2026-11-25. Wardrobes, rugs and unsupported bed sizes stay procedural
 | `nightstand.glb` | `painted_wooden_nightstand` — https://polyhaven.com/a/painted_wooden_nightstand | Kirill Sannikov | CC0 | 0.505 × 0.616 × 0.509 | Blue painted bedside table, one drawer |
 | `nightstand-light.glb` | `side_table_01` — https://polyhaven.com/a/side_table_01 | James Ray Cock | CC0 | 0.550 × 0.551 × 0.450 | Light-oak open two-shelf side table |
 
-## Bedroom furniture (plans 173–175 and 177)
+## Bedroom furniture (plans 173–175, 177 and 179)
 
 The two original models were generated with `web/tools/husplanen/bedroom.py`
 on 2026-12-13. Their oak and linen textures are derived
@@ -64,8 +64,15 @@ normal maps. The duvet and pillows use a 768 px colour and normal pair
 combining the scanned linen threads with seeded irregular folds. The
 upholstery has a separate colour and normal pair for its tight weave,
 eight padded channels and a continuous cord over both upper corners.
-The pillow piping follows the visible case perimeter. The throw has 125
-modelled yarn bundles at the hem.
+The pillow piping follows the rounded case perimeter.
+
+The Blender generator settles the duvet offline using a seeded NumPy
+position-based cloth solver. It constrains stretch, shear and bending,
+projects the cloth against a padded mattress and the frame, and tapers
+the foot corners. The turned edge and woven throw follow that surface.
+The hem has 98 small yarn loops. The GLB contains the finished mesh, so
+moving the bed never runs the solver in the browser.
+
 The generator bakes local ambient occlusion into textile vertex colours
 using rays against the bed geometry within 18 cm. The room, floor shadows
 and sunlight stay dynamic. Both GLBs are self-contained,
@@ -73,7 +80,7 @@ Y up in metres with the footprint centred on the floor, front at +Z.
 
 | Model | Size W × H × D (m) | Triangles | Bytes | Details |
 |---|---|---:|---:|---|
-| `models/bed-160.glb` | 1.60 × 1.00 × 2.00 | 50,466 | 1,668,096 | Only the 160 × 200 cm bed. Body height 0.56 m, headboard at −Z, linen pillows, lumbar cushion, folded duvet and woven throw. |
+| `models/bed-160.glb` | 1.60 × 1.00 × 2.00 | 50,568 | 1,667,504 | Only the 160 × 200 cm bed. Body height 0.56 m, headboard at −Z, linen pillows, lumbar cushion, folded duvet and woven throw. |
 | `models/dresser-oak.glb` | 0.80 × 0.80 × 0.45 | 6,392 | 421,140 | Three oak drawers and turned brass pulls, included in the footprint. |
 
 To regenerate from the repository root in an isolated Python 3.11 environment

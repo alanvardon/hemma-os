@@ -1,5 +1,5 @@
 """Generate the 160 × 200 cm bed and oak chest with Blender 4.5.17 LTS (see ASSETS.md)."""
-from math import cos, exp, hypot, pi, sin
+from math import cos, exp, pi, sin
 from pathlib import Path
 import sys
 import bpy
@@ -275,7 +275,11 @@ def pillow(side):
 
     def face(u, v, front):
         a, b = 2*u-1, 2*v-1
-        fluff = ((1-a*a)*(1-b*b))**.43
+        # Round the stuffed corners and gather the loose cover at the hem.
+        # Concentrate vertices near the seam so the filling rolls into it.
+        a = .63*a + .37*sin(pi*a/2)
+        b = .63*b + .37*sin(pi*b/2)
+        fluff = ((1-a*a)*(1-b*b))**.38
         crease = .007*sin(17*a+5*b+side*2)*b**4 + .011*sin(14*b-6*a)*a**4
         for start, direction in [(-.72,.24), (-.54,-.27), (.21,.17), (.77,-.32)]:
             f = a-start + direction*(b-1) + .09*sin(2*b+side)
@@ -295,15 +299,19 @@ def pillow(side):
         # A gentle sag between opposing corners, with mismatched angles.
         x = side*.37 + width*a*(.93+.055*b*b) + .015*b*side
         y = rise*b*(.93+.07*a*a) + .012*sin(4*a-2*b+side)*max(abs(a), abs(b))
+        corner = (a*b)**6
+        x -= .028*a*corner
+        y -= .018*b*corner
         if accent:
-            return (x-.028, .591+y+.41*depth+.008*a, -.371-lean*b+.91*depth+.019*a), (u*2,v)
+            y -= .016*exp(-9*(a-.23)**2)*v**3
+            return (x-.047, .59+y+.41*depth-.012*a, -.371-lean*b+.91*depth+.025*a), (a+1, .5+.5*b)
         # Slump the inner crown and tuck one upper corner into the filling.
-        slump = exp(-8*(a+.28*side)**2)*(.5+.5*b)**3
-        y += .625 + .66*depth + .017*side*a + .021*a*a*b - .037*slump
-        x += .013*b + .006*side*sin(4*b+a)
+        slump = exp(-9*(a+.28*side+.14)**2)*(.5+.5*b)**3
+        y += .625 + .66*depth + .017*side*a + .021*a*a*b - (.04+.014*side)*slump
+        x += .013*b + .006*side*sin(4*b+a) - .023*side*v
         z = -.647 - lean*b + .75*depth + .023*a - .008*side
         # The visible width carries nearly a full repeat of the linen.
-        return (x,y,z+.045*slump), (.5+.46*side*a, .5+.27*b+.16*side)
+        return (x,y,z+.055*slump), (.5+.46*side*a, .5+.27*b+.16*side)
 
     # Run the welt through every vertex of the visible case perimeter.
     # The coarser rear grid shares every third row on the vertical edges.
@@ -335,128 +343,209 @@ for side in [-1, 1, 0]:
     pillow(side)
 
 
-def drape(t):
-    # Round the edge of the mattress before dropping the free skirt.
-    arc = min(1, max(0, (t-.701)/.115)) * pi/2
-    return min(t, .701)+.066*sin(arc), .072*(1-cos(arc))+max(0, t-.816)
+def relax_quilt(u, v):
+    # Cut the sheet slightly oversize. The two sides have unequal slack,
+    # and the edge at the shoulders has already been doubled back.
+    x = 1.798*u - .897
+    top = -.43 + .042*np.sin(4*x-.08) + .038*x - .025*np.exp(-30*(x+.2)**2)
+    foot = 1.057 + .017*np.sin(5*x+.23) + .01*np.cos(15*x) + .007*np.sin(23*x-.3)
+    z = top + (foot-top)*v
+    warp = np.stack((x, z), axis=-1)
+
+    # Start wrapped around the mattress, fanning the excess into the corners.
+    dx = np.maximum(0, abs(x)-.648)
+    dz = np.maximum(0, z-.824)
+    distance = np.hypot(dx, dz)
+    angle = np.minimum(pi/2, distance/.107)
+    scale = .107*np.sin(angle)/np.maximum(distance, 1e-8)
+    drop = .107*(1-np.cos(angle)) + np.maximum(0, (dx**5+dz**5)**.2-.107*pi/2)
+    # Tufts of filling have varying loft. Start a few creases where
+    # the fabric was pulled up, then let gravity settle the shell.
+    loft = .008*np.sin(6*x-5*z) + .011*np.sin(10*z+2*x+.7*np.cos(8*x))
+    for cx, cz, slope, width, span in [
+        (-.54,.02,.28,.045,.36), (.4,.04,-.48,.065,.37),
+        (.13,.35,.72,.034,.25), (-.18,.19,-.38,.05,.22),
+        (-.41,.7,-.85,.043,.25), (.53,.73,.68,.054,.21),
+    ]:
+        across = (x-cx+slope*(z-cz)+.016*np.cos(z*17+cx))/width
+        loft += .025*(np.exp(-.32*(across-1.6)**2) - .56*np.exp(-across**2))*np.exp(-((z-cz)/span)**2)
+    # Short branching gathers radiate inward from the folded edge.
+    rng = np.random.default_rng(179)
+    for _ in range(32):
+        cx, cz = rng.uniform(-.74, .74), rng.uniform(-.3, .7)
+        slope = rng.uniform(-1.4, 1.4)
+        width = rng.uniform(.023, .06)
+        span = rng.uniform(.08, .23)
+        f = (x-cx+slope*(z-cz)+.009*np.sin(z*29+cx))/width
+        loft += .013*(np.exp(-(f-.95)**2)-np.exp(-f*f))*np.exp(-((z-cz)/span)**2)
+    loft -= .032*np.exp(-v*65)
+    shape = np.stack((x+np.sign(x)*dx*(scale-1), .49-drop+loft, z+dz*(scale-1)), axis=-1)
+
+    # Position-based dynamics in metres. The grid retains the flat pattern's
+    # yarn lengths in both directions. Softer diagonals resist shear and
+    # two-step links resist bending. Each pair gets equal opposite corrections.
+    def length(a):
+        return np.sqrt(np.sum(a*a, axis=-1, keepdims=True))
+
+    # Tuck excess cloth into a dart at each foot corner. Without that
+    # taper the flat pattern buckles over itself at the lip of the frame.
+    dart = np.clip(np.minimum(dx, dz)/.14, 0, 1)[..., None]
+
+    def rest(a, b):
+        tuck = .5*(dart[a]+dart[b])
+        return (1-tuck)*length(warp[a]-warp[b])*1.018 + tuck*length(shape[a]-shape[b])
+
+    links = []
+    for step, stiffness in [(1,.29), (2,.1)]:
+        for a, b in [(np.s_[:-step,:], np.s_[step:,:]), (np.s_[:,:-step], np.s_[:,step:])]:
+            links.append((a, b, stiffness, rest(a, b)))
+    for a, b in [(np.s_[:-1,:-1], np.s_[1:,1:]), (np.s_[:-1,1:], np.s_[1:,:-1])]:
+        links.append((a, b, .13, rest(a, b)))
+
+    # Inflate the mattress collision surface by the thickness of the
+    # filling. Pin only the shoulder fold. The suspended hem is free to fall.
+    radius = .099 + loft[..., None]*np.cos(angle[..., None])
+    # The free edge is thicker where the cover gathers at a corner.
+    shape[..., 2] += (.009*np.sin(17*x+1.3*z)+.007*np.cos(32*x-z))*np.clip((z-.86)/.13,0,1)
+    shape[..., 0] += .009*np.sin(24*z+2*x)*np.sin(9*z)*np.clip((abs(x)-.69)/.15,0,1)
+    for start, bias in [(-.59, -.35), (-.38, .62), (.14, -.31), (.44, .36), (.62, -.28)]:
+        across = (x-start+bias*(z-1))/.037
+        tuck = .024*np.exp(-((z-1)/.17)**2)
+        shape[..., 2] += tuck*(np.exp(-.6*across**2)-.45*np.exp(-(across+1.5)**2))
+        shape[..., 1] += .55*tuck*np.exp(-.55*(across+1.5)**2)
+    shape[..., 1] = np.maximum(.294, shape[..., 1])
+    p = shape.copy()
+    velocity = np.zeros_like(p)
+    for _ in range(72):
+        velocity[..., 1] -= 9.81*.006**2
+        q = p + velocity
+        delta = np.zeros_like(q)
+        for a, b, strength, target in links:
+            d = q[b]-q[a]
+            correction = d*(strength*(1-target/np.maximum(length(d), 1e-8)))
+            delta[a] += correction
+            delta[b] -= correction
+        # Relax simultaneous corrections from the twelve links at each interior node.
+        # Down retains some of its loft against gravity. A weak restoring
+        # force also models the cover's friction against the filling.
+        q += .42*delta + (.022+.11*dart)*(shape-q)
+        # The down filling resists tight creases. Smooth across adjacent
+        # points to distribute bending forces before projecting collisions.
+        q[1:-1,1:-1] += .058*(q[:-2,1:-1]+q[2:,1:-1]+q[1:-1,:-2]+q[1:-1,2:]-4*q[1:-1,1:-1])
+        outward = q-np.clip(q, [-.648, 0, -.842], [.648, .377, .824])
+        dist = length(outward)
+        q += outward*np.maximum(0, radius/np.maximum(dist, 1e-8)-1)
+        # The oak lip arrests the hanging edge. Reserve space for the throw.
+        q[..., 1] = np.maximum(.279, q[..., 1])
+        q[..., 0] = np.clip(q[..., 0], -.757, .757)
+        q[..., 2] = np.minimum(.977, q[..., 2])
+        q[0] = shape[0]
+        velocity = .73*(q-p)
+        p = q
+    # Fail generation if a constraint diverges, before replacing the GLB.
+    if not np.isfinite(p).all() or any(np.linalg.norm(np.diff(p, axis=k), axis=2).max() > .04 for k in (0, 1)):
+        raise ValueError("Duvet simulation did not settle")
+    return p
 
 
-def duvet(u, v, lap=False):
-    a = 2*u-1
-    edge = abs(a)
-    turn = -.42 + .058*sin(3*a+.3) + .015*sin(8*a) + .021*a
-    if lap:
-        t = turn + v*(.246+.046*sin(6*a-.5)+.011*sin(15*a))
-    else:
-        t = turn + (1.14-turn)*v
-
-    # Turn the skirt around the two foot corners with a continuous radius.
-    # A sixth-norm keeps the extra fabric clear of the legs at the corners.
-    width = edge*.961
-    dx = max(0, width-.677)
-    dz = max(0, t-.873)
-    radius = hypot(dx, dz)
-    stretch = 1 if radius < .024 else (drape(.677+radius)[0]-.677)/radius
-    x = (width + dx*(stretch-1))*(1 if a > 0 else -1)
-    z = t + dz*(stretch-1) - .014*min(1,max(0,(t-.67)/.20))
-    fall = drape(.677+(dx**6+dz**6)**(1/6))[1]
-
-    # Broad twisting folds and narrower creases radiating from gathered edges.
-    ripple = .008*sin(12*x + 5*t + 1.8*sin(5*t)) + .005*sin(14*t-6*x+.9*cos(9*x))
-    # Narrow tension lines from the two corners interrupt the broad folds.
-    for sign in (-1, 1):
-        diagonal = x*sign - .48 + .42*t - .046*sin(8*t + sign)
-        ripple += .009*sin(48*diagonal+1.6*sin(12*t)) * exp(-54*diagonal**2 - 7*(t-.21)**2)
-    ripple += .003*sin(24*x+18*t + 2*sin(12*t)) + .002*sin(34*t-7*x)
-    for at, slope, scale, amplitude in [(-.65,.38,.061,.018),(.55,-.49,.068,.023),
-            (.14,.21,.047,.012),(-.21,-.57,.046,.014),(.92,-.37,.046,.017)]:
-        f = (a-at-slope*t+.043*sin(9*t+at))/scale
-        ripple += amplitude*(.64*exp(-.18*f*f)-exp(-1.9*f*f))
-    ripple += (.009*sin(25*t-6*a)+.005*sin(47*t+8*a))*edge**4
-    x += min(dx,fall)*(.043*sin(20*t)+.024*sin(42*t-4*a))
-    z += min(dz,fall)*(.041*sin(21*a-.4)+.02*sin(37*a))
-    # Vary loft along the bias. Fold the skirt in and out at the foot,
-    # where there is room for the fabric between mattress and apron.
-    # Short creases branch off the valleys toward the shoulder corners.
-    for cx, cz, slope, span in [(-.37,.19,.65,.25), (.53,.08,-.9,.26),
-                                (-.21,.42,-.45,.29), (.19,.26,-.95,.32)]:
-        across = x-cx + (t-cz)*slope + .014*sin(21*t+5*cx)
-        decay = exp(-((t-cz)/span)**2 - 60*across**2)
-        ripple += .006*decay*sin(64*across+.8*cos(t*16+cx))
-        ripple += .003*decay*sin(99*across+2*sin(8*t))
-    ripple += .017*cos(5*x-7*t+.6*sin(8*t)) * exp(-3*t*t)
-    ripple += .008*sin(19*x-9*t+2*sin(5*t))
-    fan = .019*sin(18*x+1.4*t)+.010*cos(31*x-6*t)+.004*sin(49*x+5*t)
-    z += max(0, min(1, (t-.867)*11))*fan
-    y = .496 - fall + ripple
-    y -= .018*(edge**7)*sin(9*t+.8) + .051*min(dz,fall)*sin(8*a)
-    if lap:
-        y += .008 + .041*sin(pi*v)**.45 - .006*exp(-((v-.87)/.04)**2)
-        y += .007*sin(13*x+7*v)*sin(pi*v)
-    else:
-        y -= .045*exp(-v*60)
-    # Compress the loft progressively near the measured clearance.
-    if y > .532:
-        y = .532 + .028*(1-exp(-((y-.532)/.018)))
-    return (x, y, z), (u, .24-.21*v if lap else v)
+def filtered(points, rounds):
+    for _ in range(rounds):
+        pad = np.pad(points, ((1,1),(1,1),(0,0)), mode="edge")
+        points = .4*points+.15*(pad[:-2,1:-1]+pad[2:,1:-1]+pad[1:-1,:-2]+pad[1:-1,2:])
+    return points
 
 
-for lap in [False, True]:
-    cloth = grid("Turnback" if lap else "Duvet", hem if lap else blue, 106, 19 if lap else 96,
-                 lambda u,v: duvet(u,v,lap))
+nx, ny = 106, 96
+uv = np.meshgrid(np.linspace(0, 1, nx+1), np.linspace(0, 1, ny+1))
+# Blend the crease normals over adjacent stitches. Give the last stitches
+# of each dart a few millimetres of drop to keep the rolled edge facing out.
+quilt = filtered(relax_quilt(*uv), 2)
+for i in [0, -1]:
+    quilt[-1, i, 1] = max(.279, quilt[-2, i, 1]-.006)
+normals = np.cross(*np.gradient(filtered(quilt, 3), axis=(0, 1)))
+normals /= np.maximum(1e-8, np.linalg.norm(normals, axis=-1, keepdims=True))
+
+
+def fitted(u, v, lift):
+    # Interpolate the relaxed surface. Offset along the local normal, even
+    # where the duvet hangs vertically and lifting straight up would clip.
+    x, y = u*nx, v*ny
+    i, j = min(nx-1, int(x)), min(ny-1, int(y))
+    a, b = x-i, y-j
+
+    def sample(data):
+        return ((1-b)*((1-a)*data[j,i] + a*data[j,i+1]) +
+                b*((1-a)*data[j+1,i] + a*data[j+1,i+1]))
+
+    normal = sample(normals)
+    # The sides sit against the oak rails and compress the filling.
+    lift *= 1 - .55*abs(normal[0])**2
+    p = sample(quilt) + lift*normal
+    if p[1] > .536:
+        p[1] = .536 + .024*(1-exp(-((p[1]-.536)/.014)))
+    return p
+
+
+def turnback(u, v):
+    t = v*(.175+.022*sin(6*u+.3)-.016*sin(15*u-.4)+.007*cos(26*u))
+    puff = .014 + (.054+.009*cos(12*u+3*v)+.008*sin(41*u+7*v))*sin(pi*v)**.57
+    puff -= .008*exp(-((v-.83)/.085)**2)
+    return fitted(u, t, puff), (u, .24-.21*v)
+
+
+def runner(u, v):
+    s = .013 + .973*u
+    t = .548 + .329*v + .024*sin(6*s+.6) + .015*sin(9*s+3*v) + .024*s
+    t += .008*cos(17*s+v) + .006*sin(27*s-2*v)
+    # A heavier folded selvage flattens the centre of the throw.
+    gather = .031*exp(-((v-.24-.084*sin(6*s))/.12)**2)
+    gather += .013*exp(-((v-.60-.16*cos(7*s))/.19)**2)
+    gather += .008*exp(-((v-.92+.023*sin(11*s))/.071)**2)
+    # Uneven tension pulls a raised fold towards one end of the hem.
+    for cx, cv, slope in [(.2,.37,1.4), (.49,.14,-1.7), (.75,.61,.8)]:
+        f = (v-cv-slope*(s-cx)+.015*sin(35*s))/.076
+        gather += .019*exp(-f*f-65*(s-cx)**2)
+    gather += .005*sin(21*s+14*v+1.7*sin(s*13))*sin(pi*v)
+    lift = .012 + gather*max(.22, 1-abs(2*s-1)**6)
+    return fitted(s, t, lift), (s*4, v)
+
+
+def textile(name, mat, width, height, surface, thickness):
+    cloth = grid(name, mat, width, height, surface)
     pad = cloth.modifiers.new("Quilt thickness", "SOLIDIFY")
-    pad.thickness = .014 if lap else .026
+    pad.thickness = thickness
     pad.use_rim_only = True
     pad.offset = -1
 
-# Lay the throw on the actual duvet surface, sharing its side drops.
-# A weighted hem, short gathers and a slight skew break the straight line.
-def runner(u, v, tail=0):
-    s = .009 + .978*u
-    t = .552 + .286*v + .059*sin(4*s+.6) + .013*sin(12*s+3*v) + .034*s
-    (x, y, z), _ = duvet(s, t + tail)
-    gather = .034*exp(-((v-.26-.09*sin(8*s))/.11)**2)
-    gather += .012*(.8+sin(18*v+4*s+1.8*sin(8*s))) * sin(v*pi)**2
-    gather += .012*exp(-((v-.86+.054*cos(11*s))/.072)**2)
-    edge = min(1., max(0., (abs(x)-.69)*13))
-    x += (.012 + gather*.28)*edge*(1 if u>.5 else -1)
-    y += (.016+gather*.88+.004*sin(33*s+9*v))*(1-edge)
-    if y > .539:
-        y = .539 + .021*(1-exp(-((y-.539)/.021)))
-    # At the foot the surface turns from horizontal to vertical. Maintain
-    # clearance from the duvet around that curve as the fringe drapes down.
-    roll = min(1., max(0., (t+tail-.82)*9))
-    z += (.012+.005*min(1,tail*58))*roll
-    if tail:
-        y -= (.007+gather*.88)*(1-edge)*min(1,tail*30)*(1-roll)
-    return (x, y, z), (s*4, v)
 
-
-blanket = grid("Woven throw", throw, 98, 28, runner)
-pad = blanket.modifiers.new("Hem", "SOLIDIFY")
-pad.use_rim_only = True
-pad.thickness = .009
-pad.offset = -1
+textile("Duvet", blue, nx, ny, lambda u,v: (quilt[round(v*ny),round(u*nx)], (u,v)), .023)
+textile("Turnback", hem, nx, 19, turnback, .017)
+textile("Woven throw", throw, 98, 28, runner, .009)
 
 
 def fringe():
     points, faces, coords = [], [], []
     rng = np.random.default_rng(411)
-    # Twisted bundles joined in the same mesh for a single draw.
-    for i in range(125):
-        u = (i+.5+rng.uniform(-.24, .24))/125
-        length = rng.uniform(.023, .053)
-        lean = rng.uniform(-.005, .005)
-        for t, radius in [(0,.0048), (.23,.0021), (.64,.0038), (1,.0024)]:
+    # Short knotted loops sit on the selvage. Both ends are sewn into
+    # the actual exported edge rather than floating over the duvet.
+    for i in range(98):
+        a, uv = runner(i/98, 1)
+        b, _ = runner((i+1)/98, 1)
+        tangent = (b-a)/np.linalg.norm(b-a)
+        inner, _ = runner((i+.5)/98, 27/28)
+        n = np.cross((a+b)/2-inner, tangent)
+        n /= np.linalg.norm(n)
+        reach = np.cross(tangent, n)*rng.uniform(.007, .017)
+        for step in range(5):
             k = len(points)
-            at = u + lean*t + .0013*sin(t*5+i)
-            (x, y, z), uv = runner(at, 1, t*length)
+            angle = pi*step/4
+            centre = (a+b)/2 - .005*cos(angle)*tangent + sin(angle)*reach - .002*n
+            side = cos(angle)*tangent - sin(angle)*np.cross(tangent, n)
             for j in range(3):
-                angle = 2*pi*j/3 + t + i
-                lift = radius*sin(angle)
-                points.append((x+radius*cos(angle), y+lift, z+lift))
-                coords.append((uv[0]+j*.018, .32+t*.11))
-                if t:
+                phi = 2*pi*j/3
+                points.append(centre + .0027*(cos(phi)*side + sin(phi)*n))
+                coords.append((uv[0]+j*.018, .32+step*.028))
+                if step:
                     q = (j+1)%3
                     faces.append((k-3+j,k-3+q,k+q,k+j))
     mesh("Knotted edge", throw, points, faces, coords)

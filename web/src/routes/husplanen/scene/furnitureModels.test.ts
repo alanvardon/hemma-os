@@ -210,6 +210,30 @@ describe('buildFurniture model swap', () => {
     expect(duvet.geometry.getAttribute('color')).toBe(linear)
   })
 
+  it('keeps the relaxed bedding above the oak lip and the short loops against the throw', async () => {
+    const bytes = readFileSync(resolve(__dirname, '../../../../public/vindsplanen/models/bed-160.glb'))
+    const loader = new GLTFLoader().register(() => ({ name: 'geometry-only', loadTexture: async () => new THREE.Texture() }))
+    const { scene } = await loader.parseAsync(Uint8Array.from(bytes).buffer, '')
+    scene.updateMatrixWorld()
+    const vertices = (name: string) => {
+      const mesh = scene.getObjectByName(name) as THREE.Mesh<THREE.BufferGeometry>
+      const pos = mesh.geometry.getAttribute('position')
+      return Array.from({ length: pos.count }, (_, i) =>
+        new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld))
+    }
+    const duvet = new THREE.Box3().setFromPoints(vertices('Duvet'))
+    const cap = new THREE.Box3().setFromObject(scene.getObjectByName('Cap')!)
+    expect(duvet.min.y).toBeGreaterThanOrEqual(cap.max.y)
+    expect(duvet.min.y).toBeLessThan(.32)
+    expect(duvet.max.y).toBeLessThanOrEqual(furnitureChecks(bed).h)
+    // The hem can curve down over the foot. Check proximity in 3D,
+    // allowing for the spacing of the throw's grid and the yarn length.
+    const woven = vertices('Woven_throw')
+    const loops = vertices('Knotted_edge')
+    expect(loops.length).toBeGreaterThan(0)
+    expect(loops.every(p => woven.some(q => q.distanceToSquared(p) < .025 ** 2))).toBe(true)
+  })
+
   it('expands RGB colours to opaque RGBA for merging with uncoloured geometry', () => {
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('color', new THREE.Uint8BufferAttribute([255, 0, 51], 3, true))
