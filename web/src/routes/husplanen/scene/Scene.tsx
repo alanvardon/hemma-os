@@ -34,7 +34,7 @@ import { buildSwings } from './swingsScene'
 import type { SceneLabels } from './labels'
 import { buildDims, buildHighlights, isFocus, type MeasureHighlight } from './dims'
 import { buildItem } from './itemsScene'
-import { daylightPass } from './daylight'
+import { daylightPass, drawInteractive } from './daylight'
 import { createWindowSky } from './windowSky'
 import { castsFloorContact, floorContacts } from './floorContacts'
 import { buildGhost } from './ghostScene'
@@ -113,8 +113,8 @@ let rectLightsReady = false
 /**
  * UnrealBloomPass settings ('nice' only). The threshold is in linear HDR
  * luminance before tone mapping: the sky background tops out near 0.85, a
- * white wall in full sun reaches ~2.5, the lamp bulbs ~4. At 1.6 only sunlit
- * pale surfaces and the bulbs bloom, and only faintly.
+ * white wall in full sun reaches ~2.5, the lamp bulbs ~4. Reserve bloom
+ * for the dark sky to avoid halos on pale textiles in daylight.
  */
 const BLOOM = { strength: 0.22, radius: 0.35, threshold: 1.6 }
 
@@ -814,10 +814,11 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   }, [apiRef, camera, gl])
 
   // ----- post-processing, 'nice' quality only: ambient occlusion, a soft bloom
-  // on the brightest spots (sunlit patches, the lamp bulbs), tone mapping, then
+  // on the brightest lamp bulbs, tone mapping, then
   // SMAA (the composer's render target loses the canvas's MSAA)
   const composerRef = useRef<EffectComposer | null>(null)
   const daylight = useRef<ReturnType<typeof daylightPass> | null>(null)
+  const bloom = useRef<UnrealBloomPass | null>(null)
   useEffect(() => {
     if (!nice) return
     const composer = new EffectComposer(gl)
@@ -830,11 +831,12 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     gtao.updatePdMaterial({ radius: 7, lumaPhi: 4, depthPhi: 0.08, normalPhi: 5, samples: 24 })
     gtao.blendIntensity = 0.9
     daylight.current = daylightPass(camera, lights.sun, gtao.depthTexture)
+    bloom.current = new UnrealBloomPass(new THREE.Vector2(256, 256), BLOOM.strength, BLOOM.radius, BLOOM.threshold)
     const passes: Pass[] = [
       new RenderPass(scene, camera),
       gtao,
       daylight.current.pass,
-      new UnrealBloomPass(new THREE.Vector2(256, 256), BLOOM.strength, BLOOM.radius, BLOOM.threshold),
+      bloom.current,
       new OutputPass(),
     ]
     passes.forEach((p) => composer.addPass(p))
@@ -856,6 +858,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     return () => {
       alive = false
       daylight.current = null
+      bloom.current = null
       composerRef.current = null
       passes.forEach((p) => p.dispose())
       composer.dispose()
@@ -958,10 +961,13 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     // The downstairs dimmer stays independent of the attic's roof windows.
     syncHallwayEnv(below.dimMats, scene.environment, ENV_INTENSITY * mood.env, p.view.belowLamp)
     const composer = composerRef.current
-    if (p.view.quality === 'nice' && composer) {
-      daylight.current?.update(live.current.geo)
-      composer.render(dt)
-    } else gl.render(scene, camera)
+    drawInteractive(gl, scene, lights.sun, darkSky, graph.winLights.children, scene.background !== gradient, () => {
+      if (p.view.quality === 'nice' && composer) {
+        if (bloom.current) bloom.current.enabled = darkSky
+        daylight.current?.update(live.current.geo)
+        composer.render(dt)
+      } else gl.render(scene, camera)
+    })
     // place the labels: hidden with their group, or behind the camera
     const layer = layerRef.current
     if (layer) {

@@ -11,6 +11,7 @@ import { planOf, railSegments } from '../../../lib/husplanen/stairs'
 import { furnWarnings, skyInfo, stairInfo, wallInfo, WALL_DOOR_W } from '../../../lib/husplanen/warnings'
 import { bedModel, fitModel, variantsFor } from '../../../lib/husplanen/modelFit'
 import { renderTreads } from './belowScene'
+import { roofWindowLight } from './daylight'
 import type { SceneMats } from './materials'
 import type { SceneModels } from './models'
 import { moulding, sashPull, skirting } from './trim'
@@ -241,11 +242,11 @@ export function buildSkylight(geo: Geometry, plan: Slice, it: SkylightItem, mats
   g.add(glass)
   const lights: THREE.Light[] = []
   if (ok.has(it.id)) {
-    const lt = new THREE.RectAreaLight('#e3edf8', 7, w, h)
     g.updateMatrix()
     const centre = new THREE.Vector3(0, 0, -o * (D0 + 0.02)).applyMatrix4(g.matrix) // the slope group is at the origin
     const inward = new THREE.Vector3(0, -COS, -sign * SIN)
-    lt.position.copy(centre)
+    const pane = glass.position.clone().applyMatrix4(g.matrix)
+    const lt = roofWindowLight(w, h, f, centre, pane)
     lt.lookAt(centre.clone().add(inward))
     lights.push(lt)
   }
