@@ -40,7 +40,7 @@ export const SURFACES: Record<MaterialCategory, Record<string, Omit<SurfaceStyle
     board: { base: '#f2f0eb', kind: 'solid', rough: 0.92 },
   },
   rafter: {
-    natural: { base: '#ae8864', kind: 'solid', rough: 0.7 },
+    natural: { base: '#ae8864', kind: 'solid', rough: 0.57 },
     white: { base: '#efece6', kind: 'solid', rough: 0.85 },
     black: { base: '#2b2826', kind: 'solid', rough: 0.8 },
     ceiling: { base: null, kind: 'solid', rough: 0.85 },
@@ -216,7 +216,7 @@ export function pbrLook(cat: MaterialCategory, key: string, opt: SurfaceStyle): 
     if (key === 'chip') return look('chipboard', true)
     return look(key === 'pine' || key === 'smoked' ? 'floor-pine' : 'floor-oak', true)
   }
-  if (cat === 'rafter') return look('floor-pine', key === 'natural', key === 'natural' ? 0.55 : 0.2)
+  if (cat === 'rafter') return look('floor-pine', key === 'natural', key === 'natural' ? 0.8 : 0.2)
   if (key === 'pine') return look('panel', true) // panel or walls in pine panelling
   if (cat === 'panel' && key !== 'board') return look('panel', false) // painted panelling
   return look('plaster', false, PLASTER_RELIEF)
