@@ -1,10 +1,9 @@
 import * as THREE from 'three'
-import { ceilAt, type Geometry } from '../../../lib/husplanen/attic'
-import { TABLE_LAMP_RISE, type LampSpot } from '../../../lib/husplanen/lamps'
+import type { Geometry } from '../../../lib/husplanen/attic'
+import {
+  bedsideScale, TABLE_LAMP_HEIGHT as top, TABLE_LAMP_RADIUS as radius, TABLE_LAMP_RISE, type LampSpot,
+} from '../../../lib/husplanen/lamps'
 import type { Item } from '../../../lib/husplanen/plan'
-
-const radius = 0.132
-const top = TABLE_LAMP_RISE + 0.088
 
 // Small linear masks, shared by source across the lamps. Each material owns
 // its texture wrapper so disposeObject can release it with the fixture.
@@ -97,7 +96,7 @@ function fixture(stone: THREE.Texture, glow: THREE.Texture | null) {
 }
 
 /** Dress the existing light sources, outside the measured and pickable furniture groups.
- * Leave just the original light where there is no room for a full-size shade. */
+ * Leave just the original light where there is no room for either shade. */
 export function bedsideFixtures(
   geo: Geometry, board: readonly number[], items: readonly Item[], spots: readonly LampSpot[], lit: boolean, hidden: string | null,
 ) {
@@ -107,14 +106,14 @@ export function bedsideFixtures(
   for (const it of items) {
     if (it.type !== 'nightstand' || it.id === hidden) continue
     const { x, z, h } = it
-    if (!spots.some(s => s.kind === 'table' && s.at[0] === x && s.at[2] === z && s.at[1] === h + TABLE_LAMP_RISE)) continue
-    if (Math.min(it.w / 2, it.d / 2, x, geo.L - x, geo.KZ - Math.abs(z)) < radius) continue
-    if (geo.RAFT_X.some(r => Math.abs(r - x) < radius + geo.RAFT_W / 2)) {
-      if (geo.H - (Math.abs(z) + radius) * geo.SLOPE - geo.BOARD_DY < h + top) continue
-    } else if (ceilAt(geo, board, x, Math.abs(z) + radius) < h + top) continue
+    const scale = bedsideScale(geo, board, it)
+    if (!scale) continue
+    const y = h + TABLE_LAMP_RISE * scale
+    if (!spots.some(s => s.kind === 'table' && s.at[0] === x && s.at[2] === z && s.at[1] === y)) continue
     stone = stone?.clone() ?? mask(glaze)
     if (lit) glow = glow?.clone() ?? mask(linen)
     const lamp = fixture(stone, glow ?? null)
+    lamp.scale.setScalar(scale)
     lamp.position.set(x, h, z)
     fixtures.add(lamp)
   }

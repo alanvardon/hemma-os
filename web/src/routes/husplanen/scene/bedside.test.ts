@@ -1,6 +1,6 @@
-import { Box3, DataTexture, Mesh, MeshStandardMaterial } from 'three'
+import { Box3, DataTexture, Mesh, MeshStandardMaterial, Vector3 } from 'three'
 import { expect, it, vi } from 'vitest'
-import { ATTIC_DEF, deriveGeometry } from '../../../lib/husplanen/attic'
+import { ATTIC_DEF, ceilAt, deriveGeometry } from '../../../lib/husplanen/attic'
 import { lampSpots, TABLE_LAMP_RISE } from '../../../lib/husplanen/lamps'
 import { examplePlan, type FurnitureItem } from '../../../lib/husplanen/plan'
 import { bedsideFixtures } from './bedside'
@@ -51,4 +51,29 @@ it('leaves measurements, the lamp limit and hidden previews alone', () => {
     expect(bedsideFixtures(geo, [], moved, lampSpots(geo, moved), false, null).children).toHaveLength(0)
   }
   expect(bedsideFixtures(geo, [0], [stand], spots, false, null).children).toHaveLength(0)
+})
+
+it('fits a compact fixture and its bulb below a finished slope on either side', () => {
+  for (const z of [-1.19, 1.19]) {
+    const table = { ...stand, z }
+    const board = [0]
+    const lights = lampSpots(geo, [table], board)
+    const group = bedsideFixtures(geo, board, [table], lights, true, null)
+    expect(group.children).toHaveLength(1)
+    const shade = group.getObjectByName('Shade') as Mesh
+    const box = new Box3().setFromObject(group)
+    expect(box.min.y).toBeCloseTo(table.h)
+    expect(box.max.y - table.h).toBeCloseTo(.285, 3)
+    const bounds = new Box3().setFromObject(shade)
+    expect(bounds.containsPoint(new Vector3(...lights[1].at))).toBe(true)
+    const positions = shade.geometry.getAttribute('position')
+    let gap = Infinity
+    for (let i = 0; i < positions.count; i++) {
+      const point = new Vector3().fromBufferAttribute(positions, i).applyMatrix4(shade.matrixWorld)
+      gap = Math.min(gap, ceilAt(geo, board, point.x, point.z) - point.y)
+    }
+    expect(gap).toBeGreaterThan(.01)
+    const tall = [{ ...table, h: .65 }]
+    expect(bedsideFixtures(geo, board, tall, lampSpots(geo, tall, board), true, null).children).toHaveLength(0)
+  }
 })
