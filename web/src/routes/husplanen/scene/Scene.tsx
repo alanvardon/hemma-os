@@ -36,6 +36,7 @@ import { buildDims, buildHighlights, isFocus, type MeasureHighlight } from './di
 import { buildItem } from './itemsScene'
 import { daylightPass } from './daylight'
 import { createWindowSky } from './windowSky'
+import { castsFloorContact, floorContacts } from './floorContacts'
 import { buildGhost } from './ghostScene'
 import type { FixPreview } from '../../../lib/husplanen/fixes'
 import { createModels, type SceneModels } from './models'
@@ -442,7 +443,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
 
   // the evening lamps: warm point lights, only in the 'night' mood
   const lampItems = useJson(rplan.items.filter((i) => i.type === 'wall' || i.type === 'nightstand' || i.type === 'desk' || i.type === 'sofa'))
-  const spots = useMemo(() => lampSpots(geo, lampItems), [geo, lampItems])
+  const spots = useMemo(() => lampSpots(geo, lampItems, options.board), [geo, lampItems, options.board])
   const lamps = useMemo(() => (night ? buildLamps(spots, nice) : null), [night, spots, nice])
   useEffect(() => () => lamps?.dispose(), [lamps])
   // daylight through the windows (their area lights) is gone at night
@@ -498,6 +499,10 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   const ghostBuilt = useMemo(() => (ghostStable && !today ? buildGhost(geo, full, ghostStable, mats) : null), [ghostStable, today, geo, full, mats])
   useOwned(ghostBuilt, (g) => g?.dispose(), dirty)
   const fadeId = ghostBuilt?.fadeId ?? null
+  const contactItems = useJson(rplan.items.filter(castsFloorContact))
+  const contacts = useMemo(() => today ? null : floorContacts(geo, floors.floor, knee), [today, geo, floors, knee])
+  useOwned(contacts, (c) => c?.dispose(), dirty)
+  useEffect(() => contacts?.update(contactItems, fadeId), [contacts, contactItems, fadeId])
   const fixtures = useMemo(
     () => today ? null : bedsideFixtures(geo, options.board, lampItems, spots, night, fadeId),
     [today, geo, options.board, lampItems, spots, night, fadeId],
@@ -1036,6 +1041,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
         </primitive>
         <primitive object={knee} />
         <primitive object={floors.floor} />
+        {contacts && <primitive object={contacts.group} />}
         <primitive object={floors.edge} />
         <primitive object={zones} />
         <primitive object={eastLabel} />

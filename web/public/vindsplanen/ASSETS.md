@@ -56,9 +56,10 @@ Downloaded 2026-11-25. Wardrobes, rugs and unsupported bed sizes stay procedural
 ## Bedroom furniture (plans 173–175 and 177)
 
 The two original models were generated with `web/tools/husplanen/bedroom.py`
-on 2026-12-12 (dresser) and 2026-12-13 (bed). Their oak and linen textures are derived
-from the CC0 Poly Haven `floor-oak` and `fabric` scans credited above. The
-woven throw and lumbar cushion share generated herringbone colour and
+on 2026-12-13. Their oak and linen textures are derived
+from the CC0 Poly Haven `floor-oak` and `fabric` scans credited above.
+The oak colour and pore relief follow the long edge of each panel, with
+offsets between drawer fronts. The woven throw and lumbar cushion share generated herringbone colour and
 normal maps. The duvet and pillows use a 768 px colour and normal pair
 combining the scanned linen threads with seeded irregular folds. The
 upholstery has a separate colour and normal pair for its tight weave,
@@ -72,8 +73,8 @@ Y up in metres with the footprint centred on the floor, front at +Z.
 
 | Model | Size W × H × D (m) | Triangles | Bytes | Details |
 |---|---|---:|---:|---|
-| `models/bed-160.glb` | 1.60 × 1.00 × 2.00 | 50,466 | 1,659,056 | Only the 160 × 200 cm bed. Body height 0.56 m, headboard at −Z, linen pillows, lumbar cushion, folded duvet and woven throw. |
-| `models/dresser-oak.glb` | 0.80 × 0.80 × 0.45 | 6,392 | 411,716 | Three oak drawers and turned brass pulls, included in the footprint. |
+| `models/bed-160.glb` | 1.60 × 1.00 × 2.00 | 50,466 | 1,668,096 | Only the 160 × 200 cm bed. Body height 0.56 m, headboard at −Z, linen pillows, lumbar cushion, folded duvet and woven throw. |
+| `models/dresser-oak.glb` | 0.80 × 0.80 × 0.45 | 6,392 | 421,140 | Three oak drawers and turned brass pulls, included in the footprint. |
 
 To regenerate from the repository root in an isolated Python 3.11 environment
 with Blender `bpy==4.5.17` and `numpy==1.26.4`, run

@@ -223,6 +223,11 @@ describe('buildFurniture model swap', () => {
     expect(bytes.length + readFileSync(resolve(models, 'bed-160.glb')).length).toBeLessThan(2 * 1024 * 1024)
     const loader = new GLTFLoader().register(() => ({ name: 'geometry-only', loadTexture: async () => new THREE.Texture() }))
     const { scene } = await loader.parseAsync(Uint8Array.from(bytes).buffer, '')
+    const materials: THREE.MeshStandardMaterial[] = []
+    scene.traverse(obj => {
+      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) materials.push(obj.material)
+    })
+    expect(materials.find(mat => mat.name === 'Oiled oak')?.normalMap).toBeInstanceOf(THREE.Texture)
     const bounds = new THREE.Box3().setFromObject(scene, true)
     expect(bounds.min.toArray()).toEqual([expect.closeTo(-0.4, 4), expect.closeTo(0, 4), expect.closeTo(-0.225, 4)])
     expect(bounds.max.toArray()).toEqual([expect.closeTo(0.4, 4), expect.closeTo(0.8, 4), expect.closeTo(0.225, 4)])

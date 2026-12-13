@@ -82,7 +82,10 @@ def washed_linen():
 
 grain = scan("floor-oak")
 boards = np.vstack([grain[708:822, 34:802], grain[838:952, 110:878]])
-oak = texture("Oak", .78 * (boards / boards.mean())**.62)
+tone = boards / boards.mean()
+oak = texture("Oak", .70 * tone**1.05)
+# Subtle pores follow the same growth rings in raking light.
+oak_normal = normal_texture("Oak pores", .75 * tone.reshape(114, 2, 384, 2).mean(axis=(1, 3)))
 linen, linen_normal = washed_linen()
 # Stagger the warp and weft over the scanned flax and vary the yarn
 # thickness between rows. This tight weave is independent of the duvet.
@@ -110,7 +113,7 @@ def material(name, colour, image=linen, strength=.85):
     mat.use_nodes = True
     nodes = mat.node_tree.nodes
     shader = nodes.get("Principled BSDF")
-    shader.inputs["Roughness"].default_value = .58 if image == oak else .9
+    shader.inputs["Roughness"].default_value = .46 if image == oak else .9
     tex = nodes.new("ShaderNodeTexImage")
     tex.image = image
     tint = nodes.new("ShaderNodeMix")
@@ -120,9 +123,9 @@ def material(name, colour, image=linen, strength=.85):
     tint.inputs[7].default_value = (*colour, 1)
     mat.node_tree.links.new(tex.outputs["Color"], tint.inputs[6])
     mat.node_tree.links.new(tint.outputs[2], shader.inputs["Base Color"])
-    if image in (linen, wool, canvas):
+    if image in (linen, wool, canvas, oak):
         normal = nodes.new("ShaderNodeTexImage")
-        normal.image = {linen: linen_normal, wool: wool_normal, canvas: canvas_normal}[image]
+        normal.image = {linen: linen_normal, wool: wool_normal, canvas: canvas_normal, oak: oak_normal}[image]
         relief = nodes.new("ShaderNodeNormalMap")
         relief.inputs["Strength"].default_value = strength
         mat.node_tree.links.new(normal.outputs["Color"], relief.inputs["Color"])
@@ -130,7 +133,7 @@ def material(name, colour, image=linen, strength=.85):
     return mat
 
 
-frame = material("Oiled oak", (.78, .484, .262), oak)
+frame = material("Oiled oak", (.78, .484, .262), oak, strength=.45)
 throw = material("Oatmeal twill", (.79, .536, .32), wool)
 sage = material("Sage upholstery", (.214, .342, .278), canvas, strength=.56)
 cotton = material("Ivory linen", (1, .967, .876), strength=.69)
@@ -168,14 +171,14 @@ def panel(name, mat, center, size, bevel):
             u, v, t = data.vertices[data.loops[i].vertex_index].co
             a, b = (v, t) if abs(face.normal.x) > .5 else (u, v if abs(face.normal.z) > .5 else t)
             if mat == frame:
-                # The long axis follows the board, also on the sides.
-                if abs(face.normal.x) > .5 and h > d:
-                    a, b = b, a
+                # Follow the longest edge of each face. Stay inside one
+                # scanned plank and cut successive drawers from different areas.
+                along, across = (d, h) if abs(face.normal.x) > .5 else (w, d if abs(face.normal.z) > .5 else h)
+                if across > along:
+                    a, b, across = b, a, along
                 mid = .25 if y < .43 else .75
-                if name in {"Side", "Top", "Backing", "Drawer"}:
-                    b *= .42 if name in {"Side", "Top"} else .95
-                    a += .095*sin(14*y)
-                uv = (.5 + a*.48, mid + b*.95)
+                offset = .22*sin(14*y) if name in {"Drawer", "Backing"} else 0
+                uv = (.5 + offset + a*min(.68, .96/max(w, d, h)), mid + b*min(2.4, .44/across))
             else:
                 scale = 5.5 if mat == sage else 3
                 uv = (a*scale, b*scale)
@@ -524,7 +527,7 @@ metal = brass.node_tree.nodes.get("Principled BSDF")
 metal.inputs["Base Color"].default_value = (.61, .325, .095, 1)
 metal.inputs["Metallic"].default_value = .85
 metal.inputs["Roughness"].default_value = .29
-shadow = material("Recess", (.23, .144, .078), oak)
+shadow = material("Recess", (.23, .144, .078), oak, strength=.45)
 panel("Case", shadow, (0, .437, -.025), (.732, .626, .376), .004)
 # The back is visible when the chest is placed facing a wall.
 for i in range(3):

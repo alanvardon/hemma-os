@@ -69,7 +69,8 @@ export function buildLamps(spots: readonly LampSpot[], nice: boolean): { group: 
   const bulbMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(LAMP_COLOR).multiplyScalar(4) })
   const lights: THREE.PointLight[] = []
   spots.forEach((s, i) => {
-    const l = new THREE.PointLight(LAMP_COLOR, LAMP_INTENSITY[s.kind], 0, 2)
+    const scale = s.fixtureScale ?? 1
+    const l = new THREE.PointLight(LAMP_COLOR, LAMP_INTENSITY[s.kind] * scale ** 2, 0, 2)
     l.position.set(...s.at)
     if (nice && i === 0) {
       l.castShadow = true
@@ -83,6 +84,7 @@ export function buildLamps(spots: readonly LampSpot[], nice: boolean): { group: 
     lights.push(l)
     group.add(l)
     const bulb = new THREE.Mesh(bulbGeo, bulbMat)
+    bulb.scale.setScalar(scale)
     bulb.position.set(...s.at)
     bulb.userData.overlay = true // not pickable, not a surface
     group.add(bulb)
