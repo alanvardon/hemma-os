@@ -1,9 +1,52 @@
-import { DepthTexture, DirectionalLight, LessEqualCompare, PerspectiveCamera, RectAreaLight, Vector3, WebGLRenderTarget } from 'three'
+import { ACESFilmicToneMapping, DepthTexture, DirectionalLight, LessEqualCompare, NeutralToneMapping, PerspectiveCamera, RectAreaLight, Scene, Vector3, WebGLRenderTarget } from 'three'
 import { expect, it } from 'vitest'
 import { ATTIC_DEF, deriveGeometry } from '../../../lib/husplanen/attic'
-import { daylightPass } from './daylight'
+import { daylightPass, drawInteractive, roofWindowLight } from './daylight'
 import { reflectedFloorLight, tuneWindowLight } from './lighting'
 import { daylightFill, ENV_INTENSITY, realSunLook, SUN_STYLE } from './materials'
+
+it('preserves daylight highlights and keeps the sun penumbra consistent between Fast and High', () => {
+  expect.assertions(8)
+  const gl = { toneMapping: NeutralToneMapping, toneMappingExposure: 1.1 }
+  const scene = new Scene()
+  const sun = new DirectionalLight()
+  scene.environmentIntensity = .2
+  for (const size of [1024, 2048]) {
+    sun.shadow.mapSize.set(size, size)
+    drawInteractive(gl, scene, sun, false, [], false, () => {
+      expect(gl.toneMapping).toBe(ACESFilmicToneMapping)
+      expect(scene.environmentIntensity).toBeLessThan(.2)
+      expect(sun.shadow.radius * 14 / size).toBeCloseTo(.014, 3)
+    })
+    expect(scene.environmentIntensity).toBe(.2)
+  }
+})
+
+it('lights from the pane in daylight and restores the opening even after an interrupted frame', () => {
+  const gl = { toneMapping: NeutralToneMapping, toneMappingExposure: 1.1 }
+  const scene = new Scene()
+  const sun = new DirectionalLight()
+  const opening = new Vector3(1, 1, 1)
+  const pane = new Vector3(1, 1.3, 1.35)
+  const roof = roofWindowLight(.78, 1.18, .06, opening, pane)
+  const gable = new RectAreaLight()
+  const windows = [roof, gable]
+  const state = () => [
+    gl.toneMapping, gl.toneMappingExposure, scene.environmentIntensity, scene.backgroundIntensity, sun.shadow.radius,
+    roof.position.clone(), roof.width, roof.height,
+  ]
+  const initial = state()
+  expect(() => drawInteractive(gl, scene, sun, false, windows, true, () => {
+    expect(roof.position).toEqual(pane)
+    expect(roof.width).toBeCloseTo(.66)
+    expect(roof.height).toBeCloseTo(1.06)
+    expect(gable.position).toEqual(new Vector3())
+    expect(scene.backgroundIntensity).toBeGreaterThan(1)
+    throw Error('interrupted')
+  })).toThrow('interrupted')
+  expect(state()).toEqual(initial)
+  drawInteractive(gl, scene, sun, true, windows, false, () => expect(state()).toEqual(initial))
+})
 
 it('only scatters daylight inside the measured roof with an active shadow map', () => {
   const geo = deriveGeometry(ATTIC_DEF)

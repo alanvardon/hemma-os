@@ -1,10 +1,59 @@
-// High quality only. Reuse the depth from ambient occlusion and the sun's PCF
-// shadow map. Each sample along the sightline contributes only if sunlight
-// reaches it, so moving a window or the sun also moves the shaft of light.
 import * as THREE from 'three'
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { roofY, type Geometry } from '../../../lib/husplanen/attic'
 
+/** The live scene needs light to travel down the whole window lining.
+ * The tracer already samples the sky behind the glass and keeps its
+ * supplementary area light at the room-side opening. */
+const roofLights = new WeakMap<THREE.Object3D, (live: boolean) => void>()
+
+export function roofWindowLight(w: number, h: number, frame: number, opening: THREE.Vector3, pane: THREE.Vector3) {
+  const light = new THREE.RectAreaLight('#e3edf8', 7, w, h)
+  light.position.copy(opening)
+  roofLights.set(light, live => {
+    light.position.copy(live ? pane : opening)
+    light.width = live ? w - 2 * frame : w
+    light.height = live ? h - 2 * frame : h
+  })
+  return light
+}
+
+/** Fast and High share a fixed exposure throughout a camera move. The
+ * filmic curve keeps detail in sunlit linen without flattening the oak. */
+export function drawInteractive(
+  gl: Pick<THREE.WebGLRenderer, 'toneMapping' | 'toneMappingExposure'>,
+  scene: THREE.Scene, sun: THREE.DirectionalLight, darkSky: boolean,
+  windows: readonly THREE.Object3D[], panorama: boolean, draw: () => void,
+) {
+  if (darkSky) return draw()
+  const { toneMapping, toneMappingExposure } = gl
+  const { environmentIntensity, backgroundIntensity } = scene
+  const { shadow } = sun
+  const { radius } = shadow
+  try {
+    gl.toneMapping = THREE.ACESFilmicToneMapping
+    gl.toneMappingExposure = .9
+    scene.environmentIntensity *= .9
+    if (panorama) scene.backgroundIntensity = 1.65
+    for (const window of windows) roofLights.get(window)?.(true)
+    // Keep a roughly 14 mm filter across the sun's 14 m shadow frustum
+    // at both map resolutions. A wide kernel blurs away small contacts.
+    shadow.radius = shadow.mapSize.x / 1024
+    draw()
+  } finally {
+    // The path tracer shares this renderer and reads back a reference frame.
+    gl.toneMapping = toneMapping
+    gl.toneMappingExposure = toneMappingExposure
+    scene.environmentIntensity = environmentIntensity
+    scene.backgroundIntensity = backgroundIntensity
+    for (const window of windows) roofLights.get(window)?.(false)
+    shadow.radius = radius
+  }
+}
+
+// High quality only. Reuse the depth from ambient occlusion and the sun's PCF
+// shadow map. Each sample along the sightline contributes only if sunlight
+// reaches it, so moving a window or the sun also moves the shaft of light.
 export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.DirectionalLight, depth: THREE.DepthTexture) {
   const uniforms = {
     tDiffuse: { value: null },
@@ -64,7 +113,8 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
           lit += texture(sunMap, point);
         }
         float forward = max(0., dot(direction, toSun));
-        float scatter = .004 + .016 * forward * forward;
+        // Clear indoor air has little visible haze away from the sun.
+        float scatter = .001 + .009 * forward * forward;
         gl_FragColor = vec4(base.rgb + sunlight * (lit / 12.) * distanceToSurface * scatter, base.a);
       }
     `,

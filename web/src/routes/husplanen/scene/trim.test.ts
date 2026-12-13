@@ -1,9 +1,10 @@
-import { Box3, Mesh, MeshStandardMaterial, Raycaster, Vector3 } from 'three'
+import { Box3, DirectionalLight, Mesh, MeshStandardMaterial, NeutralToneMapping, Raycaster, Scene, Vector3 } from 'three'
 import { expect, it } from 'vitest'
 import { ATTIC_DEF, deriveGeometry, slopePoint } from '../../../lib/husplanen/attic'
 import { partitionDoor, PARTITION_DOOR_W } from '../../../lib/husplanen/doors'
 import { skyRect } from '../../../lib/husplanen/items'
 import { examplePlan, type SkylightItem, type WallItem } from '../../../lib/husplanen/plan'
+import { drawInteractive } from './daylight'
 import { buildFurniture, buildSkylight, buildWall } from './itemsScene'
 import type { SceneMats } from './materials'
 import { buildKnee, buildSlopes } from './shell'
@@ -45,6 +46,23 @@ it.each(['N', 'S'] as const)('leaves the clear aperture through the %s roof afte
     expect(aperture).toHaveLength(1)
     expect(aperture[0].userData.glass).toBe(true)
     expect(obj.children.length).toBeLessThanOrEqual(5)
+  }
+})
+
+it.each(['N', 'S'] as const)('keeps the live %s skylight source on the glass through ceiling changes', (slope) => {
+  const geo = deriveGeometry(ATTIC_DEF)
+  const sky: SkylightItem = { type: 'skylight', id: 's', slope, bay: 1, size: '78×118', bottom: 1.1 }
+  const gl = { toneMapping: NeutralToneMapping, toneMappingExposure: 1.1 }
+  for (const board of [[], [sky.bay]]) {
+    const { obj, lights } = buildSkylight(geo, { items: [sky], options: { ...plan.options, board } }, sky, mats)
+    const pane = obj.children.find(mesh => mesh.userData.glass)!.getWorldPosition(new Vector3())
+    const light = lights![0]
+    const opening = light.position.clone()
+    expect(opening.distanceTo(pane)).toBeGreaterThan(.2)
+    drawInteractive(gl, new Scene(), new DirectionalLight(), false, lights!, true, () => {
+      expect(light.position.distanceTo(pane)).toBeLessThan(1e-6)
+    })
+    expect(light.position).toEqual(opening)
   }
 })
 
