@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import type { Item } from '../../../lib/husplanen/plan'
 import { isBedroomPack } from '../bedroomPack'
+import { readRoomLight, type RoomLight } from './roomLight'
 import { cspImages, freeModel, prepareModel } from './models'
 
 export interface Bedroom {
@@ -11,6 +13,8 @@ export interface Bedroom {
   lamp: THREE.Object3D
   oak: THREE.MeshStandardMaterial
   plaster: THREE.MeshStandardMaterial
+  decor?: { vase: THREE.Object3D; books: THREE.Object3D; landscape: THREE.Object3D }
+  light?: RoomLight
   dispose(): void
 }
 
@@ -51,9 +55,17 @@ export async function decodeBedroom(bytes: ArrayBuffer, anisotropy: number): Pro
       if (m.name === 'Rattan' && !m.map) failed = true
     })
     if (failed) throw new Error('Missing bedroom texture')
+    const decor = scene.userData.roomLight
+      ? { vase: part('Vase'), books: part('Books'), landscape: part('Landscape') }
+      : undefined
+    const light = readRoomLight(scene.userData.roomLight)
     return {
       bed: part('Bed160'), nightstand: part('Nightstand'), rug: part('Rug'), lamp: part('TableLamp'),
-      oak: surface('AmberOak'), plaster: surface('Plaster'), dispose: () => freeModel(scene),
+      oak: surface('AmberOak'), plaster: surface('Plaster'), light, decor,
+      dispose() {
+        light?.texture.dispose()
+        freeModel(scene)
+      },
     }
   } catch (error) {
     freeModel(scene)
@@ -83,4 +95,18 @@ export function useBedroom(bytes: ArrayBuffer | undefined, anisotropy: number, o
     }
   }, [bytes, anisotropy, onError])
   return loaded && loaded.bytes === bytes ? loaded.bedroom : undefined
+}
+
+// This print belongs to the west wall, outside the bed's pickable bounds.
+// Only mount it when the headboard is beside that wall in the matching room.
+export function wallPrint(items: readonly Item[], template: THREE.Object3D) {
+  for (const it of items) {
+    if (it.type !== 'bed' || it.size !== '160×200' || it.rot !== 90) continue
+    if (it.x < 1 || it.x > 1.35 || Math.abs(it.z) > .16) continue
+    const print = template.clone()
+    print.rotation.y = Math.PI / 2
+    print.position.set(.007, 1.43, it.z)
+    return print
+  }
+  return null
 }

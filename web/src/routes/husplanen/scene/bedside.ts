@@ -1,9 +1,10 @@
 import * as THREE from 'three'
-import type { Geometry } from '../../../lib/husplanen/attic'
+import { roofY, type Geometry } from '../../../lib/husplanen/attic'
 import {
   BEDROOM_LAMP, bedsideScale, TABLE_LAMP_HEIGHT as top, TABLE_LAMP_RADIUS as radius, TABLE_LAMP_RISE, type LampSpot,
 } from '../../../lib/husplanen/lamps'
-import type { Item } from '../../../lib/husplanen/plan'
+import type { FurnitureItem, Item } from '../../../lib/husplanen/plan'
+import { toWorld } from '../../../lib/husplanen/stairs'
 
 // Small linear masks, shared by source across the lamps. Each material owns
 // its texture wrapper so disposeObject can release it with the fixture.
@@ -95,10 +96,36 @@ function fixture(stone: THREE.Texture, glow: THREE.Texture | null) {
   return group
 }
 
+interface BedsideDecor {
+  vase: THREE.Object3D
+  books: THREE.Object3D
+}
+
+function tabletop(geo: Geometry, it: FurnitureItem, decor: BedsideDecor) {
+  // Leave the rounded edges and the strip above the drawer pulls clear.
+  if (it.w < .42 || it.d < .4) return
+  const vase = it.z < 0
+  const prop = (vase ? decor.vase : decor.books).clone()
+  // The foliage clears the 12 cm shade radius. The low books tuck
+  // underneath the shade, 6 cm from the axis of the 4.9 cm lamp base.
+  const [x, z] = vase ? toWorld(it, -.098, .139) : toWorld(it, .022, .116)
+  prop.position.set(x, it.h, z)
+  prop.rotation.y = it.rot * Math.PI / 180
+  prop.scale.setScalar(vase ? .68 : .88)
+
+  // Check the full rotated silhouette, including leaves. Allow for the
+  // lowest finished ceiling, even if a rafter runs across the tabletop.
+  const { min, max } = new THREE.Box3().setFromObject(prop)
+  const edge = Math.max(Math.abs(min.z), Math.abs(max.z))
+  if (min.x < 0 || max.x > geo.L || edge > geo.KZ || max.y + .01 > roofY(geo, edge) - geo.BOARD_DY) return
+  return prop
+}
+
 /** Dress the existing light sources, outside the measured and pickable furniture groups.
  * Leave just the original light where there is no room for either shade. */
 export function bedsideFixtures(
-  geo: Geometry, board: readonly number[], items: readonly Item[], spots: readonly LampSpot[], lit: boolean, hidden: string | null, template?: THREE.Object3D,
+  geo: Geometry, board: readonly number[], items: readonly Item[], spots: readonly LampSpot[], lit: boolean, hidden: string | null,
+  template?: THREE.Object3D, decor?: BedsideDecor,
 ) {
   const fixtures = new THREE.Group()
   let stone: THREE.Texture | undefined
@@ -121,6 +148,8 @@ export function bedsideFixtures(
         o.material.emissiveIntensity = o.material.name === 'Shade' ? .85 : 2
       })
       fixtures.add(lamp)
+      const prop = decor && tabletop(geo, it, decor)
+      if (prop) fixtures.add(prop)
       continue
     }
     stone = stone?.clone() ?? mask(glaze)
