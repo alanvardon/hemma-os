@@ -11,6 +11,8 @@
 import * as THREE from 'three'
 import type { MaterialCategory } from '../../../lib/husplanen/items'
 import type { Materials } from '../../../lib/husplanen/plan'
+import { setOakFloor } from './oak'
+import { plasterFinish } from './plaster'
 import { createTexSetCache, SETS, type SetName, type TexRes, type TexSet } from './textures'
 
 export interface SurfaceStyle {
@@ -195,8 +197,8 @@ export interface PbrLook {
   set: SetName
   /**
    * true: the set's colour map, tinted so its mean lands on `base` (wood,
-   * chipboard, fabric). false: painted — flat `base` with the set's relief
-   * (normal) and roughness/AO only.
+   * chipboard, fabric). Painted surfaces use the selected colour directly.
+   * Attic plaster also samples a little luminance variation in the live view.
    */
   map: boolean
   base: string
@@ -207,6 +209,14 @@ export interface PbrLook {
 
 /** Painted plaster: a calmer relief than the raw plaster scan. */
 const PLASTER_RELIEF = 0.7
+const ATTIC_PLASTER_RELIEF = .32
+const BOARD_WHITE = '#eaeef3'
+
+/** Match the attic's oiled oak and its reflected light. The lower floor
+ * and the procedural fallbacks retain the original catalogue swatch. */
+export function atticFloorColour(key: string) {
+  return key === 'oak' ? '#aa856d' : SURFACES.floor[key]?.base
+}
 
 /** The PBR look of a surface option (the persisted option ids never change; only their looks). */
 export function pbrLook(cat: MaterialCategory, key: string, opt: SurfaceStyle): PbrLook {
@@ -214,12 +224,15 @@ export function pbrLook(cat: MaterialCategory, key: string, opt: SurfaceStyle): 
   if (cat === 'floor') {
     if (key === 'lino') return look('plaster', false, 0.15)
     if (key === 'chip') return look('chipboard', true)
-    return look(key === 'pine' || key === 'smoked' ? 'floor-pine' : 'floor-oak', true)
+    if (key === 'pine' || key === 'smoked') return look('floor-pine', true)
+    return { ...look('floor-oak', true, .78), base: atticFloorColour(key) ?? opt.base, rough: key === 'oak' ? .35 : opt.rough }
   }
   if (cat === 'rafter') return look('floor-pine', key === 'natural', key === 'natural' ? 0.8 : 0.2)
   if (key === 'pine') return look('panel', true) // panel or walls in pine panelling
   if (cat === 'panel' && key !== 'board') return look('panel', false) // painted panelling
-  return look('plaster', false, PLASTER_RELIEF)
+  const plaster = look('plaster', false, ATTIC_PLASTER_RELIEF)
+  if (cat === 'panel') plaster.base = BOARD_WHITE
+  return plaster
 }
 
 /**
@@ -239,6 +252,7 @@ let warned = false
 
 interface Slot {
   mat: THREE.MeshStandardMaterial
+  paint?: ReturnType<typeof plasterFinish>
   /** Texture clones this material owns (map, normal, orm): disposed when replaced. */
   owned: THREE.Texture[]
   /** The look last asked for, and what to show until (or unless) it loads. */
@@ -331,6 +345,8 @@ export function createMats(maxAnisotropy: number, initialRes: TexRes = '1k'): Sc
   /** Back to the non-PBR look: clear the PBR maps and free their clones. */
   const unPbr = (s: Slot) => {
     const m = s.mat
+    if (m === mats.floor) setOakFloor(m, null)
+    s.paint?.(null)
     m.normalMap = m.roughnessMap = m.aoMap = null
     release(s)
     s.showing = null
@@ -338,6 +354,10 @@ export function createMats(maxAnisotropy: number, initialRes: TexRes = '1k'): Sc
   const showPbr = (s: Slot, look: PbrLook, set: TexSet, key: string) => {
     const info = SETS[look.set]
     const m = s.mat
+    if (m === mats.floor) setOakFloor(m, look.set)
+    const painted = look.set === 'plaster' && (m === mats.wall || m === mats.board || m === mats.panel)
+    if (painted) s.paint ??= plasterFinish(m)
+    s.paint?.(painted ? set.map : null)
     release(s)
     const mk = (t: THREE.Texture) => {
       const c = t.clone()
@@ -359,7 +379,7 @@ export function createMats(maxAnisotropy: number, initialRes: TexRes = '1k'): Sc
     m.roughnessMap = orm
     m.roughness = clamp(look.rough / info.rough, 0, 3)
     m.aoMap = orm
-    m.aoMapIntensity = Math.min(1, MAX_MEAN_AO / Math.max(1e-3, 1 - info.ao))
+    m.aoMapIntensity = Math.min(1, (painted ? .045 : MAX_MEAN_AO) / Math.max(1e-3, 1 - info.ao))
     m.bumpMap = null
     m.needsUpdate = true
     s.showing = key
@@ -425,7 +445,7 @@ export function createMats(maxAnisotropy: number, initialRes: TexRes = '1k'): Sc
 
   // the fixed surfaces: plasterboard, the floor below, the fabrics
   const fixed = () => {
-    pbr(mats.board, { set: 'plaster', map: false, base: '#f2f0eb', rough: 0.92, normalScale: PLASTER_RELIEF }, plain(mats.board, '#f2f0eb', 0.92))
+    pbr(mats.board, { set: 'plaster', map: false, base: BOARD_WHITE, rough: 0.92, normalScale: ATTIC_PLASTER_RELIEF }, plain(mats.board, '#f2f0eb', 0.92))
     pbr(M2.floor, { set: 'floor-oak', map: true, base: SURFACES.floor.oak.base as string, rough: 0.5 }, () => {
       M2.floor.map = floorT.map
       M2.floor.bumpMap = floorT.bump

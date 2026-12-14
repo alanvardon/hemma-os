@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { roofY, type Geometry } from '../../../lib/husplanen/attic'
-import { SUN_STYLE, SURFACES } from './materials'
+import { atticFloorColour, SUN_STYLE } from './materials'
 import { MAX_PATCHES, type SunPatch } from './sunPatches'
 
 /** The live scene needs light to travel down the whole window lining.
@@ -204,7 +204,7 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
     uniforms.sunMap.value = map
     uniforms.sunlight.value.copy(sun.color).multiplyScalar(sun.intensity)
     uniforms.toSun.value.subVectors(sun.position, sun.target.position).normalize()
-    const finish = SURFACES.floor[floor]?.base
+    const finish = atticFloorColour(floor)
     if (!normals || !finish || !patches.length) return false
     uniforms.reflectance.value.set(finish).lerp(neutral, .45)
     uniforms.patchCount.value = Math.min(patches.length, MAX_PATCHES)
