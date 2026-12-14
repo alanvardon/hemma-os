@@ -2,6 +2,8 @@ import { DepthTexture, DirectionalLight, Group, LessEqualCompare, LinearFilter, 
 import { describe, expect, it } from 'vitest'
 import { ATTIC_DEF, deriveGeometry } from '../../../lib/husplanen/attic'
 import { examplePlan, type BedItem, type FurnitureItem } from '../../../lib/husplanen/plan'
+import { BEDROOM_LAMP, lampSpots } from '../../../lib/husplanen/lamps'
+import { bedsideFixtures } from './bedside'
 import { wallPrint } from './bedroom'
 import { daylightPass, drawInteractive, roofWindowLight } from './daylight'
 import { MAX_CONTACTS, readRoomLight, roomContacts, shellKey } from './roomLight'
@@ -133,6 +135,45 @@ describe('baked daylight', () => {
     expect(pass.uniforms.contactCount.value).toBe(3)
     update(geo, [], 'oak', undefined, [], boxes)
     expect(pass.uniforms.contactCount.value).toBe(0)
+    field.texture.dispose()
+    pass.dispose()
+    sun.shadow.dispose()
+  })
+
+  it('warms only fitted Studio lamps in the active room during preset daylight', () => {
+    const field = readRoomLight({ key: 'example', bounds: [.1, 4, 1, 2], rgba: btoa('A'.repeat(21 * 11 * 15 * 6 * 4)) })!
+    const camera = new PerspectiveCamera()
+    camera.position.set(1, 1.6, 0)
+    const geo = deriveGeometry(ATTIC_DEF)
+    const sun = new DirectionalLight()
+    const { pass, update } = daylightPass(camera, sun, new DepthTexture(4, 4), new Texture())
+    const table: FurnitureItem = { type: 'nightstand', id: 'a', x: .6, z: .9, rot: 0, w: .22, d: .35, h: .5 }
+    const items = [table, { ...table, id: 'b', x: 2 }, { ...table, id: 'c', x: 5 }, { ...table, id: 'd', w: .1 }]
+    const lamp = new Group()
+    lamp.name = 'TableLamp'
+    const fixtures = bedsideFixtures(geo, [], items, lampSpots(geo, items, [], BEDROOM_LAMP), false, 'b', lamp)
+    fixtures.add(new Group()) // tabletop decoration
+    const render = () => update(geo, [], 'oak', field, [], [], fixtures)
+    const { lampCount, bedside } = pass.uniforms
+    render()
+    expect(lampCount.value).toBe(1)
+    expect(bedside.value[0].toArray()).toEqual([table.x, table.h + BEDROOM_LAMP.rise * .9, table.z, .9])
+    const fitted = fixtures.children[0]
+    fitted.position.x = 2.5
+    render()
+    expect(bedside.value[0].x).toBe(2.5)
+    fitted.visible = false
+    render()
+    expect(lampCount.value).toBe(0)
+    fitted.visible = true
+    render()
+    update(geo, [], 'oak', field) // real sun omits the decorative light
+    expect(lampCount.value).toBe(0)
+    update(geo, [], 'oak', undefined, [], [], fixtures)
+    expect(lampCount.value).toBe(0)
+    camera.position.y = 5
+    render()
+    expect(lampCount.value).toBe(0)
     field.texture.dispose()
     pass.dispose()
     sun.shadow.dispose()
