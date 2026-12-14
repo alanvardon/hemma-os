@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { Item } from '../../../lib/husplanen/plan'
+import { drapeStudioBed } from './bedding'
 import { finishStudioCabinet } from './cabinet'
+import { shadeStudioCloth } from './cloth'
 import { isBedroomPack } from '../bedroomPack'
 import { readRoomLight, type RoomLight } from './roomLight'
 import { cspImages, freeModel, prepareModel } from './models'
@@ -44,7 +46,8 @@ export async function decodeBedroom(bytes: ArrayBuffer, anisotropy: number): Pro
     // Approximate the study's colour curves and saturation nodes that
     // glTF cannot carry. A material may be shared across several meshes.
     const colours: Record<string, [number, number, number]> = {
-      Rose: [.74, 1.02, 1.83], Ivory: [1.35, 1.37, 1.4], Ash: [1, 1.12, 1.27],
+      Rose: scene.userData.roomLight ? [.69, .975, 1.48] : [.74, 1.02, 1.83],
+      Ivory: [1.35, 1.37, 1.4], Ash: [1, 1.12, 1.27],
       Amber: [.93, 1.14, 1.36], Rattan: [.95, .98, 1.05],
     }
     // GLTFLoader may resolve even after an individual texture failed.
@@ -59,11 +62,15 @@ export async function decodeBedroom(bytes: ArrayBuffer, anisotropy: number): Pro
     const decor = scene.userData.roomLight
       ? { vase: part('Vase'), books: part('Books'), landscape: part('Landscape') }
       : undefined
-    const nightstand = part('Nightstand')
-    if (decor) finishStudioCabinet(nightstand)
+    const bed = part('Bed160'), nightstand = part('Nightstand')
+    if (decor) {
+      drapeStudioBed(bed)
+      shadeStudioCloth(bed)
+      finishStudioCabinet(nightstand)
+    }
     const light = readRoomLight(scene.userData.roomLight)
     return {
-      bed: part('Bed160'), nightstand, rug: part('Rug'), lamp: part('TableLamp'),
+      bed, nightstand, rug: part('Rug'), lamp: part('TableLamp'),
       oak: surface('AmberOak'), plaster: surface('Plaster'), light, decor,
       dispose() {
         light?.texture.dispose()
