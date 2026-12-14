@@ -1,5 +1,8 @@
-import { Data3DTexture, LinearFilter } from 'three'
-import type { PlanV2 } from '../../../lib/husplanen/plan'
+import { Data3DTexture, LinearFilter, Vector2, Vector3, Vector4 } from 'three'
+import type { Geometry } from '../../../lib/husplanen/attic'
+import { furnitureChecks } from '../../../lib/husplanen/items'
+import type { Item, PlanV2 } from '../../../lib/husplanen/plan'
+import { stairFrame, toWorld } from '../../../lib/husplanen/stairs'
 
 // Geometry only. Selection, IDs, furniture, location and sun controls never
 // participate. This checks for stale light, not integrity (the pack is pinned).
@@ -38,4 +41,43 @@ export function readRoomLight(data: unknown): RoomLight | undefined {
   texture.magFilter = texture.minFilter = LinearFilter
   texture.needsUpdate = true
   return { key, bounds, texture }
+}
+
+// A bed, its headboard and two tables use four of these six slots.
+// Build the coarse silhouettes only when the furniture changes.
+export const MAX_CONTACTS = 6
+
+export interface RoomContact {
+  center: Vector4 // xyz in metres, w is the penumbra width
+  half: Vector3
+  axis: Vector2
+}
+
+export function roomContacts(geo: Geometry, field: RoomLight, items: readonly Item[], hidden: string | null) {
+  const boxes: RoomContact[] = []
+  const [inset, span] = field.bounds
+  for (const it of items) {
+    if (it.id === hidden || (it.type !== 'bed' && it.type !== 'nightstand')) continue
+    if (it.x < 0 || it.x > inset + span || Math.abs(it.z) > geo.KZ) continue
+    if (boxes.length + (it.type === 'bed' ? 2 : 1) > MAX_CONTACTS) continue
+    const { w, d, h, checks } = furnitureChecks(it)
+    const { c, s } = stairFrame(it)
+    const axis = new Vector2(c, s)
+    const bed = it.type === 'bed'
+    const bottom = bed ? .05 : .16 * h
+    const top = bed ? .47 : h
+    boxes.push({
+      center: new Vector4(it.x, (top + bottom) / 2, it.z, bed ? .32 : .28),
+      half: new Vector3(w / 2, (top - bottom) / 2, d / 2), axis,
+    })
+    if (bed) {
+      const [x, z] = toWorld(it, 0, -d / 2)
+      const height = checks[0][2] // headboard clearance
+      boxes.push({
+        center: new Vector4(x, height / 2, z, .36),
+        half: new Vector3(w / 2, height / 2, .06), axis,
+      })
+    }
+  }
+  return boxes
 }

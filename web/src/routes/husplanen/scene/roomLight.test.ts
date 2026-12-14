@@ -1,10 +1,10 @@
-import { DepthTexture, DirectionalLight, Group, LessEqualCompare, LinearFilter, MeshStandardMaterial, NeutralToneMapping, PerspectiveCamera, Scene, Texture, WebGLRenderTarget } from 'three'
+import { DepthTexture, DirectionalLight, Group, LessEqualCompare, LinearFilter, MeshStandardMaterial, NeutralToneMapping, PerspectiveCamera, RectAreaLight, Scene, Texture, Vector3, WebGLRenderTarget } from 'three'
 import { describe, expect, it } from 'vitest'
 import { ATTIC_DEF, deriveGeometry } from '../../../lib/husplanen/attic'
-import { examplePlan, type BedItem } from '../../../lib/husplanen/plan'
+import { examplePlan, type BedItem, type FurnitureItem } from '../../../lib/husplanen/plan'
 import { wallPrint } from './bedroom'
-import { daylightPass, drawInteractive } from './daylight'
-import { readRoomLight, shellKey } from './roomLight'
+import { daylightPass, drawInteractive, roofWindowLight } from './daylight'
+import { MAX_CONTACTS, readRoomLight, roomContacts, shellKey } from './roomLight'
 
 describe('baked daylight', () => {
   it('tracks the architecture independently of movable furniture and item IDs', () => {
@@ -53,6 +53,86 @@ describe('baked daylight', () => {
     camera.position.y = -1
     update(geo, [], 'oak', field)
     expect(pass.enabled).toBe(false)
+    field.texture.dispose()
+    pass.dispose()
+    sun.shadow.dispose()
+  })
+
+  it('uses the brightest bedroom pane per slope during live daylight and clears stale contacts', () => {
+    const field = readRoomLight({ key: 'example', bounds: [.1, 4, 1, 2], rgba: btoa('A'.repeat(21 * 11 * 15 * 6 * 4)) })!
+    const camera = new PerspectiveCamera()
+    camera.position.set(1, 1.6, 0)
+    const geo = deriveGeometry(ATTIC_DEF)
+    const sun = new DirectionalLight()
+    const { pass, update } = daylightPass(camera, sun, new DepthTexture(4, 4), new Texture())
+    const pane = (x: number, z: number) => roofWindowLight(1.1, 1.1, .05, new Vector3(), new Vector3(x, 1.5, z))
+    const north = pane(2, -1)
+    const dim = pane(2, -1)
+    dim.intensity = 1
+    const south = pane(2, 1)
+    const gable = new RectAreaLight()
+    const windows = [north, dim, gable, pane(5, 1), south]
+    const gl = { toneMapping: NeutralToneMapping, toneMappingExposure: 1 }
+    drawInteractive(gl, new Scene(), sun, false, windows, false, () => {
+      const panes = pass.uniforms.roofPanes.value
+      update(geo, [], 'oak', field, windows)
+      expect(pass.material.defines.DIRECT_SUN).toBe(0) // also works under cloud
+      expect(panes[0].toArray()).toEqual([2, 1.5, -1, 1])
+      expect(panes[1].toArray()).toEqual([2, 1.5, 1, 1])
+      south.visible = false
+      north.intensity *= 1.5
+      update(geo, [], 'oak', field, windows)
+      expect(panes[0].w).toBe(1.5)
+      expect(panes[1].w).toBe(0)
+      update(geo, [], 'oak', undefined, windows)
+      expect(panes[0].w).toBe(0)
+      update(geo, [], 'oak', field, windows)
+      camera.position.y = 5
+      update(geo, [], 'oak', field, windows)
+      expect(pass.enabled).toBe(false)
+      expect(panes[0].w).toBe(0)
+    })
+    expect(north.position).toEqual(new Vector3())
+    field.texture.dispose()
+    pass.dispose()
+    sun.shadow.dispose()
+  })
+
+  it('moves and rotates the shell shadows with the bed, headboard and nightstand', () => {
+    const geo = deriveGeometry(ATTIC_DEF)
+    const field = readRoomLight({ key: 'example', bounds: [.1, 4, 1, 2], rgba: btoa('A'.repeat(21 * 11 * 15 * 6 * 4)) })!
+    const bed: BedItem = { type: 'bed', size: '160×200', id: 'bed', x: 1.2, z: .1, rot: 90 }
+    const stand: FurnitureItem = { type: 'nightstand', id: 'stand', x: .6, z: 1.1, rot: 0, w: .4, d: .35, h: .6 }
+    const boxes = roomContacts(geo, field, [bed, stand], null)
+    expect(boxes).toHaveLength(3)
+    const [base, head, table] = boxes
+    expect(base.half.x).toBe(.8)
+    expect(base.half.z).toBe(1)
+    expect(head.center.x).toBeCloseTo(.2)
+    expect(head.center.z).toBeCloseTo(.1)
+    expect(head.center.y + head.half.y).toBeCloseTo(1)
+    expect(head.axis.x).toBeCloseTo(0)
+    expect(head.axis.y).toBeCloseTo(1)
+    expect(table.half.x).toBe(.2)
+    expect(table.half.z).toBe(.175)
+    expect(table.center.y + table.half.y).toBeCloseTo(.6)
+    expect(table.center.y - table.half.y).toBeCloseTo(.16 * .6)
+    const moved = roomContacts(geo, field, [{ ...bed, x: 3, z: 0, size: '90×200', rot: 180 }, stand], stand.id)
+    expect(moved).toHaveLength(2)
+    expect(moved[1].center.x).toBeCloseTo(3)
+    expect(moved[1].center.z).toBeCloseTo(1)
+    expect(moved[0].half.x).toBe(.45)
+    expect(roomContacts(geo, field, [{ ...bed, x: 5 }, { ...stand, z: geo.KZ + 1 }, { ...stand, type: 'dresser' }], null)).toEqual([])
+    expect(roomContacts(geo, field, Array(MAX_CONTACTS + 2).fill(stand), null)).toHaveLength(MAX_CONTACTS)
+    const camera = new PerspectiveCamera()
+    camera.position.set(1, 1.6, 0)
+    const sun = new DirectionalLight()
+    const { pass, update } = daylightPass(camera, sun, new DepthTexture(4, 4), new Texture())
+    update(geo, [], 'oak', field, [], boxes)
+    expect(pass.uniforms.kneeZ.value).toBe(geo.KZ)
+    expect(pass.uniforms.contactCount.value).toBe(3)
+    update(geo, [], 'oak', undefined, [], boxes)
+    expect(pass.uniforms.contactCount.value).toBe(0)
     field.texture.dispose()
     pass.dispose()
     sun.shadow.dispose()

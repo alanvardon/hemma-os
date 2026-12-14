@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { roofY, type Geometry } from '../../../lib/husplanen/attic'
 import { atticFloorColour, SUN_STYLE } from './materials'
-import type { RoomLight } from './roomLight'
+import { MAX_CONTACTS, type RoomContact, type RoomLight } from './roomLight'
 import { MAX_PATCHES, type SunPatch } from './sunPatches'
 
 /** The live scene needs light to travel down the whole window lining.
@@ -85,6 +85,13 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
     patchCount: { value: 0 },
     probeVolume: { value: null as THREE.Data3DTexture | null },
     probeBounds: { value: new THREE.Vector4() },
+    roomProjection: { value: camera.projectionMatrix },
+    kneeZ: { value: 0 },
+    contactCount: { value: 0 },
+    centers: { value: Array.from({ length: MAX_CONTACTS }, () => new THREE.Vector4()) },
+    halfSizes: { value: Array.from({ length: MAX_CONTACTS }, () => new THREE.Vector3()) },
+    axes: { value: Array.from({ length: MAX_CONTACTS }, () => new THREE.Vector2()) },
+    roofPanes: { value: [new THREE.Vector4(), new THREE.Vector4()] },
     apertures: { value: Array.from({ length: MAX_PATCHES }, () => new THREE.Vector4()) },
     bounds: { value: Array.from({ length: MAX_PATCHES }, () => new THREE.Vector3()) },
     reflectance: { value: new THREE.Color() },
@@ -100,7 +107,7 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
     uniforms,
     depthTest: false,
     depthWrite: false,
-    defines: { MAX_PATCHES, DIRECT_SUN: 1, ROOM_LIGHT: 0 },
+    defines: { MAX_PATCHES, MAX_CONTACTS, DIRECT_SUN: 1, ROOM_LIGHT: 0 },
     vertexShader: `
       varying vec2 vUv;
       #if DIRECT_SUN
@@ -148,6 +155,13 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
       #if ROOM_LIGHT
       uniform highp sampler3D probeVolume;
       uniform vec4 probeBounds;
+      uniform mat4 roomProjection;
+      uniform vec4 roofPanes[2];
+      uniform float kneeZ;
+      uniform int contactCount;
+      uniform vec4 centers[MAX_CONTACTS];
+      uniform vec3 halfSizes[MAX_CONTACTS];
+      uniform vec2 axes[MAX_CONTACTS];
       #endif
       uniform int patchCount;
       uniform vec3 bounds[MAX_PATCHES];
@@ -165,7 +179,77 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
         return texture(probeVolume, uvw).rgb * (255. / 64.);
       }
 
-      vec3 roomFill(vec3 surface, vec3 normal) {
+      // Trace only nearby blockers visible in the existing depth buffer.
+      // Reconstruct the centre of each sampled texel so grazing receivers
+      // can reject their own surface, even on a low-resolution display.
+      float windowContact(vec3 viewPos, vec3 viewNormal, vec3 toward) {
+        vec2 size = vec2(textureSize(depthMap, 0));
+        float blocked = 0.;
+        const int steps = 8;
+        for (int i = 1; i <= steps; i++) {
+          float f = float(i) / float(steps);
+          float t = .26 * f * f;
+          vec3 point = viewPos + t * toward;
+          vec4 clip = roomProjection * vec4(point, 1.);
+          if (clip.w <= .05) break;
+          vec2 uv = .5 + .5 * clip.xy / clip.w;
+          vec2 edge = min(uv, 1. - uv);
+          float border = min(edge.x, edge.y);
+          if (border <= 0.) break;
+          vec2 pixel = floor(uv * size);
+          float depth = texelFetch(depthMap, ivec2(pixel), 0).r;
+          vec4 hit = inverseProjection * vec4(vec3((pixel + .5) / size, depth) * 2. - 1., 1.);
+          vec3 blocker = hit.xyz / hit.w;
+          float gap = blocker.z - point.z;
+          // Widen the penumbra away from contact. A large depth jump is
+          // usually an unrelated foreground silhouette, not a local blocker.
+          float shade = smoothstep(.001, .004 + .16 * t, gap) * (1. - smoothstep(.09, .27, gap));
+          shade *= smoothstep(.001, .006, dot(blocker - viewPos, viewNormal));
+          blocked += shade * smoothstep(0., .045, border);
+        }
+        return blocked / float(steps);
+      }
+
+      float windowVisibility(vec3 surface, vec3 viewPos, vec3 normal) {
+        vec3 viewNormal = normal * mat3(cameraWorld);
+        float blocked = 0.;
+        float total = .12; // residual fill from the rest of the sky
+        for (int i = 0; i < 2; i++) {
+          vec4 pane = roofPanes[i];
+          if (pane.w <= 0.) continue;
+          vec3 delta = pane.xyz - surface;
+          float d2 = max(dot(delta, delta), .0001);
+          vec3 toward = delta * inversesqrt(d2);
+          float weight = pane.w * max(0., dot(toward, normal)) / (.35 + d2);
+          if (weight <= 0.) continue;
+          total += weight;
+          blocked += weight * windowContact(viewPos, viewNormal, toward * mat3(cameraWorld));
+        }
+        return 1. - .8 * blocked / total;
+      }
+
+      // The room bake excludes movable furniture. Its broad shadow belongs
+      // on the walls and floor (including a low rug), never on the furniture.
+      float shellVisibility(vec3 surface, vec3 normal) {
+        float side = abs(kneeZ - abs(surface.z));
+        bool floorFace = surface.y <= .025 && normal.y > .9;
+        bool westFace = surface.x < .095 && normal.x > .95;
+        bool sideFace = side < .095 && -sign(surface.z) * normal.z > .95;
+        if (!(floorFace || westFace || sideFace)) return 1.;
+        float shell = 1. - smoothstep(.025, .095, min(min(surface.x, surface.y), side));
+        float cover = 0.;
+        for (int i = 0; i < contactCount; i++) {
+          vec3 q = surface - centers[i].xyz;
+          vec2 axis = axes[i];
+          q.xz = mat2(axis.x, axis.y, -axis.y, axis.x) * q.xz;
+          vec3 d = max(abs(q) - halfSizes[i], vec3(0.));
+          float spread = centers[i].w;
+          cover = max(cover, exp2(-1.65 * dot(d, d) / (spread * spread)));
+        }
+        return 1. - .46 * shell * cover;
+      }
+
+      vec3 roomFill(vec3 surface, vec3 viewPos, vec3 normal) {
         float inset = probeBounds.x;
         float top = probeBounds.w - abs(surface.z) * room.z;
         // The grid follows the pitched ceiling, leaving a small inset on all sides.
@@ -181,7 +265,9 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
         // Modulate the existing sky fill gently. The direct light, gloss and
         // moving shadows already present in the image must retain their detail.
         float fade = 1. - smoothstep(.83, 1., p.x);
-        return mix(vec3(1.), clamp(sqrt(light), .68, 1.55), .68 * fade);
+        vec3 fill = mix(vec3(1.), clamp(sqrt(light), .68, 1.55), .68 * fade);
+        float visibility = windowVisibility(surface, viewPos, normal) * shellVisibility(surface, normal);
+        return fill * mix(1., visibility, fade);
       }
 
       #endif
@@ -223,7 +309,7 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
           vec3 normal = mat3(cameraWorld) * (texture2D(normals, vUv).xyz * 2. - 1.);
           #if ROOM_LIGHT
           if (surface.x < probeBounds.x + probeBounds.y) {
-            base.rgb *= roomFill(surface, normal);
+            base.rgb *= roomFill(surface, view.xyz / view.w, normal);
           }
           #endif
           #if DIRECT_SUN
@@ -255,7 +341,10 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
   }))
 
   const neutral = new THREE.Color(.55, .55, .55)
-  function update(geo: Geometry, patches: readonly SunPatch[] = [], floor = '', light?: RoomLight) {
+  function update(
+    geo: Geometry, patches: readonly SunPatch[] = [], floor = '', light?: RoomLight,
+    windows: readonly THREE.Object3D[] = [], contacts: readonly RoomContact[] = [],
+  ) {
     const { x, y, z } = camera.position
     const map = sun.shadow.map?.depthTexture
     // Keep cutaway plans, the floor below and artificial light free of haze.
@@ -266,7 +355,31 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
     uniforms.probeVolume.value = field?.texture ?? null
     if (field) uniforms.probeBounds.value.set(...field.bounds)
     else uniforms.probeBounds.value.set(0, 0, 0, 0)
+    const panes = uniforms.roofPanes.value
+    for (const pane of panes) pane.w = 0
+    uniforms.contactCount.value = 0
     if (!pass.enabled) return false
+    // Keep at most one source per slope, weighted by glazed area and
+    // brightness relative to a square metre of overcast sky. drawInteractive
+    // has already moved the lights out to their actual panes.
+    if (field) {
+      uniforms.kneeZ.value = geo.KZ
+      uniforms.contactCount.value = Math.min(contacts.length, MAX_CONTACTS)
+      for (let i = 0; i < uniforms.contactCount.value; i++) {
+        uniforms.centers.value[i].copy(contacts[i].center)
+        uniforms.halfSizes.value[i].copy(contacts[i].half)
+        uniforms.axes.value[i].copy(contacts[i].axis)
+      }
+      const [inset, span] = field.bounds
+      for (const window of windows) {
+        if (!(window instanceof THREE.RectAreaLight) || !roofLights.has(window) || !window.visible) continue
+        const { x, y, z } = window.position
+        if (x < 0 || x > inset + span) continue
+        const pane = panes[z < 0 ? 0 : 1]
+        const power = window.width * window.height * window.intensity / 7
+        if (power > pane.w) pane.set(x, y, z, power)
+      }
+    }
     // Overcast has no shadow depth texture. A branch on a uniform still
     // leaves an active shadow sampler, which WebGL validates at draw time.
     const { defines } = pass.material
