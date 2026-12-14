@@ -95,3 +95,53 @@ it('keeps the private lamp proportional, seated on the stand and lit only at nig
     expect(shade.emissive.getHex()).toBe(0)
   }
 })
+
+function model(name: string, w: number, h: number, d: number) {
+  const mesh = new Mesh(new BoxGeometry(w, h, d).translate(0, h / 2, 0), new MeshStandardMaterial())
+  mesh.name = name
+  return mesh
+}
+
+const decor = { books: model('Books', .18, .0376, .12654), vase: model('Vase', .14, .2053, .075) }
+const lamp = model('Lamp', .24, .3, .24)
+
+it('keeps the styled pieces on the tabletop clear of the lamp across moves and rotations', () => {
+  for (const z of [-1.15, 1.19]) {
+    for (const rot of [0, 90, 180, 270]) {
+      const table = { ...stand, x: 2, z, rot }
+      const sources = lampSpots(geo, [table], [1], BEDROOM_LAMP)
+      const group = bedsideFixtures(geo, [1], [table], sources, false, null, lamp, decor)
+      const fixture = group.getObjectByName('Lamp')!
+      expect(fixture.position.toArray()).toEqual([table.x, table.h, z])
+      const original = z < 0 ? decor.vase : decor.books
+      const prop = group.getObjectByName(original.name) as Mesh
+      expect(prop).not.toBe(original)
+      expect(prop.geometry).toBe(original.geometry)
+      expect(prop.rotation.y).toBeCloseTo(rot * Math.PI / 180)
+      const bounds = new Box3().setFromObject(prop)
+      expect(bounds.min.y).toBeCloseTo(table.h)
+      const edge = Math.max(Math.abs(bounds.min.z), Math.abs(bounds.max.z))
+      expect(bounds.max.y + .01).toBeLessThan(ceilAt(geo, [1], table.x, edge))
+      // At right angles the world bounds are exact. Books fit below the shade.
+      const distance = bounds.distanceToPoint(fixture.position)
+      expect(distance).toBeGreaterThan(z < 0 ? BEDROOM_LAMP.radius : .049)
+      for (const x of [bounds.min.x, bounds.max.x]) {
+        for (const depth of [bounds.min.z, bounds.max.z]) {
+          const local = new Vector3(x - table.x, 0, depth - z).applyAxisAngle(new Vector3(0, 1, 0), -prop.rotation.y)
+          expect(Math.abs(local.x)).toBeLessThan(table.w / 2)
+          expect(local.z).toBeGreaterThan(0)
+          expect(local.z).toBeLessThan(table.d / 2)
+        }
+      }
+    }
+  }
+})
+
+it('omits styling on a small stand, against the sloping roof, or with a hidden or missing lamp', () => {
+  for (const table of [{ ...stand, d: .3 }, { ...stand, rot: 180, h: .64, z: -1.15 }]) {
+    const sources = lampSpots(geo, [table], [0], BEDROOM_LAMP)
+    expect(bedsideFixtures(geo, [0], [table], sources, true, null, lamp, decor).children.map(o => o.name)).toEqual(['Lamp'])
+    expect(bedsideFixtures(geo, [0], [table], sources, true, table.id, lamp, decor).children).toHaveLength(0)
+    expect(bedsideFixtures(geo, [0], [table], [], true, null, lamp, decor).children).toHaveLength(0)
+  }
+})

@@ -19,13 +19,13 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
-import type { Pass } from 'three/examples/jsm/postprocessing/Pass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { photoFileName, photoSettings, type PhotoPhase } from '../photoMode'
 import type { PhotoSession } from './photo'
 import { atticOf, clamp, deriveGeometry, snap, type Geometry } from '../../../lib/husplanen/attic'
 import { skyHolesOk, withFittedClosets } from '../../../lib/husplanen/items'
-import { useBedroom } from './bedroom'
+import { shellKey } from './roomLight'
+import { useBedroom, wallPrint } from './bedroom'
 import { bedsideFixtures } from './bedside'
 import { BEDROOM_LAMP, lampSpots } from '../../../lib/husplanen/lamps'
 import { cameraPresets, type Camera } from '../../../lib/husplanen/measure'
@@ -374,6 +374,14 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   }, [real, site.ridgeBearing, view.sun])
   const patches = useMemo(() => nice && !darkSky && !today && mood.int > .2
     ? sunPatches(geo, full, solarOffset) : [], [nice, darkSky, today, mood, geo, full, solarOffset])
+  const matchingRoom = useMemo(() => {
+    if (!bedroom?.light || today || ghostStable) return false
+    return bedroom.light.key === shellKey(full)
+  }, [bedroom, today, ghostStable, full])
+  const roomLight = matchingRoom && nice && !darkSky ? bedroom?.light : undefined
+  const print = useMemo(() => (
+    matchingRoom && bedroom?.decor ? wallPrint(items, bedroom.decor.landscape) : null
+  ), [matchingRoom, bedroom, items])
   const openings = useMemo(() => skyHolesOk(geo, skyItems).size, [geo, skyItems])
   useEffect(() => {
     const { hemi, sun } = lights
@@ -512,7 +520,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   useOwned(contacts, (c) => c?.dispose(), dirty)
   useEffect(() => contacts?.update(contactItems, fadeId), [contacts, contactItems, fadeId])
   const fixtures = useMemo(
-    () => today ? null : bedsideFixtures(geo, options.board, lampItems, spots, night, fadeId, bedroom?.lamp),
+    () => today ? null : bedsideFixtures(geo, options.board, lampItems, spots, night, fadeId, bedroom?.lamp, bedroom?.decor),
     [today, geo, options.board, lampItems, spots, night, fadeId, bedroom],
   )
   useOwned(fixtures, (g) => g && disposeObject(g, mats.shared), dirty)
@@ -821,9 +829,8 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     }
   }, [apiRef, camera, gl])
 
-  // ----- post-processing, 'nice' quality only: ambient occlusion, a soft bloom
-  // on the brightest lamp bulbs, tone mapping, then
-  // SMAA (the composer's render target loses the canvas's MSAA)
+  // ----- post-processing, 'nice' quality only. The composer's render
+  // target loses the canvas's MSAA, so smooth edges before tone mapping.
   const composerRef = useRef<EffectComposer | null>(null)
   const daylight = useRef<ReturnType<typeof daylightPass> | null>(null)
   const bloom = useRef<UnrealBloomPass | null>(null)
@@ -835,29 +842,26 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     // The normal/depth override must keep both sides just like their materials,
     // or contact shadows and light shafts stop at the sky behind them.
     gtao.normalMaterial.side = THREE.DoubleSide
-    gtao.updateGtaoMaterial({ radius: 0.56, distanceExponent: 1.55, thickness: 0.48, scale: 1.75, samples: 20 })
-    gtao.updatePdMaterial({ radius: 7, lumaPhi: 4, depthPhi: 0.08, normalPhi: 5, samples: 24 })
-    gtao.blendIntensity = 0.9
+    // Keep occlusion local to folds and joints. The depth cutoff stops
+    // foreground pillows from shading the wall across an empty gap.
+    gtao.updateGtaoMaterial({ radius: 0.28, distanceExponent: 1.45, thickness: 0.18, scale: 1.2, samples: 20 })
+    gtao.updatePdMaterial({ radius: 7, lumaPhi: 4, depthPhi: 0.04, normalPhi: 3, samples: 24 })
+    gtao.blendIntensity = 0.68
     daylight.current = daylightPass(camera, lights.sun, gtao.depthTexture, gtao.normalTexture)
     bloom.current = new UnrealBloomPass(new THREE.Vector2(256, 256), BLOOM.strength, BLOOM.radius, BLOOM.threshold)
-    const passes: Pass[] = [
-      new RenderPass(scene, camera),
-      gtao,
-      daylight.current.pass,
-      bloom.current,
-      new OutputPass(),
-    ]
-    passes.forEach((p) => composer.addPass(p))
+    composer.addPass(new RenderPass(scene, camera))
+    composer.addPass(gtao)
+    composer.addPass(daylight.current.pass)
+    composer.addPass(bloom.current)
+    composer.addPass(new OutputPass())
     composerRef.current = composer
     // SMAAPass embeds ~35 kB (gzip) of lookup images, so it is its own chunk,
-    // fetched only for 'nice'; until it arrives OutputPass draws to the screen.
+    // fetched only for 'nice'. It expects linear colour, so keep OutputPass last.
     let alive = true
     import('three/examples/jsm/postprocessing/SMAAPass.js').then(
       ({ SMAAPass }) => {
         if (!alive) return
-        const smaa = new SMAAPass()
-        passes.push(smaa)
-        composer.addPass(smaa) // sized to the composer by addPass
+        composer.insertPass(new SMAAPass(), composer.passes.length - 1)
       },
       () => {
         /* no anti-aliasing pass: the image is still complete */
@@ -868,7 +872,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
       daylight.current = null
       bloom.current = null
       composerRef.current = null
-      passes.forEach((p) => p.dispose())
+      composer.passes.forEach((p) => p.dispose())
       composer.dispose()
     }
   }, [gl, scene, camera, lights, nice])
@@ -973,11 +977,11 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
       if (p.view.quality === 'nice' && composer) {
         if (bloom.current) bloom.current.enabled = darkSky
         const sky = daylight.current
-        if (sky?.update(live.current.geo, patches, materials.floor)) {
+        if (sky?.update(live.current.geo, patches, materials.floor, roomLight)) {
           sky.withSkyFill(lights.hemi, () => composer.render(dt))
         } else composer.render(dt)
       } else gl.render(scene, camera)
-    }, { sash: mats.M.sash, sky: mood.env })
+    }, { sash: mats.M.sash, sky: mood.env, soft: !!roomLight })
     // place the labels: hidden with their group, or behind the camera
     const layer = layerRef.current
     if (layer) {
@@ -1051,6 +1055,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
         </primitive>
         <primitive object={graph.west}>
           <primitive object={west} />
+          {print && <primitive object={print} />}
         </primitive>
         <primitive object={graph.rafterGroup}>
           <primitive object={board.ridge} />
