@@ -271,7 +271,9 @@ export const m = defineMessages({
     },
     bedroom: {
       title: 'Sovrumsmodeller',
-      hint: 'Välj Hemmas färdiga sovrumspaket (.glb). Det sparas bara i den här webbläsaren för ditt konto.',
+      hint: 'Välj Hemmas sovrumspaket (.glb) eller släpp det här. Det sparas bara i den här webbläsaren för ditt konto.',
+      pickerHelp: 'Öppnas inget filfönster? Dra hit .glb-filen eller kopiera den och klistra in den med knappen markerad.',
+      oneFile: 'Välj en fil i taget.',
       import: 'Importera paket',
       remove: 'Ta bort paket',
       saved: 'Sparat i den här webbläsaren för ditt konto. Paketet finns kvar här efter utloggning.',
@@ -777,7 +779,9 @@ export const m = defineMessages({
     },
     bedroom: {
       title: 'Bedroom models',
-      hint: 'Choose the prepared Hemma bedroom pack (.glb). It stays in this browser for your account only.',
+      hint: 'Choose the Hemma bedroom pack (.glb) or drop it here. It stays in this browser for your account only.',
+      pickerHelp: 'No file picker? Drop the .glb file here or copy it and paste while the button is focused.',
+      oneFile: 'Choose one file at a time.',
       import: 'Import pack',
       remove: 'Remove pack',
       saved: 'Saved in this browser for your account. The pack stays here after you sign out.',

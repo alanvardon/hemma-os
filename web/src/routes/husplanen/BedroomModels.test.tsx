@@ -47,6 +47,49 @@ afterEach(() => {
 })
 
 describe('Private bedroom models', () => {
+  it('offers a local drop when the picker is intercepted, using the same validation and save', async () => {
+    render(<Harness />)
+    const button = await screen.findByRole('button', { name: 'Import pack' })
+    const chooser = vi.spyOn(document.querySelector('input[type=file]') as HTMLInputElement, 'click')
+    fireEvent.click(button)
+    expect(chooser).toHaveBeenCalledOnce()
+    expect(screen.getByRole('status')).toHaveTextContent(/picker/i)
+    const file = { size: pack.byteLength, arrayBuffer: vi.fn().mockResolvedValue(pack) }
+    const drop = { dataTransfer: { types: ['Files'], files: [file] } }
+    expect(fireEvent.dragOver(button, drop)).toBe(false)
+    expect(fireEvent.drop(button, drop)).toBe(false)
+    expect(await screen.findByText('Private scene')).toBeInTheDocument()
+    expect(isBedroomPack).toHaveBeenCalledWith(pack)
+    expect(writePack).toHaveBeenCalledWith('owner', pack)
+    // Dropping another file must not replace a saved copy or navigate away.
+    expect(fireEvent.drop(screen.getByRole('group'), drop)).toBe(false)
+    expect(file.arrayBuffer).toHaveBeenCalledTimes(1)
+  })
+
+  it('accepts a pasted file on the import control and ignores ordinary text', async () => {
+    render(<Harness />)
+    const button = await screen.findByRole('button', { name: 'Import pack' })
+    const file = { size: pack.byteLength, arrayBuffer: vi.fn().mockResolvedValue(pack) }
+    expect(fireEvent.paste(button, { clipboardData: { files: [] } })).toBe(true)
+    vi.mocked(isBedroomPack).mockResolvedValueOnce(false)
+    expect(fireEvent.paste(button, { clipboardData: { files: [file] } })).toBe(false)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Hemma/)
+    expect(writePack).not.toHaveBeenCalled()
+    fireEvent.paste(button, { clipboardData: { files: [file] } })
+    expect(await screen.findByText('Private scene')).toBeInTheDocument()
+    expect(writePack).toHaveBeenCalledOnce()
+  })
+
+  it('rejects a multi-file drop without reading any files', async () => {
+    render(<Harness />)
+    const button = await screen.findByRole('button', { name: 'Import pack' })
+    const file = { size: 12, arrayBuffer: vi.fn() }
+    fireEvent.drop(button, { dataTransfer: { types: ['Files'], files: [file, file] } })
+    expect(await screen.findByRole('alert')).toHaveTextContent(/one file/i)
+    expect(file.arrayBuffer).not.toHaveBeenCalled()
+    expect(writePack).not.toHaveBeenCalled()
+  })
+
   it('only activates a verified pack after the browser confirms a successful save', async () => {
     let commit!: () => void
     vi.mocked(writePack).mockReturnValueOnce(new Promise<void>((resolve) => { commit = resolve }))
