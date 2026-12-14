@@ -24,7 +24,7 @@ import { photoFileName, photoSettings, type PhotoPhase } from '../photoMode'
 import type { PhotoSession } from './photo'
 import { atticOf, clamp, deriveGeometry, snap, type Geometry } from '../../../lib/husplanen/attic'
 import { skyHolesOk, withFittedClosets } from '../../../lib/husplanen/items'
-import { shellKey } from './roomLight'
+import { roomContacts, shellKey } from './roomLight'
 import { useBedroom, wallPrint } from './bedroom'
 import { bedsideFixtures } from './bedside'
 import { BEDROOM_LAMP, lampSpots } from '../../../lib/husplanen/lamps'
@@ -516,6 +516,10 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   useOwned(ghostBuilt, (g) => g?.dispose(), dirty)
   const fadeId = ghostBuilt?.fadeId ?? null
   const contactItems = useJson(rplan.items.filter(castsFloorContact))
+  const shellContacts = useMemo(
+    () => roomLight ? roomContacts(geo, roomLight, contactItems, fadeId) : [],
+    [geo, roomLight, contactItems, fadeId],
+  )
   const contacts = useMemo(() => today ? null : floorContacts(geo, floors.floor, knee), [today, geo, floors, knee])
   useOwned(contacts, (c) => c?.dispose(), dirty)
   useEffect(() => contacts?.update(contactItems, fadeId), [contacts, contactItems, fadeId])
@@ -977,7 +981,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
       if (p.view.quality === 'nice' && composer) {
         if (bloom.current) bloom.current.enabled = darkSky
         const sky = daylight.current
-        if (sky?.update(live.current.geo, patches, materials.floor, roomLight)) {
+        if (sky?.update(live.current.geo, patches, materials.floor, roomLight, graph.winLights.children, shellContacts)) {
           sky.withSkyFill(lights.hemi, () => composer.render(dt))
         } else composer.render(dt)
       } else gl.render(scene, camera)
