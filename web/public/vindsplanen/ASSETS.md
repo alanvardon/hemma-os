@@ -28,14 +28,22 @@ Notes for tinting and repeat (Stage 2):
   space, or use normal and orm only (map = null) for painted options.
 - `panel` boards run vertically (tongue and groove).
 
-## Window panorama (plan 176)
+## Window panorama (plans 176 and 189)
 
-`tex/meadow.jpg` is a local 1536 × 768 JPEG of
-[Meadow](https://polyhaven.com/a/meadow) by Sergej Majboroda, Poly Haven,
-CC0. The source is the 8K tonemapped panorama, downloaded 2026-12-13 and
-resampled with macOS sips at JPEG quality 72. The view through the roof
-windows is illustrative. It contains no location or household data from
-the planner. The viewer requests it only from this site.
+Both textures use [Meadow](https://polyhaven.com/a/meadow) by Sergej
+Majboroda, Poly Haven, CC0. The source is the 8K tonemapped panorama
+downloaded 2026-12-13. Both sizes were encoded directly from that source
+with macOS sips.
+
+| Texture | Pixels | JPEG quality |
+| --- | --- | --- |
+| `tex/meadow.jpg` | 1536 × 768 | 72 |
+| `tex/meadow-3k.jpg` | 3072 × 1536 | 75 |
+
+The larger texture is for the interactive High setting on capable
+fine-pointer devices. The viewer fetches the panorama from this site only
+when inside the attic in daylight. The trees are illustrative and contain
+no location or household data from the planner.
 
 ## Furniture models (plan 142)
 

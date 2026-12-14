@@ -5,6 +5,7 @@ import { BEDROOM_LAMP, MAX_LAMPS } from '../../../lib/husplanen/lamps'
 import { atticFloorColour, SUN_STYLE } from './materials'
 import { MAX_CONTACTS, type RoomContact, type RoomLight } from './roomLight'
 import { MAX_PATCHES, type SunPatch } from './sunPatches'
+import { SKY_RANGE } from './windowSky'
 
 /** The live scene needs light to travel down the whole window lining.
  * The tracer already samples the sky behind the glass and keeps its
@@ -40,7 +41,10 @@ export function drawInteractive(
     gl.toneMapping = THREE.ACESFilmicToneMapping
     gl.toneMappingExposure = .9
     scene.environmentIntensity *= .9
-    if (panorama) scene.backgroundIntensity = 1.45
+    if (panorama) {
+      const packed = scene.background instanceof THREE.DataTexture && scene.background.type === THREE.UnsignedByteType
+      scene.backgroundIntensity = 1.45 * (packed ? SKY_RANGE : 1)
+    }
     // The light at the pane faces into the room. Approximate the return
     // from the bright lining on the shaded face of the sash, using the
     // existing prefiltered environment. The tracer computes its own bounce.
