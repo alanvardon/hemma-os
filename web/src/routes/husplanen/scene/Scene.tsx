@@ -981,7 +981,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
       if (p.view.quality === 'nice' && composer) {
         if (bloom.current) bloom.current.enabled = darkSky
         const sky = daylight.current
-        if (sky?.update(live.current.geo, patches, materials.floor, roomLight, graph.winLights.children, shellContacts)) {
+        if (sky?.update(live.current.geo, patches, materials.floor, roomLight, graph.winLights.children, shellContacts, realOn ? null : fixtures)) {
           sky.withSkyFill(lights.hemi, () => composer.render(dt))
         } else composer.render(dt)
       } else gl.render(scene, camera)

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js'
 import { roofY, type Geometry } from '../../../lib/husplanen/attic'
+import { BEDROOM_LAMP, MAX_LAMPS } from '../../../lib/husplanen/lamps'
 import { atticFloorColour, SUN_STYLE } from './materials'
 import { MAX_CONTACTS, type RoomContact, type RoomLight } from './roomLight'
 import { MAX_PATCHES, type SunPatch } from './sunPatches'
@@ -87,6 +88,8 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
     probeBounds: { value: new THREE.Vector4() },
     roomProjection: { value: camera.projectionMatrix },
     kneeZ: { value: 0 },
+    lampCount: { value: 0 },
+    bedside: { value: Array.from({ length: MAX_LAMPS }, () => new THREE.Vector4()) },
     contactCount: { value: 0 },
     centers: { value: Array.from({ length: MAX_CONTACTS }, () => new THREE.Vector4()) },
     halfSizes: { value: Array.from({ length: MAX_CONTACTS }, () => new THREE.Vector3()) },
@@ -107,7 +110,7 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
     uniforms,
     depthTest: false,
     depthWrite: false,
-    defines: { MAX_PATCHES, MAX_CONTACTS, DIRECT_SUN: 1, ROOM_LIGHT: 0 },
+    defines: { MAX_PATCHES, MAX_CONTACTS, MAX_LAMPS, DIRECT_SUN: 1, ROOM_LIGHT: 0 },
     vertexShader: `
       varying vec2 vUv;
       #if DIRECT_SUN
@@ -158,6 +161,8 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
       uniform mat4 roomProjection;
       uniform vec4 roofPanes[2];
       uniform float kneeZ;
+      uniform int lampCount;
+      uniform vec4 bedside[MAX_LAMPS];
       uniform int contactCount;
       uniform vec4 centers[MAX_CONTACTS];
       uniform vec3 halfSizes[MAX_CONTACTS];
@@ -249,6 +254,37 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
         return 1. - .46 * shell * cover;
       }
 
+      // Reconstruct against the visible depth, so a shade behind the bed
+      // cannot draw a halo on its silhouette. Work in unscaled lamp metres.
+      vec3 lampLight(vec3 surface, vec3 normal, vec3 base) {
+        vec3 light = vec3(0.);
+        for (int i = 0; i < lampCount; i++) {
+          vec3 q = (surface - bedside[i].xyz) / bedside[i].w;
+          float d2 = dot(q, q);
+          if (d2 > .36 || q.y < -.4) continue;
+          // The Studio linen flares from a 35 mm rim to 120 mm at the hem.
+          // The pleats are 6% deep. Keep their existing shading visible.
+          float radius = length(q.xz);
+          float cone = mix(.120, .035, (q.y + .0734) / .1464);
+          if (abs(q.y) < .074 && radius < cone + .001 && radius > cone * .94 - .001) {
+            float fabric = 1. - .36 * smoothstep(.015, .074, abs(q.y));
+            light += vec3(.52, .128, .012) * fabric;
+            continue;
+          }
+
+          // Keep the top bright while fading down the wall beside it. A hard
+          // cutoff at tabletop height leaves a horizontal line on the wall.
+          float facing = max(0., dot(-q, normal)) * inversesqrt(d2 + .008);
+          float pool = (1. - smoothstep(.04, .36, d2)) * .095 / (.048 + d2);
+          float foot = smoothstep(.04, .09, radius) + smoothstep(-.21, -.14, q.y);
+          float tabletop = max(0., normal.y);
+          pool *= min(foot, 1.) * smoothstep(-.40, -.13 - .09 * tabletop, q.y);
+          light += min(base, vec3(.44)) * vec3(1.44, .39, .055) * (facing * pool);
+        }
+        // Limit spill at the far end of the baked room.
+        return light * smoothstep(0., .12, probeBounds.x + probeBounds.y - surface.x);
+      }
+
       vec3 roomFill(vec3 surface, vec3 viewPos, vec3 normal) {
         float inset = probeBounds.x;
         float top = probeBounds.w - abs(surface.z) * room.z;
@@ -310,6 +346,7 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
           #if ROOM_LIGHT
           if (surface.x < probeBounds.x + probeBounds.y) {
             base.rgb *= roomFill(surface, view.xyz / view.w, normal);
+            base.rgb += lampLight(surface, normal, base.rgb);
           }
           #endif
           #if DIRECT_SUN
@@ -343,7 +380,7 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
   const neutral = new THREE.Color(.55, .55, .55)
   function update(
     geo: Geometry, patches: readonly SunPatch[] = [], floor = '', light?: RoomLight,
-    windows: readonly THREE.Object3D[] = [], contacts: readonly RoomContact[] = [],
+    windows: readonly THREE.Object3D[] = [], contacts: readonly RoomContact[] = [], fixtures?: THREE.Group | null,
   ) {
     const { x, y, z } = camera.position
     const map = sun.shadow.map?.depthTexture
@@ -357,6 +394,7 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
     else uniforms.probeBounds.value.set(0, 0, 0, 0)
     const panes = uniforms.roofPanes.value
     for (const pane of panes) pane.w = 0
+    uniforms.lampCount.value = 0
     uniforms.contactCount.value = 0
     if (!pass.enabled) return false
     // Keep at most one source per slope, weighted by glazed area and
@@ -371,6 +409,16 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
         uniforms.axes.value[i].copy(contacts[i].axis)
       }
       const [inset, span] = field.bounds
+      // Only fitted, visible Studio models qualify. Night lights also include
+      // desks and bare bulbs for which no shade could fit under the eaves.
+      if (fixtures?.visible) for (const lamp of fixtures.children) {
+        if (lamp.name !== 'TableLamp' || !lamp.visible) continue
+        const { x, y, z } = lamp.position
+        const scale = lamp.scale.y
+        if (x < 0 || x > inset + span || scale <= 0) continue
+        uniforms.bedside.value[uniforms.lampCount.value++].set(x, y + BEDROOM_LAMP.rise * scale, z, scale)
+        if (uniforms.lampCount.value === MAX_LAMPS) break
+      }
       for (const window of windows) {
         if (!(window instanceof THREE.RectAreaLight) || !roofLights.has(window) || !window.visible) continue
         const { x, y, z } = window.position

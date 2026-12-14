@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { Item } from '../../../lib/husplanen/plan'
+import { finishStudioCabinet } from './cabinet'
 import { isBedroomPack } from '../bedroomPack'
 import { readRoomLight, type RoomLight } from './roomLight'
 import { cspImages, freeModel, prepareModel } from './models'
@@ -58,9 +59,11 @@ export async function decodeBedroom(bytes: ArrayBuffer, anisotropy: number): Pro
     const decor = scene.userData.roomLight
       ? { vase: part('Vase'), books: part('Books'), landscape: part('Landscape') }
       : undefined
+    const nightstand = part('Nightstand')
+    if (decor) finishStudioCabinet(nightstand)
     const light = readRoomLight(scene.userData.roomLight)
     return {
-      bed: part('Bed160'), nightstand: part('Nightstand'), rug: part('Rug'), lamp: part('TableLamp'),
+      bed: part('Bed160'), nightstand, rug: part('Rug'), lamp: part('TableLamp'),
       oak: surface('AmberOak'), plaster: surface('Plaster'), light, decor,
       dispose() {
         light?.texture.dispose()
