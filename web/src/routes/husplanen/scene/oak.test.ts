@@ -1,7 +1,7 @@
-import { MeshStandardMaterial, ShaderLib, type WebGLRenderer } from 'three'
+import { Color, MeshStandardMaterial, ShaderLib, type WebGLRenderer } from 'three'
 import { expect, it } from 'vitest'
-import { atticFloorColour, pbrLook, SURFACES, type SurfaceStyle } from './materials'
-import { setOakFloor } from './oak'
+import { atticFloorColour, pbrLook, SURFACES, tintFor, type SurfaceStyle } from './materials'
+import { AMBER_MEAN, setOakFloor } from './oak'
 import { SETS } from './textures'
 
 function fragment(floor: MeshStandardMaterial) {
@@ -23,6 +23,25 @@ it('shifts all four oak samples together and retains continuous derivatives acro
   expect(shader).toContain(`vec3(${SETS['floor-oak'].albedo.join(', ')})`)
   expect(shader).toContain('#include <normal_fragment_begin>')
   expect(shader.indexOf('vec2 oakUv')).toBeLessThan(shader.indexOf('textureGrad(map,'))
+  expect(shader).toContain('roughnessFactor + .08 * (oakTone - .5)')
+})
+
+it('keeps Studio oak on the original grain and restores the public board seams on removal', () => {
+  const floor = new MeshStandardMaterial()
+  setOakFloor(floor, 'floor-oak')
+  const publicKey = floor.customProgramCacheKey()
+  setOakFloor(floor, 'amber')
+  const shader = fragment(floor)
+  expect(floor.customProgramCacheKey()).not.toBe(publicKey)
+  expect(shader).toContain('texture2D(map, vMapUv)')
+  expect(shader).toContain('amberGrain.g - amberMean.g')
+  expect(shader).not.toContain('oakJoint')
+  const oak = pbrLook('floor', 'oak', SURFACES.floor.oak as SurfaceStyle)
+  const average = tintFor(oak.base, AMBER_MEAN).multiply(new Color(...AMBER_MEAN))
+  expect(average.getHexString()).toBe(new Color(oak.base).getHexString())
+  setOakFloor(floor, 'floor-oak')
+  expect(floor.customProgramCacheKey()).toBe(publicKey)
+  expect(fragment(floor)).toContain('oakJoint')
 })
 
 it('restores the stock material on a fallback or finish change without affecting another floor', () => {

@@ -16,7 +16,7 @@ const oakColour = /* glsl */ `
   float oakTone = fract(52.982 * fract(.06711 * floor(oakAlong) + .00584 * oakRow));
   vec3 oakGrain = textureGrad(map, oakUv, oakDx, oakDy).rgb;
   vec3 oakMean = vec3(${SETS['floor-oak'].albedo.join(', ')});
-  diffuseColor.rgb *= mix(oakGrain, oakMean, .18) * mix(.96, 1.04, oakTone);
+  diffuseColor.rgb *= mix(oakGrain, oakMean, .10) * mix(.92, 1.08, oakTone);
 `
 
 // The offset jumps across courses. Filter with the original derivatives and
@@ -29,12 +29,32 @@ const stagger: MeshStandardMaterial['onBeforeCompile'] = shader => {
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <map_fragment>', oakColour)
     .replace('#include <normal_fragment_maps>', sample(ShaderChunk.normal_fragment_maps, 'normalMap', 'vNormalMapUv'))
-    .replace('#include <roughnessmap_fragment>', sample(ShaderChunk.roughnessmap_fragment, 'roughnessMap', 'vRoughnessMapUv'))
+    .replace('#include <roughnessmap_fragment>', sample(ShaderChunk.roughnessmap_fragment, 'roughnessMap', 'vRoughnessMapUv') + /* glsl */ `
+      // Vary the satin sheen from board to board, keeping the scanned pores.
+      roughnessFactor = clamp(.86 * roughnessFactor + .08 * (oakTone - .5), .24, .72);
+    `)
     .replace('#include <aomap_fragment>', sample(ShaderChunk.aomap_fragment, 'aoMap', 'vAoMapUv'))
+}
+
+// Measured linear albedo of the Studio oak. Its courses are irregular and
+// have no roughness map. Keep their original UVs and let darker pores scatter
+// more light than the smoother, pale grain.
+export const AMBER_MEAN = [.3618, .1521, .0479] as const
+const amber: MeshStandardMaterial['onBeforeCompile'] = shader => {
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <map_fragment>', /* glsl */ `
+      vec3 amberGrain = texture2D(map, vMapUv).rgb;
+      const vec3 amberMean = vec3(${AMBER_MEAN.join(', ')});
+      diffuseColor.rgb *= mix(amberGrain, amberMean, .12);
+    `)
+    .replace('#include <roughnessmap_fragment>', /* glsl */ `
+      #include <roughnessmap_fragment>
+      roughnessFactor = clamp(roughnessFactor - .8 * (amberGrain.g - amberMean.g), .28, .60);
+    `)
 }
 
 /** The material swap already requests recompilation. Three keys its program
  * cache by this function, so switching to another finish restores the stock UVs. */
-export function setOakFloor(floor: MeshStandardMaterial, set: SetName | null) {
-  floor.onBeforeCompile = set === 'floor-oak' ? stagger : MeshStandardMaterial.prototype.onBeforeCompile
+export function setOakFloor(floor: MeshStandardMaterial, set: SetName | 'amber' | null) {
+  floor.onBeforeCompile = set === 'amber' ? amber : set === 'floor-oak' ? stagger : MeshStandardMaterial.prototype.onBeforeCompile
 }

@@ -1027,10 +1027,12 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   }, 1)
 
   // ----- the scene graph
+  // Keep the roof windows on the stable model cache. Loading the bedroom
+  // would otherwise rebuild their lights after the sun has been applied.
   const skyIn = (side: 'S' | 'N'): ReactNode =>
     items
       .filter((i) => i.type === 'skylight' && i.slope === side)
-      .map((it) => <ItemView key={it.id} geo={geo} plan={skySlice} it={it} mats={mats} models={models} graph={graph} groups={groups} hidden={today || it.id === fadeId} dirty={dirty} />)
+      .map((it) => <ItemView key={it.id} geo={geo} plan={skySlice} it={it} mats={mats} models={library} graph={graph} groups={groups} hidden={today || it.id === fadeId} dirty={dirty} />)
   graph.below.visible = rplan.options.below.show
   return (
     <>

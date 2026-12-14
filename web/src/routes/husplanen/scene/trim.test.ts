@@ -99,6 +99,26 @@ it.each(['N', 'S'] as const)('recesses the %s seal behind the bead and the vent 
   }
 })
 
+it.each(['N', 'S'] as const)('keeps the %s lining shadow against the sash with or without insulation', slope => {
+  const geo = deriveGeometry(ATTIC_DEF)
+  const sky: SkylightItem = { type: 'skylight', id: 's', slope, bay: 1, size: '78×118', bottom: 1.1 }
+  for (const board of [[], [sky.bay]]) {
+    const { obj } = buildSkylight(geo, { items: [sky], options: { ...plan.options, board } }, sky, mats)
+    const lining = obj.children.find(child => (child as Mesh).material === mats.M.lining) as Mesh
+    lining.updateMatrixWorld()
+    const paint = lining.geometry.getAttribute('color')
+    const sample = (gap: number) => {
+      const z = (slope === 'S' ? 1 : -1) * (geo.ROOF_T - .05 - .035 - gap)
+      const [hit] = new Raycaster(new Vector3(0, 0, z), new Vector3(1, 0, 0)).intersectObject(lining)
+      expect(hit.distance).toBeCloseTo(.39, 5)
+      const { a, b, c } = hit.face!
+      return hit.barycoord!.dot(new Vector3(paint.getX(a), paint.getX(b), paint.getX(c)))
+    }
+    expect(sample(.002)).toBeLessThan(sample(.03))
+    expect(sample(.03)).toBeLessThan(sample(.1))
+  }
+})
+
 it.each(['N', 'S'] as const)('keeps the live %s skylight source on the glass through ceiling changes', (slope) => {
   const geo = deriveGeometry(ATTIC_DEF)
   const sky: SkylightItem = { type: 'skylight', id: 's', slope, bay: 1, size: '78×118', bottom: 1.1 }

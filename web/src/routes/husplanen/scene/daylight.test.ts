@@ -108,6 +108,10 @@ it('moves warm fill between roof slopes as the sun moves and restores neutral ov
   const sunny = roof.intensity
   expect(sunny).toBeGreaterThan(7)
   expect(roof.color.r).toBeGreaterThan(roof.color.b)
+  // White paint still reflects diffuse sky on the sunny slope at noon.
+  expect(roof.color.b / roof.color.r).toBeGreaterThan(.8)
+  tuneWindowLight(roof, toward, SUN_STYLE.evening)
+  expect(roof.color.b / roof.color.r).toBeLessThan(.8)
   tuneWindowLight(roof, away, SUN_STYLE.midday)
   expect(roof.intensity).toBeLessThan(7)
   expect(roof.color.r).toBeLessThan(roof.color.b)

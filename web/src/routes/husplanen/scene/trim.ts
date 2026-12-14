@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { rectPath } from './util'
 
 /** Outside dimensions in XY, centred on the origin. A casing is open at the foot. */
-function profile(w: number, h: number, band: number, depth: number, casing = false) {
+function profile(w: number, h: number, band: number, depth: number, casing = false, steps = 1) {
   const x = w / 2
   const y = h / 2
   const shape = new THREE.Shape()
@@ -27,7 +27,7 @@ function profile(w: number, h: number, band: number, depth: number, casing = fal
   const r = Math.min(0.003, depth / 3, band / 3)
   const core = depth - 2 * r
   const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: core, bevelThickness: r, bevelSize: r, bevelOffset: -r, bevelSegments: 2,
+    depth: core, steps, bevelThickness: r, bevelSize: r, bevelOffset: -r, bevelSegments: 2,
   })
   return geo.translate(0, 0, -core / 2)
 }
@@ -74,15 +74,23 @@ function assembly(parts: THREE.BufferGeometry[], mat: THREE.Material) {
   return mesh
 }
 
-/** Paint the reveal a cool white and pick out the recessed joint between
- * the lining and ceiling trim. Keep the outside edge inside the casing. */
+/** A single painted return avoids a glint between adjacent bevels at
+ * the ceiling. Shade the joint in the same mesh on either slope. */
 export function roofLining(w: number, h: number, width: number, depth: number, side: number, mat: THREE.Material) {
-  const lip = .009
-  const shoulder = width - lip
-  const body = profile(w + 2 * shoulder, h + 2 * shoulder, shoulder, depth)
-  const edge = profile(w + 2 * width, h + 2 * width, lip, .01)
-  edge.translate(0, 0, side * (.003 - depth / 2))
-  return assembly([tint(body, '#e1e6eb'), tint(edge, PAINT)], mat)
+  const body = profile(w + 2 * width, h + 2 * width, width, depth, false, Math.ceil(depth / .018))
+  const { position } = body.attributes
+  const { color } = tint(body, '#d2dae3').attributes
+  // The sash centre is 50 mm in from the outer end, independent of
+  // insulation. Keep the occlusion tight against its room-facing edge.
+  const face = depth / 2 - .05 - SASH_HALF_DEPTH
+  for (let i = 0; i < position.count; i++) {
+    const gap = Math.max(0, face - side * position.getZ(i))
+    const light = 1 - .63 * Math.exp(-gap / .032)
+    color.setXYZ(i, color.getX(i) * light, color.getY(i) * light, color.getZ(i) * light)
+  }
+  const mesh = new THREE.Mesh(body, mat)
+  mesh.castShadow = mesh.receiveShadow = true
+  return mesh
 }
 
 /** The timber, parting line, raised bead and rubber gasket together occupy
