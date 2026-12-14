@@ -9,7 +9,7 @@
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import type { LampSpot } from '../../../lib/husplanen/lamps'
-import { SUN_STYLE, SURFACES } from './materials'
+import { atticFloorColour, SUN_STYLE } from './materials'
 
 /** Window lights face into the room, so local +Z points out towards the sky.
  * Use the same unit direction as the sun for both presets and real time. */
@@ -34,7 +34,7 @@ export function tuneWindowLight(light: THREE.RectAreaLight, toSun: THREE.Vector3
  * half of the existing hemisphere. Photo mode traces its own bounces. */
 export function reflectedFloorLight(floor: string, projectedArea: number, mood: { int: number; color: string }) {
   const ground = new THREE.Color('#a08c74')
-  const finish = SURFACES.floor[floor]?.base
+  const finish = atticFloorColour(floor)
   if (!finish || projectedArea <= 0 || !mood.int) return ground
   // Limit the boost at two square metres of direct exposure, so adding
   // more windows cannot flood the entire attic. Work in linear light.
