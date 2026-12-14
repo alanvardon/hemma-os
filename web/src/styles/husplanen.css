@@ -97,6 +97,12 @@
     background: none; border: none; padding: 0; cursor: pointer; font: inherit; font-weight: 550;
     color: var(--accent); text-decoration: underline; text-underline-offset: 2px;
   }
+  .vp-pack-drop {
+    padding: 12px;
+    border: 1px dashed var(--accent-light);
+    border-radius: var(--r-sm);
+  }
+  .vp-pack-drop.is-over { border: 1px solid var(--accent); background: var(--accent-faint); }
   .vp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .vp-danger { color: var(--warn); }
   .vp-danger:hover:not(:disabled) { background: var(--warn-faint); border-color: var(--warn-light); }
