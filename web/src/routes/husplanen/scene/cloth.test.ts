@@ -1,0 +1,38 @@
+import { BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Uint8BufferAttribute } from 'three'
+import { expect, it } from 'vitest'
+import { shadeStudioCloth } from './cloth'
+
+function fabric(points: number[][], material = new MeshStandardMaterial({ name: 'Flax' })) {
+  const geo = new BufferGeometry()
+  geo.setAttribute('position', new Float32BufferAttribute(points.flat(), 3))
+  geo.setAttribute('normal', new Float32BufferAttribute(points.flatMap(() => [0, 1, 0]), 3))
+  return new Mesh(geo, material)
+}
+
+it('shades cloth under a cushion, preserving seams, normalized colour and alpha', () => {
+  const sheet = fabric([[0, .45, -.3], [.2, .45, -.3], [0, .45, -.3]])
+  sheet.geometry.setAttribute('color', new Uint8BufferAttribute(Array(3).fill([255, 200, 150, 128]).flat(), 4, true))
+  const cushion = fabric([[0, .5, -.3]], new MeshStandardMaterial({ name: 'Rose' }))
+  shadeStudioCloth(new Group().add(sheet, cushion))
+  const c = sheet.geometry.attributes.color
+  expect(c.getX(0)).toBeLessThan(.85)
+  expect(c.getX(0)).toBeGreaterThan(.45)
+  expect(c.getX(0)).toBe(c.getX(2))
+  expect(c.getY(0) / c.getX(0)).toBeCloseTo(200 / 255)
+  expect(c.getW(0)).toBeCloseTo(128 / 255)
+  expect(c.getX(1)).toBe(1)
+  expect(c.normalized).toBe(false)
+  expect(cushion.geometry.attributes.color.getX(0)).toBe(1)
+  expect(cushion.material.vertexColors).toBe(true)
+})
+
+it('shares a single cloth finish and leaves the upholstered frame untouched', () => {
+  const rose = new MeshStandardMaterial({ name: 'Rose' })
+  const a = fabric([[.4, .45, .32]], rose), b = fabric([[0, .45, -.62]], rose)
+  const frame = fabric([[.4, .5, .32]], new MeshStandardMaterial({ name: 'Stone' }))
+  shadeStudioCloth(new Group().add(a, b, frame))
+  expect(a.material).toBe(b.material)
+  expect(a.geometry.attributes.color.getX(0)).toBe(1)
+  expect(frame.geometry.attributes.color).toBeUndefined()
+  expect(frame.material.vertexColors).toBe(false)
+})
