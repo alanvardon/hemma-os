@@ -12,7 +12,7 @@ import * as THREE from 'three'
 import type { MaterialCategory } from '../../../lib/husplanen/items'
 import type { Materials } from '../../../lib/husplanen/plan'
 import type { Bedroom } from './bedroom'
-import { setOakFloor } from './oak'
+import { AMBER_MEAN, setOakFloor } from './oak'
 import { woolMaterial } from './rug'
 import { plasterFinish } from './plaster'
 import { createTexSetCache, SETS, type SetName, type TexRes, type TexSet } from './textures'
@@ -350,6 +350,7 @@ export function createMats(maxAnisotropy: number, initialRes: TexRes = '1k'): Sc
     if (m === mats.floor) setOakFloor(m, null)
     s.paint?.(null)
     m.normalMap = m.roughnessMap = m.aoMap = null
+    m.normalScale.setScalar(1)
     release(s)
     s.showing = null
   }
@@ -389,6 +390,7 @@ export function createMats(maxAnisotropy: number, initialRes: TexRes = '1k'): Sc
   // Imported maps live on the pack. Invalidate any pending public lookup
   // before changing the slot, including when removing the pack mid-load.
   const overrides = new Map<THREE.MeshStandardMaterial, THREE.MeshStandardMaterial>()
+  let studio = false
   const run = (s: Slot) => {
     if (!s.last || disposed) return
     const source = overrides.get(s.mat)
@@ -404,6 +406,15 @@ export function createMats(maxAnisotropy: number, initialRes: TexRes = '1k'): Sc
       m.color.copy(source.color)
       m.normalScale.copy(source.normalScale)
       m.roughness = source.roughness
+      if (studio && m === mats.floor) {
+        setOakFloor(m, 'amber')
+        m.color.copy(tintFor(s.last.look.base, AMBER_MEAN))
+        m.roughness = .39
+      } else if (studio) {
+        s.paint ??= plasterFinish(m)
+        s.paint('chalk')
+        m.normalScale.multiplyScalar(1.3)
+      }
       m.bumpMap = null
       m.needsUpdate = true
       return
@@ -503,6 +514,7 @@ export function createMats(maxAnisotropy: number, initialRes: TexRes = '1k'): Sc
     shared,
     apply(m, bedroom) {
       overrides.clear()
+      studio = !!bedroom?.decor
       if (bedroom) {
         if (m.floor === 'oak') overrides.set(mats.floor, bedroom.oak)
         if (m.panel === 'board') overrides.set(mats.panel, bedroom.plaster)

@@ -25,6 +25,9 @@ export function tuneWindowLight(light: THREE.RectAreaLight, toSun: THREE.Vector3
   light.intensity = 7 + strength * (7.2 * facing - 3.2)
   const sky = new THREE.Color(mood.warmSky ? '#edceb0' : '#c6def8')
   const warm = new THREE.Color(mood.color).lerp(new THREE.Color('#fff5e3'), 0.3)
+  // At high sun the painted reveal also returns diffuse sky. Keep the
+  // low sun warm and leave the direct beam and its shadows alone.
+  warm.lerp(light.color, .52 * THREE.MathUtils.smoothstep(strength, .75, 1))
   light.color.lerp(sky.lerp(warm, facing), strength)
   // Area presented to the sun in square metres.
   return light.width * light.height * facing

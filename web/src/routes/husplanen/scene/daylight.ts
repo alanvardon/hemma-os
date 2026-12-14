@@ -341,7 +341,11 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
         float roof = (room.y - abs(surface.z) * room.z - surface.y) / length(vec2(1., room.z));
         float corner = min(max(gable, surface.y), max(gable, roof));
         float shade = 1. - smoothstep(0., .52, max(0., corner));
-        if (depth < 1. && surface.y >= -.01 && gable >= -.01 && roof >= -.01) {
+        // The measured roof plane cuts through each lining. Fade the room
+        // light beyond it, reaching zero before the inset sash and glass.
+        float interior = smoothstep(-.15, -.01, roof);
+        if (depth < 1. && surface.y >= -.01 && gable >= -.01 && interior > 0.) {
+          vec3 original = base.rgb;
           vec3 normal = mat3(cameraWorld) * (texture2D(normals, vUv).xyz * 2. - 1.);
           #if ROOM_LIGHT
           if (surface.x < probeBounds.x + probeBounds.y) {
@@ -353,6 +357,7 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
           base.rgb *= 1. - .27 * shade;
           if (patchCount > 0) base.rgb += min(base.rgb, vec3(.42)) * reflectedSun(surface, normal);
           #endif
+          base.rgb = mix(original, base.rgb, interior);
         }
         #if DIRECT_SUN
         float distanceToSurface = min(length(ray), 7.);
