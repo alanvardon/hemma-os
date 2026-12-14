@@ -124,6 +124,39 @@ describe('buildFurniture model swap', () => {
 
   const bed: BedItem = { id: 'b', type: 'bed', x: 2, z: 0, rot: 90, size: '160×200' }
 
+  it('fits a private bedroom to editable items without requesting or disposing public models', () => {
+    const { models } = fakeModels(null)
+    const mats = fakeMats()
+    const bedroom = {
+      bed: template(), nightstand: template(), rug: template(), lamp: template(),
+      oak: new THREE.MeshStandardMaterial(), plaster: new THREE.MeshStandardMaterial(), dispose: vi.fn(),
+    }
+    models.bedroom = bedroom
+    const cases = [
+      [bed, bedroom.bed, [1, 1 / 1.0404, 1]],
+      [{ ...desk(), type: 'nightstand', w: .54, h: .5, d: .4 }, bedroom.nightstand, [1.2, 1, 1]],
+      [{ ...desk(), type: 'rug', w: 2, h: .01, d: 1.5 }, bedroom.rug, [2 / 1.6002, 1, 1.5 / 1.1002]],
+    ] as const
+    for (const [item, source, scale] of cases) {
+      const built = buildItem(geo, slice, item, mats, models)
+      const model = built.obj.children[0]
+      expect(built.obj.userData.itemId).toBe(item.id)
+      expect(built.obj.position.toArray()).toEqual([item.x, 0, item.z])
+      expect(built.obj.rotation.y).toBeCloseTo(Math.PI / 2)
+      expect(model.scale.toArray()).toEqual(scale.map(n => expect.closeTo(n, 5)))
+      expect(model).not.toBe(source)
+      const [mesh] = meshes(source)
+      expect(meshes(model)[0].geometry).toBe(mesh.geometry)
+      const release = vi.spyOn(mesh.geometry, 'dispose')
+      disposeBuilt(built, mats.shared)
+      expect(release).not.toHaveBeenCalled()
+    }
+    expect(models.template).not.toHaveBeenCalled()
+    const single = buildItem(geo, slice, { ...bed, size: '90×200' }, mats, models)
+    expect(single.obj.children.length).toBeGreaterThan(1)
+    disposeBuilt(single, mats.shared)
+  })
+
   it('seats the books on the light nightstand shelf and shares them until the cache is disposed', async () => {
     const bytes = readFileSync(resolve(__dirname, '../../../../public/vindsplanen/models/nightstand-light.glb'))
     const loader = new GLTFLoader().register(() => ({ name: 'geometry-only', loadTexture: async () => new THREE.Texture() }))

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { Geometry } from '../../../lib/husplanen/attic'
 import {
-  bedsideScale, TABLE_LAMP_HEIGHT as top, TABLE_LAMP_RADIUS as radius, TABLE_LAMP_RISE, type LampSpot,
+  BEDROOM_LAMP, bedsideScale, TABLE_LAMP_HEIGHT as top, TABLE_LAMP_RADIUS as radius, TABLE_LAMP_RISE, type LampSpot,
 } from '../../../lib/husplanen/lamps'
 import type { Item } from '../../../lib/husplanen/plan'
 
@@ -98,7 +98,7 @@ function fixture(stone: THREE.Texture, glow: THREE.Texture | null) {
 /** Dress the existing light sources, outside the measured and pickable furniture groups.
  * Leave just the original light where there is no room for either shade. */
 export function bedsideFixtures(
-  geo: Geometry, board: readonly number[], items: readonly Item[], spots: readonly LampSpot[], lit: boolean, hidden: string | null,
+  geo: Geometry, board: readonly number[], items: readonly Item[], spots: readonly LampSpot[], lit: boolean, hidden: string | null, template?: THREE.Object3D,
 ) {
   const fixtures = new THREE.Group()
   let stone: THREE.Texture | undefined
@@ -106,10 +106,23 @@ export function bedsideFixtures(
   for (const it of items) {
     if (it.type !== 'nightstand' || it.id === hidden) continue
     const { x, z, h } = it
-    const scale = bedsideScale(geo, board, it)
+    const scale = bedsideScale(geo, board, it, template ? BEDROOM_LAMP : undefined)
     if (!scale) continue
-    const y = h + TABLE_LAMP_RISE * scale
+    const y = h + (template ? BEDROOM_LAMP.rise : TABLE_LAMP_RISE) * scale
     if (!spots.some(s => s.kind === 'table' && s.at[0] === x && s.at[2] === z && s.at[1] === y)) continue
+    if (template) {
+      const lamp = template.clone()
+      lamp.scale.setScalar(scale)
+      lamp.position.set(x, h, z)
+      if (lit) lamp.traverse((o) => {
+        if (!(o instanceof THREE.Mesh) || !['Shade', 'Opal'].includes(o.material.name)) return
+        o.material = o.material.clone()
+        o.material.emissive.set('#ffcb89')
+        o.material.emissiveIntensity = o.material.name === 'Shade' ? .85 : 2
+      })
+      fixtures.add(lamp)
+      continue
+    }
     stone = stone?.clone() ?? mask(glaze)
     if (lit) glow = glow?.clone() ?? mask(linen)
     const lamp = fixture(stone, glow ?? null)
