@@ -36,8 +36,9 @@ import type { SceneLabels } from './labels'
 import { buildDims, buildHighlights, isFocus, type MeasureHighlight } from './dims'
 import { buildItem } from './itemsScene'
 import { daylightPass, drawInteractive } from './daylight'
+import { edgeSmoothing } from './edgeSmoothing'
 import { sunPatches } from './sunPatches'
-import { createWindowSky } from './windowSky'
+import { createWindowSky, liveSkyMode } from './windowSky'
 import { castsFloorContact, floorContacts } from './floorContacts'
 import { buildGhost } from './ghostScene'
 import type { FixPreview } from '../../../lib/husplanen/fixes'
@@ -442,7 +443,10 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   const gradient = useMemo(() => skyTexture(darkSky), [darkSky])
   const warm = real ? real.altitude < Math.PI / 12 : view.sun === 'morning' || view.sun === 'evening'
   const skyLight = darkSky ? null : !real && view.sun === 'overcast' ? 'overcast' : warm ? 'warm' : 'day'
-  const background = () => windowSky.at(geo, camera.position, skyLight) ?? gradient
+  const liveSky = liveSkyMode(texRes, gl.capabilities)
+  // Preparation still draws live frames. Keep the float panorama selected
+  // from the first of those frames until the tracer has stopped.
+  const background = () => windowSky.at(geo, camera.position, skyLight, photo.current ? 'photo' : liveSky) ?? gradient
   useEffect(() => () => windowSky.dispose(), [windowSky])
   useEffect(() => () => {
     scene.background = null
@@ -833,8 +837,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     }
   }, [apiRef, camera, gl])
 
-  // ----- post-processing, 'nice' quality only. The composer's render
-  // target loses the canvas's MSAA, so smooth edges before tone mapping.
+  // ----- post-processing, 'nice' quality only
   const composerRef = useRef<EffectComposer | null>(null)
   const daylight = useRef<ReturnType<typeof daylightPass> | null>(null)
   const bloom = useRef<UnrealBloomPass | null>(null)
@@ -857,22 +860,12 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     composer.addPass(gtao)
     composer.addPass(daylight.current.pass)
     composer.addPass(bloom.current)
+    // The offscreen scene loses the canvas's MSAA. FXAA detects visible
+    // contrast in sRGB, so run it after tone mapping and colour conversion.
     composer.addPass(new OutputPass())
+    composer.addPass(edgeSmoothing())
     composerRef.current = composer
-    // SMAAPass embeds ~35 kB (gzip) of lookup images, so it is its own chunk,
-    // fetched only for 'nice'. It expects linear colour, so keep OutputPass last.
-    let alive = true
-    import('three/examples/jsm/postprocessing/SMAAPass.js').then(
-      ({ SMAAPass }) => {
-        if (!alive) return
-        composer.insertPass(new SMAAPass(), composer.passes.length - 1)
-      },
-      () => {
-        /* no anti-aliasing pass: the image is still complete */
-      },
-    )
     return () => {
-      alive = false
       daylight.current = null
       bloom.current = null
       composerRef.current = null

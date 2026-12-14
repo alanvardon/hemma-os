@@ -23,7 +23,7 @@ if (!verifyOnly) {
 // Check against the scene's registries, independently of what made it into
 // dist. A missing asset otherwise silently leaves the procedural fallback.
 const models = [...MODEL_VARIANTS, ...BED_MODELS].map(({ file }) => `models/${file}`)
-const textures = ['tex/meadow.jpg']
+const textures = ['tex/meadow.jpg', 'tex/meadow-3k.jpg']
 for (const set of Object.keys(SETS)) {
   for (const res of ['1k', '2k']) {
     for (const layer of ['color', 'normal', 'orm']) textures.push(`tex/${set}/${res}/${layer}.jpg`)

@@ -1,7 +1,8 @@
-import { ACESFilmicToneMapping, DepthTexture, DirectionalLight, LessEqualCompare, MeshStandardMaterial, NeutralToneMapping, PerspectiveCamera, RectAreaLight, Scene, Texture, Vector3, WebGLRenderTarget } from 'three'
+import { ACESFilmicToneMapping, DataTexture, DepthTexture, DirectionalLight, FloatType, LessEqualCompare, MeshStandardMaterial, NeutralToneMapping, PerspectiveCamera, RectAreaLight, Scene, Texture, Vector3, WebGLRenderTarget } from 'three'
 import { expect, it } from 'vitest'
 import { ATTIC_DEF, deriveGeometry } from '../../../lib/husplanen/attic'
 import { daylightPass, drawInteractive, roofWindowLight } from './daylight'
+import { SKY_RANGE } from './windowSky'
 import { reflectedFloorLight, tuneWindowLight } from './lighting'
 import { daylightFill, ENV_INTENSITY, realSunLook, SUN_STYLE } from './materials'
 
@@ -51,6 +52,22 @@ it('lights from the pane in daylight and restores the opening even after an inte
   }, frame)).toThrow('interrupted')
   expect(state()).toEqual(initial)
   drawInteractive(gl, scene, sun, true, windows, false, () => expect(state()).toEqual(initial), frame)
+})
+
+it('restores sky range only on byte panoramas and leaves the photo exposure alone', () => {
+  const gl = { toneMapping: NeutralToneMapping, toneMappingExposure: 1.1 }
+  const scene = new Scene()
+  const sun = new DirectionalLight()
+  scene.background = new DataTexture()
+  drawInteractive(gl, scene, sun, false, [], true, () => {
+    expect(scene.backgroundIntensity).toBeCloseTo(1.45 * SKY_RANGE)
+  })
+  expect(scene.backgroundIntensity).toBe(1)
+  scene.background.type = FloatType
+  drawInteractive(gl, scene, sun, false, [], true, () => {
+    expect(scene.backgroundIntensity).toBeCloseTo(1.45)
+  })
+  expect(scene.backgroundIntensity).toBe(1)
 })
 
 it('only scatters daylight inside the measured roof with an active shadow map', () => {
