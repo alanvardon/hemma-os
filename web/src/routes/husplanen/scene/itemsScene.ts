@@ -11,6 +11,7 @@ import { planOf, railSegments } from '../../../lib/husplanen/stairs'
 import { furnWarnings, skyInfo, stairInfo, wallInfo, WALL_DOOR_W } from '../../../lib/husplanen/warnings'
 import { bedModel, fitModel, variantsFor } from '../../../lib/husplanen/modelFit'
 import { renderTreads } from './belowScene'
+import { wovenRug } from './rug'
 import { roofWindowLight } from './daylight'
 import { PANE_INSET, ROOF_SASH } from './sunPatches'
 import type { SceneMats } from './materials'
@@ -40,7 +41,26 @@ export function buildFurniture(geo: Geometry, plan: Slice, it: Furn, mats: Scene
   const { M } = mats
   const g = new THREE.Group()
   const { w, d, h, checks } = furnitureChecks(it)
-  if (it.type === 'bed') {
+  const bedroom = models?.bedroom
+  let custom: THREE.Object3D | undefined
+  if (bedroom && it.type === 'bed' && bedModel(it.size)) {
+    custom = bedroom.bed.clone()
+    // Keep the headboard within the one-metre clearance used by furnitureChecks.
+    custom.scale.y = 1 / 1.0404
+  } else if (bedroom && it.type === 'nightstand') {
+    const fit = fitModel([{ id: 'private', type: 'nightstand', file: '', size: [.45, .5, .4] }], [w, h, d])
+    if (fit) {
+      custom = bedroom.nightstand.clone()
+      custom.scale.set(...fit.scale)
+    }
+  } else if (bedroom && it.type === 'rug') {
+    custom = bedroom.rug.clone()
+    custom.scale.set(w / 1.6002, 1, d / 1.1002)
+  }
+  if (custom) {
+    custom.userData.model = custom.name
+    g.add(custom)
+  } else if (it.type === 'bed') {
     const bw = BED_SIZES[it.size]
     const bd = 2.0
     g.add(rb(bw + 0.06, 0.26, bd + 0.04, 0.025, M.oak, 0, 0.15, 0))
@@ -83,12 +103,7 @@ export function buildFurniture(geo: Geometry, plan: Slice, it: Furn, mats: Scene
     g.add(rb(0.18, 0.44, d, 0.06, M.sofa, -w / 2 + 0.09, 0.36, 0), rb(0.18, 0.44, d, 0.06, M.sofa, w / 2 - 0.09, 0.36, 0))
     CORNERS.forEach(([a, b]) => g.add(box(0.04, 0.06, 0.04, M.walnut, a * (w / 2 - 0.06), 0.03, b * (d / 2 - 0.06))))
   } else if (it.type === 'rug') {
-    // Raised woven border inside the pile, including on the smallest rug.
-    const inset = Math.min(0.045, w / 6, d / 6)
-    const binding = moulding(w - 2 * inset, d - 2 * inset, inset * 0.6, 0.003, M.linen)
-    binding.rotation.x = -Math.PI / 2
-    binding.position.y = 0.0105
-    g.add(rb(w, 0.01, d, 0.004, M.rug, 0, 0.005, 0), binding)
+    g.add(...wovenRug(w, d, M.rug))
   } else {
     g.add(rb(w, h - 0.06, d, 0.012, M.oak, 0, (h - 0.06) / 2 + 0.06, 0))
     CORNERS.forEach(([a, b]) => g.add(box(0.035, 0.06, 0.035, M.oakDark, a * (w / 2 - 0.04), 0.03, b * (d / 2 - 0.04))))
@@ -112,7 +127,7 @@ export function buildFurniture(geo: Geometry, plan: Slice, it: Furn, mats: Scene
     m.castShadow = false
     g.add(m)
   }
-  return { obj: g, onDispose: models ? swapInModel(g, it, w, h, d, mats, models) : undefined }
+  return { obj: g, onDispose: models && !custom ? swapInModel(g, it, w, h, d, mats, models) : undefined }
 }
 
 /** Start loading the best-fitting model for a box item; returns the cancel for `Built.onDispose`. */

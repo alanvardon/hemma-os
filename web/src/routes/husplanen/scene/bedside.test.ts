@@ -1,7 +1,7 @@
-import { Box3, DataTexture, Mesh, MeshStandardMaterial, Vector3 } from 'three'
+import { BoxGeometry, Box3, DataTexture, Mesh, MeshStandardMaterial, Vector3 } from 'three'
 import { expect, it, vi } from 'vitest'
 import { ATTIC_DEF, ceilAt, deriveGeometry } from '../../../lib/husplanen/attic'
-import { lampSpots, TABLE_LAMP_RISE } from '../../../lib/husplanen/lamps'
+import { BEDROOM_LAMP, lampSpots, TABLE_LAMP_RISE } from '../../../lib/husplanen/lamps'
 import { examplePlan, type FurnitureItem } from '../../../lib/husplanen/plan'
 import { bedsideFixtures } from './bedside'
 import { disposeObject } from './util'
@@ -75,5 +75,23 @@ it('fits a compact fixture and its bulb below a finished slope on either side', 
     expect(gap).toBeGreaterThan(.01)
     const tall = [{ ...table, h: .65 }]
     expect(bedsideFixtures(geo, board, tall, lampSpots(geo, tall, board), true, null).children).toHaveLength(0)
+  }
+})
+
+it('keeps the private lamp proportional, seated on the stand and lit only at night', () => {
+  const shade = new MeshStandardMaterial({ name: 'Shade' })
+  const lamp = new Mesh(new BoxGeometry(.24, .3, .24).translate(0, .15, 0), shade)
+  const narrow = { ...stand, w: .22 }
+  const sources = lampSpots(geo, [narrow], [], BEDROOM_LAMP)
+  for (const lit of [false, true]) {
+    const fixtures = bedsideFixtures(geo, [], [narrow], sources, lit, null, lamp)
+    const model = fixtures.children[0] as Mesh<BoxGeometry, MeshStandardMaterial>
+    expect(model.scale.toArray()).toEqual([.9, .9, .9])
+    const bounds = new Box3().setFromObject(model)
+    expect(bounds.min.y).toBeCloseTo(narrow.h)
+    expect(bounds.max.y).toBeLessThan(ceilAt(geo, [], narrow.x, Math.abs(narrow.z) + .108))
+    expect(sources.at(-1)?.at[1]).toBeCloseTo(narrow.h + .227 * .9)
+    expect(model.material.emissive.getHex() !== 0).toBe(lit)
+    expect(shade.emissive.getHex()).toBe(0)
   }
 })

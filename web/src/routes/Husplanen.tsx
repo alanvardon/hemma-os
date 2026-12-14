@@ -39,6 +39,7 @@ import { fmt } from './husplanen/fmt'
 import { downloadJson } from './husplanen/importPlan'
 import { photoStatus, type PhotoPhase } from './husplanen/photoMode'
 import { addItem, duplicateItem, newItemId, patchItem, removeItem } from './husplanen/planOps'
+import { useBedroomPack } from './husplanen/useBedroomPack'
 import { usePlanEditor } from './husplanen/usePlanEditor'
 import { useWarningFocus } from './husplanen/useWarningFocus'
 import { fixTarget, useFixes } from './husplanen/useFixes'
@@ -67,6 +68,7 @@ export default function Husplanen() {
   const { toast, showToast } = useToast(4200)
   const { saveVisible: saved, flashSaved } = useSaveFlash()
   const confirm = useConfirm()
+  const bedroom = useBedroomPack()
   const editor = usePlanEditor({ onSaved: flashSaved, onError: showToast })
   const { phase, plan, update } = editor
 
@@ -417,6 +419,8 @@ export default function Husplanen() {
       <main className="vp-main">
         <section ref={stageRef} className={'vp-stage' + (view.sunMode === 'real' && !walking && !photoOn ? ' has-sun' : '')} aria-label={t.stage.view3d}>
           <SceneHost
+            bedroomPack={bedroom.pack}
+            onBedroomPackError={bedroom.onRenderError}
             sceneRef={sceneRef}
             plan={plan}
             view={view}
@@ -595,7 +599,7 @@ export default function Husplanen() {
               fixList={fixList('vp-ed')}
             />
           )}
-          {tab === 'material' && <MaterialsPanel geo={geo} plan={plan} onChange={editor.edit} />}
+          {tab === 'material' && <MaterialsPanel bedroom={bedroom} geo={geo} plan={plan} onChange={editor.edit} />}
           {tab === 'room' && <RoomPanel geo={geo} plan={plan} view={view} onView={setView} onChange={editor.edit} onMeasure={openMeasure} />}
           {tab === 'measure' && (
             <MeasurePanel geo={geo} plan={plan} steps={steps} activeCode={activeStep} onOpen={openStep} onChange={editor.edit} onToast={showToast} />

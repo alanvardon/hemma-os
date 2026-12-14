@@ -11,7 +11,9 @@
 import * as THREE from 'three'
 import type { MaterialCategory } from '../../../lib/husplanen/items'
 import type { Materials } from '../../../lib/husplanen/plan'
+import type { Bedroom } from './bedroom'
 import { setOakFloor } from './oak'
+import { woolMaterial } from './rug'
 import { plasterFinish } from './plaster'
 import { createTexSetCache, SETS, type SetName, type TexRes, type TexSet } from './textures'
 
@@ -183,7 +185,7 @@ export interface SceneMats {
   focusFill: THREE.MeshBasicMaterial
   shared: Set<THREE.Material>
   /** Apply the plan's surface choices (v41 applyAllMats). */
-  apply(materials: Materials): void
+  apply(materials: Materials, bedroom?: Bedroom): void
   /** The PBR texture resolution; a change reloads the sets and swaps them in when ready. */
   setRes(res: TexRes): void
   artwork(): Promise<unknown>[]
@@ -299,7 +301,7 @@ export function createMats(maxAnisotropy: number, initialRes: TexRes = '1k'): Sc
     duvet: fabric('#7f909c'),
     sage: fabric('#6f8a7c'),
     sofa: fabric('#8d9ba2'),
-    rug: fabric('#c4b096', 1),
+    rug: woolMaterial(maxAnisotropy),
     frame: std({ color: '#f4f2ee', roughness: 0.4 }),
     lining: std({ vertexColors: true, roughness: .65 }),
     sash: std({ vertexColors: true, roughness: .42 }),
@@ -384,8 +386,28 @@ export function createMats(maxAnisotropy: number, initialRes: TexRes = '1k'): Sc
     m.needsUpdate = true
     s.showing = key
   }
+  // Imported maps live on the pack. Invalidate any pending public lookup
+  // before changing the slot, including when removing the pack mid-load.
+  const overrides = new Map<THREE.MeshStandardMaterial, THREE.MeshStandardMaterial>()
   const run = (s: Slot) => {
     if (!s.last || disposed) return
+    const source = overrides.get(s.mat)
+    if (source) {
+      if (s.want === source.uuid) return
+      unPbr(s)
+      s.want = source.uuid
+      const m = s.mat
+      const size = m === mats.floor ? 2.46 : 1
+      m.map = source.map
+      m.normalMap = source.normalMap
+      for (const texture of [m.map, m.normalMap]) texture?.repeat.set(1 / size, 1 / size)
+      m.color.copy(source.color)
+      m.normalScale.copy(source.normalScale)
+      m.roughness = source.roughness
+      m.bumpMap = null
+      m.needsUpdate = true
+      return
+    }
     const { look, fallback } = s.last
     const lookKey = JSON.stringify(look)
     const key = `${lookKey}@${res}`
@@ -461,7 +483,6 @@ export function createMats(maxAnisotropy: number, initialRes: TexRes = '1k'): Sc
         ['duvet', '#7f909c', 0.92],
         ['sage', '#6f8a7c', 0.92],
         ['sofa', '#8d9ba2', 0.92],
-        ['rug', '#c4b096', 1],
       ] as const
     ).forEach(([name, base, rough]) => {
       const m = M[name] as THREE.MeshPhysicalMaterial
@@ -480,7 +501,15 @@ export function createMats(maxAnisotropy: number, initialRes: TexRes = '1k'): Sc
     focusLine,
     focusFill,
     shared,
-    apply(m) {
+    apply(m, bedroom) {
+      overrides.clear()
+      if (bedroom) {
+        if (m.floor === 'oak') overrides.set(mats.floor, bedroom.oak)
+        if (m.panel === 'board') overrides.set(mats.panel, bedroom.plaster)
+        if (m.walls === 'white') overrides.set(mats.wall, bedroom.plaster)
+        overrides.set(mats.board, bedroom.plaster)
+      }
+      run(slotOf(mats.board))
       applyMat(mats.floor, 'floor', m.floor, m.panel)
       applyMat(mats.panel, 'panel', m.panel, m.panel)
       applyMat(mats.rafter, 'rafter', m.rafter, m.panel)

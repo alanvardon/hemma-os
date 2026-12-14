@@ -13,12 +13,14 @@
 
 import * as THREE from 'three'
 import { GLTFLoader, type GLTFParser } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import type { Bedroom } from './bedroom'
 import { shelfBooks } from './shelfBooks'
 import { markTemplate } from './util'
 
 const modelUrl = (file: string) => `${import.meta.env.BASE_URL}vindsplanen/models/${file}`
 
 export interface SceneModels {
+  bedroom?: Bedroom
   /** The template for a model file, or null if it failed to load (warned once; not retried). */
   template(file: string): Promise<THREE.Group | null>
   /** Loads already requested when Photo mode starts. */
@@ -28,7 +30,7 @@ export interface SceneModels {
 }
 
 /** Decode a GLB's embedded images without blob: URLs (see the note at the top). */
-function cspImages(parser: GLTFParser) {
+export function cspImages(parser: GLTFParser) {
   const stock = parser.loadImageSource.bind(parser)
   const cache = new Map<number, Promise<THREE.Texture>>()
   parser.loadImageSource = (sourceIndex, loader) => {
@@ -68,23 +70,37 @@ export function prepareVertexColours(geometry: THREE.BufferGeometry) {
   geometry.setAttribute('color', linear)
 }
 
+export function freeModel(root: THREE.Object3D) {
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh
+    if (!mesh.isMesh) return
+    mesh.geometry.dispose()
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.dispose()
+      m.dispose()
+    }
+  })
+}
+
+export function prepareModel(root: THREE.Object3D, maxAnisotropy: number) {
+  const anisotropy = Math.min(8, maxAnisotropy)
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh
+    if (!mesh.isMesh) return
+    mesh.castShadow = mesh.receiveShadow = true
+    prepareVertexColours(mesh.geometry)
+    markTemplate(mesh.geometry)
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      markTemplate(m)
+      for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.anisotropy = anisotropy
+    }
+  })
+}
+
 export function createModels(maxAnisotropy: number): SceneModels {
   const loader = new GLTFLoader().register(cspImages)
   const cache = new Map<string, Promise<THREE.Group | null>>()
   const loaded: THREE.Group[] = []
-  const anisotropy = Math.min(8, maxAnisotropy)
-
-  const free = (root: THREE.Object3D) => {
-    root.traverse((o) => {
-      const mesh = o as THREE.Mesh
-      if (!mesh.isMesh) return
-      mesh.geometry.dispose()
-      for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-        for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.dispose()
-        m.dispose()
-      }
-    })
-  }
 
   return {
     artwork: () => [...cache.values()],
@@ -96,17 +112,7 @@ export function createModels(maxAnisotropy: number): SceneModels {
           (gltf) => {
             const root = gltf.scene
             if (file === 'nightstand-light.glb') root.add(shelfBooks())
-            root.traverse((o) => {
-              const mesh = o as THREE.Mesh
-              if (!mesh.isMesh) return
-              mesh.castShadow = mesh.receiveShadow = true
-              prepareVertexColours(mesh.geometry)
-              markTemplate(mesh.geometry)
-              for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-                markTemplate(m)
-                for (const v of Object.values(m)) if (v instanceof THREE.Texture) v.anisotropy = anisotropy
-              }
-            })
+            prepareModel(root, maxAnisotropy)
             loaded.push(root)
             return root
           },
@@ -123,7 +129,7 @@ export function createModels(maxAnisotropy: number): SceneModels {
     // again on next use), so a StrictMode effect replay or a load still in
     // flight cannot leave an item holding a dead template.
     dispose() {
-      loaded.forEach(free)
+      loaded.forEach(freeModel)
     },
   }
 }

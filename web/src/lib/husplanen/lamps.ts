@@ -26,20 +26,23 @@ export const PENDANT_MAX_Y = 2.2
 export const TABLE_LAMP_RISE = 0.35
 export const TABLE_LAMP_RADIUS = .132
 export const TABLE_LAMP_HEIGHT = TABLE_LAMP_RISE + .088
+const STANDARD_LAMP = { height: TABLE_LAMP_HEIGHT, radius: TABLE_LAMP_RADIUS, rise: TABLE_LAMP_RISE, scales: [1, .65] }
+// Measured export in metres. The light sits in the middle of the pleated shade.
+export const BEDROOM_LAMP = { height: .30, radius: .12, rise: .227, scales: [1, .9, .8, .65] }
 
 /** Check the entire shade against the finished slope, including rafters
  * straddled by the rim. Use a smaller matching lamp under low eaves. */
-export function bedsideScale(geo: Geometry, board: readonly number[], it: FurnitureItem) {
+export function bedsideScale(geo: Geometry, board: readonly number[], it: FurnitureItem, lamp = STANDARD_LAMP) {
   const { x, z, h } = it
   const space = Math.min(it.w / 2, it.d / 2, x, geo.L - x, geo.KZ - Math.abs(z))
-  for (const scale of [1, .65]) {
-    const radius = TABLE_LAMP_RADIUS * scale
+  for (const scale of lamp.scales) {
+    const radius = lamp.radius * scale
     if (space < radius) continue
     const edge = Math.abs(z) + radius
     const ceiling = geo.RAFT_X.some(r => Math.abs(r - x) < radius + geo.RAFT_W / 2)
       ? roofY(geo, edge) - geo.BOARD_DY
       : ceilAt(geo, board, x, edge)
-    if (ceiling >= h + TABLE_LAMP_HEIGHT * scale + .01) return scale
+    if (ceiling >= h + lamp.height * scale + .01) return scale
   }
   return 0
 }
@@ -64,7 +67,7 @@ const below = (geo: Geometry, y: number, z: number) => Math.min(y, roofY(geo, z)
  * over each desk and a floor lamp beside each sofa. Capped at MAX_LAMPS, so
  * the room lights win over the small lamps when there are too many.
  */
-export function lampSpots(geo: Geometry, items: readonly Item[], board: readonly number[] = []): LampSpot[] {
+export function lampSpots(geo: Geometry, items: readonly Item[], board: readonly number[] = [], lamp = STANDARD_LAMP): LampSpot[] {
   const out: LampSpot[] = []
   const walls = items.flatMap((i) => (i.type === 'wall' ? [i.x] : [])).sort((a, b) => a - b)
   const bounds = [0, ...walls, geo.L]
@@ -76,8 +79,9 @@ export function lampSpots(geo: Geometry, items: readonly Item[], board: readonly
   for (const it of items) {
     if (it.type === 'nightstand') {
       // Preserve the original point light when no decorative fixture fits.
-      const fixtureScale = bedsideScale(geo, board, it) || 1
-      const y = below(geo, it.h + TABLE_LAMP_RISE * fixtureScale, it.z)
+      const scale = bedsideScale(geo, board, it, lamp) || 1
+      const fixtureScale = scale * (lamp.rise / TABLE_LAMP_RISE)
+      const y = below(geo, it.h + lamp.rise * scale, it.z)
       out.push({ kind: 'table', at: [it.x, y, it.z], fixtureScale })
     } else if (it.type === 'desk') out.push({ kind: 'table', at: [it.x, below(geo, it.h + DESK_LAMP_RISE, it.z), it.z] })
     else if (it.type === 'sofa') {

@@ -25,8 +25,9 @@ import { photoFileName, photoSettings, type PhotoPhase } from '../photoMode'
 import type { PhotoSession } from './photo'
 import { atticOf, clamp, deriveGeometry, snap, type Geometry } from '../../../lib/husplanen/attic'
 import { skyHolesOk, withFittedClosets } from '../../../lib/husplanen/items'
+import { useBedroom } from './bedroom'
 import { bedsideFixtures } from './bedside'
-import { lampSpots } from '../../../lib/husplanen/lamps'
+import { BEDROOM_LAMP, lampSpots } from '../../../lib/husplanen/lamps'
 import { cameraPresets, type Camera } from '../../../lib/husplanen/measure'
 import type { Item, PlanV2, ViewPrefs } from '../../../lib/husplanen/plan'
 import { applyDoorSwings, applyHallwayLamp, buildBelow, disposeBelow, syncHallwayEnv } from './belowScene'
@@ -56,6 +57,8 @@ export type CameraPresetId = keyof ReturnType<typeof cameraPresets>
 export type MovePatch = { x: number; z?: number }
 
 export interface SceneProps {
+  bedroomPack?: ArrayBuffer
+  onBedroomPackError?(): void
   /** The pinned 3D labels in the current language (memoised by the caller: a new object rebuilds them). */
   labels: SceneLabels
   plan: PlanV2
@@ -293,6 +296,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   const size = useThree((s) => s.size)
   const dpr = useThree((s) => s.viewport.dpr)
   const today = shellToday
+  const bedroom = useBedroom(props.bedroomPack, gl.capabilities.getMaxAnisotropy(), props.onBedroomPackError)
 
   // ----- geometry and the plan slices builders key on. Each slice is a
   // JSON-stable copy, so a builder reruns only when what it reads changes.
@@ -323,7 +327,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   const photoEnd = useRef<(phase: 'off' | 'failed') => void>(() => {})
   useEffect(() => {
     photoEnd.current('off')
-  }, [plan, view, hlStable, shellToday])
+  }, [plan, view, hlStable, shellToday, bedroom])
   useEffect(() => {
     if (camReq) photoEnd.current('off')
   }, [camReq])
@@ -338,10 +342,11 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   const [mats] = useState(() => createMats(gl.capabilities.getMaxAnisotropy(), texRes))
   useEffect(() => () => mats.dispose(), [mats])
   useEffect(() => mats.setRes(texRes), [mats, texRes])
-  useEffect(() => mats.apply(materials), [mats, materials])
+  useEffect(() => mats.apply(materials, bedroom), [mats, materials, bedroom])
   // furniture model templates live as long as the scene; items share their geometry and materials
-  const [models] = useState(() => createModels(gl.capabilities.getMaxAnisotropy()))
-  useEffect(() => () => models.dispose(), [models])
+  const [library] = useState(() => createModels(gl.capabilities.getMaxAnisotropy()))
+  useEffect(() => () => library.dispose(), [library])
+  const models = useMemo(() => ({ ...library, bedroom }), [library, bedroom])
 
   const [lights] = useState(() => {
     const hemi = new THREE.HemisphereLight('#e4edf7', '#a08c74', SUN_STYLE.morning.hemi)
@@ -446,7 +451,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
 
   // the evening lamps: warm point lights, only in the 'night' mood
   const lampItems = useJson(rplan.items.filter((i) => i.type === 'wall' || i.type === 'nightstand' || i.type === 'desk' || i.type === 'sofa'))
-  const spots = useMemo(() => lampSpots(geo, lampItems, options.board), [geo, lampItems, options.board])
+  const spots = useMemo(() => lampSpots(geo, lampItems, options.board, bedroom ? BEDROOM_LAMP : undefined), [geo, lampItems, options.board, bedroom])
   const lamps = useMemo(() => (night ? buildLamps(spots, nice) : null), [night, spots, nice])
   useEffect(() => () => lamps?.dispose(), [lamps])
   // daylight through the windows (their area lights) is gone at night
@@ -507,8 +512,8 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   useOwned(contacts, (c) => c?.dispose(), dirty)
   useEffect(() => contacts?.update(contactItems, fadeId), [contacts, contactItems, fadeId])
   const fixtures = useMemo(
-    () => today ? null : bedsideFixtures(geo, options.board, lampItems, spots, night, fadeId),
-    [today, geo, options.board, lampItems, spots, night, fadeId],
+    () => today ? null : bedsideFixtures(geo, options.board, lampItems, spots, night, fadeId, bedroom?.lamp),
+    [today, geo, options.board, lampItems, spots, night, fadeId, bedroom],
   )
   useOwned(fixtures, (g) => g && disposeObject(g, mats.shared), dirty)
 

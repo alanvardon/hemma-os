@@ -10,6 +10,8 @@ import { costLines, costTotal, quantities, ZERO_M2 } from '../../lib/husplanen/q
 import { useMessages } from '../../components/LanguageProvider'
 import { fmt, fmtKr } from './fmt'
 import { m } from './messages'
+import BedroomModels from './BedroomModels'
+import type { BedroomPack } from './useBedroomPack'
 
 // flat swatch colour per option id (v41 MATS); the names are in messages.ts.
 const COLOR: Record<MaterialCategory, Record<string, string>> = {
@@ -120,10 +122,11 @@ function CostGroup({ geo, plan, onChange }: { geo: Geometry; plan: PlanV2; onCha
   )
 }
 
-export default function MaterialsPanel({ geo, plan, onChange }: { geo: Geometry; plan: PlanV2; onChange: (next: PlanV2) => void }) {
+export default function MaterialsPanel({ geo, plan, onChange, bedroom }: { bedroom?: BedroomPack; geo: Geometry; plan: PlanV2; onChange: (next: PlanV2) => void }) {
   const t = useMessages(m).materials
   return (
     <div className="vp-pane">
+      {bedroom && <BedroomModels bedroom={bedroom} />}
       {(Object.keys(MATERIAL_OPTIONS) as MaterialCategory[]).map((cat) => (
         <div className="vp-group" key={cat} role="group" aria-labelledby={`vp-mat-${cat}`}>
           <h2 id={`vp-mat-${cat}`}>{t.category[cat]}</h2>
