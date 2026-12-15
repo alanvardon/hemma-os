@@ -37,6 +37,7 @@ import { buildDims, buildHighlights, isFocus, type MeasureHighlight } from './di
 import { buildItem } from './itemsScene'
 import { daylightPass, drawInteractive } from './daylight'
 import { edgeSmoothing } from './edgeSmoothing'
+import { createGlazing } from './glazing'
 import { sunPatches } from './sunPatches'
 import { createWindowSky, liveSkyMode } from './windowSky'
 import { castsFloorContact, floorContacts } from './floorContacts'
@@ -383,7 +384,9 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   const print = useMemo(() => (
     matchingRoom && bedroom?.decor ? wallPrint(items, bedroom.decor.landscape) : null
   ), [matchingRoom, bedroom, items])
-  const openings = useMemo(() => skyHolesOk(geo, skyItems).size, [geo, skyItems])
+  const openings = useMemo(() => skyHolesOk(geo, skyItems), [geo, skyItems])
+  const [glazing] = useState(createGlazing)
+  useEffect(() => () => glazing.dispose(), [glazing])
   useEffect(() => {
     const { hemi, sun } = lights
     const c = new THREE.Vector3(geo.L / 2, 0, 0)
@@ -393,7 +396,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     sun.intensity = mood.int
     sun.color.set(mood.color)
     sun.visible = mood.int > 0
-    const fill = daylightFill(mood, darkSky ? 0 : openings)
+    const fill = daylightFill(mood, darkSky ? 0 : openings.size)
     hemi.intensity = fill.hemi
     scene.environmentIntensity = fill.env
   }, [lights, scene, mood, darkSky, openings, geo.L, solarOffset])
@@ -466,6 +469,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   const spots = useMemo(() => lampSpots(geo, lampItems, options.board, bedroom ? BEDROOM_LAMP : undefined), [geo, lampItems, options.board, bedroom])
   const lamps = useMemo(() => (night ? buildLamps(spots, nice) : null), [night, spots, nice])
   useEffect(() => () => lamps?.dispose(), [lamps])
+  useEffect(() => glazing.invalidate(), [glazing, full, materials, models, mood, lamps, liveSky])
   // daylight through the windows (their area lights) is gone at night
   graph.winLights.visible = !darkSky
 
@@ -973,10 +977,14 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     drawInteractive(gl, scene, lights.sun, darkSky, graph.winLights.children, scene.background !== gradient, () => {
       if (p.view.quality === 'nice' && composer) {
         if (bloom.current) bloom.current.enabled = darkSky
+        const render = () => composer.render(dt)
+        const draw = liveSky === 'high' && !ph && !today && !ghostStable
+          ? () => glazing.draw(gl, scene, camera, geo, openings, groups, render)
+          : render
         const sky = daylight.current
         if (sky?.update(live.current.geo, patches, materials.floor, roomLight, graph.winLights.children, shellContacts, realOn ? null : fixtures)) {
-          sky.withSkyFill(lights.hemi, () => composer.render(dt))
-        } else composer.render(dt)
+          sky.withSkyFill(lights.hemi, draw)
+        } else draw()
       } else gl.render(scene, camera)
     }, { sash: mats.M.sash, sky: mood.env, soft: !!roomLight })
     // place the labels: hidden with their group, or behind the camera
