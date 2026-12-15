@@ -54,6 +54,30 @@ it('lights from the pane in daylight and restores the opening even after an inte
   drawInteractive(gl, scene, sun, true, windows, false, () => expect(state()).toEqual(initial), frame)
 })
 
+it('softens peak sun only during the interactive Studio draw and leaves low sun warm', () => {
+  const gl = { toneMapping: NeutralToneMapping, toneMappingExposure: 1.1 }
+  const scene = new Scene()
+  const sun = new DirectionalLight()
+  const sash = new MeshStandardMaterial()
+  function duringDraw(intensity: number, soft = true, dark = false) {
+    sun.intensity = intensity
+    let direct = 0
+    drawInteractive(gl, scene, sun, dark, [], false, () => {
+      direct = sun.intensity
+    }, { sash, sky: 1, soft })
+    expect(sun.intensity).toBe(intensity)
+    return direct
+  }
+  const { evening, morning, midday, night, overcast } = SUN_STYLE
+  const peak = duringDraw(midday.int)
+  expect(peak).toBeLessThan(midday.int * .6)
+  expect(peak).toBeGreaterThan(duringDraw(morning.int))
+  expect(duringDraw(evening.int)).toBeCloseTo(evening.int * .72)
+  expect(duringDraw(midday.int, false)).toBe(midday.int)
+  expect(duringDraw(night.int, true, true)).toBe(night.int)
+  expect(duringDraw(overcast.int)).toBe(0)
+})
+
 it('restores sky range only on byte panoramas and leaves the photo exposure alone', () => {
   const gl = { toneMapping: NeutralToneMapping, toneMappingExposure: 1.1 }
   const scene = new Scene()

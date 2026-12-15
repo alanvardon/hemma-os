@@ -60,7 +60,10 @@ export function drawInteractive(
       // The reference uses a broad solar disc and diffuse window light.
       // Keep direct shadows live while reducing contrast at the pane edge.
       shadow.radius *= 2.6
-      sun.intensity *= .72
+      // Above the low-sun preset, let the diffuse window contribution
+      // carry more of the rise in daylight. Keep detail in sunlit linen.
+      const peak = Math.max(0, intensity - SUN_STYLE.evening.int)
+      sun.intensity = .72 * (intensity - peak) + .16 * peak
     }
     draw()
   } finally {
@@ -219,13 +222,21 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
         return blocked / float(steps);
       }
 
-      float windowVisibility(vec3 surface, vec3 viewPos, vec3 normal) {
+      float windowVisibility(vec3 surface, vec3 viewPos, vec3 normal, out float bounce) {
+        bounce = 0.;
         vec3 viewNormal = normal * mat3(cameraWorld);
         float blocked = 0.;
         float total = .12; // residual fill from the rest of the sky
         for (int i = 0; i < 2; i++) {
           vec4 pane = roofPanes[i];
           if (pane.w <= 0.) continue;
+          // Approximate sky reflected from the floor and bed as a broad
+          // source halfway between vertical and normal projection of the
+          // pane. This also reaches the back of the slope hosting the pane.
+          vec3 pool = vec3(pane.x, 0., pane.z - .5 * sign(pane.z) * pane.y * room.z) - surface;
+          float range2 = dot(pool, pool);
+          float facing = max(0., dot(normal, pool)) * inversesqrt(range2 + .12);
+          bounce += pane.w * facing / (1. + .24 * range2);
           vec3 delta = pane.xyz - surface;
           float d2 = max(dot(delta, delta), .0001);
           vec3 toward = delta * inversesqrt(d2);
@@ -234,6 +245,8 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
           total += weight;
           blocked += weight * windowContact(viewPos, viewNormal, toward * mat3(cameraWorld));
         }
+        // A surface facing the glass already receives direct sky light.
+        bounce *= .12 / total;
         return 1. - .8 * blocked / total;
       }
 
@@ -289,7 +302,7 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
         return light * smoothstep(0., .12, probeBounds.x + probeBounds.y - surface.x);
       }
 
-      vec3 roomFill(vec3 surface, vec3 viewPos, vec3 normal) {
+      vec3 roomFill(vec3 surface, vec3 viewPos, vec3 normal, vec3 base) {
         float inset = probeBounds.x;
         float top = probeBounds.w - abs(surface.z) * room.z;
         // The grid follows the pitched ceiling, leaving a small inset on all sides.
@@ -306,7 +319,11 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
         // moving shadows already present in the image must retain their detail.
         float fade = 1. - smoothstep(.83, 1., p.x);
         vec3 fill = mix(vec3(1.), clamp(sqrt(light), .68, 1.55), .68 * fade);
-        float visibility = windowVisibility(surface, viewPos, normal) * shellVisibility(surface, normal);
+        float bounce;
+        float visibility = windowVisibility(surface, viewPos, normal, bounce) * shellVisibility(surface, normal);
+        // Add diffuse sky in proportion to surface colour, tapering before
+        // bright reflections. Keep contact shadows on the indirect light.
+        fill += vec3(.91, 1.08, 1.30) * min(bounce, .72) * max(vec3(0.), 1. - base / .5) * fade;
         return fill * mix(1., visibility, fade);
       }
 
@@ -353,7 +370,7 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
           vec3 normal = mat3(cameraWorld) * (texture2D(normals, vUv).xyz * 2. - 1.);
           #if ROOM_LIGHT
           if (surface.x < probeBounds.x + probeBounds.y) {
-            base.rgb *= roomFill(surface, view.xyz / view.w, normal);
+            base.rgb *= roomFill(surface, view.xyz / view.w, normal, base.rgb);
             base.rgb += lampLight(surface, normal, base.rgb);
           }
           #endif
