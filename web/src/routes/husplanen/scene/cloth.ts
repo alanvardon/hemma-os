@@ -19,6 +19,19 @@ const layerLight: MeshStandardMaterial['onBeforeCompile'] = shader => {
   shader.vertexShader = 'attribute float clothLight;\n' + shader.vertexShader.replace(
     '#include <color_vertex>', '#include <color_vertex>\nvColor.rgb *= clothLight;',
   )
+  // Resample the weave at a larger scale so the yarn still catches light
+  // when the fine threads fall below a pixel. Lift the grazing fibres before
+  // lighting so shadows, the tint and the contact between layers still apply.
+  shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', /* glsl */ `
+    #include <normal_fragment_maps>
+    #ifdef USE_NORMALMAP_TANGENTSPACE
+      vec2 yarn = texture2D(normalMap, vNormalMapUv * .21).rg * 2. - 1.;
+      normal = normalize(normal + tbn * vec3(yarn * normalScale * .68, 0.));
+      float clothEdge = 1. - saturate(dot(normal, normalize(vViewPosition)));
+      vec3 fibre = sqrt(diffuseColor.rgb) * 1.28;
+      diffuseColor.rgb = mix(diffuseColor.rgb, fibre, .38 * clothEdge * clothEdge);
+    #endif
+  `)
 }
 
 // Once after draping. The nearest fabric wins, so overlapping UV seams and
