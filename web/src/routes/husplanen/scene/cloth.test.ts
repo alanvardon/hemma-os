@@ -36,3 +36,17 @@ it('shares a single cloth finish and leaves the upholstered frame untouched', ()
   expect(frame.geometry.attributes.color).toBeUndefined()
   expect(frame.material.vertexColors).toBe(false)
 })
+
+it('darkens a close hem only on the receiving side in the live material', () => {
+  const sheet = fabric([[0, .45, 0], [.2, .45, 0], [.4, .45, 0], [.6, .45, 0]])
+  const hem = fabric([[0, .462, 0], [.2, .49, 0], [.4, .438, 0]])
+  const before = sheet.material.customProgramCacheKey()
+  shadeStudioCloth(new Group().add(sheet, hem))
+  const contact = sheet.geometry.attributes.clothLight
+  expect(contact.getX(0)).toBeLessThan(.8)
+  expect(contact.getX(0)).toBeLessThan(contact.getX(1))
+  expect(contact.getX(2)).toBe(1)
+  expect(contact.getX(3)).toBe(1)
+  expect(hem.geometry.attributes.clothLight.getX(0)).toBe(1)
+  expect(sheet.material.customProgramCacheKey()).not.toBe(before)
+})

@@ -1,4 +1,4 @@
-import { DepthTexture, DirectionalLight, Group, LessEqualCompare, LinearFilter, MeshStandardMaterial, NeutralToneMapping, PerspectiveCamera, RectAreaLight, Scene, Texture, Vector3, WebGLRenderTarget } from 'three'
+import { DepthTexture, DirectionalLight, Group, LessEqualCompare, LinearFilter, MeshStandardMaterial, NeutralToneMapping, PerspectiveCamera, RectAreaLight, Scene, Texture, Vector3, Vector4, WebGLRenderTarget } from 'three'
 import { describe, expect, it } from 'vitest'
 import { ATTIC_DEF, deriveGeometry } from '../../../lib/husplanen/attic'
 import { examplePlan, type BedItem, type FurnitureItem } from '../../../lib/husplanen/plan'
@@ -133,6 +133,14 @@ describe('baked daylight', () => {
     update(geo, [], 'oak', field, [], boxes)
     expect(pass.uniforms.kneeZ.value).toBe(geo.KZ)
     expect(pass.uniforms.contactCount.value).toBe(3)
+    const supports: Vector4[] = pass.uniforms.supports.value
+    expect(supports[0].toArray()).toEqual([0, .735, .98, .075])
+    expect(supports[1].length()).toBe(0) // no second shadow from the headboard
+    expect(supports[2].x + supports[2].y).toBeCloseTo(.2)
+    expect(supports[2].z).toBeCloseTo(.175)
+    const fallback = roomContacts(geo, field, [{ ...stand, w: .8 }], null)
+    update(geo, [], 'oak', field, [], [...moved, ...fallback])
+    expect(supports.slice(0, 3).every(v => v.length() === 0)).toBe(true)
     update(geo, [], 'oak', undefined, [], boxes)
     expect(pass.uniforms.contactCount.value).toBe(0)
     field.texture.dispose()

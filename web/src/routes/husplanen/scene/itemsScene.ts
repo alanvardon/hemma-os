@@ -11,6 +11,7 @@ import { planOf, railSegments } from '../../../lib/husplanen/stairs'
 import { furnWarnings, skyInfo, stairInfo, wallInfo, WALL_DOOR_W } from '../../../lib/husplanen/warnings'
 import { bedModel, fitModel, variantsFor } from '../../../lib/husplanen/modelFit'
 import { renderTreads } from './belowScene'
+import { studioCabinetFit } from './cabinet'
 import { wovenRug } from './rug'
 import { roofWindowLight } from './daylight'
 import { PANE_INSET, ROOF_SASH } from './sunPatches'
@@ -48,7 +49,7 @@ export function buildFurniture(geo: Geometry, plan: Slice, it: Furn, mats: Scene
     // Keep the headboard within the one-metre clearance used by furnitureChecks.
     custom.scale.y = 1 / 1.0404
   } else if (bedroom && it.type === 'nightstand') {
-    const fit = fitModel([{ id: 'private', type: 'nightstand', file: '', size: [.45, .5, .4] }], [w, h, d])
+    const fit = studioCabinetFit(w, h, d)
     if (fit) {
       custom = bedroom.nightstand.clone()
       custom.scale.set(...fit.scale)

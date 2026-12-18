@@ -100,6 +100,7 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
     contactCount: { value: 0 },
     centers: { value: Array.from({ length: MAX_CONTACTS }, () => new THREE.Vector4()) },
     halfSizes: { value: Array.from({ length: MAX_CONTACTS }, () => new THREE.Vector3()) },
+    supports: { value: Array.from({ length: MAX_CONTACTS }, () => new THREE.Vector4()) },
     axes: { value: Array.from({ length: MAX_CONTACTS }, () => new THREE.Vector2()) },
     roofPanes: { value: [new THREE.Vector4(), new THREE.Vector4()] },
     apertures: { value: Array.from({ length: MAX_PATCHES }, () => new THREE.Vector4()) },
@@ -173,6 +174,7 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
       uniform int contactCount;
       uniform vec4 centers[MAX_CONTACTS];
       uniform vec3 halfSizes[MAX_CONTACTS];
+      uniform vec4 supports[MAX_CONTACTS];
       uniform vec2 axes[MAX_CONTACTS];
       #endif
       uniform int patchCount;
@@ -260,15 +262,25 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
         if (!(floorFace || westFace || sideFace)) return 1.;
         float shell = 1. - smoothstep(.025, .095, min(min(surface.x, surface.y), side));
         float cover = 0.;
+        float contact = 0.;
         for (int i = 0; i < contactCount; i++) {
           vec3 q = surface - centers[i].xyz;
           vec2 axis = axes[i];
           q.xz = mat2(axis.x, axis.y, -axis.y, axis.x) * q.xz;
           vec3 d = max(abs(q) - halfSizes[i], vec3(0.));
+          // A separate short falloff for the actual supports. Evaluate
+          // it on the visible surface so a rug receives the same contact
+          // as bare boards, without projecting dark patches on the case.
+          vec4 foot = supports[i];
+          if (floorFace && foot.y > 0.) {
+            vec2 edge = abs(vec2(abs(q.x) - foot.x, q.z)) - foot.yz + foot.w;
+            float gap = max(0., length(max(edge, 0.)) - foot.w);
+            contact = max(contact, .48 * exp2(-gap / .015) + .23 * exp2(-gap / .06));
+          }
           float spread = centers[i].w;
           cover = max(cover, exp2(-1.65 * dot(d, d) / (spread * spread)));
         }
-        return 1. - .46 * shell * cover;
+        return (1. - .46 * shell * cover) * (1. - contact);
       }
 
       // Reconstruct against the visible depth, so a shade behind the bed
@@ -433,6 +445,9 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
         uniforms.centers.value[i].copy(contacts[i].center)
         uniforms.halfSizes.value[i].copy(contacts[i].half)
         uniforms.axes.value[i].copy(contacts[i].axis)
+        const support = contacts[i].support
+        if (support) uniforms.supports.value[i].copy(support)
+        else uniforms.supports.value[i].set(0, 0, 0, 0)
       }
       const [inset, span] = field.bounds
       // Only fitted, visible Studio models qualify. Night lights also include

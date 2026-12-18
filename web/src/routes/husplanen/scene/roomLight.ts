@@ -1,8 +1,10 @@
 import { Data3DTexture, LinearFilter, Vector2, Vector3, Vector4 } from 'three'
 import type { Geometry } from '../../../lib/husplanen/attic'
 import { furnitureChecks } from '../../../lib/husplanen/items'
+import { bedModel } from '../../../lib/husplanen/modelFit'
 import type { Item, PlanV2 } from '../../../lib/husplanen/plan'
 import { stairFrame, toWorld } from '../../../lib/husplanen/stairs'
+import { studioCabinetFit } from './cabinet'
 
 // Geometry only. Selection, IDs, furniture, location and sun controls never
 // participate. This checks for stale light, not integrity (the pack is pinned).
@@ -51,6 +53,7 @@ export interface RoomContact {
   center: Vector4 // xyz in metres, w is the penumbra width
   half: Vector3
   axis: Vector2
+  support?: Vector4 // mirrored x offset, half width, half depth, corner radius
 }
 
 export function roomContacts(geo: Geometry, field: RoomLight, items: readonly Item[], hidden: string | null) {
@@ -66,7 +69,20 @@ export function roomContacts(geo: Geometry, field: RoomLight, items: readonly It
     const bed = it.type === 'bed'
     const bottom = bed ? .05 : .16 * h
     const top = bed ? .47 : h
+    // The Studio bed sits on one upholstered plinth. The cabinet rests
+    // on two 19 mm side boards, scaled with the fitted model.
+    let support: Vector4 | undefined
+    if (bed) {
+      if (bedModel(it.size)) support = new Vector4(0, .735, .98, .075)
+    } else {
+      const fit = studioCabinetFit(w, h, d)
+      if (fit) {
+        const rail = .0095 * fit.scale[0]
+        support = new Vector4(w / 2 - rail, rail, d / 2, .002)
+      }
+    }
     boxes.push({
+      support,
       center: new Vector4(it.x, (top + bottom) / 2, it.z, bed ? .32 : .28),
       half: new Vector3(w / 2, (top - bottom) / 2, d / 2), axis,
     })
