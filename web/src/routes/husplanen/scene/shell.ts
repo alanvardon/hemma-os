@@ -323,7 +323,7 @@ export function buildKnee(geo: Geometry, plan: Slice, mats: SceneMats, today: bo
       knee.receiveShadow = true
       g.add(knee)
       if (KNEE_H >= 0.07) {
-        const skirt = skirting(w, M.trim)
+        const skirt = skirting(w, M.lining)
         skirt.rotation.y = sign * Math.PI / 2
         skirt.position.set(xc, 0, sign * KZ)
         g.add(skirt)

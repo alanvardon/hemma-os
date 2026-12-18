@@ -38,19 +38,46 @@ export function moulding(w: number, h: number, band: number, depth: number, mat:
   return m
 }
 
-/** A 14 mm skirting with a stepped, chamfered cap. Back at x=0, centred on z. */
+// Paint shared by the roof lining and skirting. Interpolate the distances
+// to BOTH ends before choosing the nearer joint. A minimum evaluated only
+// at the vertices would paint the whole length dark. Distances are in
+// half-falloff lengths. The path tracer already resolves these contacts.
+export function joineryPaint() {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .65 })
+  mat.onBeforeCompile = shader => {
+    shader.vertexShader = 'attribute vec2 joint; varying vec2 vJoint;\n' + shader.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvJoint = joint;')
+    shader.fragmentShader = 'varying vec2 vJoint;\n' + shader.fragmentShader
+      .replace('#include <color_fragment>', `
+        #include <color_fragment>
+        diffuseColor.rgb *= 1. - .46 * exp2(-max(0., min(vJoint.x, vJoint.y)));
+      `)
+  }
+  return mat
+}
+
+/** A 14 mm skirting with an eased foot and stepped cap. Back at x=0, centred on z. */
 export function skirting(length: number, mat: THREE.Material) {
   const s = new THREE.Shape()
   s.moveTo(0, 0)
-  s.lineTo(0.014, 0)
-  s.lineTo(0.014, 0.057)
-  s.lineTo(0.011, 0.06)
-  s.lineTo(0.011, 0.067)
-  s.lineTo(0.008, 0.07)
-  s.lineTo(0, 0.07)
+  s.lineTo(.011, 0)
+  s.lineTo(.014, .002)
+  s.lineTo(.014, .057)
+  s.absarc(.011, .057, .003, 0, Math.PI / 2, false)
+  s.lineTo(.011, .067)
+  s.absarc(.008, .067, .003, 0, Math.PI / 2, false)
+  s.lineTo(0, .07)
   s.closePath()
-  const geo = new THREE.ExtrudeGeometry(s, { depth: length, bevelEnabled: false })
+  const geo = new THREE.ExtrudeGeometry(s, { depth: length, bevelEnabled: false, curveSegments: 2 })
   geo.translate(0, 0, -length / 2)
+  tint(geo, '#f2f0eb')
+  const { position } = geo.attributes
+  const joint = new THREE.BufferAttribute(new Float32Array(position.count * 2), 2)
+  for (let i = 0; i < position.count; i++) {
+    // At the foot the floor blocks light. Across the cap the wall does.
+    joint.setXY(i, position.getY(i) / .008, position.getX(i) / .003)
+  }
+  geo.setAttribute('joint', joint)
   const m = new THREE.Mesh(geo, mat)
   m.castShadow = m.receiveShadow = true
   return m
@@ -78,12 +105,23 @@ function assembly(parts: THREE.BufferGeometry[], mat: THREE.Material) {
  * the ceiling. Shade the joint in the same mesh on either slope. */
 export function roofLining(w: number, h: number, width: number, depth: number, side: number, mat: THREE.Material) {
   const body = profile(w + 2 * width, h + 2 * width, width, depth, false, Math.ceil(depth / .018))
-  const { position } = body.attributes
+  const { position, normal } = body.attributes
+  const joint = new THREE.BufferAttribute(new Float32Array(position.count * 2), 2)
+  body.setAttribute('joint', joint)
   const { color } = tint(body, '#d2dae3').attributes
   // The sash centre is 50 mm in from the outer end, independent of
   // insulation. Keep the occlusion tight against its room-facing edge.
   const face = depth / 2 - .05 - SASH_HALF_DEPTH
   for (let i = 0; i < position.count; i++) {
+    // Along each jamb the head and sill occlude its ends. Swap axes for
+    // the horizontal returns. Leave the mitred front face in full light.
+    if (Math.abs(normal.getZ(i)) > .01) joint.setXY(i, 20, 20)
+    else {
+      const jamb = Math.abs(normal.getX(i)) > .5
+      const half = jamb ? h / 2 : w / 2
+      const along = jamb ? position.getY(i) : position.getX(i)
+      joint.setXY(i, (half - along) / .034, (half + along) / .034)
+    }
     const gap = Math.max(0, face - side * position.getZ(i))
     const light = 1 - .63 * Math.exp(-gap / .032)
     color.setXYZ(i, color.getX(i) * light, color.getY(i) * light, color.getZ(i) * light)

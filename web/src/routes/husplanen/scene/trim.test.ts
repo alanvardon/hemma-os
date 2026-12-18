@@ -8,13 +8,14 @@ import { drawInteractive } from './daylight'
 import { buildFurniture, buildSkylight, buildWall } from './itemsScene'
 import type { SceneMats } from './materials'
 import { buildKnee, buildSlopes } from './shell'
+import { joineryPaint } from './trim'
 
-const trim = new MeshStandardMaterial()
+const trim = joineryPaint()
 const wall = new MeshStandardMaterial()
 const sash = new MeshStandardMaterial({ vertexColors: true })
 const mats = {
   wall, panel: wall, board: wall,
-  M: { trim, frame: trim, lining: trim, sash, metal: trim, oak: trim, glass: trim, linen: trim, rug: trim },
+  M: { trim: new MeshStandardMaterial(), frame: trim, lining: trim, sash, metal: trim, oak: trim, glass: trim, linen: trim, rug: trim },
 } as unknown as SceneMats
 const plan = examplePlan()
 
@@ -170,4 +171,43 @@ it.each([0.1, 1.6])('keeps the woven edge inside a %s m rug', (w) => {
   expect(size.y).toBeCloseTo(0.012, 4)
   expect(size.z).toBeCloseTo(w, 4)
   expect(bounds.min.y).toBeCloseTo(0, 4)
+})
+
+it.each(['N', 'S'] as const)('shades the inner %s jamb towards both corners while preserving its clear width', slope => {
+  const geo = deriveGeometry(ATTIC_DEF)
+  const sky: SkylightItem = { type: 'skylight', id: 's', slope, bay: 1, size: '78×118', bottom: 1.1 }
+  const { obj } = buildSkylight(geo, { items: [sky], options: plan.options }, sky, mats)
+  const lining = obj.children.find(child => (child as Mesh).material === mats.M.lining) as Mesh
+  lining.updateMatrixWorld()
+  const sample = (y: number) => {
+    const [hit] = new Raycaster(new Vector3(0, y, 0), new Vector3(1, 0, 0)).intersectObject(lining)
+    expect(hit.distance).toBeCloseTo(.39, 5)
+    const attr = lining.geometry.getAttribute('joint')
+    const { a, b, c } = hit.face!
+    const distance = (axis: number) => hit.barycoord!.dot(new Vector3(
+      attr.getComponent(a, axis), attr.getComponent(b, axis), attr.getComponent(c, axis),
+    ))
+    return Math.min(distance(0), distance(1))
+  }
+  expect(sample(0)).toBeGreaterThan(10)
+  expect(sample(.58)).toBeLessThan(1)
+  expect(sample(-.58)).toBeCloseTo(sample(.58), 5)
+})
+
+it('rounds the skirting cap and tucks in the foot within its original 14 by 70 mm profile', () => {
+  const geo = deriveGeometry(ATTIC_DEF)
+  const walls = buildKnee(geo, plan, mats, false)
+  const skirt = walls.children.find(m => (m as Mesh).material === trim && m.position.z === geo.KZ) as Mesh
+  const p = skirt.geometry.getAttribute('position')
+  const foot = Array.from({ length: p.count }, (_, i) => p.getY(i) === 0 ? p.getX(i) : 0)
+  expect(Math.max(...foot)).toBeCloseTo(.011, 6)
+  const ys = Array.from({ length: p.count }, (_, i) => p.getY(i))
+  expect(ys.some(y => y > .0671 && y < .0699)).toBe(true)
+  skirt.geometry.computeBoundingBox()
+  const bounds = skirt.geometry.boundingBox!
+  expect(bounds.max.x).toBeCloseTo(.014, 6)
+  expect(bounds.max.y).toBeCloseTo(.07, 6)
+  const contact = skirt.geometry.getAttribute('joint')
+  expect(contact.count).toBe(p.count)
+  expect(Array.from({ length: p.count }, (_, i) => contact.getX(i)).some(x => x > 5)).toBe(true)
 })

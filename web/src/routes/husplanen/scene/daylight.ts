@@ -95,6 +95,7 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
     probeBounds: { value: new THREE.Vector4() },
     roomProjection: { value: camera.projectionMatrix },
     kneeZ: { value: 0 },
+    kneeTop: { value: 0 },
     lampCount: { value: 0 },
     bedside: { value: Array.from({ length: MAX_LAMPS }, () => new THREE.Vector4()) },
     contactCount: { value: 0 },
@@ -168,7 +169,7 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
       uniform vec4 probeBounds;
       uniform mat4 roomProjection;
       uniform vec4 roofPanes[2];
-      uniform float kneeZ;
+      uniform float kneeZ, kneeTop;
       uniform int lampCount;
       uniform vec4 bedside[MAX_LAMPS];
       uniform int contactCount;
@@ -263,6 +264,14 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
         float shell = 1. - smoothstep(.025, .095, min(min(surface.x, surface.y), side));
         float cover = 0.;
         float contact = 0.;
+        // Only a visible knee wall can receive the cap and gable shadows.
+        // Keep the contact off the floor, foreground trim and opened bays.
+        if (sideFace && side < .003) {
+          contact = .25 * exp2(-max(0., surface.x) / .045);
+          if (surface.y >= .07) contact = max(contact, .38 * exp2(- (surface.y - .07) / .01));
+          float toCeiling = kneeTop - surface.y;
+          if (toCeiling >= 0.) contact = max(contact, .32 * exp2(-toCeiling / .028));
+        }
         for (int i = 0; i < contactCount; i++) {
           vec3 q = surface - centers[i].xyz;
           vec2 axis = axes[i];
@@ -440,6 +449,9 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
     // has already moved the lights out to their actual panes.
     if (field) {
       uniforms.kneeZ.value = geo.KZ
+      // The pinned Studio field covers boarded bays. Changing the board
+      // or opening a knee wall invalidates that field through shellKey.
+      uniforms.kneeTop.value = geo.KNEE_H - geo.BOARD_DY
       uniforms.contactCount.value = Math.min(contacts.length, MAX_CONTACTS)
       for (let i = 0; i < uniforms.contactCount.value; i++) {
         uniforms.centers.value[i].copy(contacts[i].center)

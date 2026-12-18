@@ -199,7 +199,7 @@ export function buildWall(geo: Geometry, it: WallItem, mats: SceneMats): Built {
   ;[-1, 1].forEach((f) => {
     spans.forEach(([a, b]) => {
       if (b - a <= 0.02) return
-      const skirt = skirting(b - a, M.trim)
+      const skirt = skirting(b - a, M.lining)
       skirt.rotation.y = f < 0 ? Math.PI : 0
       skirt.position.set(f * t / 2, 0, (a + b) / 2)
       g.add(skirt)
