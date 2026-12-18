@@ -16,7 +16,11 @@ const oakColour = /* glsl */ `
   float oakTone = fract(52.982 * fract(.06711 * floor(oakAlong) + .00584 * oakRow));
   vec3 oakGrain = textureGrad(map, oakUv, oakDx, oakDy).rgb;
   vec3 oakMean = vec3(${SETS['floor-oak'].albedo.join(', ')});
-  diffuseColor.rgb *= mix(oakGrain, oakMean, .10) * mix(.92, 1.08, oakTone);
+  // Compare each patch to a softer sample along the same grain. Dark
+  // open pores hold more stain and scatter the satin reflection.
+  float oakLocal = textureGrad(map, oakUv, 4. * oakDx, 4. * oakDy).g;
+  float oakPore = clamp((oakLocal - oakGrain.g) / oakMean.g, -.32, .32);
+  diffuseColor.rgb *= mix(oakGrain, oakMean, .10) * mix(.92, 1.08, oakTone) * (1. - .48 * oakPore);
 `
 
 // The offset jumps across courses. Filter with the original derivatives and
@@ -31,7 +35,7 @@ const stagger: MeshStandardMaterial['onBeforeCompile'] = shader => {
     .replace('#include <normal_fragment_maps>', sample(ShaderChunk.normal_fragment_maps, 'normalMap', 'vNormalMapUv'))
     .replace('#include <roughnessmap_fragment>', sample(ShaderChunk.roughnessmap_fragment, 'roughnessMap', 'vRoughnessMapUv') + /* glsl */ `
       // Vary the satin sheen from board to board, keeping the scanned pores.
-      roughnessFactor = clamp(.86 * roughnessFactor + .08 * (oakTone - .5), .24, .72);
+      roughnessFactor = clamp(.86 * roughnessFactor + .08 * (oakTone - .5) + .36 * oakPore, .24, .72);
     `)
     .replace('#include <aomap_fragment>', sample(ShaderChunk.aomap_fragment, 'aoMap', 'vAoMapUv'))
 }
@@ -45,11 +49,13 @@ const amber: MeshStandardMaterial['onBeforeCompile'] = shader => {
     .replace('#include <map_fragment>', /* glsl */ `
       vec3 amberGrain = texture2D(map, vMapUv).rgb;
       const vec3 amberMean = vec3(${AMBER_MEAN.join(', ')});
-      diffuseColor.rgb *= mix(amberGrain, amberMean, .12);
+      float oakLocal = texture2D(map, vMapUv, 2.).g;
+      float oakPore = clamp((oakLocal - amberGrain.g) / amberMean.g, -.32, .32);
+      diffuseColor.rgb *= mix(amberGrain, amberMean, .12) * (1. - .48 * oakPore);
     `)
     .replace('#include <roughnessmap_fragment>', /* glsl */ `
       #include <roughnessmap_fragment>
-      roughnessFactor = clamp(roughnessFactor - .8 * (amberGrain.g - amberMean.g), .28, .60);
+      roughnessFactor = clamp(roughnessFactor - .8 * (amberGrain.g - amberMean.g) + .30 * oakPore, .28, .60);
     `)
 }
 

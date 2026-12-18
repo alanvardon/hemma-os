@@ -1,4 +1,4 @@
-import { BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Uint8BufferAttribute } from 'three'
+import { BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, ShaderLib, Uint8BufferAttribute, type WebGLRenderer } from 'three'
 import { expect, it } from 'vitest'
 import { shadeStudioCloth } from './cloth'
 
@@ -49,4 +49,17 @@ it('darkens a close hem only on the receiving side in the live material', () => 
   expect(contact.getX(3)).toBe(1)
   expect(hem.geometry.attributes.clothLight.getX(0)).toBe(1)
   expect(sheet.material.customProgramCacheKey()).not.toBe(before)
+})
+
+it('keeps the contact tint and lights cloth fibres after the surface normal is available', () => {
+  const bed = fabric([[0, .45, 0]])
+  shadeStudioCloth(bed)
+  const shader = { ...ShaderLib.standard } as Parameters<typeof bed.material.onBeforeCompile>[0]
+  bed.material.onBeforeCompile(shader, {} as WebGLRenderer)
+  expect(shader.vertexShader).toContain('vColor.rgb *= clothLight')
+  const fs = shader.fragmentShader
+  expect(fs).toContain('texture2D(normalMap, vNormalMapUv')
+  const edge = fs.indexOf('float clothEdge')
+  expect(edge).toBeGreaterThan(fs.indexOf('#include <normal_fragment_maps>'))
+  expect(edge).toBeLessThan(fs.indexOf('#include <lights_physical_fragment>'))
 })

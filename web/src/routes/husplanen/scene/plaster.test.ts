@@ -49,3 +49,18 @@ it('updates the cached plaster sampler on a quality change and drops it on fallb
   expect(shader.uniforms.plasterScan.value).toBeNull()
   expect(mat.customProgramCacheKey()).toBe(stock)
 })
+
+it('adds rotated relief to both painted and imported plaster before lighting', () => {
+  const mat = new MeshStandardMaterial()
+  const bind = plasterFinish(mat)
+  for (const texture of [new Texture(), 'chalk'] as const) {
+    bind(texture)
+    const shader = { uniforms: {}, fragmentShader: ShaderLib.standard.fragmentShader } as Parameters<typeof mat.onBeforeCompile>[0]
+    mat.onBeforeCompile(shader, {} as WebGLRenderer)
+    const fs = shader.fragmentShader
+    expect(fs).toContain('texture2D(normalMap, chalkUv)')
+    const relief = fs.indexOf('tbn * vec3(chalkSlope')
+    expect(relief).toBeGreaterThan(fs.indexOf('#include <normal_fragment_maps>'))
+    expect(relief).toBeLessThan(fs.indexOf('#include <lights_physical_fragment>'))
+  }
+})

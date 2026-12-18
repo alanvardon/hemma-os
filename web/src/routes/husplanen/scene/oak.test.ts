@@ -71,3 +71,13 @@ it('keeps oak reflection and surface colour in sync without recolouring other fi
     }
   }
 })
+
+it.each(['floor-oak', 'amber'] as const)('uses the %s pores for both pigment and roughness', set => {
+  const floor = new MeshStandardMaterial()
+  setOakFloor(floor, set)
+  const shader = fragment(floor)
+  expect(shader).toContain('float oakPore')
+  expect(shader).toMatch(/diffuseColor\.rgb .*oakPore/)
+  expect(shader).toMatch(/roughnessFactor = .*oakPore/)
+  expect(shader.indexOf('float oakPore')).toBeLessThan(shader.indexOf('roughnessFactor ='))
+})
