@@ -102,6 +102,38 @@ describe('baked daylight', () => {
     sun.shadow.dispose()
   })
 
+  it('tracks the emitting face and clear aperture of the winning window when the light changes', () => {
+    const field = readRoomLight({ key: 'example', bounds: [.1, 4, 1, 2], rgba: btoa('A'.repeat(21 * 11 * 15 * 6 * 4)) })!
+    const camera = new PerspectiveCamera()
+    camera.position.set(1, 1, 0)
+    const geo = deriveGeometry(ATTIC_DEF)
+    const sun = new DirectionalLight()
+    const { pass, update } = daylightPass(camera, sun, new DepthTexture(4, 4), new Texture())
+    const north = roofWindowLight(.9, 1.1, .05, new Vector3(), new Vector3(1, 1.5, -1))
+    const south = roofWindowLight(.6, 1.1, .05, new Vector3(), new Vector3(2, 1.5, 1))
+    const small = roofWindowLight(.6, .6, .05, new Vector3(), new Vector3(3, 1.5, 1))
+    north.rotation.x = -Math.PI * .75
+    south.rotation.x = -Math.PI * .25
+    const windows = [north, south, small]
+    drawInteractive({ toneMapping: NeutralToneMapping, toneMappingExposure: 1 }, new Scene(), sun, false, windows, false, () => {
+      update(geo, [], 'oak', field, windows)
+      const [n, s]: Vector4[] = pass.uniforms.paneFaces.value
+      expect(n.y).toBeCloseTo(Math.SQRT1_2)
+      expect(n.z).toBeCloseTo(-Math.SQRT1_2)
+      expect(s.z).toBeCloseTo(Math.SQRT1_2)
+      expect(s.w).toBeCloseTo(.5 / Math.PI)
+      small.intensity *= 3
+      update(geo, [], 'oak', field, windows)
+      expect(s.z).toBeCloseTo(1)
+      expect(s.w).toBeCloseTo(.25 / Math.PI)
+      update(geo, [], 'oak', field, [])
+      expect(s.w).toBe(0)
+    })
+    field.texture.dispose()
+    pass.dispose()
+    sun.shadow.dispose()
+  })
+
   it('moves and rotates the shell shadows with the bed, headboard and nightstand', () => {
     const geo = deriveGeometry(ATTIC_DEF)
     const field = readRoomLight({ key: 'example', bounds: [.1, 4, 1, 2], rgba: btoa('A'.repeat(21 * 11 * 15 * 6 * 4)) })!
