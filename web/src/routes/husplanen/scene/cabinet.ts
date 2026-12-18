@@ -1,4 +1,9 @@
 import { Mesh, MeshStandardMaterial, type BufferGeometry, type Object3D } from 'three'
+import { fitModel } from '../../../lib/husplanen/modelFit'
+
+export function studioCabinetFit(w: number, h: number, d: number) {
+  return fitModel([{ id: 'private', type: 'nightstand', file: '', size: [.45, .5, .4] }], [w, h, d])
+}
 
 // The Studio export stores every board in the same cabinet-local coordinates,
 // but its separate UV islands turn the grain vertically across the drawers.

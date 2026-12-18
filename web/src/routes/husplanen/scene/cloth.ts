@@ -13,6 +13,14 @@ function coverage(field: Uint8Array, x: number, y: number, z: number) {
   return (layer(p) * (1 - w) + layer(p + PLANE) * w) / 255
 }
 
+// Extra contact belongs to the interactive material. The path tracer
+// resolves these gaps directly and still reads the original vertex tint.
+const layerLight: MeshStandardMaterial['onBeforeCompile'] = shader => {
+  shader.vertexShader = 'attribute float clothLight;\n' + shader.vertexShader.replace(
+    '#include <color_vertex>', '#include <color_vertex>\nvColor.rgb *= clothLight;',
+  )
+}
+
 // Once after draping. The nearest fabric wins, so overlapping UV seams and
 // densely modelled fringe cannot build up a black outline.
 export function shadeStudioCloth(bed: Object3D) {
@@ -22,11 +30,16 @@ export function shadeStudioCloth(bed: Object3D) {
     const m = node.material
     if (m.name !== 'Flax' && m.name !== 'Rose') return
     m.vertexColors = true
+    m.onBeforeCompile = layerLight
     cloth.add(node.geometry)
   })
 
   const field = new Uint8Array(SIZE * PLANE)
-  for (const { attributes: { position } } of cloth) {
+  const layers = new Map<BufferGeometry, Uint8Array>()
+  for (const geometry of cloth) {
+    const { position } = geometry.attributes
+    const layer = new Uint8Array(field.length)
+    layers.set(geometry, layer)
     for (let i = 0; i < position.count; i++) {
       const x = position.getX(i) / CELL + SIZE / 2
       const y = position.getY(i) / CELL + SIZE / 2
@@ -38,7 +51,9 @@ export function shadeStudioCloth(bed: Object3D) {
           for (let l = a - 1; l <= a + 1; l++) {
             const index = l + SIZE * j + PLANE * k
             const d2 = yz + (l - x) ** 2
-            field[index] = Math.max(field[index], 255 * (1 - d2 / 2.25))
+            const sample = 255 * (1 - d2 / 2.25)
+            field[index] = Math.max(field[index], sample)
+            layer[index] = Math.max(layer[index], sample)
           }
         }
       }
@@ -49,18 +64,32 @@ export function shadeStudioCloth(bed: Object3D) {
   // nearby folds shade one another without baking in a sun direction.
   for (const geometry of cloth) {
     const { position, normal, color } = geometry.attributes
+    const light = new BufferAttribute(new Uint8Array(position.count), 1, true)
     const tint = new BufferAttribute(new Float32Array(position.count * 4), 4)
     for (let i = 0; i < position.count; i++) {
-      const contact = coverage(field,
-        (position.getX(i) + .05 * normal.getX(i)) / CELL + SIZE / 2,
-        (position.getY(i) + .05 * normal.getY(i)) / CELL + SIZE / 2,
-        (position.getZ(i) + .05 * normal.getZ(i)) / CELL + SIZE / 2,
-      )
+      const x = position.getX(i) / CELL + SIZE / 2
+      const y = position.getY(i) / CELL + SIZE / 2
+      const z = position.getZ(i) / CELL + SIZE / 2
+      const nx = normal.getX(i), ny = normal.getY(i), nz = normal.getZ(i)
+      const contact = coverage(field, x + 2 * nx, y + 2 * ny, z + 2 * nz)
+      // The broad probe misses the last few millimetres beneath a hem.
+      // Compare a near probe with a reverse sample to reject fabric behind
+      // the surface. Exclude this layer so a flat sheet never shades itself.
+      let close = 0
+      for (const [other, layer] of layers) {
+        if (other === geometry) continue
+        const front = coverage(layer, x + .75 * nx, y + .75 * ny, z + .75 * nz)
+        if (front <= close) continue
+        const back = coverage(layer, x - nx, y - ny, z - nz)
+        close = Math.max(close, front - back)
+      }
+      light.setX(i, 1 - .5 * MathUtils.smoothstep(close, .04, .86))
       // Suppress light grazing contact with the same sheet at oblique angles.
       const shade = 1 - .36 * MathUtils.smoothstep(contact, .10, 1)
       tint.setXYZW(i, shade * (color?.getX(i) ?? 1), shade * (color?.getY(i) ?? 1),
         shade * (color?.getZ(i) ?? 1), color?.itemSize === 4 ? color.getW(i) : 1)
     }
     geometry.setAttribute('color', tint)
+    geometry.setAttribute('clothLight', light)
   }
 }
