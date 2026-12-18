@@ -104,6 +104,7 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
     supports: { value: Array.from({ length: MAX_CONTACTS }, () => new THREE.Vector4()) },
     axes: { value: Array.from({ length: MAX_CONTACTS }, () => new THREE.Vector2()) },
     roofPanes: { value: [new THREE.Vector4(), new THREE.Vector4()] },
+    paneFaces: { value: [new THREE.Vector4(), new THREE.Vector4()] },
     apertures: { value: Array.from({ length: MAX_PATCHES }, () => new THREE.Vector4()) },
     bounds: { value: Array.from({ length: MAX_PATCHES }, () => new THREE.Vector3()) },
     reflectance: { value: new THREE.Color() },
@@ -168,7 +169,7 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
       uniform highp sampler3D probeVolume;
       uniform vec4 probeBounds;
       uniform mat4 roomProjection;
-      uniform vec4 roofPanes[2];
+      uniform vec4 roofPanes[2], paneFaces[2];
       uniform float kneeZ, kneeTop;
       uniform int lampCount;
       uniform vec4 bedside[MAX_LAMPS];
@@ -225,7 +226,7 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
         return blocked / float(steps);
       }
 
-      float windowVisibility(vec3 surface, vec3 viewPos, vec3 normal, out float bounce) {
+      float windowVisibility(vec3 surface, vec3 viewPos, vec3 normal, out float bounce, out float sky) {
         bounce = 0.;
         vec3 viewNormal = normal * mat3(cameraWorld);
         float blocked = 0.;
@@ -243,12 +244,17 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
           vec3 delta = pane.xyz - surface;
           float d2 = max(dot(delta, delta), .0001);
           vec3 toward = delta * inversesqrt(d2);
-          float weight = pane.w * max(0., dot(toward, normal)) / (.35 + d2);
+          // Project both the receiver and the emitting aperture. Use a
+          // disc of equal glazed area to bound the falloff near the pane.
+          vec4 face = paneFaces[i];
+          float aperture = max(0., dot(toward, face.xyz));
+          float weight = pane.w * aperture * max(0., dot(toward, normal)) / (face.w + d2);
           if (weight <= 0.) continue;
           total += weight;
           blocked += weight * windowContact(viewPos, viewNormal, toward * mat3(cameraWorld));
         }
         // A surface facing the glass already receives direct sky light.
+        sky = max(0., total - .12 - blocked);
         bounce *= .12 / total;
         return 1. - .8 * blocked / total;
       }
@@ -340,8 +346,15 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
         // moving shadows already present in the image must retain their detail.
         float fade = 1. - smoothstep(.83, 1., p.x);
         vec3 fill = mix(vec3(1.), clamp(sqrt(light), .68, 1.55), .68 * fade);
-        float bounce;
-        float visibility = windowVisibility(surface, viewPos, normal, bounce) * shellVisibility(surface, normal);
+        float bounce, sky;
+        float visibility = windowVisibility(surface, viewPos, normal, bounce, sky) * shellVisibility(surface, normal);
+        // Replace some uniform studio fill with diffuse light from the
+        // visible glass. Keep the indirect return on the back of a fold,
+        // and roll off before lifting sunlit linen or bright reflections.
+        float daylight = smoothstep(0., .45, roofPanes[0].w + roofPanes[1].w);
+        float highlight = smoothstep(.28, 1.1, max(base.r, max(base.g, base.b)));
+        float directional = .58 * sky / (.16 + sky) - .32;
+        fill *= 1. + directional * daylight * fade * (1. - highlight);
         // Add diffuse sky in proportion to surface colour, tapering before
         // bright reflections. Keep contact shadows on the indirect light.
         fill += vec3(.91, 1.08, 1.30) * min(bounce, .72) * max(vec3(0.), 1. - base / .5) * fade;
@@ -424,6 +437,7 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
     `,
   }))
 
+  const outward = new THREE.Vector3()
   const neutral = new THREE.Color(.55, .55, .55)
   function update(
     geo: Geometry, patches: readonly SunPatch[] = [], floor = '', light?: RoomLight,
@@ -441,6 +455,7 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
     else uniforms.probeBounds.value.set(0, 0, 0, 0)
     const panes = uniforms.roofPanes.value
     for (const pane of panes) pane.w = 0
+    for (const face of uniforms.paneFaces.value) face.w = 0
     uniforms.lampCount.value = 0
     uniforms.contactCount.value = 0
     if (!pass.enabled) return false
@@ -476,9 +491,15 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
         if (!(window instanceof THREE.RectAreaLight) || !roofLights.has(window) || !window.visible) continue
         const { x, y, z } = window.position
         if (x < 0 || x > inset + span) continue
-        const pane = panes[z < 0 ? 0 : 1]
-        const power = window.width * window.height * window.intensity / 7
-        if (power > pane.w) pane.set(x, y, z, power)
+        const index = z < 0 ? 0 : 1
+        const area = window.width * window.height
+        const power = area * window.intensity / 7
+        if (power <= panes[index].w) continue
+        panes[index].set(x, y, z, power)
+        // RectAreaLight emits along local -Z. Store the opposite direction
+        // for the dot product with the ray from each surface to the glass.
+        outward.set(0, 0, 1).applyQuaternion(window.quaternion)
+        uniforms.paneFaces.value[index].set(outward.x, outward.y, outward.z, area / Math.PI)
       }
     }
     // Overcast has no shadow depth texture. A branch on a uniform still
