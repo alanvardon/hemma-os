@@ -13,6 +13,7 @@ import type { MaterialCategory } from '../../../lib/husplanen/items'
 import type { Materials } from '../../../lib/husplanen/plan'
 import type { Bedroom } from './bedroom'
 import { AMBER_MEAN, setOakFloor } from './oak'
+import { joineryPaint } from './trim'
 import { woolMaterial } from './rug'
 import { plasterFinish } from './plaster'
 import { createTexSetCache, SETS, type SetName, type TexRes, type TexSet } from './textures'
@@ -303,7 +304,7 @@ export function createMats(maxAnisotropy: number, initialRes: TexRes = '1k'): Sc
     sofa: fabric('#8d9ba2'),
     rug: woolMaterial(maxAnisotropy),
     frame: std({ color: '#f4f2ee', roughness: 0.4 }),
-    lining: std({ vertexColors: true, roughness: .65 }),
+    lining: joineryPaint(),
     sash: std({ vertexColors: true, roughness: .42 }),
     sill: std({ color: '#f4f2ee', roughness: 0.35 }),
     glass: new THREE.MeshPhysicalMaterial({ color: '#dfeaf2', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.16, depthWrite: false }),

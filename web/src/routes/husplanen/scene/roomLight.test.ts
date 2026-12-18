@@ -1,6 +1,6 @@
 import { DepthTexture, DirectionalLight, Group, LessEqualCompare, LinearFilter, MeshStandardMaterial, NeutralToneMapping, PerspectiveCamera, RectAreaLight, Scene, Texture, Vector3, Vector4, WebGLRenderTarget } from 'three'
 import { describe, expect, it } from 'vitest'
-import { ATTIC_DEF, deriveGeometry } from '../../../lib/husplanen/attic'
+import { ATTIC_DEF, boardSpan, deriveGeometry, slopePoint } from '../../../lib/husplanen/attic'
 import { examplePlan, type BedItem, type FurnitureItem } from '../../../lib/husplanen/plan'
 import { BEDROOM_LAMP, lampSpots } from '../../../lib/husplanen/lamps'
 import { bedsideFixtures } from './bedside'
@@ -20,6 +20,8 @@ describe('baked daylight', () => {
     }
     const { options } = plan
     expect(shellKey({ ...plan, options: { ...options, attic: { ...options.attic, ridge: 3 } } })).not.toBe(original)
+    const knee = { ...options.knee, S: [...options.knee.S, 1] }
+    expect(shellKey({ ...plan, options: { ...options, knee } })).not.toBe(original)
     expect(shellKey({ ...plan, options: { ...options, board: [...options.board, 90] } })).not.toBe(original)
   })
 
@@ -132,6 +134,9 @@ describe('baked daylight', () => {
     const { pass, update } = daylightPass(camera, sun, new DepthTexture(4, 4), new Texture())
     update(geo, [], 'oak', field, [], boxes)
     expect(pass.uniforms.kneeZ.value).toBe(geo.KZ)
+    const { v0 } = boardSpan(geo, false)
+    const [, finishedHeight] = slopePoint(geo, 'S', 0, v0, geo.BOARD_D)
+    expect(pass.uniforms.kneeTop.value).toBeCloseTo(finishedHeight, 6)
     expect(pass.uniforms.contactCount.value).toBe(3)
     const supports: Vector4[] = pass.uniforms.supports.value
     expect(supports[0].toArray()).toEqual([0, .735, .98, .075])
@@ -142,6 +147,7 @@ describe('baked daylight', () => {
     update(geo, [], 'oak', field, [], [...moved, ...fallback])
     expect(supports.slice(0, 3).every(v => v.length() === 0)).toBe(true)
     update(geo, [], 'oak', undefined, [], boxes)
+    expect(pass.enabled).toBe(false)
     expect(pass.uniforms.contactCount.value).toBe(0)
     field.texture.dispose()
     pass.dispose()
