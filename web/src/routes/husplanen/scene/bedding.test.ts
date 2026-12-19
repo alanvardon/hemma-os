@@ -54,3 +54,44 @@ it('settles the pillow crowns unevenly while leaving their lateral position fixe
   expect(position.getY(1)).toBeLessThan(.78)
   expect(position.getZ(0)).toBeGreaterThan(position.getZ(1))
 })
+
+it('settles the cushion at the crown while retaining loft below it', () => {
+  const cushion = panel('Rose', [[.055, .766, -.505], [.055, .61, -.34], [.23, .766, -.505]])
+  drapeStudioBed(cushion)
+  const { position } = cushion.geometry.attributes
+  expect(position.getY(0)).toBeLessThan(position.getY(2) - .01)
+  expect(position.getZ(1)).toBeGreaterThan(-.33)
+})
+
+it('lifts a diagonal fold through the linen and bows the folded hem without crossing layers', () => {
+  const linen = panel('Flax', [[-.37, .499, .04], [-.37, .499, .16], [.2, .5, .735], [.2, .515, .735]])
+  drapeStudioBed(linen)
+  const { position } = linen.geometry.attributes
+  expect(position.getY(0)).toBeGreaterThan(position.getY(1) + .008)
+  expect(position.getZ(2)).toBeGreaterThan(.75)
+  expect(position.getY(3) - position.getY(2)).toBeGreaterThan(.012)
+})
+
+it('wraps the fold over the edge while retaining the fringe within the bed footprint', () => {
+  const points = [[.73, .36, .34], [.73, .361, .34], [.73, .36, .341], [.789, .13, .34]]
+  const edge = panel('Rose', points, [1, 0, 0])
+  drapeStudioBed(edge)
+  const { position, normal } = edge.geometry.attributes
+  expect(position.getX(0)).toBeGreaterThan(.738)
+  expect(position.getX(3)).toBeLessThan(.8)
+  const n = new Vector3().fromBufferAttribute(normal, 0)
+  const origin = new Vector3().fromBufferAttribute(position, 0)
+  for (const i of [1, 2]) {
+    const tangent = new Vector3().fromBufferAttribute(position, i).sub(origin).normalize()
+    expect(Math.abs(n.dot(tangent))).toBeLessThan(.006)
+  }
+})
+
+it('carries slack over the foot from the flat sheet into the vertical hem', () => {
+  const corner = panel('Flax', [[.54, .488, .849], [.4, .488, .849], [.59, .42, .908], [.535, .42, .908]])
+  drapeStudioBed(corner)
+  const { position } = corner.geometry.attributes
+  expect(position.getY(0)).toBeGreaterThan(position.getY(1) + .01)
+  expect(position.getZ(2)).toBeGreaterThan(position.getZ(3) + .004)
+  expect(corner.geometry.boundingBox!.max.z).toBeLessThan(.93)
+})
