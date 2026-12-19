@@ -200,6 +200,11 @@ describe('baked daylight', () => {
     const fixtures = bedsideFixtures(geo, [], items, lampSpots(geo, items, [], BEDROOM_LAMP), false, 'b', lamp)
     fixtures.add(new Group()) // tabletop decoration
     const render = () => update(geo, [], 'oak', field, [], [], fixtures)
+    const fs = pass.material.fragmentShader
+    const footprint = fs.indexOf('dFdx(surface.xz)')
+    expect(footprint).toBeGreaterThan(fs.indexOf('void main()'))
+    expect(footprint).toBeLessThan(fs.indexOf('if (depth < 1.'))
+    expect(fs).toContain('lampLight(surface, normal, base.rgb, lampDx, lampDy)')
     const { lampCount, bedside } = pass.uniforms
     render()
     expect(lampCount.value).toBe(1)
