@@ -121,7 +121,7 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
     uniforms,
     depthTest: false,
     depthWrite: false,
-    defines: { MAX_PATCHES, MAX_CONTACTS, MAX_LAMPS, DIRECT_SUN: 1, ROOM_LIGHT: 0 },
+    defines: { MAX_PATCHES, MAX_CONTACTS, MAX_LAMPS, DIRECT_SUN: 1, ROOM_LIGHT: 0, NIGHT_LIGHT: 0 },
     vertexShader: `
       varying vec2 vUv;
       #if DIRECT_SUN
@@ -168,9 +168,11 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
       uniform sampler2D normals;
       #if ROOM_LIGHT
       uniform highp sampler3D probeVolume;
+      uniform vec4 roofPanes[2], paneFaces[2];
+      #endif
+      #if ROOM_LIGHT || NIGHT_LIGHT
       uniform vec4 probeBounds;
       uniform mat4 roomProjection;
-      uniform vec4 roofPanes[2], paneFaces[2];
       uniform float kneeZ, kneeTop;
       uniform int lampCount;
       uniform vec4 bedside[MAX_LAMPS];
@@ -195,17 +197,19 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
         uvw.z = (uvw.z + face) / 6.;
         return texture(probeVolume, uvw).rgb * (255. / 64.);
       }
+      #endif
 
+      #if ROOM_LIGHT || NIGHT_LIGHT
       // Trace only nearby blockers visible in the existing depth buffer.
       // Reconstruct the centre of each sampled texel so grazing receivers
       // can reject their own surface, even on a low-resolution display.
-      float windowContact(vec3 viewPos, vec3 viewNormal, vec3 toward) {
+      float localContact(vec3 viewPos, vec3 viewNormal, vec3 toward, float reach) {
         vec2 size = vec2(textureSize(depthMap, 0));
         float blocked = 0.;
         const int steps = 8;
         for (int i = 1; i <= steps; i++) {
           float f = float(i) / float(steps);
-          float t = .26 * f * f;
+          float t = reach * f * f;
           vec3 point = viewPos + t * toward;
           vec4 clip = roomProjection * vec4(point, 1.);
           if (clip.w <= .05) break;
@@ -227,6 +231,7 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
         return blocked / float(steps);
       }
 
+      #if ROOM_LIGHT
       float windowVisibility(vec3 surface, vec3 viewPos, vec3 normal, out float bounce, out float sky) {
         bounce = 0.;
         vec3 viewNormal = normal * mat3(cameraWorld);
@@ -252,13 +257,14 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
           float weight = pane.w * aperture * max(0., dot(toward, normal)) / (face.w + d2);
           if (weight <= 0.) continue;
           total += weight;
-          blocked += weight * windowContact(viewPos, viewNormal, toward * mat3(cameraWorld));
+          blocked += weight * localContact(viewPos, viewNormal, toward * mat3(cameraWorld), .26);
         }
         // A surface facing the glass already receives direct sky light.
         sky = max(0., total - .12 - blocked);
         bounce *= .12 / total;
         return 1. - .8 * blocked / total;
       }
+      #endif
 
       // The room bake excludes movable furniture. Its broad shadow belongs
       // on the walls and floor (including a low rug), never on the furniture.
@@ -298,7 +304,43 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
         }
         return (1. - .46 * shell * cover) * (1. - contact);
       }
+      #endif
 
+      #if NIGHT_LIGHT
+      vec3 nightFill(vec3 surface, vec3 viewPos, vec3 normal, vec3 base) {
+        float fade = 1. - smoothstep(.83, 1., (surface.x - probeBounds.x) / probeBounds.y);
+        float blocked = 0.;
+        float total = .32; // ambient light and the pendant, which has its own shadow map
+        float reflected = 0.;
+        for (int i = 0; i < lampCount; i++) {
+          float scale = bedside[i].w;
+          vec3 delta = bedside[i].xyz - surface;
+          float d = length(delta);
+          float range = d / scale;
+          if (range > 2.4 || range < .001) continue;
+          vec3 toward = delta / d;
+          float spill = 1. - smoothstep(1.2, 2.4, range);
+          float weight = spill * smoothstep(.125, .18, range) * max(0., dot(toward, normal)) / (.16 + range);
+          // Stop short of the shade. Weight each occluded ray by its lamp's
+          // share so the second lamp can still fill the first one's shadow.
+          float reach = min(.26, d - .125 * scale);
+          if (weight > 0.) {
+            total += weight;
+            blocked += weight * localContact(viewPos, normal * mat3(cameraWorld), toward * mat3(cameraWorld), reach);
+          }
+          // The knee wall and tabletop return warm light to the downward
+          // slope even where the direct ray grazes the plaster.
+          reflected += spill * max(0., -normal.y) / (1. + 2. * range * range);
+        }
+        float visible = shellVisibility(surface, normal) * (1. - .82 * blocked / total);
+        // Taper the return on bright plaster and the luminous fabric itself.
+        float highlight = smoothstep(.16, .64, max(base.r, max(base.g, base.b)));
+        vec3 fill = 1. + vec3(1.12, .84, .56) * min(1., reflected) * (1. - highlight);
+        return mix(vec3(1.), fill * visible, fade);
+      }
+      #endif
+
+      #if ROOM_LIGHT
       ${linenTransmission}
       // Reconstruct against the visible depth, so a shade behind the bed
       // cannot draw a halo on its silhouette. Work in unscaled lamp metres.
@@ -418,6 +460,11 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
             base.rgb += lampLight(surface, normal, base.rgb, lampDx, lampDy);
           }
           #endif
+          #if NIGHT_LIGHT
+          if (surface.x < probeBounds.x + probeBounds.y) {
+            base.rgb *= nightFill(surface, view.xyz / view.w, normal, base.rgb);
+          }
+          #endif
           #if DIRECT_SUN
           base.rgb *= 1. - .27 * shade;
           if (patchCount > 0) base.rgb += min(base.rgb, vec3(.42)) * reflectedSun(surface, normal);
@@ -451,16 +498,16 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
   const neutral = new THREE.Color(.55, .55, .55)
   function update(
     geo: Geometry, patches: readonly SunPatch[] = [], floor = '', light?: RoomLight,
-    windows: readonly THREE.Object3D[] = [], contacts: readonly RoomContact[] = [], fixtures?: THREE.Group | null,
+    windows: readonly THREE.Object3D[] = [], contacts: readonly RoomContact[] = [], fixtures?: THREE.Group | null, night = false,
   ) {
     const { x, y, z } = camera.position
     const map = sun.shadow.map?.depthTexture
     // Keep cutaway plans, the floor below and artificial light free of haze.
-    const direct = !!map?.compareFunction && sun.visible && sun.intensity > 0.2
+    const direct = !night && !!map?.compareFunction && sun.visible && sun.intensity > 0.2
     const field = normals && light
     pass.enabled = (direct || !!field) && x > 0 && x < geo.L && y > 0 && y < roofY(geo, z)
     uniforms.patchCount.value = 0
-    uniforms.probeVolume.value = field?.texture ?? null
+    uniforms.probeVolume.value = night ? null : field?.texture ?? null
     if (field) uniforms.probeBounds.value.set(...field.bounds)
     else uniforms.probeBounds.value.set(0, 0, 0, 0)
     const panes = uniforms.roofPanes.value
@@ -497,7 +544,7 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
         uniforms.bedside.value[uniforms.lampCount.value++].set(x, y + BEDROOM_LAMP.rise * scale, z, scale)
         if (uniforms.lampCount.value === MAX_LAMPS) break
       }
-      for (const window of windows) {
+      if (!night) for (const window of windows) {
         if (!(window instanceof THREE.RectAreaLight) || !roofLights.has(window) || !window.visible) continue
         const { x, y, z } = window.position
         if (x < 0 || x > inset + span) continue
@@ -515,9 +562,12 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
     // Overcast has no shadow depth texture. A branch on a uniform still
     // leaves an active shadow sampler, which WebGL validates at draw time.
     const { defines } = pass.material
-    if (defines.DIRECT_SUN !== +direct || defines.ROOM_LIGHT !== Number(!!field)) {
+    const daylight = Number(!!field && !night)
+    const lamplight = Number(!!field && night)
+    if (defines.DIRECT_SUN !== +direct || defines.ROOM_LIGHT !== daylight || defines.NIGHT_LIGHT !== lamplight) {
       defines.DIRECT_SUN = +direct
-      defines.ROOM_LIGHT = Number(!!field)
+      defines.ROOM_LIGHT = daylight
+      defines.NIGHT_LIGHT = lamplight
       pass.material.needsUpdate = true
     }
     uniforms.room.value.set(geo.L, geo.H, geo.SLOPE)
