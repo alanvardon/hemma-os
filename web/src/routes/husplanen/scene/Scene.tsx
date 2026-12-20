@@ -26,7 +26,7 @@ import { atticOf, clamp, deriveGeometry, snap, type Geometry } from '../../../li
 import { skyHolesOk, withFittedClosets } from '../../../lib/husplanen/items'
 import { roomContacts, shellKey } from './roomLight'
 import { useBedroom, wallPrint } from './bedroom'
-import { bedsideFixtures } from './bedside'
+import { bedsideFixtures, shadedDraw } from './bedside'
 import { BEDROOM_LAMP, lampSpots } from '../../../lib/husplanen/lamps'
 import { cameraPresets, type Camera } from '../../../lib/husplanen/measure'
 import type { Item, PlanV2, ViewPrefs } from '../../../lib/husplanen/plan'
@@ -537,6 +537,11 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   )
   useOwned(fixtures, (g) => g && disposeObject(g, mats.shared), dirty)
 
+  const lamplight = useMemo(
+    () => lamps && fixtures && bedroom?.decor ? shadedDraw(lamps.group, fixtures) : null,
+    [lamps, fixtures, bedroom],
+  )
+
   // ----- selection helper
   const [helper] = useState(() => {
     const h = new THREE.BoxHelper(new THREE.Object3D(), 0xd98b2b)
@@ -974,7 +979,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     // The downstairs dimmer stays independent of the attic's roof windows.
     syncHallwayEnv(below.dimMats, scene.environment, ENV_INTENSITY * mood.env, p.view.belowLamp)
     const composer = composerRef.current
-    drawInteractive(gl, scene, lights.sun, darkSky, graph.winLights.children, scene.background !== gradient, () => {
+    const renderFrame = () => {
       if (p.view.quality === 'nice' && composer) {
         if (bloom.current) bloom.current.enabled = darkSky
         const render = () => composer.render(dt)
@@ -986,7 +991,10 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
           sky.withSkyFill(lights.hemi, draw)
         } else draw()
       } else gl.render(scene, camera)
-    }, { sash: mats.M.sash, sky: mood.env, soft: !!roomLight })
+    }
+    if (lamplight && !ph) lamplight(renderFrame)
+    else drawInteractive(gl, scene, lights.sun, darkSky, graph.winLights.children, scene.background !== gradient,
+      renderFrame, { sash: mats.M.sash, sky: mood.env, soft: !!roomLight })
     // place the labels: hidden with their group, or behind the camera
     const layer = layerRef.current
     if (layer) {

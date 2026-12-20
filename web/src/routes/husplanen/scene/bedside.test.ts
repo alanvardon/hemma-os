@@ -1,9 +1,10 @@
-import { BoxGeometry, Box3, DataTexture, Mesh, MeshStandardMaterial, Vector3 } from 'three'
+import { BoxGeometry, Box3, DataTexture, Mesh, MeshStandardMaterial, PointLight, ShaderLib, Vector3, type WebGLRenderer } from 'three'
 import { expect, it, vi } from 'vitest'
 import { ATTIC_DEF, ceilAt, deriveGeometry } from '../../../lib/husplanen/attic'
 import { BEDROOM_LAMP, lampSpots, TABLE_LAMP_RISE } from '../../../lib/husplanen/lamps'
 import { examplePlan, type FurnitureItem } from '../../../lib/husplanen/plan'
-import { bedsideFixtures } from './bedside'
+import { bedsideFixtures, shadedDraw } from './bedside'
+import { buildLamps } from './lighting'
 import { disposeObject } from './util'
 
 const geo = deriveGeometry(ATTIC_DEF)
@@ -144,4 +145,45 @@ it('omits styling on a small stand, against the sloping roof, or with a hidden o
     expect(bedsideFixtures(geo, [0], [table], sources, true, table.id, lamp, decor).children).toHaveLength(0)
     expect(bedsideFixtures(geo, [0], [table], [], true, null, lamp, decor).children).toHaveLength(0)
   }
+})
+
+it('softens only fitted Studio lights during the live draw and restores the Photo sources', () => {
+  const template = model('TableLamp', .24, .3, .24)
+  const items = [stand, { ...stand, id: 'hidden', x: stand.x + .6 }, { ...stand, id: 'bare', x: stand.x + 1, w: .1 }]
+  const spots = lampSpots(geo, items, [], BEDROOM_LAMP)
+  const fixtures = bedsideFixtures(geo, [], items, spots, true, 'hidden', template, decor)
+  const lamps = buildLamps(spots, true)
+  const lights = lamps.group.children.filter(o => o instanceof PointLight)
+  const state = () => lights.map(l => [l.intensity, l.decay, l.distance])
+  const original = state()
+  const render = shadedDraw(lamps.group, fixtures)
+  expect(() => render(() => {
+    const near = (l: PointLight) => l.intensity / .15 ** l.decay
+    expect(near(lights[1])).toBeLessThan(near(lights[2]) * .5)
+    expect(state()[0]).toEqual(original[0])
+    expect(state().slice(2)).toEqual(original.slice(2))
+    throw new Error('interrupted')
+  })).toThrow('interrupted')
+  expect(state()).toEqual(original)
+  fixtures.children[0].visible = false
+  render(() => expect(state()).toEqual(original))
+  lamps.dispose()
+})
+
+it('preserves the source shade while adding pleat transmission to the live Studio copy', () => {
+  const template = model('TableLamp', .24, .3, .24)
+  template.material.name = 'Shade'
+  const lamps = lampSpots(geo, [stand], [], BEDROOM_LAMP)
+  const group = bedsideFixtures(geo, [], [stand], lamps, true, null, template, decor)
+  const shade = (group.children[0] as typeof template).material
+  const shader = { ...ShaderLib.standard } as Parameters<typeof shade.onBeforeCompile>[0]
+  shade.onBeforeCompile(shader, {} as WebGLRenderer)
+  expect(shader.vertexShader).toContain('shadePosition = position')
+  expect(shader.fragmentShader).toContain('linenTransmission(height,')
+  expect(shader.fragmentShader).toContain('dFdx(shadePosition.xz)')
+  expect(shader.fragmentShader).toContain('fold = mix(fold,')
+  expect(shader.fragmentShader).toContain('totalEmissiveRadiance *=')
+  expect(shade.emissiveIntensity).toBe(.85)
+  expect(shade.customProgramCacheKey()).not.toBe(template.material.customProgramCacheKey())
+  expect(template.material.emissive.getHex()).toBe(0)
 })

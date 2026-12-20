@@ -96,6 +96,65 @@ function fixture(stone: THREE.Texture, glow: THREE.Texture | null) {
   return group
 }
 
+// The Studio shade is a pleated cone. Use the actual radius at this
+// height to recover each fold without depending on UV islands or scale.
+// The nearer, inward folds transmit more light. The hems have two layers.
+export const linenTransmission = /* glsl */ `
+  float linenTransmission(float height, float cone, vec2 radial, vec2 dx, vec2 dy) {
+    float fold = 1. - smoothstep(.942, 1., length(radial) / cone);
+    // Differentiate the polar angle without a seam at +/- pi. As the
+    // 42 pleats approach two pixels each, blend to their measured mean.
+    vec2 angular = vec2(-radial.y, radial.x) / max(dot(radial, radial), .0001);
+    float cycles = length(vec2(dot(angular, dx), dot(angular, dy))) * (42. / 6.2831853);
+    fold = mix(fold, .527, smoothstep(.18, .48, cycles));
+    float binding = smoothstep(.068, .073, abs(height));
+    float glow = 1. / (1. + 190. * (height - .014) * (height - .014));
+    return (.65 + .76 * fold) * (.28 + .72 * glow) * (1. - .58 * binding);
+  }
+`
+
+// A raster-only material hook leaves the emissive source for Photo intact.
+const litLinen: THREE.MeshStandardMaterial['onBeforeCompile'] = shader => {
+  shader.vertexShader = 'varying vec3 shadePosition;\n' + shader.vertexShader
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nshadePosition = position;')
+  shader.fragmentShader = 'varying vec3 shadePosition;\n' + linenTransmission + shader.fragmentShader
+    .replace('#include <emissivemap_fragment>', /* glsl */ `
+      #include <emissivemap_fragment>
+      float height = shadePosition.y - ${BEDROOM_LAMP.rise};
+      float cone = mix(.120, .035, (height + .0734) / .1464);
+      float transmission = linenTransmission(height, cone, shadePosition.xz,
+        dFdx(shadePosition.xz), dFdy(shadePosition.xz));
+      totalEmissiveRadiance *= 1.85 * transmission;
+    `)
+}
+
+// A point source only centimetres from the sloped plaster produces a
+// hard, overexposed spot. Approximate the broader linen emitter with a
+// shallower near falloff, matched to the bulb at half a metre. Limit
+// the far spill so it doesn't brighten the opposite end of the room.
+export function shadedDraw(lamps: THREE.Group, fixtures: THREE.Group) {
+  const sources = lamps.children.flatMap(light => {
+    if (!(light instanceof THREE.PointLight)) return []
+    const { x, y, z } = light.position
+    const shade = fixtures.children.find(o => o.name === 'TableLamp'
+      && o.position.x === x && o.position.z === z && o.position.y + BEDROOM_LAMP.rise * o.scale.y === y)
+    if (!shade) return []
+    const { intensity, decay, distance } = light
+    const soft = { intensity: intensity / (.5 * shade.scale.y) ** .9, decay: 1.1, distance: 2.4 * shade.scale.y }
+    return [{ light, shade, soft, original: { intensity, decay, distance } }]
+  })
+  return (draw: () => void) => {
+    try {
+      for (const { light, shade, soft } of sources) {
+        if (fixtures.visible && shade.visible) Object.assign(light, soft)
+      }
+      draw()
+    } finally {
+      for (const { light, original } of sources) Object.assign(light, original)
+    }
+  }
+}
+
 interface BedsideDecor {
   vase: THREE.Object3D
   books: THREE.Object3D
@@ -144,6 +203,7 @@ export function bedsideFixtures(
       if (lit) lamp.traverse((o) => {
         if (!(o instanceof THREE.Mesh) || !['Shade', 'Opal'].includes(o.material.name)) return
         o.material = o.material.clone()
+        if (decor && o.material.name === 'Shade') o.material.onBeforeCompile = litLinen
         o.material.emissive.set('#ffcb89')
         o.material.emissiveIntensity = o.material.name === 'Shade' ? .85 : 2
       })

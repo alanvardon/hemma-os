@@ -5,6 +5,7 @@ import { BEDROOM_LAMP, MAX_LAMPS } from '../../../lib/husplanen/lamps'
 import { atticFloorColour, SUN_STYLE } from './materials'
 import { MAX_CONTACTS, type RoomContact, type RoomLight } from './roomLight'
 import { MAX_PATCHES, type SunPatch } from './sunPatches'
+import { linenTransmission } from './bedside'
 import { SKY_RANGE } from './windowSky'
 
 /** The live scene needs light to travel down the whole window lining.
@@ -298,9 +299,10 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
         return (1. - .46 * shell * cover) * (1. - contact);
       }
 
+      ${linenTransmission}
       // Reconstruct against the visible depth, so a shade behind the bed
       // cannot draw a halo on its silhouette. Work in unscaled lamp metres.
-      vec3 lampLight(vec3 surface, vec3 normal, vec3 base) {
+      vec3 lampLight(vec3 surface, vec3 normal, vec3 base, vec2 dx, vec2 dy) {
         vec3 light = vec3(0.);
         for (int i = 0; i < lampCount; i++) {
           vec3 q = (surface - bedside[i].xyz) / bedside[i].w;
@@ -311,15 +313,19 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
           float radius = length(q.xz);
           float cone = mix(.120, .035, (q.y + .0734) / .1464);
           if (abs(q.y) < .074 && radius < cone + .001 && radius > cone * .94 - .001) {
-            float fabric = 1. - .36 * smoothstep(.015, .074, abs(q.y));
-            light += vec3(.52, .128, .012) * fabric;
+            float fabric = linenTransmission(q.y, cone, q.xz, dx / bedside[i].w, dy / bedside[i].w);
+            light += vec3(.70, .21, .044) * fabric;
             continue;
           }
 
           // Keep the top bright while fading down the wall beside it. A hard
           // cutoff at tabletop height leaves a horizontal line on the wall.
           float facing = max(0., dot(-q, normal)) * inversesqrt(d2 + .008);
-          float pool = (1. - smoothstep(.04, .36, d2)) * .095 / (.048 + d2);
+          // The open rims send more light up and down than through the
+          // fabric. Broaden the pool to avoid a hard spot below the eaves.
+          float vertical = abs(q.y) * inversesqrt(d2 + .001);
+          float beam = .65 + .78 * smoothstep(.48, .96, vertical);
+          float pool = beam * (1. - smoothstep(.06, .36, d2)) * .13 / (.075 + d2);
           float foot = smoothstep(.04, .09, radius) + smoothstep(-.21, -.14, q.y);
           float tabletop = max(0., normal.y);
           pool *= min(foot, 1.) * smoothstep(-.40, -.13 - .09 * tabletop, q.y);
@@ -389,6 +395,10 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
         vec3 ray = mat3(cameraWorld) * (view.xyz / view.w);
         vec3 direction = normalize(ray);
         vec3 surface = cameraWorld[3].xyz + ray;
+        #if ROOM_LIGHT
+        // Evaluate across the whole pixel quad, before depth and lamp tests.
+        vec2 lampDx = dFdx(surface.xz), lampDy = dFdy(surface.xz);
+        #endif
         // The studio environment lights every surface equally. Reduce that
         // fill where two parts of the measured shell meet, including the
         // sloping ceiling. Keep the centre of each wall and the sky clear.
@@ -405,7 +415,7 @@ export function daylightPass(camera: THREE.PerspectiveCamera, sun: THREE.Directi
           #if ROOM_LIGHT
           if (surface.x < probeBounds.x + probeBounds.y) {
             base.rgb *= roomFill(surface, view.xyz / view.w, normal, base.rgb);
-            base.rgb += lampLight(surface, normal, base.rgb);
+            base.rgb += lampLight(surface, normal, base.rgb, lampDx, lampDy);
           }
           #endif
           #if DIRECT_SUN
