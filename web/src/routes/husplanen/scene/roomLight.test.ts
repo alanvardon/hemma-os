@@ -186,6 +186,43 @@ describe('baked daylight', () => {
     sun.shadow.dispose()
   })
 
+  it('keeps shell contacts and both shades at night without sampling daylight or leaking into the next frame', () => {
+    const field = readRoomLight({ key: 'example', bounds: [.1, 4, 1, 2], rgba: btoa('A'.repeat(21 * 11 * 15 * 6 * 4)) })!
+    const camera = new PerspectiveCamera()
+    camera.position.set(1, 1.6, 0)
+    const geo = deriveGeometry(ATTIC_DEF)
+    const sun = new DirectionalLight()
+    const { pass, update } = daylightPass(camera, sun, new DepthTexture(4, 4), new Texture())
+    const table: FurnitureItem = { type: 'nightstand', id: 'a', x: .6, z: .9, rot: 0, w: .42, d: .4, h: .5 }
+    const items = [table, { ...table, id: 'b', z: -.9 }]
+    const contacts = roomContacts(geo, field, items, null)
+    const lamp = new Group()
+    lamp.name = 'TableLamp'
+    const fixtures = bedsideFixtures(geo, [], items, lampSpots(geo, items, [], BEDROOM_LAMP), true, null, lamp)
+    const render = (night: boolean) => update(geo, [], 'oak', field, [], contacts, fixtures, night)
+    render(false)
+    expect(render(true)).toBe(false) // no sky fill
+    expect(pass.enabled).toBe(true)
+    expect(pass.material.defines).toMatchObject({ ROOM_LIGHT: 0, NIGHT_LIGHT: 1, DIRECT_SUN: 0 })
+    expect(pass.uniforms.probeVolume.value).toBeNull()
+    expect(pass.uniforms.lampCount.value).toBe(2)
+    expect(pass.uniforms.contactCount.value).toBe(2)
+    expect(pass.uniforms.supports.value[1].y).toBeGreaterThan(0)
+    fixtures.children[0].visible = false
+    render(true)
+    expect(pass.uniforms.lampCount.value).toBe(1)
+    expect(pass.uniforms.bedside.value[0].z).toBe(-.9)
+    render(false)
+    expect(pass.material.defines).toMatchObject({ ROOM_LIGHT: 1, NIGHT_LIGHT: 0 })
+    expect(pass.uniforms.probeVolume.value).toBe(field.texture)
+    update(geo, [], 'oak', undefined, [], contacts, fixtures, true)
+    expect(pass.enabled).toBe(false)
+    expect(pass.uniforms.contactCount.value).toBe(0)
+    field.texture.dispose()
+    pass.dispose()
+    sun.shadow.dispose()
+  })
+
   it('warms only fitted Studio lamps in the active room during preset daylight', () => {
     const field = readRoomLight({ key: 'example', bounds: [.1, 4, 1, 2], rgba: btoa('A'.repeat(21 * 11 * 15 * 6 * 4)) })!
     const camera = new PerspectiveCamera()

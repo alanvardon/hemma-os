@@ -380,7 +380,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     if (!bedroom?.light || today || ghostStable) return false
     return bedroom.light.key === shellKey(full)
   }, [bedroom, today, ghostStable, full])
-  const roomLight = matchingRoom && nice && !darkSky ? bedroom?.light : undefined
+  const roomLight = matchingRoom && nice && (!darkSky || (night && bedroom?.decor)) ? bedroom?.light : undefined
   const print = useMemo(() => (
     matchingRoom && bedroom?.decor ? wallPrint(items, bedroom.decor.landscape) : null
   ), [matchingRoom, bedroom, items])
@@ -987,7 +987,9 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
           ? () => glazing.draw(gl, scene, camera, geo, openings, groups, render)
           : render
         const sky = daylight.current
-        if (sky?.update(live.current.geo, patches, materials.floor, roomLight, graph.winLights.children, shellContacts, realOn ? null : fixtures)) {
+        const field = night && ph ? undefined : roomLight
+        if (sky?.update(live.current.geo, patches, materials.floor, field, graph.winLights.children, shellContacts,
+          realOn ? null : fixtures, night)) {
           sky.withSkyFill(lights.hemi, draw)
         } else draw()
       } else gl.render(scene, camera)
