@@ -19,14 +19,35 @@ const layerLight: MeshStandardMaterial['onBeforeCompile'] = shader => {
   shader.vertexShader = 'attribute float clothLight;\n' + shader.vertexShader.replace(
     '#include <color_vertex>', '#include <color_vertex>\nvColor.rgb *= clothLight;',
   )
-  // Resample the weave at a larger scale so the yarn still catches light
-  // when the fine threads fall below a pixel. Lift the grazing fibres before
-  // lighting so shadows, the tint and the contact between layers still apply.
-  shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', /* glsl */ `
+  shader.fragmentShader = weave(shader.fragmentShader, false)
+}
+
+// The headboard and base have their own, coarser upholstery scan and
+// no clothLight attribute. Keep a distinct Three program for them.
+const upholstery: MeshStandardMaterial['onBeforeCompile'] = shader => {
+  shader.fragmentShader = weave(shader.fragmentShader, true)
+}
+
+function weave(fragment: string, padded: boolean) {
+  // At bedroom distances the fine threads disappear into the first few
+  // mip levels. Resample the same fibres in small bundles, matching the
+  // colour relief to the normal map. Measure against a softer mip so the
+  // fabric keeps its original dye even as the camera moves away.
+  return fragment.replace('#include <normal_fragment_maps>', /* glsl */ `
     #include <normal_fragment_maps>
-    #ifdef USE_NORMALMAP_TANGENTSPACE
-      vec2 yarn = texture2D(normalMap, vNormalMapUv * .21).rg * 2. - 1.;
-      normal = normalize(normal + tbn * vec3(yarn * normalScale * .68, 0.));
+    #if defined(USE_NORMALMAP_TANGENTSPACE) && defined(USE_MAP)
+      const float bundle = ${padded ? '.32' : '.25'};
+      vec2 yarn = texture2D(normalMap, vNormalMapUv * bundle).rg * 2. - 1.;
+      ${padded ? 'yarn += vec2(.044, .047);' : ''} // centre the upholstery scan
+      normal = normalize(normal + tbn * vec3(yarn * normalScale * ${padded ? '.50' : '.72'}, 0.));
+      vec2 fibreUv = vMapUv * bundle;
+      float dye = texture2D(map, fibreUv).r;
+      float localDye = texture2D(map, fibreUv, 3.).r;
+      float pile = clamp(dye / max(.05, localDye) - 1., -.26, .26);
+      // Soften the contrast on pale sheets without washing out the throw.
+      float relief = ${padded ? '.48' : 'mix(.85, .58, smoothstep(.40, .62, localDye))'};
+      diffuseColor.rgb *= 1. + relief * pile;
+      roughnessFactor = clamp(roughnessFactor - .42 * pile, .58, 1.);
       float clothEdge = 1. - saturate(dot(normal, normalize(vViewPosition)));
       vec3 fibre = sqrt(diffuseColor.rgb) * 1.28;
       diffuseColor.rgb = mix(diffuseColor.rgb, fibre, .38 * clothEdge * clothEdge);
@@ -41,6 +62,7 @@ export function shadeStudioCloth(bed: Object3D) {
   bed.traverse(node => {
     if (!(node instanceof Mesh) || !(node.material instanceof MeshStandardMaterial)) return
     const m = node.material
+    if (m.name === 'Ivory' || m.name === 'Stone') m.onBeforeCompile = upholstery
     if (m.name !== 'Flax' && m.name !== 'Rose') return
     m.vertexColors = true
     m.onBeforeCompile = layerLight

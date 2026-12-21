@@ -42,12 +42,42 @@ function veneer(geometry: BufferGeometry) {
   uv.needsUpdate = true
 }
 
+// Inside the Studio case, the two brass pulls sit 16 mm off the veneer.
+// Keep the contact at their mounting points in cabinet coordinates so
+// moving or resizing either stand carries it along with the hardware.
+const satinAsh: MeshStandardMaterial['onBeforeCompile'] = shader => {
+  shader.vertexShader = 'varying vec3 cabinetPos;\n' + shader.vertexShader.replace(
+    '#include <begin_vertex>', '#include <begin_vertex>\ncabinetPos = position;',
+  )
+  shader.fragmentShader = 'varying vec3 cabinetPos;\n' + shader.fragmentShader.replace(
+    '#include <roughnessmap_fragment>', /* glsl */ `
+      #include <roughnessmap_fragment>
+      #ifdef USE_MAP
+        // The ash has no roughness scan. Open pores in the darker grain
+        // scatter more light than the surrounding polished surface.
+        float grain = sampledDiffuseColor.g;
+        float pore = clamp((texture2D(map, vMapUv, 2.).g - grain) / .35, -.26, .26);
+        diffuseColor.rgb *= 1. - .82 * pore;
+        roughnessFactor = clamp(roughnessFactor + .46 * pore - .8 * (grain - .35), .29, .66);
+        if (cabinetPos.z > .17) {
+          float x = abs(cabinetPos.x);
+          float y = abs(abs(cabinetPos.y - .30) - .088);
+          float pin = length(vec2(x - .057, y));
+          float bar = length(vec2(max(0., x - .065), y));
+          diffuseColor.rgb *= 1. - .45 * exp2(-pin / .005) - .18 * exp2(-bar / .014);
+        }
+      #endif
+    `,
+  )
+}
+
 export function finishStudioCabinet(stand: Object3D) {
   stand.traverse(node => {
     if (!(node instanceof Mesh) || !(node.material instanceof MeshStandardMaterial)) return
     const m = node.material
     if (m.name === 'Ash') {
       veneer(node.geometry)
+      m.onBeforeCompile = satinAsh
       m.normalScale.set(.17, Math.sign(m.normalScale.y) * .17)
       m.roughness = .46
     } else if (m.name === 'Brushed') {
