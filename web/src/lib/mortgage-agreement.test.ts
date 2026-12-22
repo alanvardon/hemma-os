@@ -47,17 +47,17 @@ function amortRow(loan_part_id: string, date: string, amount: number, over: Part
 // The plan-104 window-scoped bank-pooled learner fixture (same shape as the
 // verified mortgage-forecast goldens): B = 1 200 000, three bunden windows,
 // every charge a whole number of days × that window's /360 day-value
-// (131 / 140 / 120 kr) — a faktisk/360 bank read confidently by the learner.
+// (130 / 140 / 120 kr) — a faktisk/360 bank read confidently by the learner.
 const B = 1_200_000
 const learnerPeriods = (): RatePeriod[] => [
-  { id: 'w1', created_at: '', loan_part_id: 'p1', start_date: '2025-06-01', end_date: '2026-05-31', rate: 3.93, rate_type: 'bunden' },
+  { id: 'w1', created_at: '', loan_part_id: 'p1', start_date: '2025-06-01', end_date: '2026-05-31', rate: 3.90, rate_type: 'bunden' },
   { id: 'w2', created_at: '', loan_part_id: 'p1', start_date: '2026-06-01', end_date: '2026-08-31', rate: 4.20, rate_type: 'bunden' },
   { id: 'w3', created_at: '', loan_part_id: 'p1', start_date: '2026-09-01', end_date: '2027-12-31', rate: 3.60, rate_type: 'bunden' },
 ]
 const learnerRow = (date: string, amount: number) => interestRow(date, amount, { balance_after: B })
-// 131 kr/day (3,93 %): 30 d → 3 930 · 31 d → 4 061; 140 kr/day (4,20 %); 120 kr/day (3,60 %).
+// 130 kr/day (3,90 %): 30 d → 3 900 · 31 d → 4 030; 140 kr/day (4,20 %); 120 kr/day (3,60 %).
 const confidentLedger = () => [
-  learnerRow('2026-02-28', 3930), learnerRow('2026-03-31', 4061), learnerRow('2026-04-30', 3930), learnerRow('2026-05-31', 4061), // w1: 3 pairs
+  learnerRow('2026-02-28', 3900), learnerRow('2026-03-31', 4030), learnerRow('2026-04-30', 3900), learnerRow('2026-05-31', 4030), // w1: 3 pairs
   learnerRow('2026-06-30', 4200), learnerRow('2026-07-31', 4340), learnerRow('2026-08-31', 4340),                                 // w2: 2 pairs
   learnerRow('2026-09-30', 3600), learnerRow('2026-10-31', 3720),                                                                 // w3: 1 pair
 ] // used = 6 pairs ≥ 3, err360 = 0, err365 ≈ 0.4/pair > 0.2·6; windows = 3 ≥ 2 → confident 360
@@ -709,7 +709,7 @@ describe('lifecycle invariants', () => {
     // part, same debt continuity.
     const m = mortgage()
     const p = part({ id: 'p1', mortgage_id: 'm1', original_balance: 1_000_000, original_date: '2024-01-01' })
-    const expiring: RatePeriod = { id: 'r1', created_at: '', loan_part_id: 'p1', start_date: '2024-01-01', end_date: '2026-08-31', rate: 3.93, rate_type: 'bunden' }
+    const expiring: RatePeriod = { id: 'r1', created_at: '', loan_part_id: 'p1', start_date: '2024-01-01', end_date: '2026-08-31', rate: 3.90, rate_type: 'bunden' }
     const successor: RatePeriod = { id: 'r2', created_at: '', loan_part_id: 'p1', start_date: '2026-09-01', end_date: '2027-08-31', rate: 4.10, rate_type: 'bunden' }
     const ledger = [saldoRow('p1', '2026-06-30', 900_000)]
 

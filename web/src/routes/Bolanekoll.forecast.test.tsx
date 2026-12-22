@@ -253,8 +253,8 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
   // action, its store method and its failure toast — is gone; what is left must
   // be provably read-only, which is what these assert instead.
   it('reports drifting godkända prognosrader as fact, with no rewrite action', async () => {
-    // Flat-monthly bank (4 061 kr every month) + two July förväntad rows
-    // logged with an older model (7 565 kr). The banner names the drift and
+    // Flat-monthly bank (3 971 kr every month) + two July förväntad rows
+    // logged with an older model (7 413 kr). The banner names the drift and
     // stops there: reality (the bank's next import) supersedes them.
     const B = 1_350_000
     const flatRow = (date: string, kind: Payment['kind'], amount: number, over: Partial<Payment> = {}): Payment => ({
@@ -263,14 +263,14 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
       paid_by: 'joint', source: 'import:bank.csv', ...over,
     })
     const ledger = [
-      flatRow('2026-03-01', 'interest', 4061), flatRow('2026-04-01', 'interest', 4061),
-      flatRow('2026-05-01', 'interest', 4061), flatRow('2026-06-01', 'interest', 4061),
-      flatRow('2026-05-01', 'payment', 4061), flatRow('2026-06-01', 'payment', 4061),
-      flatRow('2026-07-01', 'interest', 7565, { id: 'stale-i', source: 'predicted', description: 'Förväntad avi' }),
-      flatRow('2026-07-01', 'payment', 7565, { id: 'stale-b', source: 'predicted', description: 'Förväntad avi' }),
+      flatRow('2026-03-01', 'interest', 3971), flatRow('2026-04-01', 'interest', 3971),
+      flatRow('2026-05-01', 'interest', 3971), flatRow('2026-06-01', 'interest', 3971),
+      flatRow('2026-05-01', 'payment', 3971), flatRow('2026-06-01', 'payment', 3971),
+      flatRow('2026-07-01', 'interest', 7413, { id: 'stale-i', source: 'predicted', description: 'Förväntad avi' }),
+      flatRow('2026-07-01', 'payment', 7413, { id: 'stale-b', source: 'predicted', description: 'Förväntad avi' }),
     ]
-    // The listed rate this flat ledger was billed at: 4 061 × 12 / 1 350 000 = 3,61 %.
-    seedStore(ledger, PART, [{ ...PERIOD, rate: 3.61 }])
+    // The listed rate this flat ledger was billed at: 3 971 × 12 / 1 350 000 = 3,53 %.
+    seedStore(ledger, PART, [{ ...PERIOD, rate: 3.53 }])
     renderBolanekoll()
 
     // The banner states a fact and names the self-healing path…
@@ -286,12 +286,12 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     const B = 1_350_000
     const stale: Payment = {
       id: 'stale-i', created_at: '', loan_part_id: 'p1', date: '2026-07-01', kind: 'interest',
-      description: 'Förväntad avi', amount: 7565, balance_after: B, paid_by: 'joint', source: 'predicted',
+      description: 'Förväntad avi', amount: 7413, balance_after: B, paid_by: 'joint', source: 'predicted',
     }
     const ledger = [
       ...['2026-03-01', '2026-04-01', '2026-05-01', '2026-06-01'].map((d, i): Payment => ({
         id: 'i' + i, created_at: '', loan_part_id: 'p1', date: d, kind: 'interest',
-        description: 'Ränta', amount: 4061, balance_after: B, paid_by: 'joint', source: 'import:bank.csv',
+        description: 'Ränta', amount: 3971, balance_after: B, paid_by: 'joint', source: 'import:bank.csv',
       })),
       stale,
     ]

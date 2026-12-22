@@ -759,14 +759,14 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
   it('updates every debt-derived hero value from predicted principal plus an extra amortering and opens Betalningar', async () => {
     const part = {
       id: 'p1', created_at: '2024-01-01', label: 'Bolån', loan_number: '',
-      start_balance: 4_800_000, original_balance: 4_800_000,
+      start_balance: 5_600_000, original_balance: 5_600_000,
       start_date: '2024-01-01', original_date: '2024-01-01', archived: false,
     }
     const base = { created_at: '2026-07-15T08:00:00Z', description: '', source: 'manual' }
     const payments = [
       {
         ...base, id: 'saldo', loan_part_id: 'p1', date: '2026-07-15',
-        kind: 'payment' as const, amount: 0, balance_after: 4_616_000,
+        kind: 'payment' as const, amount: 0, balance_after: 5_116_000,
         paid_by: 'joint' as const, is_insats: false,
       },
       {
@@ -776,19 +776,19 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
       },
       {
         ...base, id: 'predicted-interest', loan_part_id: 'p1', date: '2026-07-31',
-        kind: 'interest' as const, amount: 3_438, balance_after: 4_608_000,
+        kind: 'interest' as const, amount: 2_931, balance_after: 5_108_000,
         paid_by: 'joint' as const, source: 'predicted', is_insats: false,
       },
       {
         ...base, id: 'predicted-payment', loan_part_id: 'p1', date: '2026-07-31',
-        kind: 'payment' as const, amount: 11_438, balance_after: 4_608_000,
+        kind: 'payment' as const, amount: 10_931, balance_after: 5_108_000,
         paid_by: 'joint' as const, source: 'predicted', is_insats: false,
       },
     ]
     const valuations = [
       {
         id: 'purchase', created_at: '2024-01-01', date: '2024-01-01',
-        value: 5_650_000, note: '', is_purchase: true,
+        value: 6_150_000, note: '', is_purchase: true,
       },
     ]
     vi.mocked(Store.cachedSnapshot).mockReturnValue({
@@ -802,14 +802,14 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     renderBolanekoll()
 
     await screen.findByText('Eget kapital · Marknadsvärde minus skuld')
-    expect(document.querySelector('[data-current-debt]')).toHaveAttribute('data-current-debt', '4600000')
+    expect(document.querySelector('[data-current-debt]')).toHaveAttribute('data-current-debt', '5100000')
     expect(document.querySelector('[data-market-equity]')).toHaveAttribute('data-market-equity', '1050000')
     // NumberFlow is mocked as its raw numeric value in this component suite;
     // formatter/locale behaviour is covered by AnimatedNumber's own tests.
-    expect(screen.getByText(/Kvarvarande skuld/).parentElement).toHaveTextContent('4600000')
-    expect(screen.getByText(/Belåningsgrad/).parentElement).toHaveTextContent('81.42')
+    expect(screen.getByText(/Kvarvarande skuld/).parentElement).toHaveTextContent('5100000')
+    expect(screen.getByText(/Belåningsgrad/).parentElement).toHaveTextContent('82.93')
     expect(screen.getByText('Insatt kapital · Kontantinsats plus amorterat').parentElement).toHaveTextContent('1050000')
-    expect(screen.getByText(/av köpeskillingen/)).toHaveTextContent('18.58')
+    expect(screen.getByText(/av köpeskillingen/)).toHaveTextContent('17.07')
 
     const openPayments = screen.getAllByRole('button', { name: 'Öppna Betalningar' })
     await user.click(openPayments[0])
