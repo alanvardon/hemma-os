@@ -28,8 +28,7 @@ gateway check on. With it on, the public page would get `401`s, and the cron's
 `sb_secret_…` key would be rejected before the function's own check runs.
 
 Afterwards, check in the dashboard (Edge Functions → each function → Details)
-that "Enforce JWT verification" is **off** for `salary-reminder` and **on** for
-`salary-reminder-send`.
+that "Enforce JWT verification" is **off** for both.
 
 ## 2. Secrets
 
@@ -85,8 +84,9 @@ select cron.schedule(
 );
 ```
 
-(Don't reuse plan 72's `policy_rate_notify_key`: that function still expects a
-JWT bearer behind the gateway check.)
+(Don't reuse plan 72's `policy_rate_notify_key`: until the plan 147 cutover in
+[`../policy-rate-notify/README.md`](../policy-rate-notify/README.md) is done it
+holds the old anon key, which gets `403` here.)
 
 ## What a run does
 

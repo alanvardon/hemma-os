@@ -20,15 +20,16 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 /**
  * Validate a SWEA `Observations/{series}/{from}/{to}` body: an array of
  * `{date: 'YYYY-MM-DD', value: number}`. Throws on any other shape (fail loud
- * rather than email a guessed rate).
+ * rather than email a guessed rate). The message is logged, so it says what is
+ * wrong without quoting the reply.
  */
 export function parseObservations(body: unknown): RatePoint[] {
   if (!Array.isArray(body)) {
-    throw new Error(`riksbank SWEA observations: expected an array, got ${String(JSON.stringify(body)).slice(0, 200)}`)
+    throw new Error(`riksbank SWEA observations: expected an array, got ${body === null ? 'null' : typeof body}`)
   }
   return body.map((o, i) => {
     if (!o || typeof o.date !== 'string' || !DATE_RE.test(o.date) || typeof o.value !== 'number' || !Number.isFinite(o.value)) {
-      throw new Error(`riksbank SWEA observations: unexpected item at ${i}: ${String(JSON.stringify(o)).slice(0, 200)}`)
+      throw new Error(`riksbank SWEA observations: unexpected item at ${i}`)
     }
     return { date: o.date, value: o.value }
   })
@@ -74,6 +75,16 @@ export function shouldNotify(storedValue: string | null | undefined, current: Ra
   const stored = parsePoint(storedValue)
   if (!stored) return true
   return stored.value !== current.value
+}
+
+/**
+ * What the function may log about a failure: the error's own message, never the
+ * error object. A JSON parse error quotes the text around the fault, and the
+ * user list this function reads holds email addresses, so that one is replaced.
+ */
+export function errorText(err: unknown): string {
+  if (err instanceof SyntaxError) return 'a reply was not valid JSON'
+  return err instanceof Error ? err.message : 'unknown'
 }
 
 export interface NotificationEmail {

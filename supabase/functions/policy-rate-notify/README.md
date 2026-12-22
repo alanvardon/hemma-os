@@ -14,9 +14,27 @@ of it belongs in `supabase/migrations/` — it must never run in CI or on
 
 ## 1. Deploy the function
 
+**Already running with the old anon key in Vault? Don't deploy on its own.**
+Follow [Migrating an existing install](#migrating-an-existing-install-plan-147):
+until the Vault key is swapped, the daily cron gets `403` and no email goes out.
+
 ```sh
-supabase functions deploy policy-rate-notify
+supabase functions deploy policy-rate-notify --no-verify-jwt
 ```
+
+The function checks the caller itself: it requires one of the project's
+**secret keys** (`sb_secret_…`) in the `apikey` header (or as
+`Authorization: Bearer`), or the legacy `service_role` key. Anon/publishable
+keys and anything else get `403 {"ok":false,"error":"forbidden"}`.
+
+`config.toml` already sets `verify_jwt = false`, which a plain `deploy`
+honours; the flag is passed as well so it can't come up with the gateway check
+on (an `sb_secret_…` key isn't a JWT, so the gateway may reject it before the
+function's own check runs). Afterwards, check in the dashboard (Edge Functions →
+policy-rate-notify → Details) that "Enforce JWT verification" is **off**.
+
+**Never run `supabase config push`.** `config.toml` holds local-only values and
+would overwrite production Auth settings.
 
 ## 2. Set secrets
 
@@ -27,14 +45,16 @@ the full Resend domain/key setup and the exact `supabase secrets set` command.
 130); the function throws and refuses to run without it rather than ever
 falling back to a guessed or stale domain. Plan 132 reuses the same secret.
 
-`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` do **not** need to be set —
-Supabase injects both automatically into every deployed Edge Function.
+`SUPABASE_URL`, `SUPABASE_SECRET_KEYS` and the legacy
+`SUPABASE_SERVICE_ROLE_KEY` do **not** need to be set — Supabase injects them
+automatically into every deployed Edge Function. The function uses the
+`default` secret key for its database client, falling back to the legacy key.
 
 ## 3. Enable extensions + schedule the cron
 
 Run this SQL against prod (SQL editor or `supabase db execute --linked`).
-It is deliberately kept out of `supabase/migrations/` because it embeds a
-service-role bearer and an HTTP call — neither belongs in a migration that
+It is deliberately kept out of `supabase/migrations/` because it stores a
+secret key and schedules an HTTP call — neither belongs in a migration that
 CI or `db reset` can execute.
 
 ```sql
@@ -57,13 +77,15 @@ holds the value), so you can leave both or unschedule one.
 - `40 7 * * *` → 07:40 UTC
 - `40 8 * * *` → 08:40 UTC
 
-Store the function URL and service-role key in **Supabase Vault** rather than
+Store the function URL and a **secret key** in **Supabase Vault** rather than
 pasting the key inline into the cron job body (the job body is visible to
-anyone who can query `cron.job`):
+anyone who can query `cron.job`). The key is in Dashboard → Project Settings →
+API Keys → **Publishable and secret API keys** → Secret keys, and starts with
+`sb_secret_`. It is not a JWT: the anon or publishable key gets `403`.
 
 ```sql
 select vault.create_secret('https://<project-ref>.supabase.co/functions/v1/policy-rate-notify', 'policy_rate_notify_url');
-select vault.create_secret('<service-role-key>', 'policy_rate_notify_key');
+select vault.create_secret('<sb_secret_… key>', 'policy_rate_notify_key');
 ```
 
 Then schedule using `pg_net`'s `http_post`, reading both out of Vault at call
@@ -77,7 +99,7 @@ select cron.schedule(
   select net.http_post(
     url := (select decrypted_secret from vault.decrypted_secrets where name = 'policy_rate_notify_url'),
     headers := jsonb_build_object(
-      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'policy_rate_notify_key'),
+      'apikey', (select decrypted_secret from vault.decrypted_secrets where name = 'policy_rate_notify_key'),
       'Content-Type', 'application/json'
     ),
     body := '{}'::jsonb
@@ -92,7 +114,7 @@ select cron.schedule(
   select net.http_post(
     url := (select decrypted_secret from vault.decrypted_secrets where name = 'policy_rate_notify_url'),
     headers := jsonb_build_object(
-      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets where name = 'policy_rate_notify_key'),
+      'apikey', (select decrypted_secret from vault.decrypted_secrets where name = 'policy_rate_notify_key'),
       'Content-Type', 'application/json'
     ),
     body := '{}'::jsonb
@@ -125,8 +147,11 @@ select cron.schedule(
   never double-send.
 - **Check function logs** in the dashboard (Edge Functions → policy-rate-notify
   → Logs) for the `policy-rate-notify: {...}` summary line, or any
-  `console.error` — a non-2xx response means at least one household failed
-  (fail-loud per plan 44; never silently swallowed).
+  `console.error` — a `500` means at least one household failed, or the whole
+  run did (fail-loud per plan 44; never silently swallowed). A run that failed
+  outright answers only `{"ok":false,"error":"server_error"}`; the reason is in
+  the log. Logs carry household ids, counts, the rate and status codes, never an
+  address. A `403` is not logged: the caller lacked a secret key.
 
 ### First run — suppress the baseline email (optional)
 
@@ -146,6 +171,72 @@ select id, 'policy_rate', '{"date":"<YYYY-MM-DD>","value":<rate>}'
 from public.households
 on conflict (household_id, key) do nothing;
 ```
+
+## Migrating an existing install (plan 147)
+
+For an install from before plan 147, where `policy_rate_notify_key` holds the
+anon key and the gateway checks the JWT. A new install skips this section.
+
+**Deploying the function without swapping the Vault key makes the daily cron
+get `403`.** Swapping the key without deploying can make it get `401` from the
+gateway. Either way no rate email goes out, and `cron.job_run_details` still says
+"succeeded", because it only records that the request was queued. So do steps 1–3
+**in one sitting, outside 07:40–08:45 UTC**, so that no scheduled run lands in
+the gap.
+
+1. In the SQL editor, copy the secret key that `salary-email-send` already uses
+   (the key never passes through a terminal):
+   ```sql
+   select vault.update_secret(
+     (select id from vault.secrets where name = 'policy_rate_notify_key'),
+     (select decrypted_secret from vault.decrypted_secrets where name = 'salary_email_send_key'));
+   ```
+   Check the result without showing the key. **Stop here unless it says `true`:**
+   ```sql
+   select starts_with(decrypted_secret, 'sb_secret_') as is_secret_key
+     from vault.decrypted_secrets where name = 'policy_rate_notify_key';
+   ```
+2. Deploy, then check that "Enforce JWT verification" is **off** (section 1):
+   ```sh
+   supabase functions deploy policy-rate-notify --no-verify-jwt
+   ```
+3. Run the cron job's own `net.http_post` body once in the SQL editor, wait a few
+   seconds, then read the reply:
+   ```sql
+   select status_code, content, created from net._http_response order by id desc limit 3;
+   ```
+   Expect `200` and `"ok":true`, normally with `"notified":0`. Read the reply that
+   has `ratePoint` in it: `salary-email-send` writes its own `"ok":true` to the
+   same table every 5 minutes. A `403` means the Vault key is wrong. A `401`
+   comes from the gateway: check that "Enforce JWT verification" is off, and if it
+   is, move the jobs to the `apikey` header (below).
+4. After the next 07:40 UTC run, check its reply the same way. `pg_net` keeps
+   replies for about 6 hours.
+
+The old cron jobs send the key as `Authorization: Bearer`, which the function
+also accepts, so you don't have to reschedule them. To move them to the `apikey`
+header anyway, run section 3's two `cron.schedule` statements again (the same
+job names replace the old jobs), but only once you are sure you won't roll back.
+
+### Rollback
+
+Do both steps in one sitting, outside 07:40–08:45 UTC, for the same reason.
+
+1. Put the anon key back (Project Settings → API Keys → Legacy → `anon`):
+   ```sql
+   select vault.update_secret(
+     (select id from vault.secrets where name = 'policy_rate_notify_key'),
+     '<legacy anon JWT>');
+   ```
+2. Redeploy the version from before plan 147, from a checkout of that commit and
+   **without** `--no-verify-jwt`, then check in the dashboard that "Enforce JWT
+   verification" is **on**. That version has no check of its own, so with it off
+   anyone could call it.
+
+If you had moved the cron jobs to the `apikey` header, reschedule them with
+`'Authorization', 'Bearer ' || (select …)` in the same sitting: that is where the
+gateway check looks for a JWT. Then run the job's body once, as in step 3 of the
+cutover, and expect `200`.
 
 ## Reversal
 
