@@ -58,8 +58,8 @@ describe('resolvePartBalance — chronological principal ledger', () => {
   it('promotes an accepted prediction Saldo to the authoritative ledger anchor', () => {
     const rows = [
       saldo('2024-01-31', 1_000_000),
-      payment({ id: 'predicted-payment', date: '2024-02-29', kind: 'payment', amount: 11_438, balance_after: 980_000, source: 'predicted' }),
-      payment({ id: 'predicted-interest', date: '2024-02-29', kind: 'interest', amount: 3_438, balance_after: 980_000, source: 'predicted' }),
+      payment({ id: 'predicted-payment', date: '2024-02-29', kind: 'payment', amount: 10_931, balance_after: 980_000, source: 'predicted' }),
+      payment({ id: 'predicted-interest', date: '2024-02-29', kind: 'interest', amount: 2_931, balance_after: 980_000, source: 'predicted' }),
     ]
     expect(resolvePartBalance(part(), rows)).toMatchObject({
       balance: 980_000,
@@ -69,18 +69,18 @@ describe('resolvePartBalance — chronological principal ledger', () => {
     })
   })
 
-  it('resolves the reported four-part month-end total and a later extra amortering', () => {
+  it('resolves a four-part month-end total and a later extra amortering', () => {
     const parts = [
-      part({ id: 'p1', label: 'Danske Bank 1', start_balance: 1_016_000, original_balance: 1_016_000 }),
-      part({ id: 'p2', label: 'Danske Bank 2', start_balance: 1_200_000, original_balance: 1_200_000 }),
-      part({ id: 'p3', label: 'Danske Bank 3', start_balance: 1_200_000, original_balance: 1_200_000 }),
-      part({ id: 'p4', label: 'Danske Bank 4', start_balance: 1_200_000, original_balance: 1_200_000 }),
+      part({ id: 'p1', label: 'Lån 1', start_balance: 916_000, original_balance: 916_000 }),
+      part({ id: 'p2', label: 'Lån 2', start_balance: 1_400_000, original_balance: 1_400_000 }),
+      part({ id: 'p3', label: 'Lån 3', start_balance: 1_400_000, original_balance: 1_400_000 }),
+      part({ id: 'p4', label: 'Lån 4', start_balance: 1_400_000, original_balance: 1_400_000 }),
     ]
     const rows: Payment[] = parts.flatMap((loan, index) => {
-      const observed = index === 0 ? 1_016_000 : 1_200_000
-      const interest = index === 0 ? 3_438 : 4_061
-      const debit = index === 0 ? 11_438 : 4_061
-      const projected = index === 0 ? 1_008_000 : 1_200_000
+      const observed = index === 0 ? 916_000 : 1_400_000
+      const interest = index === 0 ? 2_931 : 4_480
+      const debit = index === 0 ? 10_931 : 4_480
+      const projected = index === 0 ? 908_000 : 1_400_000
       return [
         saldo('2026-06-30', observed, { id: `saldo-${loan.id}`, loan_part_id: loan.id }),
         payment({ id: `interest-${loan.id}`, created_at: '2026-07-15T08:00:00Z', loan_part_id: loan.id, date: '2026-07-31', kind: 'interest', amount: interest, balance_after: projected, source: 'predicted' }),
@@ -88,11 +88,11 @@ describe('resolvePartBalance — chronological principal ledger', () => {
       ]
     })
 
-    expect(totalBalance(parts, rows)).toBe(4_608_000)
+    expect(totalBalance(parts, rows)).toBe(5_108_000)
     expect(totalBalance(parts, [...rows, payment({
       id: 'extra', loan_part_id: 'p1', date: '2026-07-15', amount: 8_000,
       created_at: '2026-07-15T09:00:00Z', paid_by: 'a', is_insats: true,
-    })])).toBe(4_600_000)
+    })])).toBe(5_100_000)
   })
 
   it('accepts a same-day post-amortering Saldo as the authoritative balance', () => {
@@ -104,9 +104,9 @@ describe('resolvePartBalance — chronological principal ledger', () => {
   })
 
   it('applies a separate extra amortering even when it shares the latest Saldo date', () => {
-    const loan = part({ start_balance: 4_800_000, original_balance: 4_800_000 })
+    const loan = part({ start_balance: 5_600_000, original_balance: 5_600_000 })
     const rows = [
-      saldo('2026-07-15', 4_624_000),
+      saldo('2026-07-15', 5_116_000),
       payment({
         id: 'manual-extra', date: '2026-07-15', amount: 8_000,
         balance_after: null, paid_by: 'a', source: 'manual', is_insats: true,
@@ -114,9 +114,9 @@ describe('resolvePartBalance — chronological principal ledger', () => {
     ]
 
     expect(resolvePartBalance(loan, rows)).toMatchObject({
-      balance: 4_616_000,
+      balance: 5_108_000,
       principalPaid: 8_000,
-      anchor: { date: '2026-07-15', balance: 4_624_000, source: 'saldo' },
+      anchor: { date: '2026-07-15', balance: 5_116_000, source: 'saldo' },
     })
   })
 

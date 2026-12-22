@@ -47,10 +47,10 @@ describe('makeLoanPart — origination anchor', () => {
 // ── Origination split: partOriginal / totalAmortized read original_balance ───
 describe('origination split — totalAmortized', () => {
   it('measures amortised from original_balance, not the ledger opening', () => {
-    const p = part({ id: 'p1', original_balance: 1200000, original_date: '2020-01-01' })
-    const pays = [saldo('p1', '2024-01-01', 1008000)]
-    // 1 200 000 origination − 1 008 000 current = 192 000 amortised.
-    expect(totalAmortized([p], pays)).toBe(192000)
+    const p = part({ id: 'p1', original_balance: 1500000, original_date: '2020-01-01' })
+    const pays = [saldo('p1', '2024-01-01', 1350000)]
+    // 1 500 000 origination − 1 350 000 current = 150 000 amortised.
+    expect(totalAmortized([p], pays)).toBe(150000)
   })
   it('falls back to start_balance when original_balance is null', () => {
     const p = part({ id: 'p1', original_balance: null, start_balance: 1000000, start_date: '2020-01-01' })
@@ -92,19 +92,19 @@ describe('bank / mortgage resolvers', () => {
 
 // ── Reconcile: no false alarm on pre-import amortisation ─────────────────────
 describe('reconcileBalance — origination anchor', () => {
-  it('does NOT flag when origination predates the ledger (the 192 000 case)', () => {
-    const p = part({ id: 'p1', original_balance: 1200000, original_date: '2020-01-01' })
-    const pays = [saldo('p1', '2024-01-01', 1008000), saldo('p1', '2024-06-01', 1000000)]
+  it('does NOT flag when origination predates the ledger (the 150 000 case)', () => {
+    const p = part({ id: 'p1', original_balance: 1500000, original_date: '2020-01-01' })
+    const pays = [saldo('p1', '2024-01-01', 1350000), saldo('p1', '2024-06-01', 1000000)]
     const r = reconcileBalance([p], pays)[0]
     expect(r.drift).toBeNull()
   })
   it('still fires on a genuine partial import (origination within the window, unexplained gap)', () => {
-    const p = part({ id: 'p1', original_balance: 1200000, original_date: '2024-01-01' })
+    const p = part({ id: 'p1', original_balance: 1500000, original_date: '2024-01-01' })
     // Earliest ledger row is on the origination date; no amortisation between →
-    // the opening Saldo should equal the anchor, but it is 192 000 short.
-    const pays = [saldo('p1', '2024-01-01', 1008000)]
+    // the opening Saldo should equal the anchor, but it is 150 000 short.
+    const pays = [saldo('p1', '2024-01-01', 1350000)]
     const r = reconcileBalance([p], pays)[0]
-    expect(r.drift).toBe(192000)
+    expect(r.drift).toBe(150000)
   })
   it('reconciles forward when the logged amortisation explains the gap → no drift', () => {
     const p = part({ id: 'p1', original_balance: 1000000, original_date: '2024-01-01' })
