@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { Popover } from 'radix-ui'
 import { Info } from 'lucide-react'
 import { mortgageComparisonDeltas, mortgageComparisonLeg, stressAt, type Inputs, type Figures, type BankFigures, type Constants, type MortgageComparisonLeg } from '../lib/calc'
@@ -34,6 +34,8 @@ export type CurrentSharedCostState =
   | { status: 'ready'; costsJoint: number }
 
 interface Props {
+  /** Shown above the first section. */
+  notice?: ReactNode
   inputs: Inputs
   setField: <K extends keyof Inputs>(key: K, value: Inputs[K]) => void
   figures: Figures
@@ -50,7 +52,7 @@ interface Props {
   currentSharedCosts: CurrentSharedCostState
 }
 
-export default function InputsColumn({ inputs: i, setField, figures: f, constants: c, onOpenDrift, onPullMortgage, pullStatus, pullPreview, onApplyPull, onDismissPull, currentComparator, onRefreshCurrentComparator, currentSharedCosts }: Props) {
+export default function InputsColumn({ notice, inputs: i, setField, figures: f, constants: c, onOpenDrift, onPullMortgage, pullStatus, pullPreview, onApplyPull, onDismissPull, currentComparator, onRefreshCurrentComparator, currentSharedCosts }: Props) {
   const [listingUrl, setListingUrl] = useState('')
   const t = useMessages(m).inputs
 
@@ -73,6 +75,7 @@ export default function InputsColumn({ inputs: i, setField, figures: f, constant
 
   return (
     <div className="inputs-col">
+      {notice}
       {/* Section 1 — selling */}
       <div className="section">
         <div className="section-label">
@@ -168,7 +171,7 @@ export default function InputsColumn({ inputs: i, setField, figures: f, constant
               </button>
             )}
           </Field>
-          <Field label={t.income} hint={t.incomeHint}>
+          <Field label={t.income} hint={c.amort.incomeSurchargePct > 0 ? t.incomeHint : t.incomeHintNoSurcharge}>
             <CurrencyInput value={i.grossAnnualIncome} onChange={(v) => setField('grossAnnualIncome', v)} suffix={t.perYear} id="grossAnnualIncome" ariaLabel={t.income} />
           </Field>
           <Field

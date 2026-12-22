@@ -18,6 +18,10 @@ interface Props {
   dateLabel: string
   inputs: Inputs
   figures: Figures
+  /** The scenario's own LTV limits (see ltvLimits). */
+  limits: { high: number; max: number }
+  /** Its settings still hold rules replaced on 1 April 2026. */
+  olderRules: boolean
   reduce: boolean
   /** Roll the Monthly figure up on mount. Off when arriving via the page whoosh
    *  (the View Transition would freeze the count-up and pop it in afterward). */
@@ -33,14 +37,14 @@ interface Props {
   onRename?: (name: string) => void
 }
 
-// LTV health bands per amorteringskrav / bolånetak: ≤70% low amort, 70–85% the
-// 2% requirement, >85% over the loan-to-value ceiling.
-function ltvTone(ltv: number): 'good' | 'warn' | 'bad' {
-  if (ltv > 85) return 'bad'
-  if (ltv > 70) return 'warn'
+// LTV health bands, from the scenario's own amorteringskrav and bolånetak
+// settings. Exactly at a limit belongs to the lower band (7 § and 4 §, lag
+// 2026:226: "överstiger 70", "at most 90").
+function ltvTone(ltv: number, { high, max }: Props['limits']): 'good' | 'warn' | 'bad' {
+  if (ltv > max) return 'bad'
+  if (ltv > high) return 'warn'
   return 'good'
 }
-
 
 function Stat({
   label,
@@ -72,6 +76,8 @@ export default function ScenarioCard({
   dateLabel,
   inputs,
   figures,
+  limits,
+  olderRules,
   reduce,
   countUp = true,
   variants,
@@ -85,7 +91,8 @@ export default function ScenarioCard({
 }: Props) {
   const open = draft ? onContinue ?? onOpen : onOpen
   const t = useMessages(m).scenarioCard
-  const ltvTitle = { good: t.ltvGood, warn: t.ltvWarn, bad: t.ltvBad }
+  const tone = ltvTone(figures.ltv, limits)
+  const ltvTitle = { good: t.ltvGood(limits.high), warn: t.ltvWarn(limits.high, limits.max), bad: t.ltvBad(limits.max) }
 
   // Monthly count-up: start at 0 and roll to the real value once mounted. Skipped
   // under reduced motion or when `countUp` is off (the page whoosh is the
@@ -164,6 +171,7 @@ export default function ScenarioCard({
           </h3>
         )}
         <span className="row-date">{dateLabel}</span>
+        {olderRules && <span className="row-chip">{t.olderRules}</span>}
       </div>
 
       <div className="row-stats">
@@ -180,7 +188,7 @@ export default function ScenarioCard({
           <Stat label={t.cash} k="cash" tone={figures.cashBalance >= 0 ? 'good' : 'bad'}>
             <MoneyCompact value={figures.cashBalance} signed rollIn={countUp && !reduce} />
           </Stat>
-          <Stat label={t.ltv} k="ltv" tone={ltvTone(figures.ltv)} title={ltvTitle[ltvTone(figures.ltv)]}>
+          <Stat label={t.ltv} k="ltv" tone={tone} title={ltvTitle[tone]}>
             {Math.round(figures.ltv)}%
           </Stat>
           <Stat label={t.salary} k="salary">
