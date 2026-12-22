@@ -1,4 +1,4 @@
-import { BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial } from 'three'
+import { BufferGeometry, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, ShaderLib, type WebGLRenderer } from 'three'
 import { expect, it } from 'vitest'
 import { finishStudioCabinet } from './cabinet'
 
@@ -41,4 +41,23 @@ it('joins the top to the curved veneer and legs without touching the interior or
   expect(uvs(inside)).toEqual([0, 0, 0, 0])
   expect(uvs(handle)).toEqual([0, 0])
   expect(brass.metalness).toBeGreaterThan(.5)
+})
+
+it('varies only the interactive ash finish with grain and pull position', () => {
+  const ash = new MeshStandardMaterial({ name: 'Ash' })
+  const brass = new MeshStandardMaterial({ name: 'Brushed' })
+  const stand = new Group().add(panel([.056, .212, .176], ash), panel([.056, .212, .19], brass))
+  const stock = brass.customProgramCacheKey()
+  finishStudioCabinet(stand)
+  expect(ash.customProgramCacheKey()).not.toBe(stock)
+  expect(brass.customProgramCacheKey()).toBe(stock)
+  const shader = { ...ShaderLib.standard } as Parameters<typeof ash.onBeforeCompile>[0]
+  ash.onBeforeCompile(shader, {} as WebGLRenderer)
+  expect(shader.vertexShader).toContain('cabinetPos = position')
+  const fs = shader.fragmentShader
+  const grain = fs.indexOf('float grain = sampledDiffuseColor.g')
+  expect(grain).toBeGreaterThan(fs.indexOf('#include <roughnessmap_fragment>'))
+  expect(grain).toBeLessThan(fs.indexOf('#include <lights_physical_fragment>'))
+  expect(fs).toContain('roughnessFactor = clamp')
+  expect(fs).toContain('cabinetPos.z')
 })

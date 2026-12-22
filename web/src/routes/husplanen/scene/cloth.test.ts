@@ -26,7 +26,7 @@ it('shades cloth under a cushion, preserving seams, normalized colour and alpha'
   expect(cushion.material.vertexColors).toBe(true)
 })
 
-it('shares a single cloth finish and leaves the upholstered frame untouched', () => {
+it('shares a single cloth finish and leaves the upholstered frame outside the cloth contact field', () => {
   const rose = new MeshStandardMaterial({ name: 'Rose' })
   const a = fabric([[.4, .45, .32]], rose), b = fabric([[0, .45, -.62]], rose)
   const frame = fabric([[.4, .5, .32]], new MeshStandardMaterial({ name: 'Stone' }))
@@ -62,4 +62,25 @@ it('keeps the contact tint and lights cloth fibres after the surface normal is a
   const edge = fs.indexOf('float clothEdge')
   expect(edge).toBeGreaterThan(fs.indexOf('#include <normal_fragment_maps>'))
   expect(edge).toBeLessThan(fs.indexOf('#include <lights_physical_fragment>'))
+})
+
+it('shades upholstered surfaces with their own weave and no draped textile attributes', () => {
+  const bed = new Group()
+  const pieces = ['Rose', 'Flax', 'Stone', 'Ivory', 'Feet'].map(name =>
+    fabric([[0, .45, 0]], new MeshStandardMaterial({ name })))
+  const stock = pieces[4].material.customProgramCacheKey()
+  shadeStudioCloth(bed.add(...pieces))
+  const [throwMat, sheet, base, headboard, feet] = pieces.map(piece => piece.material)
+  expect(feet.customProgramCacheKey()).toBe(stock)
+  expect(base.customProgramCacheKey()).not.toBe(stock)
+  expect(headboard.customProgramCacheKey()).toBe(base.customProgramCacheKey())
+  expect(headboard.customProgramCacheKey()).not.toBe(sheet.customProgramCacheKey())
+  expect(throwMat.customProgramCacheKey()).toBe(sheet.customProgramCacheKey())
+  for (const mat of [throwMat, sheet, base, headboard]) {
+    const shader = { ...ShaderLib.standard } as Parameters<typeof mat.onBeforeCompile>[0]
+    mat.onBeforeCompile(shader, {} as WebGLRenderer)
+    expect(shader.vertexShader.includes('clothLight')).toBe(mat.vertexColors)
+    expect(shader.fragmentShader).toContain('texture2D(map, fibreUv')
+    expect(shader.fragmentShader).toContain('roughnessFactor = clamp')
+  }
 })
