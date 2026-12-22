@@ -86,6 +86,8 @@ export default function Husplanen() {
   const [walking, setWalking] = useState(false)
   const [realistic, setRealistic] = useState(false)
   const realBtn = useRef<HTMLButtonElement>(null)
+  /** The realistic room opens full screen; closing it goes back to how the view was. */
+  const fullBefore = useRef(false)
   const [sheetOpen, setSheetOpen] = useState(false)
   /** Photo mode (plan 143): the path tracer's phase and progress, null when off. */
   const [photo, setPhoto] = useState<{ phase: Exclude<PhotoPhase, 'off' | 'failed'>; samples: number; max: number } | null>(null)
@@ -270,8 +272,8 @@ export default function Husplanen() {
   const openStep = (code: string | null) => { if (code) { setWalking(false); setRealistic(false); hideWhere() } setActiveStep(code) }
   const openMeasure = (code: string | null) => { setTab('measure'); openStep(code) }
   const startWalk = () => { setActiveStep(null); hideWhere(); setSelectedId(null); setCam(null); setWalking(true) }
-  const startRealistic = () => { setActiveStep(null); hideWhere(); setSelectedId(null); setCam(null); setWalking(false); setRealistic(true) }
-  const exitRealistic = () => { setRealistic(false); requestAnimationFrame(() => realBtn.current?.focus()) }
+  const startRealistic = () => { setActiveStep(null); hideWhere(); setSelectedId(null); setCam(null); setWalking(false); setRealistic(true); fullBefore.current = full; if (!full) enterFull() }
+  const exitRealistic = () => { setRealistic(false); if (!fullBefore.current) exitFull(); requestAnimationFrame(() => realBtn.current?.focus()) }
   const goCamera = (id: CameraPresetId) => { setWalking(false); setCam(id) }
   function startPhoto() {
     const scene = sceneRef.current

@@ -51,11 +51,12 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
   const U = {
     lut: { value: null as THREE.Data3DTexture | null }, lutRange: { value: new THREE.Vector3() }, gain: { value: 1 },
     probeAt: { value: new THREE.Vector3() }, room: { value: new THREE.Vector4(E, KZ, ridge * slope.y, 0) }, slope: { value: slope },
-    probeMean: { value: 1 },
+    probeMean: { value: 1 }, glare: { value: 0 },
   }
   const GRADE = `
-    uniform highp sampler3D lut; uniform vec3 lutRange; uniform float gain;
+    uniform highp sampler3D lut; uniform vec3 lutRange; uniform float gain, glare;
     vec3 grade(vec3 c){
+      if (glare > 0.) return min(max(c * gain - 1.2, 0.), 24.); // what the lens scatters
       vec3 l = (log2(max(c * gain, vec3(1e-6))) - lutRange.x) / (lutRange.y - lutRange.x);
       vec3 o = texture(lut, clamp(l, 0., 1.) * (lutRange.z - 1.) / lutRange.z + .5 / lutRange.z).rgb;
       float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
@@ -241,15 +242,73 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
 
   // --- The view outside, on a sphere at the distance of the nearest trees
   const outside = new THREE.Mesh(new THREE.SphereGeometry(16, 64, 32), new THREE.ShaderMaterial({
-    side: THREE.BackSide, uniforms: { ...U, map: { value: null }, top: { value: 1 } },
+    side: THREE.BackSide, uniforms: {
+      ...U, map: { value: null }, top: { value: 1 }, envMap: { value: null },
+      holes: { value: [...layout.windows.slice(0, 8), ...Array(8).fill(null)].slice(0, 8).map((w) => w ? new THREE.Vector3(w.x0, w.x1, w.slope === 'S' ? 1 : -1) : new THREE.Vector3()) },
+    },
     vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: `varying vec3 d; uniform sampler2D map; uniform float top; ${GRADE}
+    fragmentShader: `varying vec3 d; uniform sampler2D map, envMap; uniform float top; uniform vec3 holes[8]; ${GRADE}${ROOM}
       void main(){ vec3 q = normalize(d);
         vec3 c = textureLod(map, vec2(.5 + atan(-q.z, -q.x) / 6.28318530718, .5 + asin(q.y) / 3.14159265359), 0.).rgb;
-        gl_FragColor = vec4(grade(c * top), 1.); }`,
+        c *= top;
+        // Seen anywhere but through a window, this is a hairline crack between two parts: show the wall there
+        vec3 r = toRoom(cameraPosition, normalize(d + vec3(2.4, 1.6, 0.) - cameraPosition));
+        vec3 at = vec3(-r.x, r.y, -r.z) + probeAt;
+        bool open = false;
+        for (int i = 0; i < 8; i++) open = open || (at.x > holes[i].x && at.x < holes[i].y && at.z * holes[i].z > 0. && at.x > .02 && at.x < room.x - .02 && at.y > .05);
+        if (!open) {
+          r = normalize(r);
+          c = textureLod(envMap, vec2(.5 + atan(r.z, r.x) / 6.28318530718, .5 + asin(clamp(r.y, -1., 1.)) / 3.14159265359), 0.).rgb;
+          if (at.y < .02) c *= .12; // between floorboards
+        }
+        gl_FragColor = vec4(grade(c), 1.); }`,
   }))
   outside.position.set(2.4, 1.6, 0)
   scene.add(outside)
+
+  // --- Glare: a lens spreads a little of the brightest light around it. The
+  // room is drawn small, only what exceeds white is kept, blurred, and added.
+  const wide = matchMedia('(pointer: fine)').matches // phones have better uses for the work
+  const small = () => new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, depthBuffer: false })
+  const bright = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType })
+  const blurs = [small(), small()], halo = small()
+  const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+  const flat = (fragmentShader: string, more: THREE.ShaderMaterialParameters = {}) => new THREE.ShaderMaterial({
+    uniforms: { src: { value: null }, step: { value: new THREE.Vector2() } }, depthTest: false, depthWrite: false,
+    vertexShader: 'varying vec2 at; void main(){ at = uv; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: `varying vec2 at; uniform sampler2D src; uniform vec2 step; ${fragmentShader}`, ...more,
+  })
+  const blur = flat('void main(){ vec3 c = vec3(0.); float n = 0.; for (int i = -12; i <= 12; i++) { float w = exp(-float(i * i) / 50.); c += texture2D(src, at + step * float(i)).rgb * w; n += w; } gl_FragColor = vec4(c / n, 1.); }')
+  const add = flat('void main(){ gl_FragColor = vec4(1. - exp(-texture2D(src, at).rgb * .035), 1.); }', {
+    transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneMinusDstColorFactor, blendDst: THREE.OneFactor, // screen
+  })
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), blur)
+  quad.frustumCulled = false
+  const pass = (mat: THREE.ShaderMaterial, src: THREE.Texture, to: THREE.WebGLRenderTarget | null, x = 0, y = 0) => {
+    quad.material = mat
+    mat.uniforms.src.value = src
+    mat.uniforms.step.value.set(x, y)
+    renderer.setRenderTarget(to)
+    renderer.render(quad, quadCam)
+  }
+  renderer.info.autoReset = false
+  function draw() {
+    renderer.info.reset()
+    if (!wide) { renderer.render(scene, camera); return }
+    U.glare.value = 1
+    renderer.setRenderTarget(bright)
+    renderer.render(scene, camera)
+    U.glare.value = 0
+    const { width: w, height: h } = blurs[0]
+    pass(blur, bright.texture, blurs[0], 1 / w, 0)
+    pass(blur, blurs[0].texture, blurs[1], 0, 1 / h)
+    pass(blur, blurs[1].texture, blurs[0], 3 / w, 0) // and once more, wider
+    pass(blur, blurs[0].texture, halo, 0, 3 / h)
+    renderer.setRenderTarget(null)
+    renderer.render(scene, camera)
+    renderer.autoClear = false
+    pass(add, halo.texture, null)
+    renderer.autoClear = true
+  }
 
   // --- Light presets
   const half = THREE.DataUtils.fromHalfFloat
@@ -290,6 +349,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
     s.minFilter = THREE.LinearFilter
     const om = outside.material as THREE.ShaderMaterial
     om.uniforms.map.value = s
+    om.uniforms.envMap.value = eq
     om.uniforms.top.value = d.outside.top
     const v = new Uint16Array(verts)
     for (const { attr, vert } of vertexLit) {
@@ -327,6 +387,8 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
     const w = host.clientWidth || 1, h = host.clientHeight || 1
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
     renderer.setSize(w, h)
+    bright.setSize(Math.ceil(w / 3), Math.ceil(h / 3))
+    for (const t of [...blurs, halo]) t.setSize(Math.ceil(w / 6), Math.ceil(h / 6))
     camera.aspect = w / h
     camera.fov = camera.aspect > 1 ? 58 : 72
     camera.updateProjectionMatrix()
@@ -345,7 +407,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
       camera.position.set(me.x, me.eye, me.z)
       camera.rotation.set(me.pitch, me.yaw, 0)
     }
-    renderer.render(scene, camera)
+    draw()
   })
 
   return {
@@ -369,6 +431,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
       glass.forEach((g) => g.dispose())
       textures.forEach((t) => void t.then((x) => x.dispose()))
       perPreset.forEach((t) => t.dispose())
+      for (const t of [bright, halo, ...blurs, blur, add, quad.geometry]) t.dispose()
       pmrem.dispose()
       renderer.dispose()
       renderer.forceContextLoss()

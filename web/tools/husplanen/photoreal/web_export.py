@@ -143,6 +143,7 @@ for name, me in parts:
 rest = []
 for k, (name, me) in enumerate(parts):
     if name == 'FloorSub':  # seen only through the gaps between boards
+        rest.append((name, me))
         continue
     mats = [m.name.split('.')[0] if m else '' for m in me.materials]
     if mats and mats[0] in GLASS:

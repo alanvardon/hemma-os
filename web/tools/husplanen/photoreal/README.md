@@ -1,7 +1,8 @@
-# Photoreal attic stills
+# Photoreal attic
 
-Renders a saved Husplanen plan in Blender Cycles. Dimensions come from the
-app's own geometry functions, never from the Blender scripts.
+Turns a saved Husplanen plan into Cycles stills, and into the walkable
+"Realistic" room in the app. Dimensions come from the app's own geometry
+functions, never from the Blender scripts.
 
 Private inputs and all output live in a folder **outside this public
 repository** (`~/Hemma-Photoreal/` below): the plan, the bedroom pack, scans,
@@ -27,9 +28,29 @@ $B -b $P/build/midday.blend -P $T/check.py -- $P/build/attic.json
 $B -b $P/build/midday.blend -P $T/render.py -- $P/renders ABCDE final w=2560 spp=224
 ```
 
-To try it in a browser: render standing points with `panorama.py`, list them in
-`renders/panorama/points.json` (`name`, `image`, `at`), then run
-`node $T/viewer/serve.mjs $P`. It listens on this machine only.
+## The walkable room
+
+The browser cannot trace light at walking speed, so Cycles does it in advance
+and the browser adds what depends on where you stand: reflections, weave and
+pile. One bake shows one layout; moved furniture needs a new bake.
+
+```sh
+$B -b $P/build/midday.blend -P $T/web_export.py -- $P $P/build/web.blend
+for L in overcast midday golden night; do
+  $B -b $P/build/$L.blend -P $T/web_bake.py -- $P $P/build/web.blend spp=96
+  uv run --with numpy --with scipy python $T/web_smooth.py $P $L
+done
+node $T/pack.mjs $P $P/attic.hemroom
+```
+
+Import `attic.hemroom` in House plan → Materials. It is kept in that browser's
+IndexedDB under the signed-in user, is never uploaded, and is not part of the
+plan. `web/src/routes/husplanen/realistic/` holds the format and the viewer.
+
+`node $T/viewer/serve.mjs $P` shows the loose files with the same engine, on
+this machine only: `?light=night`, `?cam=A` for a still's exact view, and
+`&debug=light|normal|shine|probe`. `viewer/shots.mjs` photographs those views.
+Export and bakes belong together: re-exporting makes every older bake wrong.
 
 - Presets: `overcast`, `midday`, `golden`, `night` (`light.py`). The sun follows
   the plan's site and the dates in `src/lib/husplanen/resolve.ts`.

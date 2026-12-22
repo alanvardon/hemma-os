@@ -17,6 +17,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 import light  # noqa: E402
+from atlas import fill, rgb9e5  # noqa: E402
 
 root, parts, *extra = sys.argv[sys.argv.index('--') + 1:]
 opt = dict(e.split('=') for e in extra)
@@ -25,6 +26,8 @@ S = bpy.context.scene
 preset = S['preset']
 out = root / 'web' / preset
 out.mkdir(parents=True, exist_ok=True)
+rawdir = root / 'build/raw' / preset  # for web_smooth.py
+rawdir.mkdir(parents=True, exist_ok=True)
 scale, spp = float(opt.get('scale', 1)), int(opt.get('spp', 128))
 only = opt['only'].split(',') if 'only' in opt else None
 wanted = lambda k: only is None or k in only  # noqa: E731
@@ -72,29 +75,6 @@ def get(im):
     return a.reshape(im.size[1], im.size[0], 4)
 
 
-def fill(rgb, mask):
-    """Push-pull: extend charts into the empty space between them."""
-    levels, a, m = [], rgb * mask[..., None], mask.astype('f4')
-    while min(m.shape) > 1:
-        levels.append((a, m))
-        h, w = (m.shape[0] + 1) // 2, (m.shape[1] + 1) // 2
-        A, M = np.zeros((h, w, 3), 'f4'), np.zeros((h, w), 'f4')
-        for i in (0, 1):
-            for j in (0, 1):
-                s, t = a[i::2, j::2], m[i::2, j::2]
-                A[:s.shape[0], :s.shape[1]] += s
-                M[:t.shape[0], :t.shape[1]] += t
-        k = np.maximum(M, 1e-6)[..., None]
-        a, m = np.where(M[..., None] > 0, A / k, 0), (M > 0).astype('f4')
-    for fa, fm in reversed(levels):
-        up = a.repeat(2, 0).repeat(2, 1)
-        up = np.pad(up, ((1, 1), (1, 1), (0, 0)), 'edge')  # blurred, or its blocks survive as edges
-        up = (up[:-2] + 2 * up[1:-1] + up[2:]) / 4
-        up = ((up[:, :-2] + 2 * up[:, 1:-1] + up[:, 2:]) / 4)[:fa.shape[0], :fa.shape[1]]
-        a = np.where(fm[..., None] > 0, fa, up)
-    return a
-
-
 def denoise(rgb):
     """OpenImageDenoise, through the compositor."""
     h, w = rgb.shape[:2]
@@ -126,20 +106,6 @@ def denoise(rgb):
     return r
 
 
-def box(a, mask, r):
-    """Mean over up to 2r+1 texels along each row, never crossing a chart's edge."""
-    h, w = mask.shape
-    edge = np.arange(w)[None].repeat(h, 0)
-    lo = np.maximum.accumulate(np.where(mask, 0, edge + 1), 1)
-    hi = np.minimum.accumulate(np.where(mask, w, edge)[:, ::-1], 1)[:, ::-1]
-    a0, a1 = np.maximum(edge - r, lo), np.maximum(np.minimum(edge + r + 1, hi), lo)
-    k = np.minimum(edge - a0, a1 - 1 - edge)  # symmetric, so gradients survive at the ends
-    a0, a1 = edge - np.maximum(k, 0), edge + np.maximum(k, 0) + 1
-    c = np.concatenate([np.zeros((h, 1, 3)), np.cumsum(a.astype('f8') * mask[..., None], 1)], 1)
-    rows = np.arange(h)[:, None]
-    return np.where(mask[..., None], (c[rows, a1] - c[rows, a0]) / (a1 - a0)[..., None], a).astype('f4')
-
-
 def relax(o, a, steps):
     """Average each vertex with its neighbours that face the same way."""
     me = o.data
@@ -156,17 +122,6 @@ def relax(o, a, steps):
                 t[:, c] += np.bincount(e[:, i], k * a[e[:, j], c], len(a))
         a = t / w[:, None]
     return a
-
-
-def rgb9e5(a):
-    a = np.clip(a, 0, 65408).astype('f8')
-    m = np.maximum(a.max(-1), 1e-9)
-    e = np.maximum(-16, np.floor(np.log2(m))) + 16
-    d = 2.0 ** (e - 24)
-    over = np.floor(m / d + .5) == 512
-    e, d = e + over, d * (1 + over)
-    q = np.floor(a / d[..., None] + .5).astype('u4')
-    return (q[..., 0] | q[..., 1] << 9 | q[..., 2] << 18 | e.astype('u4') << 27).astype('<u4')
 
 
 def simplify(o):
@@ -221,14 +176,12 @@ for g, (w, h) in atlases.items():
     if g not in ('trim', 'floor', 'rug'):  # border texels see half a neighbour: use the light just inside
         m = np.pad(mask, 1)
         mask = m[1:-1, 1:-1] & m[:-2, 1:-1] & m[2:, 1:-1] & m[1:-1, :-2] & m[1:-1, 2:]
-    a = fill(a[..., :3], mask)
-    raw = a
-    if g == 'trim':  # neighbouring slivers are unrelated; a denoiser would mix them
-        a = box(box(a, mask, 7), mask, 5)
-        a = fill(box(a.transpose(1, 0, 2), mask.T, 1).transpose(1, 0, 2), mask)
-    else:
-        a = np.maximum(denoise(a), 0)
+    raw = fill(a[..., :3], mask)
+    # Neighbouring slivers are unrelated: a denoiser would mix them
+    a = raw if g == 'trim' else np.maximum(denoise(raw), 0)
     (out / f'light-{g}.bin').write_bytes(rgb9e5(fill(a, mask)).tobytes())
+    if g in ('room', 'soft', 'props', 'trim'):
+        np.savez(rawdir / f'{g}.npz', raw=raw.astype('f4'), clean=a.astype('f4'), mask=mask)
     info['atlases'][g] = [w, h]
     print(f'BAKED {g} {w}x{h} filled {mask.mean():.2f} mean {a[mask].mean():.3f} raw {raw[mask].mean():.3f} {time.time() - t:.0f} s', flush=True)
 

@@ -239,7 +239,11 @@
   .vp-real-help {
     position: absolute; left: 8px; bottom: max(8px, env(safe-area-inset-bottom)); max-width: min(24rem, calc(100% - 150px)); margin: 0; padding: 6px 10px;
     border-radius: var(--r-sm); background: var(--glass); backdrop-filter: blur(6px); color: var(--ink); font-size: 12px;
+    pointer-events: none; animation: vp-real-help 1s 10s forwards;
   }
+  .vp-real-help p { margin: 0; }
+  .vp-real-help p + p { margin-top: 4px; color: var(--ink-soft); }
+  @keyframes vp-real-help { to { opacity: 0; } }
   .vp-real .vp-stick { position: absolute; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); }
   .vp-sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; flex: none; }
   .vp-sw-stand { background: oklch(62% 0.1 153); }

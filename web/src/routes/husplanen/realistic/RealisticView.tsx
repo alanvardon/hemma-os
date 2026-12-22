@@ -141,7 +141,10 @@ export default function RealisticView({ load, plan, onExit }: { load: () => Prom
       </div>
       {phase === 'ready' && (
         <>
-          <p className="vp-real-help">{other ? t.otherLayout : t.help}</p>
+          <div className="vp-real-help">
+            {other && <p>{t.otherLayout}</p>}
+            <p>{t.help}</p>
+          </div>
           <WalkStick onChange={(v) => { stick.current = v; push() }} />
         </>
       )}
