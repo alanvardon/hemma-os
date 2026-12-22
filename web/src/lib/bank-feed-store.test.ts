@@ -1,19 +1,27 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { createSupabaseMock } from './testSupabaseMock'
 import {
-  BankFeedClientError, completeLink, currentUserId, disconnectBank, listBankAccounts, listBanks, listDismissedInbox, listNewInbox,
+  BANK_ACCOUNT_COLUMNS, BankFeedClientError, completeLink, currentUserId, disconnectBank, listBankAccounts, listBanks, listDismissedInbox, listNewInbox,
   markInbox, startLink, syncBanks, updateBankAccount,
 } from './bank-feed-store'
 
 const state = vi.hoisted(() => ({
   mock: undefined as unknown as ReturnType<typeof createSupabaseMock>,
   invoke: undefined as unknown as ReturnType<typeof vi.fn>,
+  selects: [] as [table: string, columns: string | undefined][],
 }))
 vi.mock('./supabase', async () => {
   const { createSupabaseMock: createMock } = await import('./testSupabaseMock')
   state.mock = createMock()
   state.invoke = vi.fn()
-  return { supabase: { ...state.mock.supabase, functions: { invoke: state.invoke } } }
+  // The shared mock ignores the column list, so record what each table is asked for.
+  const from = (table: string) => {
+    const builder = state.mock.supabase.from(table)
+    const select = builder.select.bind(builder)
+    builder.select = (cols?: string) => { state.selects.push([table, cols]); return select(cols) }
+    return builder
+  }
+  return { supabase: { ...state.mock.supabase, from, functions: { invoke: state.invoke } } }
 })
 
 const ME = '91000000-0000-4000-8000-000000000001'
@@ -43,6 +51,7 @@ beforeEach(() => {
   control.errors = {}
   control.user = { id: ME }
   state.invoke.mockReset()
+  state.selects.length = 0
 })
 
 describe('bank feed function wrappers', () => {
@@ -90,6 +99,12 @@ describe('bank feed function wrappers', () => {
     await expect(call()).rejects.toMatchObject({ name: 'BankFeedClientError', code: 'bank_unavailable' })
   })
 
+  it('recognises rate_limited when starting a link is refused', async () => {
+    state.invoke.mockResolvedValue({ data: null, error: httpError(429, { error: 'rate_limited' }) })
+    await expect(startLink({ aspsp_name: 'X', country: 'SE', fronted_by: 'a' }))
+      .rejects.toMatchObject({ name: 'BankFeedClientError', code: 'rate_limited' })
+  })
+
   it('maps invalid_state, an unreadable body and a relay/fetch failure', async () => {
     state.invoke.mockResolvedValueOnce({ data: null, error: httpError(400, { error: 'invalid_state' }) })
     await expect(completeLink('c', 's')).rejects.toMatchObject({ code: 'invalid_state' })
@@ -114,6 +129,21 @@ describe('bank accounts and inbox', () => {
     expect((await listBankAccounts()).map(a => a.id)).toEqual([ACC_A, ACC_B])
     state.mock.control.failing.add('bank_accounts')
     await expect(listBankAccounts()).rejects.toMatchObject({ code: 'db_error' })
+  })
+
+  // The database grants exactly these columns (20261223010000_bank_feed_hardening.sql,
+  // asserted in bank_feed_test.sql); '*' or any other column is refused outright.
+  it('asks for exactly the granted columns, never *, in every read of bank_accounts', async () => {
+    expect(BANK_ACCOUNT_COLUMNS).toBe(
+      'id, user_id, household_id, display_name, masked_identifier, currency, fronted_by, synced_through, last_sync_at, '
+      + 'last_sync_error, aspsp_name, aspsp_country, consent_valid_until, created_at, updated_at',
+    )
+    await listBankAccounts()
+    await listNewInbox()
+    await listDismissedInbox()
+    await updateBankAccount(ACC_A, { display_name: 'Mitt kort' })
+    expect(state.selects.filter(([table]) => table === 'bank_accounts').map(([, columns]) => columns))
+      .toEqual([BANK_ACCOUNT_COLUMNS, BANK_ACCOUNT_COLUMNS, BANK_ACCOUNT_COLUMNS, 'id'])
   })
 
   it('maps the consent fields and nulls missing or unexpected values', async () => {

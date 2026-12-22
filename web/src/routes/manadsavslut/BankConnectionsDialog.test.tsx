@@ -117,6 +117,17 @@ describe('BankConnectionsDialog', () => {
     expect(screen.getByRole('button', { name: 'Förnya kopplingen till Snart slut' })).toBeEnabled()
   })
 
+  it('says to wait when a new link is refused for too many attempts, and lets the user try again', async () => {
+    vi.mocked(Bank.listBanks).mockResolvedValue([{ name: 'Fiktiv Bank', country: 'SE', max_validity_days: 180 }])
+    vi.mocked(Bank.startLink).mockRejectedValue(new Bank.BankFeedClientError('rate_limited'))
+    renderDialog()
+    await userEvent.click(screen.getByRole('button', { name: 'Lägg till bank' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Fiktiv Bank' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Fortsätt till BankID' }))
+    await waitFor(() => expect(onToast).toHaveBeenCalledWith('För många försök. Vänta en kvart och försök igen.'))
+    expect(screen.getByRole('button', { name: 'Fortsätt till BankID' })).toBeEnabled()
+  })
+
   it('falls back to the bank picker with the person preset when the bank is unknown', async () => {
     vi.mocked(Bank.listBanks).mockResolvedValue([{ name: 'Fiktiv Bank', country: 'SE', max_validity_days: 180 }])
     renderDialog([acc('x1', 'Mitt kort', ME, { fronted_by: 'b' })])
