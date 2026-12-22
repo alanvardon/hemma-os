@@ -169,7 +169,7 @@ class Landing:
             t, w = .030, s['dw'] + .04
             face = zo - sg * (.010 + t)
             shift = s['dw'] * .3 if slide else 0
-            self.leaf('StorageDoor', s['dc'] - w / 2 + shift, w, h + .012, face, sg, t, .06)
+            self.leaf('StorageDoor', s['dc'] - w / 2 + shift, w, h + .002, face, sg, t, .06)  # hangs just below its track
             if slide:
                 z = sorted((zo, zo - sg * .058))
                 abox('StorageTrack', (wall + .006, s['xe'] + T / 2 - .006), (h + .006, h + .070), z, M['joinery'], .003)

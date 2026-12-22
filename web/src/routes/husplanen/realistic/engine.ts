@@ -316,8 +316,8 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
     const along = dx * turned.s + dz * turned.c, off = dx * turned.c - dz * turned.s
     const slant = Math.max(0, (Math.abs(along - door.width / 2) - half) / (door.width / 2 - half))
     const top = high + (low - high) * slant - y
-    // Four centimetres thick; the handle stands proud of it, the hinges stay on the frame
-    if (along < (brass ? door.width / 2 : 0.0005) || along > door.width + 0.002 || Math.abs(off) > (brass ? 0.085 : 0.0212) || y < 0.0125 || top < -0.006) return
+    // Four centimetres thick, with 4 mm between it and the frame; the handle stands proud of it, the hinges stay on the frame
+    if (along < (brass ? door.width / 2 : -0.0005) || along > door.width + 0.0005 || Math.abs(off) > (brass ? 0.085 : 0.0205) || y < 0.0155 || top < -0.0005) return
     return off < 0 && along < door.width - 0.0013 && top > 0.0013 && y > 0.0173 ? 'bedroom' : 'landing'
   }
   /** Each room draws what is on its own side of the wall between them, and the leaf apart. */

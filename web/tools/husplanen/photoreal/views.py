@@ -137,8 +137,29 @@ def photograph(m, spp, tmp, denoise):
     pos, nor = take('Position', 'XYZ'), take('Normal', 'XYZ')
     # Pictures are stored top row first; Blender's images are not
     light = np.maximum(denoise(light[::-1], nor[::-1])[::-1], 0)
+    nor = np.where(smeared(light.max(2), pos, nor, np.array(m.translation))[..., None], 0, nor)  # `gather` passes these by
     print(f'VIEW {time.time() - t:.0f} s', flush=True)
     return light, pos, nor
+
+
+def smeared(lum, pos, nor, eye):
+    """Pixels beside something else that is far brighter. Denoising spreads a
+    little of a sunlit post on to the wall behind it."""
+    foot = np.linalg.norm(pos - eye, axis=2) / LENS
+    bad = np.zeros(lum.shape, bool)
+    for dy in range(-2, 3):
+        for dx in range(-2, 3):
+            if not (dx or dy):
+                continue
+            here = (slice(max(0, -dy), H - max(0, dy)), slice(max(0, -dx), W - max(0, dx)))
+            there = (slice(max(0, dy), H - max(0, -dy)), slice(max(0, dx), W - max(0, -dx)))
+            i = np.nonzero(lum[there] > 1.6 * lum[here] + .02)
+            if not len(i[0]):
+                continue
+            n, off = nor[here][i], pos[there][i] - pos[here][i]
+            other = (np.abs((off * n).sum(1)) > .008 + 2 * foot[here][i]) | ((nor[there][i] * n).sum(1) < .7)
+            bad[here][i[0][other], i[1][other]] = True
+    return bad
 
 
 def gather(shots, P, N):

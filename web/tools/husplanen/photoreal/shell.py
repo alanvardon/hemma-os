@@ -114,11 +114,11 @@ class Shell:
 
     def partition(self):
         """Both faces and the lined doorway: a plain rectangle, as high as the
-        plan's door or as the finished ceiling allows at its corners. The
-        architrave's corners are cut to the slope."""
+        plan's door, or as the finished ceiling leaves room for with its
+        architrave whole at the corners."""
         p = self.part
-        half, c = p['doorW'] / 2, p['doorZ']
-        top = min(p['doorH'], math.floor((min(self.ceil(c - half), self.ceil(c + half)) - .02) * 100) / 100)
+        half, c, trim = p['doorW'] / 2, p['doorZ'], self.SLIM[1][0]
+        top = min(p['doorH'], math.floor((min(self.ceil(c - half - trim), self.ceil(c + half + trim)) - trim - .003) * 100) / 100)
         self.opening = [(c - half, 0), (c - half, top), (c - .05, top), (c + .05, top), (c + half, top), (c + half, 0)]
         o = .003  # into the plaster: the rounded edge must not show as a groove
         outer = [(-self.KZ - o, 0), (-self.KZ - o, self.knee + o), (0, self.ridge + 2 * o), (self.KZ + o, self.knee + o), (self.KZ + o, 0)]
@@ -176,14 +176,16 @@ class Shell:
     def skirting(self):
         p, t = self.part, self.part['t'] / 2
         xw, xe = p['x'] - t, p['x'] + t
-        a = p['doorW'] / 2 + .052
+        a = p['doorW'] / 2 + self.SLIM[1][0] + .0005
         J, f = self.M['joinery'], .0012  # a hairline above the floor
         run = lambda name, pts: sweep(name, self.SKIRT, [(x, f, z) for x, z in pts], (0, 1, 0), J)
         K = self.KZ
         run('Skirting1', [(xw, -a), (xw, -K), (0, -K), (0, K), (xw, K), (xw, a)][::-1])
         run('Skirting2', [(xe, a), (xe, K), (self.L, K), (self.L, -.3)][::-1])
 
+    # Across the wall from the opening's edge, and out from it
     CASING = [(-.004, 0), (.046, 0), (.046, .012), (.043, .0155), (.036, .017), (.006, .013), (-.004, .010)]
+    SLIM = [(-.004, 0), (.034, 0), (.034, .012), (.031, .0155), (.026, .017), (.005, .013), (-.004, .010)]
 
     def door(self):
         p, J = self.part, self.M['joinery']
@@ -192,7 +194,7 @@ class Shell:
         path = self.opening
         for k, (x, up) in enumerate(((p['x'] - t, -1), (p['x'] + t, 1))):
             pts = [(x, y, z) for z, y in path]
-            sweep(f'Architrave{k}', self.CASING, pts if up < 0 else pts[::-1], (up, 0, 0), J)
+            sweep(f'Architrave{k}', self.SLIM, pts if up > 0 else pts[::-1], (up, 0, 0), J)
         prof = [(.0, -t - .001), (.0, t + .001), (-.018, t + .001), (-.018, -t - .001)]
         sweep('DoorLining', prof, [(p['x'], y, z) for z, y in path], (1, 0, 0), J, r=.0015)
         abox('Threshold', (p['x'] - t - .012, p['x'] + t + .012), (0, .011), (p['doorZ'] - p['doorW'] / 2 + .018, p['doorZ'] + p['doorW'] / 2 - .018), self.M['oak'], .003)

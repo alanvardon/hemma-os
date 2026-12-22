@@ -215,6 +215,8 @@ for k, (name, me) in enumerate(parts):
     mats = [m.name.split('.')[0] if m else '' for m in me.materials]
     if mats and mats[0] in GLASS:
         continue
+    if name.split('.')[0].endswith(('Lining', 'DoorLeaf', 'Door')):  # no eye happens to look into the gap between a door and its frame, but visitors do
+        continue
     dense, small = len(me.polygons) > 400, .02
     if target(name, me) == 'verts':  # find out which part of a large face is ever seen
         refine(me, .1)
