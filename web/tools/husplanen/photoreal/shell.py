@@ -113,16 +113,13 @@ class Shell:
         add('RoofJacket', bm, self.M['dark'])
 
     def partition(self):
-        """Both faces and the lined doorway. The doorway's head follows the
-        finished ceiling where a square one would pass through it."""
+        """Both faces and the lined doorway: a plain rectangle, as high as the
+        plan's door or as the finished ceiling allows at its corners. The
+        architrave's corners are cut to the slope."""
         p = self.part
-        gap = .075  # plaster left between the opening and the ceiling, square to the slope
-        half, top = p['doorW'] / 2, min(p['doorH'], self.ridge - gap / self.cos - .02)
-        edge = lambda z: self.ceil(z) - gap / self.cos
-        ztop = min(half, (self.ridge - gap / self.cos - top) / self.tan)
-        shoulder = min(top, edge(half))
-        c = p['doorZ']
-        self.opening = [(c - half, 0), (c - half, shoulder), (c - ztop, top), (c + ztop, top), (c + half, shoulder), (c + half, 0)]
+        half, c = p['doorW'] / 2, p['doorZ']
+        top = min(p['doorH'], math.floor((min(self.ceil(c - half), self.ceil(c + half)) - .02) * 100) / 100)
+        self.opening = [(c - half, 0), (c - half, top), (c - .05, top), (c + .05, top), (c + half, top), (c + half, 0)]
         o = .003  # into the plaster: the rounded edge must not show as a groove
         outer = [(-self.KZ - o, 0), (-self.KZ - o, self.knee + o), (0, self.ridge + 2 * o), (self.KZ + o, self.knee + o), (self.KZ + o, 0)]
         poly = outer + self.opening[::-1]

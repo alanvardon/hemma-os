@@ -413,6 +413,12 @@ class Landing:
                 b = b + d * .02
             if math.hypot(a.x - post[0], a.z - post[1]) < .12:
                 a = a - d * .02
+            # Where a level railing runs alongside, the free end turns in to it: nothing to catch a sleeve on
+            for l in level:
+                x, y, _ = l['from']
+                if abs(l['to'][0] - x) < 1e-6 and .02 < abs(b.x - x) < .15 and min(l['from'][2], l['to'][2]) < b.z < max(l['from'][2], l['to'][2]):
+                    b -= d * (b.y - y) / d.y  # no higher than the railing
+                    self.bar('Handrail', (x, y, b.z), (b.x + math.copysign(q['w'] / 2 + .001, b.x - x), y, b.z), q['w'] + .002, l['h'] - .001, self.M['floor'])
             self.bar('Banister', a, b, q['w'], q['h'], self.M['floor'])
         J = self.M['joinery']
         ends = [q[k] for q in slope for k in ('from', 'to')]
