@@ -367,6 +367,33 @@ describe('Mortgage and month-end persistence schemas', () => {
     expect(parseMortgageEnvelope({ ...mortgageBackup, payments: [{ ...mortgageBackup.payments[0], mortgage_id: 42 }] }).ok).toBe(false)
   })
 
+  // Plan 202 — income_surcharge (mortgages): true / false / null = not answered.
+  it('keeps every income_surcharge answer and round-trips it', () => {
+    for (const income_surcharge of [true, false, null]) {
+      const parsed = parseMortgageEnvelope({ ...mortgageBackup, mortgages: [{ ...mortgageBackup.mortgages[0], income_surcharge }] })
+      if (!parsed.ok) throw new Error('fixture must parse')
+      expect(parsed.value.mortgages[0]).toHaveProperty('income_surcharge', income_surcharge)
+      expect(parseMortgageEnvelope(parsed.value)).toEqual(parsed)
+    }
+  })
+
+  it('leaves an absent income_surcharge absent: "never read here" is not "not answered"', () => {
+    const strict = parseMortgageEnvelope(mortgageBackup)
+    if (!strict.ok) throw new Error('fixture must parse')
+    expect(strict.value.mortgages[0]).not.toHaveProperty('income_surcharge')
+    expect(salvageMortgageEnvelope(mortgageBackup).value.mortgages[0]).not.toHaveProperty('income_surcharge')
+  })
+
+  it('rejects an income_surcharge that is not a boolean', () => {
+    for (const income_surcharge of [1, 0, 'yes', 'true', '', {}, []]) {
+      const raw = { ...mortgageBackup, mortgages: [{ ...mortgageBackup.mortgages[0], income_surcharge }] }
+      expect(parseMortgageEnvelope(raw)).toMatchObject({ ok: false, issues: [{ path: 'mortgages[0].income_surcharge', reason: 'must be a boolean' }] })
+      const salvaged = salvageMortgageEnvelope(raw)
+      expect(salvaged.value.mortgages).toEqual([])
+      expect(salvaged.rejected).toContainEqual({ record: 'mortgage 1', reason: 'must be a boolean' })
+    }
+  })
+
   it('strict import rejects payment provenance pointing at an unknown mortgage', () => {
     expect(parseMortgageEnvelope({
       ...mortgageBackup,

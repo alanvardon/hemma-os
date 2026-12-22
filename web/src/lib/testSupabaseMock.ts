@@ -38,6 +38,10 @@ function matchRow(row: Row, filters: Filter[]): boolean {
   })
 }
 
+// Nullable columns the client may leave out of an insert: the database stores
+// null, so a later read has the key (plan 202).
+const INSERT_NULLS: Record<string, Row> = { mortgages: { income_surcharge: null } }
+
 export function createSupabaseMock() {
   const tables: Record<string, Row[]> = {}
   const control: SupabaseMockControl = {
@@ -210,7 +214,7 @@ export function createSupabaseMock() {
             rowsOf(input.p_resource)[existing] = { ...rowsOf(input.p_resource)[existing], ...incoming, revision }
             revisions[key] = revision
           } else {
-            rowsOf(input.p_resource).push({ ...incoming, revision: 1 })
+            rowsOf(input.p_resource).push({ ...INSERT_NULLS[input.p_resource], ...incoming, revision: 1 })
             revisions[key] = 1
           }
         }
@@ -362,7 +366,7 @@ export function createSupabaseMock() {
         old.revision = Number(old.revision ?? 1) + 1
         const created: Row = {
           id: newM.id, created_at: new Date().toISOString(), bank_id: newM.bank_id, label: newM.label,
-          start_date: input.p_effective_date, archived: false, end_date: null, revision: 1,
+          start_date: input.p_effective_date, archived: false, end_date: null, income_surcharge: null, revision: 1,
         }
         mortgages.push(created)
         for (const part of partsPayload) {

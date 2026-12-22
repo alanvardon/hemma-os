@@ -1304,3 +1304,134 @@ describe('109a envelope compatibility and round-trips', () => {
     expect(mock().tables.mortgage_payments).toHaveLength(1)
   })
 })
+
+// ── Plan 202 ─────────────────────────────────────────────────────────────────
+
+describe('income surcharge answer (plan 202)', () => {
+  beforeEach(() => { mem.set(IMPORT_FLAG, '1') })
+
+  const cloudAgreement = () => mock().tables.mortgages.find((row) => row.id === 'm1')!
+  const cachedAgreement = () => (cache().mortgages as Mortgage[]).find((row) => row.id === 'm1')!
+
+  async function loadAgreement(over: Record<string, unknown> = {}) {
+    mock().tables.mortgage_banks = [bankRow('b1')]
+    mock().tables.mortgages = [mortgageRow('m1', { income_surcharge: null, ...over })]
+    await Promise.all([store.listBanks(), store.listMortgages()])
+  }
+
+  it('success: each answer reaches the cloud and the cache, and can be set back to not answered', async () => {
+    await loadAgreement()
+    for (const income_surcharge of [true, false, null]) {
+      const saved = await store.updateMortgage('m1', { income_surcharge })
+      expect(saved?.income_surcharge).toBe(income_surcharge)
+      expect(cloudAgreement()).toHaveProperty('income_surcharge', income_surcharge)
+      expect(cachedAgreement()).toHaveProperty('income_surcharge', income_surcharge)
+      expect((await store.listMortgages())[0].income_surcharge).toBe(income_surcharge)
+    }
+  })
+
+  it('failure: the save rejects, the cloud keeps the old answer, and a retry applies the new one', async () => {
+    await loadAgreement({ income_surcharge: true })
+    mock().control.failing.add('mortgages')
+    await expect(store.updateMortgage('m1', { income_surcharge: false })).rejects.toBeTruthy()
+    expect(cloudAgreement().income_surcharge).toBe(true)
+    expect(sync.syncCoordinator.isDirty('mortgages')).toBe(true)
+    expect(cachedAgreement().income_surcharge).toBe(false)
+
+    mock().control.failing.delete('mortgages')
+    await sync.syncCoordinator.replay()
+    expect(cloudAgreement().income_surcharge).toBe(false)
+    expect(sync.syncCoordinator.isDirty('mortgages')).toBe(false)
+  })
+
+  it('a stale label edit conflicts instead of overwriting the answer the partner gave', async () => {
+    await loadAgreement()
+    Object.assign(cloudAgreement(), { income_surcharge: true, revision: 2 })
+
+    await expect(store.updateMortgage('m1', { label: 'Nytt namn' })).rejects.toMatchObject({ category: 'conflict' })
+    expect(cloudAgreement()).toMatchObject({ label: 'Bolån', income_surcharge: true, revision: 2 })
+
+    const [conflict] = sync.syncCoordinator.getConflicts()
+    sync.syncCoordinator.reloadConflict(conflict.id)
+    expect((await store.listMortgages())[0]).toMatchObject({ label: 'Bolån', income_surcharge: true })
+  })
+
+  it('a cache written before this change cannot erase the answer when the revision matches', async () => {
+    // The old client read the row AFTER the partner answered: it recorded the
+    // current revision but dropped the key it did not know. The revision check
+    // therefore passes, so the payload itself must not claim "not answered".
+    mock().tables.mortgage_banks = [bankRow('b1')]
+    mock().tables.mortgages = [mortgageRow('m1', { income_surcharge: true, revision: 3 })]
+    const { revision: _revision, ...oldRow } = mortgageRow('m1')
+    mem.set(CACHE_KEY, JSON.stringify({
+      version: 6, banks: [bankRow('b1')], mortgages: [oldRow],
+      loan_parts: [], payments: [], valuations: [], rate_periods: [], contributions: [], settings: {},
+    }))
+    sync.syncCoordinator.recordRevisions({ 'mortgages:m1': 3 })
+
+    // An unrelated write rewrites the whole cache; the key must stay absent.
+    await store.addValuation({ date: '2026-01-01', value: 6_500_000, note: '' })
+    expect(cachedAgreement()).not.toHaveProperty('income_surcharge')
+
+    await store.updateMortgage('m1', { label: 'Nytt namn' })
+    expect(cloudAgreement()).toMatchObject({ label: 'Nytt namn', income_surcharge: true, revision: 4 })
+
+    // The next read brings the real value, and later edits carry it along.
+    expect((await store.listMortgages())[0].income_surcharge).toBe(true)
+    await store.updateMortgage('m1', { label: 'Tredje namnet' })
+    expect(cloudAgreement()).toMatchObject({ label: 'Tredje namnet', income_surcharge: true })
+  })
+
+  it('an explicit "not answered" is still sent from a cache that never held the key', async () => {
+    mock().tables.mortgage_banks = [bankRow('b1')]
+    mock().tables.mortgages = [mortgageRow('m1')]
+    await Promise.all([store.listBanks(), store.listMortgages()])
+    Object.assign(cloudAgreement(), { income_surcharge: true })
+    await store.updateMortgage('m1', { income_surcharge: null })
+    expect(cloudAgreement()).toHaveProperty('income_surcharge', null)
+  })
+
+  it('export then import keeps true, false and not answered apart', async () => {
+    mock().tables.mortgage_banks = [bankRow('b1')]
+    mock().tables.mortgages = [
+      mortgageRow('m-applies', { archived: true, end_date: '2024-12-31', income_surcharge: true }),
+      mortgageRow('m-removed', { archived: true, end_date: '2025-12-31', income_surcharge: false }),
+      mortgageRow('m-open', { income_surcharge: null }),
+    ]
+    await Promise.all([store.listBanks(), store.listMortgages()])
+    const backup = await store.exportJSON()
+
+    mock().tables.mortgage_banks = []
+    mock().tables.mortgages = []
+    await store.importJSON(backup)
+    const answers = Object.fromEntries((await store.listMortgages()).map((row) => [row.id, row.income_surcharge]))
+    expect(answers).toEqual({ 'm-applies': true, 'm-removed': false, 'm-open': null })
+  })
+
+  it('a backup from before this change imports as not answered', async () => {
+    const rpc = vi.spyOn(mock().supabase, 'rpc')
+    await store.importJSON(JSON.stringify({
+      version: 6, banks: [bankRow('b1')], mortgages: [mortgageRow('m1', { revision: undefined })],
+      loan_parts: [], payments: [], valuations: [], rate_periods: [], contributions: [], settings: {},
+    }))
+    // Nothing is claimed about the answer; the database stores null for it.
+    const sent = rpc.mock.calls.map(([, args]) => args as { p_resource?: string; p_rows?: Record<string, unknown>[] })
+      .find((args) => args.p_resource === 'mortgages')
+    rpc.mockRestore()
+    expect(sent?.p_rows?.[0]).toMatchObject({ id: 'm1' })
+    expect(sent?.p_rows?.[0]).not.toHaveProperty('income_surcharge')
+    expect((await store.listMortgages())[0]).toHaveProperty('income_surcharge', null)
+  })
+
+  it('a bank change starts the new agreement unanswered and keeps the old answer', async () => {
+    await loadAgreement({ income_surcharge: true })
+    mock().tables.mortgage_banks.push(bankRow('b2', { label: 'Nordea' }))
+    const { mortgage } = await store.changeMortgageBank({
+      old_mortgage_id: 'm1', bank_id: 'b2', label: 'Nytt bolån', parts: [{ label: 'Del 1', balance: 1_000_000 }], effective_date: '2026-08-01',
+    })
+    expect(cachedAgreement()).toMatchObject({ archived: true, income_surcharge: true })
+    const rows = await store.listMortgages()
+    expect(rows.find((row) => row.id === 'm1')?.income_surcharge).toBe(true)
+    expect(rows.find((row) => row.id === mortgage.id)?.income_surcharge).toBeNull()
+  })
+})
