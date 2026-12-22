@@ -1,5 +1,6 @@
 """Shared Cycles materials. UVs are metres, so each scan is repeated at the
 size it was photographed. Colours are linear reflectances."""
+import json
 from pathlib import Path
 
 import bpy
@@ -37,6 +38,11 @@ class Nodes:
             self.t.links.new(v, s)
         else:
             s.default_value = (*v, 1) if s.type == 'RGBA' and len(v) == 3 else v
+
+    def web(self, **kw):
+        """What the browser needs to rebuild this material (see web_export.py)."""
+        self.mat['web'] = json.dumps(kw)
+        return self.mat
 
     def p(self, **kw):
         for k, v in kw.items():
@@ -112,12 +118,14 @@ class Library:
         if uneven:
             b = n('Bump', Strength=1., Distance=.006 * uneven, Height=broad, Normal=b)
         tone = n.ramp(n.noise(co, 2.3, 3), .3, .7, .975, 1.0)
+        n.web(colour=colour, rough=rough, plaster=True)
         return n.p(Base_Color=n('VectorMath', colour, (0, 0, 0), props={'operation': 'SCALE'}, Scale=tone),
                    Roughness=n.ramp(n.noise(co, 7, 3), .3, .7, rough - .05, rough + .06), Normal=b)
 
     def joinery(self, name='Joinery', colour=(.79, .785, .765), rough=.36):
         n = Nodes(name)
         co = n('NewGeometry')
+        n.web(colour=colour, rough=rough)
         brush = n('Bump', Strength=1., Distance=.00005, Height=n.noise(co, 260, 2))
         return n.p(Base_Color=colour, Roughness=n.ramp(n.noise(co, 9, 3), .3, .7, rough - .06, rough + .08), Normal=brush)
 
@@ -125,6 +133,7 @@ class Library:
         """White-oiled oak. Each board carries its own tone and scan offset."""
         n = Nodes('OakFloor')
         tex = 'oak_veneer_01'
+        n.web(tex=tex, scale=1., rot=0., contrast=.62, normal=.55, rough=.42, boards=[(.56, .475, .365), (.68, .59, .47)])
         tone = n('Attribute', props={'attribute_name': 'board'}, out=2)
         co = self.coords(n, tex)
         img = n('TexImage', co, props={'image': self.image(tex, 'diffuse')})
@@ -141,6 +150,7 @@ class Library:
 
     def wood(self, name, tex, colour, rough=.45, contrast=.8, rot=0., normal=.4, uv=None):
         n = Nodes(name)
+        n.web(tex=tex, scale=1., rot=rot, contrast=contrast, normal=normal, rough=rough, colour=colour, vary=True)
         vary = n('VectorMath', n('ObjectInfo', out=5), (7.3, 3.1, 0), props={'operation': 'MULTIPLY'})
         base = uv(n) if uv else n('UVMap')
         shifted = n('VectorMath', base, vary, props={'operation': 'ADD'})
@@ -152,16 +162,19 @@ class Library:
     def metal(self, name, colour, rough, brushed=False):
         n = Nodes(name)
         co = n('NewGeometry')
+        n.web(colour=colour, rough=rough, metal=1.)
         return n.p(Base_Color=colour, Metallic=1., Roughness=n.ramp(n.noise(co, 9, 2), .3, .7, rough - .02, rough + .04),
                    Anisotropic=.5 if brushed else 0.)
 
     def plastic(self, name, colour, rough=.35, **kw):
         n = Nodes(name)
+        n.web(colour=colour, rough=rough)
         return n.p(Base_Color=colour, Roughness=n.ramp(n.noise(n('NewGeometry'), 30, 2), .3, .7, rough - .04, rough + .05), **kw)
 
     # --- Cloth
     def cloth(self, name, tex, colour, *, contrast=.6, normal=.8, sheen=.15, rough=.9, sss=0., scale=1., rot=0., uv=None, tone=.05, through=0.):
         n = Nodes(name)
+        n.web(tex=tex, scale=scale, rot=rot, contrast=contrast, normal=normal, rough=rough, colour=colour, sheen=sheen)
         co = self.coords(n, tex, uv(n) if uv else None, rot, scale=scale)
         d = self.detail(n, tex, co, contrast)
         slow = n.ramp(n.noise(n('TexCoord', out=3), 6, 3), .3, .7, 1 - tone, 1 + tone)
@@ -202,6 +215,7 @@ class Library:
     def shade(self, name='LampShade'):
         """Pleated cotton: half the light it does not absorb goes through."""
         n = Nodes(name)
+        n.web(tex='rough_linen', scale=1., rot=0., contrast=.5, normal=0., rough=.9, colour=(.80, .70, .56))
         co = self.coords(n, 'rough_linen', n('TexCoord', out=3))
         col = n('VectorMath', (.80, .70, .56), props={'operation': 'SCALE'}, Scale=self.detail(n, 'rough_linen', co, .5))
         d = n('BsdfDiffuse', Color=col)

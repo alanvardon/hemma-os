@@ -5,7 +5,7 @@
 // Desktop: W/A/S/D or the arrow keys, Shift to hurry, drag to look, Esc to
 // leave. Touch: the stick walks and turns, a drag on the view looks around.
 
-import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { Geometry } from '../../lib/husplanen/attic'
 import type { PlanV2 } from '../../lib/husplanen/plan'
 import {
@@ -14,7 +14,6 @@ import {
   fpPlace,
   keysInput,
   mustStoop,
-  stickInput,
   walkCamera,
   walkExitCamera,
   walkLook,
@@ -29,6 +28,7 @@ import { useMessages } from '../../components/LanguageProvider'
 import { m } from './messages'
 import { mt } from './textMessages'
 import { headText, whereText } from './walkText'
+import WalkStick from './WalkStick'
 
 const WALK_KEYS = new Set(['w', 'a', 's', 'd', 'shift', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'])
 const FOV_WALK = 70
@@ -212,55 +212,7 @@ export default function WalkMode({
           <button ref={exitBtn} type="button" className="btn btn-primary" onClick={onExit} title="Esc">{t.stop}</button>
         </div>
       </div>
-      <Stick onChange={(v) => { stick.current = v }} />
-    </div>
-  )
-}
-
-/** The touch stick: drag the knob; up walks, down backs, sideways turns. */
-function Stick({ onChange }: { onChange: (v: WalkInput) => void }) {
-  const base = useRef<HTMLDivElement>(null)
-  const [knob, setKnob] = useState<[number, number]>([0, 0])
-  const active = useRef<number | null>(null)
-  const track = (e: RPointerEvent) => {
-    const el = base.current
-    if (!el) return
-    const r = el.getBoundingClientRect()
-    const rad = r.width / 2
-    let dx = e.clientX - (r.left + rad)
-    let dy = e.clientY - (r.top + rad)
-    const d = Math.hypot(dx, dy)
-    if (d > rad) {
-      dx = (dx / d) * rad
-      dy = (dy / d) * rad
-    }
-    setKnob([dx, dy])
-    onChange(stickInput(dx, dy, rad))
-  }
-  const release = () => {
-    active.current = null
-    setKnob([0, 0])
-    onChange(NO_INPUT)
-  }
-  return (
-    <div
-      ref={base}
-      className="vp-stick"
-      aria-hidden="true"
-      onPointerDown={(e) => {
-        e.preventDefault()
-        active.current = e.pointerId
-        e.currentTarget.setPointerCapture?.(e.pointerId)
-        track(e)
-      }}
-      onPointerMove={(e) => {
-        if (active.current === e.pointerId) track(e)
-      }}
-      onPointerUp={release}
-      onPointerCancel={release}
-      onLostPointerCapture={release}
-    >
-      <i style={{ transform: `translate(${knob[0]}px, ${knob[1]}px)` }} />
+      <WalkStick onChange={(v) => { stick.current = v }} />
     </div>
   )
 }

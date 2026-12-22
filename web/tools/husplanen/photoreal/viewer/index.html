@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Attic view prototype</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Attic walkthrough prototype</title>
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#222}canvas{display:block;touch-action:none;cursor:grab}
-nav{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);display:flex;gap:8px}
-button{font:500 15px system-ui;padding:12px 18px;border:0;border-radius:10px;background:#fffffff0;color:#23352c}
+#hint{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);font:500 14px system-ui;padding:10px 16px;border-radius:10px;background:#23352ce0;color:#fff;transition:opacity .6s}
+#light{position:fixed;right:16px;top:16px;display:flex;gap:6px}button{font:500 14px system-ui;padding:10px 14px;border:0;border-radius:9px;background:#ffffffe6;color:#23352c}
 button[aria-pressed=true]{background:#23352c;color:#fff}</style></head>
-<body><nav></nav><script type="module" src="./main.ts"></script></body></html>
+<body><div id="light"></div><div id="hint">Loading…</div><script type="module" src="./main.ts"></script></body></html>

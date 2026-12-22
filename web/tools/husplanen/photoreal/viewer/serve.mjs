@@ -1,21 +1,21 @@
-// node viewer/serve.mjs <private-dir>   Local only: serves the prototype with private renders.
-import { createReadStream, existsSync } from 'node:fs'
-import { join, normalize } from 'node:path'
+// node viewer/serve.mjs <private-dir>   Local only: the realistic room with private bakes.
+import { createReadStream } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
+import { roomFiles } from './files.mjs'
 
 const dir = process.argv[2]
-const files = { '/attic.json': 'build/attic.json', '/points.json': 'renders/panorama/points.json' }
 const server = await createServer({
   root: fileURLToPath(new URL('.', import.meta.url)), configFile: false,
   server: { host: '127.0.0.1', port: 5198, strictPort: true, fs: { allow: [fileURLToPath(new URL('../../../../', import.meta.url))] } },
   plugins: [{
-    name: 'private-renders',
+    name: 'private-bakes',
     configureServer: (s) => { s.middlewares.use('/private', (req, res, next) => {
-      const url = normalize(decodeURIComponent((req.url ?? '').split('?')[0]))
-      const f = files[url] ?? (/^\/[\w-]+\.(png|jpg)$/.test(url) ? join('renders/panorama', url) : '')
-      if (!f || !existsSync(join(dir, f))) return next()
-      createReadStream(join(dir, f)).pipe(res)
+      const files = roomFiles(dir), name = decodeURIComponent((req.url ?? '').split('?')[0]).slice(1)
+      res.setHeader('Cache-Control', 'no-store')
+      if (name === 'names.json') return res.end(JSON.stringify(Object.keys(files)))
+      if (!Object.hasOwn(files, name)) return next()
+      createReadStream(files[name]).pipe(res)
     }) },
   }],
 })

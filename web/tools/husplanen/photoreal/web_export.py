@@ -1,0 +1,626 @@
+"""Turn a built scene into what a browser can draw: visible surfaces only, joined
+per lightmap, with tiling textures kept apart from light.
+
+blender -b <scene.blend> -P web_export.py -- <private-dir> <web.blend>
+
+Writes <private-dir>/web/{scene.bin,scene.json,tex/*} and a .blend holding the
+prepared parts, which web_bake.py lights once per preset.
+"""
+import json
+import math
+import random
+import sys
+from pathlib import Path
+
+import bmesh
+import bpy
+import numpy as np
+from bpy_extras.mesh_utils import mesh_linked_uv_islands
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+
+sys.path.insert(0, str(Path(__file__).parent))
+from materials import SIZE, Library  # noqa: E402
+
+root, out_blend = sys.argv[sys.argv.index('--') + 1:]
+root = Path(root).expanduser()
+web = root / 'web'
+(web / 'tex').mkdir(parents=True, exist_ok=True)
+plan = json.loads((root / 'build/attic.json').read_text())
+S = bpy.context.scene
+lib = Library(root)
+OUTSIDE = ('Tree', 'Lawn', 'Neighbour', 'Chimney')
+SOLID = ('RoofJacket',)  # blocks light, never seen
+GLASS = ('Pane', 'Glass', 'Water')
+CLOTH = ('Duvet', 'PillowBackL', 'PillowBackR', 'PillowRuffleL', 'PillowRuffleR', 'Cushion', 'Throw')
+SOFT = (*CLOTH, 'Mattress', 'Headboard', 'BedFrame')
+ATLAS = {'floor': (2048, 1216), 'room': (2048, 2048), 'soft': (2048, 2048), 'props': (2048, 2048), 'far': (512, 512), 'trim': (2048, 1024)}
+
+for o in S.objects:  # grown pile has no counterpart in the browser's mesh
+    for m in [m for m in o.modifiers if m.type == 'PARTICLE_SYSTEM']:
+        o.modifiers.remove(m)
+bpy.context.view_layer.update()
+dg = bpy.context.evaluated_depsgraph_get()
+
+def breadth(me, faces):
+    """Typical width of a patch of faces: twice its area over its outline."""
+    seen_, area = {}, 0
+    for i in faces:
+        p = me.polygons[int(i)]
+        area += p.area
+        for k in p.edge_keys:
+            seen_[k] = seen_.get(k, 0) + 1
+    return 2 * area / max(1e-9, sum((me.vertices[a].co - me.vertices[b].co).length for (a, b), n in seen_.items() if n == 1))
+
+
+# --- Evaluate, one world-space mesh per object
+parts = []
+for o in list(S.objects):
+    if o.name.endswith('Seam'):  # piping is thinner than a pixel
+        bpy.data.objects.remove(o)
+        continue
+    if o.type not in ('MESH', 'CURVE') or o.name.startswith(OUTSIDE) or o.name.split('.')[0] in SOLID or o.hide_render:
+        continue
+    me = bpy.data.meshes.new_from_object(o.evaluated_get(dg), preserve_all_data_layers=True, depsgraph=dg)
+    me.transform(o.matrix_world)
+    if o.matrix_world.determinant() < 0:
+        me.flip_normals()
+    # Shading normals as they are now, before welding and before hidden faces go
+    n = np.empty(len(me.loops) * 3, 'f4')
+    me.corner_normals.foreach_get('vector', n)
+    if any(m.type == 'BEVEL' for m in o.modifiers):  # the flats are flat; only the eased edge turns
+        n = n.reshape(-1, 3)
+        for p in me.polygons:
+            if p.area > .0003 and breadth(me, [p.index]) > .006:
+                n[p.loop_start:p.loop_start + p.loop_total] = p.normal
+        n = n.ravel()
+    me.attributes.new('N', 'FLOAT_VECTOR', 'CORNER').data.foreach_set('vector', n)
+    bm = bmesh.new()  # models arrive split at every hard edge: join them so charts stay whole
+    bm.from_mesh(me)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=2e-5)
+    bm.to_mesh(me)
+    bm.free()
+    if len(me.polygons):
+        parts.append((o.name, me))
+    S.collection.objects.unlink(o) if o.name in S.collection.objects else None
+print('EVALUATED', len(parts), flush=True)
+
+# --- Which faces can anyone in the room see?
+rnd = random.Random(1)
+KZ, wall = plan['geo']['KZ'], plan['partitions'][0]['x'] - .1
+ridge, knee = plan['ceiling']['ridge'], plan['ceiling']['knee']
+eyes = []
+while len(eyes) < 70:
+    x, y, z = rnd.uniform(.08, wall), rnd.uniform(.12, 2.2), rnd.uniform(-KZ + .08, KZ - .08)
+    if y < ridge - (ridge - knee) * abs(z) / KZ - .06:
+        eyes.append(Vector((x, -z, y)))
+verts, polys, base = [], [], 0
+for name, me in parts:
+    if me.materials and me.materials[0] and me.materials[0].name.split('.')[0] in GLASS:
+        continue
+    verts += [v.co.copy() for v in me.vertices]
+    me.calc_loop_triangles()
+    polys += [[base + i for i in t.vertices] for t in me.loop_triangles]
+    base += len(me.vertices)
+tree = BVHTree.FromPolygons(verts, polys)
+del verts, polys
+
+
+def seen(me, p, two_sided, tris):
+    pts = [p.center] if len(p.vertices) < 5 else []  # an ngon's centre may lie in its hole
+    for t in tris if len(p.vertices) > 4 else ():
+        a, b, c = (me.vertices[i].co for i in t)
+        pts += [(a + b + c) / 3, a * .9 + b * .05 + c * .05, a * .05 + b * .9 + c * .05, a * .05 + b * .05 + c * .9]
+        if (b - a).cross(c - a).length > .1:
+            pts += [a * u + b * v + c * (1 - u - v) for u in (.1, .3, .5, .7) for v in (.1, .3, .5) if u + v < .95]
+    if len(p.vertices) < 5 and p.area > .0004:
+        vs = [me.vertices[i].co for i in p.vertices]
+        pts += [p.center.lerp(v, .93) for v in vs[:8]] + [a.lerp(b, .5).lerp(p.center, .07) for a, b in zip(vs, vs[1:] + vs[:1])][:8]
+        if p.area > .05:
+            pts += [p.center.lerp(v, t) for v in vs[:8] for t in (.3, .6)]
+    n = p.normal
+    for e in eyes if p.area > .00004 else eyes[::3]:
+        for q in pts:
+            d = e - q
+            side = n.dot(d)
+            if side <= 0 and not two_sided:
+                continue
+            s = q + n * (.0012 if side > 0 else -.0012)
+            d = e - s
+            if tree.ray_cast(s, d.normalized(), d.length)[0] is None:
+                return 1 if side > 0 else -1
+    return 0
+
+
+for name, me in parts:
+    if name == 'Rug':  # its underside would share the top's light
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.normal.z < -.3], context='FACES')
+        bm.to_mesh(me)
+        bm.free()
+
+rest = []
+for k, (name, me) in enumerate(parts):
+    if name == 'FloorSub':  # seen only through the gaps between boards
+        continue
+    mats = [m.name.split('.')[0] if m else '' for m in me.materials]
+    if mats and mats[0] in GLASS:
+        continue
+    fan = {}
+    me.calc_loop_triangles()
+    for t in me.loop_triangles:
+        fan.setdefault(t.polygon_index, []).append(tuple(t.vertices))
+    skin = mats and mats[0] == 'WallPaint'  # room skins may be wound outwards
+    look = np.array([seen(me, p, skin or mats and mats[0] in ('LampShade', 'BlindFabric'), fan[p.index]) for p in me.polygons])
+    keep = look != 0
+    if skin and (look < 0).any():
+        for p in me.polygons:
+            if look[p.index] < 0:
+                p.flip()
+                for i in p.loop_indices:
+                    me.attributes['N'].data[i].vector *= -1
+        me.update()
+        print('FLIPPED', name, int((look < 0).sum()), flush=True)
+    if len(me.polygons) > 400 and keep.any():  # smooth, dense meshes: no pinholes
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bm.faces.ensure_lookup_table()
+        for _ in range(2):
+            grow = {f.index for e in bm.edges if len(e.link_faces) > 1 for f in e.link_faces if any(keep[g.index] for g in e.link_faces)}
+            keep[list(grow)] = True
+        bm.free()
+    if keep.any():  # a softened edge is too thin to sample, but leaves a crack if dropped
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        bm.faces.ensure_lookup_table()
+        for _ in range(3):
+            near = {f.index for e in bm.edges for f in e.link_faces if not keep[f.index] and f.calc_area() < .02 and any(keep[g.index] for g in e.link_faces)}
+            keep[list(near)] = True
+        bm.free()
+    if keep.all():
+        continue
+    hidden = me.copy()
+    for m, kill in ((me, ~keep), (hidden, keep)):
+        bm = bmesh.new()
+        bm.from_mesh(m)
+        bm.faces.ensure_lookup_table()
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if kill[f.index]], context='FACES')
+        bm.to_mesh(m)
+        bm.free()
+    rest.append((name, hidden))
+parts = [(n, m) for n, m in parts if len(m.polygons)]
+print('CULLED', len(parts), sum(len(m.polygons) for _, m in parts), 'kept', sum(len(m.polygons) for _, m in rest), 'hidden', flush=True)
+
+
+# --- Texture coordinates for the browser, and which lightmap each part uses
+def meta(mat):
+    return json.loads(mat['web']) if mat and 'web' in mat else {}
+
+
+def prepare(name, me):
+    me.name = name
+    layers = me.uv_layers
+    while len(layers) > 1:
+        layers.remove(layers[-1])
+    n = len(me.loops)
+    co = np.empty(len(me.vertices) * 3, 'f4')
+    me.vertices.foreach_get('co', co)
+    co = co.reshape(-1, 3)
+    vi = np.empty(n, 'i4')
+    me.loops.foreach_get('vertex_index', vi)
+    pn, pm, pt = np.empty(len(me.polygons) * 3, 'f4'), np.empty(len(me.polygons), 'i4'), np.empty(len(me.polygons), 'i4')
+    me.polygons.foreach_get('normal', pn)
+    me.polygons.foreach_get('material_index', pm)
+    me.polygons.foreach_get('loop_total', pt)
+    face = np.repeat(np.arange(len(me.polygons)), pt)
+    if layers:
+        layers[0].name = 'T'
+        t = np.empty(n * 2, 'f4')
+        layers[0].data.foreach_get('uv', t)
+        t = t.reshape(-1, 2)
+    else:
+        ax = np.abs(pn.reshape(-1, 3)).argmax(1)[face]
+        pick = np.array([(1, 2), (0, 2), (0, 1)])[ax]
+        t = np.take_along_axis(co[vi], pick, 1).astype('f4')
+        layers.new(name='T')
+        layers['T'].data.foreach_set('uv', t.ravel())
+    w = t.copy()
+    shift = np.array([rnd.random() * 7.3, rnd.random() * 3.1])
+    for i, m in enumerate(me.materials):
+        d, sel = meta(m), pm[face] == i
+        if 'tex' in d:
+            a, k = d['rot'], 1 / (SIZE[d['tex']] * d['scale'])
+            p = (t[sel] + (shift if d.get('vary') else 0)) * k
+            w[sel] = np.stack([p[:, 0] * math.cos(a) - p[:, 1] * math.sin(a), p[:, 0] * math.sin(a) + p[:, 1] * math.cos(a)], 1)
+        elif d.get('plaster'):
+            w[sel] = t[sel] / .5
+    layers.new(name='W')
+    layers['W'].data.foreach_set('uv', w.astype('f4').ravel())
+    layers.new(name='L')
+    layers['T'].active_render = True
+    # Colour that multiplies the texture: board tones, or the Studio's painted props
+    col = np.ones((n, 4), 'f4')
+    if 'board' in me.attributes:
+        d = meta(me.materials[0])
+        a = me.attributes['board']
+        v = np.empty(len(a.data), 'f4')
+        a.data.foreach_get('value', v)
+        v = v[face] if a.domain == 'FACE' else v[vi] if a.domain == 'POINT' else v
+        lo, hi = np.array(d['boards'])
+        col[:, :3] = (lo + (hi - lo) * v[:, None]) / ((lo + hi) / 2)
+        col[np.abs(pn.reshape(-1, 3)[face][:, 2]) < .97, :3] *= .3  # the eased edges and gaps between boards
+    elif 'Color' in me.color_attributes:
+        a = me.color_attributes['Color']
+        v = np.empty(len(a.data) * 4, 'f4')
+        a.data.foreach_get('color', v)
+        v = v.reshape(-1, 4)
+        col = v if a.domain == 'CORNER' else v[vi]
+    me.attributes.new('Tint', 'FLOAT_COLOR', 'CORNER').data.foreach_set('color', col.astype('f4').ravel())
+
+
+def target(name, me):
+    b = name.split('.')[0]
+    if me.materials[0].name.split('.')[0] in GLASS:
+        return 'glass'
+    if b in ('Floor', 'Rug'):
+        return b.lower()
+    if b in ('Landing', 'FloorLanding', 'FloorSub', 'FloorLandingSub'):
+        return 'far'
+    if b in SOFT:
+        return 'soft'
+    if me.materials[0].name.split('.')[0] == 'LampShade':
+        return 'verts'
+    P = np.array([v.co for v in me.vertices])
+    area = sum(p.area for p in me.polygons)
+    tris = sum(p.loop_total - 2 for p in me.polygons)
+    if np.linalg.norm(np.ptp(P, 0)) < .13 or math.sqrt(area / tris) < .006 and not b.startswith('wicker'):
+        return 'verts'
+    room = ('Bedroom', 'Partition', 'Storage', 'Skirting', 'Architrave', 'Door', 'Threshold', 'Window')
+    return 'room' if b.startswith(room) else 'props'
+
+
+groups = {}
+for name, me in parts:
+    prepare(name, me)
+    groups.setdefault(target(name, me), []).append((name, me))
+
+
+def link(name, me):
+    o = bpy.data.objects.new(name, me)
+    S.collection.objects.link(o)
+    return o
+
+
+def ops(fn, objs, **kw):
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    return fn(**kw)
+
+
+def edit(objs, *steps):
+    ops(bpy.ops.object.mode_set, objs, mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.select_all(action='SELECT')
+    for fn, kw in steps:
+        fn(**kw)
+    bpy.ops.object.mode_set(mode='OBJECT')
+
+
+def uv_get(me, k):
+    a = np.empty(len(me.loops) * 2, 'f4')
+    me.uv_layers[k].data.foreach_get('uv', a)
+    return a.reshape(-1, 2)
+
+
+x1 = wall + .1
+
+
+def upright(c, faces, ids):
+    """Rotation giving the smallest upright box round a chart. A five-metre
+    strip lying one degree off would cross dozens of rows."""
+    if len(faces) > 400:
+        return np.linalg.eigh(c.T @ c)[1][:, ::-1]
+    at, e = 0, []
+    for l in faces:
+        q = c[at:at + len(l)]
+        e.append(np.roll(q, -1, 0) - q)
+        at += len(l)
+    e = np.concatenate(e)
+    size = np.hypot(*e.T)
+    best = None
+    for d in e[np.argsort(-size)[:40]] / np.maximum(np.sort(size)[::-1][:40, None], 1e-12):
+        R = np.array([[d[0], -d[1]], [d[1], d[0]]])
+        a = np.prod(np.ptp(c @ R, 0) + 1e-5)
+        if best is None or a < best[0] * .9999:
+            best = a, R
+    return best[1]
+
+
+def chart_list(me, cloth):
+    """[faces, loops, flat coordinates in metres] per chart, long side first."""
+    uv, loops = uv_get(me, 'L').astype('f8'), [np.array(p.loop_indices) for p in me.polygons]
+    if cloth:  # two sheets, drawn side by side
+        right = np.array([uv[l].mean(0)[0] > 2.9 for l in loops])
+        isles = [np.nonzero(right)[0], np.nonzero(~right)[0]]
+    else:
+        isles = []
+        for isl in mesh_linked_uv_islands(me):
+            # A frame or a skirting's top edge unwraps to a hollow ring: mostly
+            # empty sheet and mostly border. Lay its sides out one by one.
+            wide = breadth(me, isl)
+            c = uv[np.concatenate([loops[i] for i in isl])]
+            a2 = sum(abs(np.sum(q[:, 0] * np.roll(q[:, 1], -1) - np.roll(q[:, 0], -1) * q[:, 1])) / 2 for q in (uv[loops[i]] for i in isl))
+            size = np.ptp(c, 0).min() * math.sqrt(sum(me.polygons[i].area for i in isl) / max(a2, 1e-12))
+            isles += [[i] for i in isl] if wide < .12 and size > 4 * wide and len(isl) < 200 else [isl]
+    out = []
+    for isl in isles:
+        if not len(isl):
+            continue
+        ids = np.concatenate([loops[i] for i in isl])
+        a2 = sum(abs(np.sum(c[:, 0] * np.roll(c[:, 1], -1) - np.roll(c[:, 0], -1) * c[:, 1])) / 2 for c in (uv[loops[i]] for i in isl))
+        c = uv[ids] - uv[ids].mean(0)
+        c = c * math.sqrt(sum(me.polygons[int(i)].area for i in isl) / max(a2, 1e-12))
+        if not cloth:
+            c = c @ upright(c, [loops[i] for i in isl], ids)
+        c -= c.min(0)
+        out.append((np.array(isl), ids, c if np.ptp(c, 0)[0] >= np.ptp(c, 0)[1] else c[:, ::-1]))
+    return out
+
+
+def pack(items, size):
+    """Shelf-pack charts at the largest common scale that fits. No chart is
+    thinner than four texels, nor longer than the sheet."""
+    W, H = size
+    ext = np.array([np.ptp(c, 0) for _, _, c in items])
+
+    def place(texel):
+        n = np.clip(np.ceil(ext / texel) + 1, 4, W - 4).astype(int)
+        spot, x, y, row = np.zeros_like(n), 1, 1, 0
+        for i in np.lexsort((-n[:, 0], -n[:, 1])):
+            if x + n[i, 0] + 2 > W:
+                x, y, row = 1, y + row + 3, 0
+            spot[i] = x, y
+            x, row = x + n[i, 0] + 3, max(row, n[i, 1])
+        return (n, spot) if y + row + 1 <= H else None
+
+    lo, hi = 1e-4, .2
+    for _ in range(24):
+        mid = math.sqrt(lo * hi)
+        lo, hi = (lo, mid) if place(mid) else (mid, hi)
+    n, spot = place(hi)
+    uvs = {}
+    for (me, ids, c), k, at in zip(items, n, spot):
+        # Edges lie just outside the outer texel centres, so those are lit too
+        p = c / np.maximum(np.ptp(c, 0), 1e-9) * (k - .8) + at + .4
+        uvs.setdefault(me, uv_get(me, 'L'))[ids] = p / (W, H)
+    for me, uv in uvs.items():
+        me.uv_layers['L'].data.foreach_set('uv', uv.astype('f4').ravel())
+    return hi
+
+
+def split(me, mask):
+    """Move the masked faces to a new mesh."""
+    other = me.copy()
+    for m, kill in ((me, mask), (other, ~mask)):
+        bm = bmesh.new()
+        bm.from_mesh(m)
+        bm.faces.ensure_lookup_table()
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if kill[f.index]], context='FACES')
+        bm.to_mesh(m)
+        bm.free()
+    return other
+
+
+def unwrap(name, me):
+    if name.split('.')[0] in CLOTH:  # the cut pattern is already flat
+        me.uv_layers['L'].data.foreach_set('uv', uv_get(me, 'T').ravel())
+        return chart_list(me, True)
+    o = link(name, me)
+    me.uv_layers.active = me.uv_layers['L']
+    edit([o], (bpy.ops.uv.smart_project, dict(angle_limit=math.radians(66), island_margin=0., area_weight=0.)))
+    bpy.data.objects.remove(o)
+    return chart_list(me, False)
+
+
+for g in [g for g in ATLAS if g in groups and g not in ('floor', 'trim')]:
+    texel = math.sqrt(sum(p.area for _, m in groups[g] for p in m.polygons) / (.6 * ATLAS[g][0] * ATLAS[g][1]))
+    for name, me in list(groups[g]):
+        thin = np.zeros(len(me.polygons), bool)
+        for faces, _, c in unwrap(name, me):
+            thin[faces] = name.split('.')[0] not in CLOTH and breadth(me, faces) < 14 * texel
+        if thin.any() and g != 'far':  # slivers get their own sheet, which is not denoised
+            groups.setdefault('trim', []).append((name + '_trim', split(me, thin)))
+            if thin.all():
+                groups[g].remove((name, me))
+for g in [g for g in ATLAS if g in groups and g != 'floor']:
+    texel = pack([(me, ids, c) for name, me in groups[g] for _, ids, c in unwrap(name, me)], ATLAS[g])
+    print(f'PACKED {g} {texel * 1000:.1f} mm per texel', flush=True)
+
+joined = {}
+for g, items in groups.items():
+    objs = [link(n, m) for n, m in items]
+    if len(objs) > 1:
+        ops(bpy.ops.object.join, objs)
+    o = objs[0]
+    o.name = 'Web_' + g
+    o.data.uv_layers.active = o.data.uv_layers['L']
+    if g in ('floor', 'rug'):  # one flat chart: light runs on across the boards
+        uv = np.empty(len(o.data.loops), 'i4')
+        o.data.loops.foreach_get('vertex_index', uv)
+        co = np.empty(len(o.data.vertices) * 3, 'f4')
+        o.data.vertices.foreach_get('co', co)
+        co = co.reshape(-1, 3)[uv]
+        if g == 'floor':
+            c = np.stack([co[:, 0] / x1, (co[:, 1] + KZ) / (2 * KZ)], 1)
+        else:
+            c = (co[:, :2] - co[:, :2].min(0)) / np.ptp(co[:, :2], 0)
+        o.data.uv_layers['L'].data.foreach_set('uv', (c * .99 + .005).astype('f4').ravel())
+    joined[g] = o
+    print('GROUP', g, len(items), len(o.data.polygons), flush=True)
+for name, me in rest:
+    link('Hidden_' + name, me)
+
+
+# --- Finished tiles
+def srgb(x):
+    x = np.clip(x, 0, 1)
+    return np.where(x <= .0031308, x * 12.92, 1.055 * x ** (1 / 2.4) - .055)
+
+
+def linear(x):
+    return np.where(x <= .04045, x / 12.92, ((x + .055) / 1.055) ** 2.4)
+
+
+def pixels(im, size):
+    if im.size[0] != size or im.size[1] != size:
+        im = im.copy()
+        im.scale(min(size, im.size[0]), min(size, im.size[1]))
+    w, h = im.size
+    a = np.empty(w * h * 4, 'f4')
+    im.pixels.foreach_get(a)
+    return a.reshape(h, w, 4)[..., :3]
+
+
+def save(name, rgb):
+    h, w = rgb.shape[:2]
+    im = bpy.data.images.new(name, w, h, alpha=False, float_buffer=False)
+    im.colorspace_settings.name = 'Non-Color'
+    im.pixels.foreach_set(np.dstack([rgb, np.ones((h, w))]).astype('f4').ravel())
+    im.file_format = 'JPEG'
+    im.filepath_raw = str(web / f'tex/{name}.jpg')
+    im.save(quality=93)
+    bpy.data.images.remove(im)
+    return f'tex/{name}.jpg'
+
+
+def plaster_normal():
+    """Roller stipple: band-limited noise that repeats after half a metre."""
+    n = 1024
+    f = np.fft.fftfreq(n) * n / .5  # cycles per metre
+    r = np.hypot(*np.meshgrid(f, f))
+    h = np.zeros((n, n))
+    for c, w, amp, seed in ((140, 70, .00008, 1), (380, 160, .00004, 2)):
+        x = np.fft.ifft2(np.fft.fft2(np.random.default_rng(seed).normal(size=(n, n))) * np.exp(-((r - c) / w) ** 2)).real
+        h += x / x.std() * amp
+    d = .5 / n
+    gx, gy = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) / 2 / d, (np.roll(h, -1, 0) - np.roll(h, 1, 0)) / 2 / d
+    v = np.dstack([-gx, -gy, np.ones_like(h)])
+    return v / np.linalg.norm(v, axis=2, keepdims=True) * .5 + .5
+
+
+def source(sock, kind):
+    """First node of a kind upstream of a socket."""
+    todo, done = [l.from_node for l in sock.links], set()
+    while todo:
+        n = todo.pop(0)
+        if n.name in done:
+            continue
+        done.add(n.name)
+        if n.bl_idname == kind:
+            return n
+        todo += [l.from_node for s in n.inputs for l in s.links]
+
+
+def material(m):
+    key, d = m.name.replace('.', '_'), meta(m)
+    r = dict(name=key, rough=d.get('rough', .6), metal=d.get('metal', 0), sheen=d.get('sheen', 0))
+    if d.get('plaster'):
+        r.update(colour=d['colour'], normal=save('plaster_n', plaster_normal()), bump=.16)
+    elif 'tex' in d:
+        img = linear(pixels(lib.image(d['tex'], 'diffuse'), 2048))
+        lum = img @ np.array([.2126, .7152, .0722])
+        t = 1 + (lum / lum.mean() - 1) * d['contrast']
+        if 'boards' in d:
+            c = np.mean(d['boards'], 0)
+            rgb = (.92 * c + .08 * img) * t[..., None]
+        else:
+            rgb = np.array(d['colour']) * t[..., None]
+        top = float(max(1e-3, np.percentile(rgb, 99.8)))  # use all eight bits
+        r.update(colour=[top] * 3, map=save(key, srgb(rgb / top)))
+        if d['normal']:
+            f = web / f"tex/{d['tex']}_n.jpg"
+            r.update(normal=f'tex/{f.name}' if f.exists() else save(f.stem, pixels(lib.image(d['tex'], 'nor_gl'), 2048)), bump=d['normal'])
+    elif 'colour' in d:
+        r['colour'] = d['colour']
+    else:
+        b = next((n for n in m.node_tree.nodes if n.bl_idname == 'ShaderNodeBsdfPrincipled'), None)
+        if b:
+            s = b.inputs['Base Color']
+            t = source(s, 'ShaderNodeTexImage')
+            r['colour'] = [1, 1, 1] if s.links else list(s.default_value)[:3]
+            if not b.inputs['Roughness'].links:
+                r['rough'] = b.inputs['Roughness'].default_value
+            if t:
+                rgb = linear(pixels(t.image, 2048))
+                gain = next((n for n in m.node_tree.nodes if n.bl_idname == 'ShaderNodeVectorMath' and n.operation == 'MULTIPLY'), None)
+                if gain:
+                    rgb = rgb * np.array(gain.inputs[1].default_value)
+                if m.name.startswith('Rug'):
+                    g = rgb @ np.array([.2126, .7152, .0722])
+                    rgb = (g[..., None] + (rgb - g[..., None]) * .82) * 1.02
+                r['map'] = save(key, srgb(rgb))
+            t = source(b.inputs['Normal'], 'ShaderNodeTexImage') if b.inputs['Normal'].links else None
+            if t:
+                r.update(normal=save(key + '_n', pixels(t.image, 2048)), bump=1.)
+    print('MATERIAL', json.dumps(r), flush=True)
+    return r
+
+
+# --- One binary: a mesh per lightmap and material
+blob, meshes, mats, cursor = [], [], {}, 0
+
+
+def put(a):
+    global cursor
+    b = a.tobytes()
+    b += b'\0' * (-len(b) % 4)
+    blob.append(b)
+    cursor += len(b)
+    return [cursor - len(b), a.size]
+
+
+for g, o in joined.items():
+    me = o.data
+    me.calc_loop_triangles()
+    n = len(me.loops)
+    tri, tm = np.empty(len(me.loop_triangles) * 3, 'i4'), np.empty(len(me.loop_triangles), 'i4')
+    me.loop_triangles.foreach_get('loops', tri)
+    me.loop_triangles.foreach_get('material_index', tm)
+    vi = np.empty(n, 'i4')
+    me.loops.foreach_get('vertex_index', vi)
+    co = np.empty(len(me.vertices) * 3, 'f4')
+    me.vertices.foreach_get('co', co)
+    nor = np.empty(n * 3, 'f4')
+    me.attributes['N'].data.foreach_get('vector', nor)
+    col = np.empty(n * 4, 'f4')
+    me.attributes['Tint'].data.foreach_get('color', col)
+    app = lambda a: np.stack([a[:, 0], a[:, 2], -a[:, 1]], 1)  # noqa: E731
+    P, N = app(co.reshape(-1, 3)[vi]), app(nor.reshape(-1, 3))
+    rows = np.concatenate([P, np.round(N, 2), uv_get(me, 'W'), uv_get(me, 'L'), col.reshape(-1, 4)[:, :3], vi[:, None]], 1).astype('f4')
+    for i, m in enumerate(me.materials):
+        idx = tri.reshape(-1, 3)[tm == i].ravel()
+        if not len(idx):
+            continue
+        if m.name not in mats:
+            mats[m.name] = material(m)
+        u, inv = np.unique(rows[idx], axis=0, return_inverse=True)
+        n8 = np.zeros((len(u), 4), 'i1')
+        n8[:, :3] = np.round(u[:, 3:6] / np.maximum(1e-6, np.linalg.norm(u[:, 3:6], axis=1, keepdims=True)) * 127)
+        e = dict(light=g, material=mats[m.name]['name'], index=put(inv.astype('u4')), position=put(u[:, :3].astype('f4')), normal=put(n8),
+                 uv=put(u[:, 6:8].astype('f4')), uv1=put(np.round(np.clip(u[:, 8:10], 0, 1) * 65535).astype('u2')))
+        if g == 'verts':
+            e['vert'] = put(u[:, 13].astype('u4'))
+        if np.ptp(u[:, 10:13]) > 1e-3:
+            e['tint'] = put(u[:, 10:13].astype('f4'))
+        meshes.append(e)
+(web / 'scene.bin').write_bytes(b''.join(blob))
+(web / 'scene.json').write_text(json.dumps(dict(meshes=meshes, materials=list(mats.values()), atlases=ATLAS, vertexCount=len(joined['verts'].data.vertices) if 'verts' in joined else 0)))
+print('WROTE', len(meshes), 'meshes', sum(e['index'][1] for e in meshes) // 3, 'triangles', cursor // 1024, 'KB', flush=True)
+
+for o in [o for o in S.objects if o.name.startswith(OUTSIDE) or o.type in ('CAMERA', 'LIGHT')]:
+    bpy.data.objects.remove(o)
+bpy.data.orphans_purge(do_recursive=True)
+bpy.ops.wm.save_as_mainfile(filepath=str(Path(out_blend).expanduser()), compress=True)
