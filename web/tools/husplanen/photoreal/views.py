@@ -91,13 +91,15 @@ def choose(points, normals, room, count):
         u, v, z = project(m, points)
         see.append(np.where((z > 0) & (u > 4) & (u < W - 4) & (v > 4) & (v < H - 4), q[i], 0))
     see, best, out = np.array(see), np.zeros(len(points)), []
+    # Undersides matter less than what a person walking about has before them
+    matter = np.where((q[[e.z > .9 for e in eyes]] > 0).any(0), 1, .12)
     for turn in range(count):
-        gain = np.maximum(see - best, 0).sum(1)
+        gain = (np.maximum(see - best, 0) * matter).sum(1)
         k = int(gain.argmax())
         out.append(poses[k][1])
         best = np.maximum(best, see[k])
         if turn % 8 == 7:
-            print(f'VIEWS {turn + 1}: {np.mean(best > .05):.3f} seen, {np.mean(best > .3):.3f} well', flush=True)
+            print(f'VIEWS {turn + 1}: {np.mean(best > .05):.3f} seen, {np.mean(best[matter == 1] > .05):.3f} of what a person sees', flush=True)
     print(f'VIEWS from {len(eyes)} spots; {np.mean(q.max(0) > .05):.3f} of the surface can be seen', flush=True)
     return out
 

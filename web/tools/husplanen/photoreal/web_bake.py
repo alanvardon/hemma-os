@@ -175,6 +175,10 @@ def verts_light(o, spp):
     size = read(me.polygons, 'area', 1)
     share = (size / TOTAL)[face].astype('f8')
     some = rng.choice(n, 6000, p=share / share.sum())
+    kept = Path(opt['raw']).expanduser() / f'{preset}-verts.npz' if 'raw' in opt else None
+    if kept and kept.exists():
+        a, found = (np.load(kept)[x] for x in ('a', 'found'))
+        return settle(a, found, G, vi, N, co, start, TOTAL, face)
     poses = views.choose(P[some], N[some], (plan['partitions'][0]['x'] - .05, plan['geo']['KZ'], plan['ceiling']['ridge'], plan['ceiling']['knee']), int(opt.get('views', 24)))
     a, found = views.gather(((m, views.photograph(m, spp, tmp, denoise)) for m in poses), P, N)
     glow = through > 0
@@ -186,12 +190,23 @@ def verts_light(o, spp):
         t = through[face][glow[face]][:, None]
         a[glow[face]] = a[glow[face]] * (1 - t) + sample(-1, glow) * t
     print(f'SEEN {found.mean():.3f} of the corners; {int(rest.sum())} faces baked directly', flush=True)
+    if kept:
+        np.savez(kept, a=a, found=found)
+    return settle(a, found, G, vi, N, co, start, TOTAL, face)
+
+
+def settle(a, found, G, vi, N, co, start, TOTAL, face):
+    """One light for corners that share a direction, then smooth over the surface."""
+    n = len(a)
     lum, m = a.max(1), int(G.max()) + 1
     top = np.zeros(m)
     np.maximum.at(top, G, lum)
     w = np.where(lum < .08 * top[G], 1e-6, 1.)  # a corner buried in the neighbouring part is dark
     mean = lambda x, q: np.stack([np.bincount(G, q * x[:, i], m) for i in range(3)], 1) / np.bincount(G, q, m)[:, None]  # noqa: E731
+    w *= np.where(found, 1, .05)  # photographs are denoised, direct samples are not
     light, nor, at = mean(a, w), mean(N, np.ones(n)), mean(co, np.ones(n))
+    trust = np.zeros(m)
+    np.maximum.at(trust, G, found.astype('f8'))
     # Smooth over the surface: neighbours that face the same way and are about as bright
     nxt = np.where(np.arange(n) == (start + TOTAL - 1)[face], start[face], np.arange(n) + 1)
     e = [np.stack([G, G[nxt]], 1)]
@@ -201,6 +216,16 @@ def verts_light(o, spp):
     e = e[e[:, 0] != e[:, 1]]
     alike = np.clip((nor[e[:, 0]] * nor[e[:, 1]]).sum(1), 0, 1) ** 3
     length = np.linalg.norm(at[e[:, 0]] - at[e[:, 1]], axis=1)
+    for _ in range(60):  # what no photograph shows takes its light from neighbours that one does
+        tone = np.log(light.mean(1) + 1e-3)
+        q = alike * np.exp(-((tone[e[:, 0]] - tone[e[:, 1]]) / 1.5) ** 2) / (length + .004)
+        t, z = np.zeros_like(light), np.full(m, 1e-9)
+        for i, j in ((0, 1), (1, 0)):
+            p = q * (.03 + trust[e[:, j]])
+            z += np.bincount(e[:, i], p, m)
+            for c in range(3):
+                t[:, c] += np.bincount(e[:, i], p * light[e[:, j], c], m)
+        light = np.where(((trust == 0) & (z > 1e-6))[:, None], .3 * light + .7 * t / z[:, None], light)
     for step in range(12):
         q = alike * (1 if step < 2 else length < .007)  # finely modelled parts have closer corners
         tone = np.log(light.mean(1) + 1e-3)
