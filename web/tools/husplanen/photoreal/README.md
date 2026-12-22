@@ -1,0 +1,39 @@
+# Photoreal attic stills
+
+Renders a saved Husplanen plan in Blender Cycles. Dimensions come from the
+app's own geometry functions, never from the Blender scripts.
+
+Private inputs and all output live in a folder **outside this public
+repository** (`~/Hemma-Photoreal/` below): the plan, the bedroom pack, scans,
+`.blend` files and renders. Never commit them.
+
+| Path in the private folder | What |
+|---|---|
+| `ref/plan-snapshot.json`, `moves.json` | saved plan, and approved furniture moves by item id |
+| `export/studio.glb`, `export/attic-processed.glb` | bedroom pack; the scene as the app shows it (chests) |
+| `assets/` | CC0 scans and models, with `asset-log.json` |
+| `build/`, `renders/` | generated |
+
+Written for Blender 5.3.1 on Apple Metal. From `web/`:
+
+```sh
+P=~/Hemma-Photoreal; T=tools/husplanen/photoreal
+B=/Applications/Blender.app/Contents/MacOS/Blender
+python3 -I $T/fetch_assets.py $P
+node $T/extract.mjs $P/ref/plan-snapshot.json $P/build/attic.json $P/moves.json
+$B -b --factory-startup -P $T/textiles.py -- $P/export/studio.glb $P/build/textiles.blend
+$B -b --factory-startup -P $T/build.py -- $P midday $P/build/midday.blend detail
+$B -b $P/build/midday.blend -P $T/check.py -- $P/build/attic.json
+$B -b $P/build/midday.blend -P $T/render.py -- $P/renders ABCDE final w=2560 spp=224
+```
+
+To try it in a browser: render standing points with `panorama.py`, list them in
+`renders/panorama/points.json` (`name`, `image`, `at`), then run
+`node $T/viewer/serve.mjs $P`. It listens on this machine only.
+
+- Presets: `overcast`, `midday`, `golden`, `night` (`light.py`). The sun follows
+  the plan's site and the dates in `src/lib/husplanen/resolve.ts`.
+- Cameras: `A` doorway, `B` bedside, `C` roof window, `D` floor detail, `E` reverse.
+- `clay` instead of `detail` renders one grey material, for judging form and light.
+- `check.py` fails if key points are more than 5 mm from the plan.
+- `resolve.ts` is tested by `src/lib/husplanen/resolve.test.ts`.

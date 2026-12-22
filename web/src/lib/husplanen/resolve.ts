@@ -1,0 +1,94 @@
+// Resolves a saved plan to plain numbers for the Blender scripts, by calling
+// the app's own geometry functions. Nothing here re-implements that maths.
+import { ceilAt, deriveGeometry, slopePoint, type Geometry } from './attic'
+import { PARTITION_DOOR_W, PARTITION_T } from './doors'
+import { closetGeom, furnitureChecks, skyHolesOk, skyRect, storageGeom } from './items'
+import { bedsideScale, BEDROOM_LAMP } from './lamps'
+import { sanitizePlan, type Item, type PlanV2 } from './plan'
+import { toWorld, stairHoles } from './stairs'
+import { solarPosition, stockholmWallTimeToUtc, sunVector } from './sun'
+import { furnWarnings, wallInfo } from './warnings'
+
+type Furniture = Extract<Item, { type: 'bed' | 'nightstand' | 'dresser' | 'rug' | 'wardrobe' | 'desk' | 'sofa' }>
+const FURNITURE = new Set(['bed', 'nightstand', 'dresser', 'rug', 'wardrobe', 'desk', 'sofa'])
+const isFurniture = (it: Item): it is Furniture => FURNITURE.has(it.type)
+
+/** Approved moves, by item id. Only positions may differ from the saved plan. */
+export type Moves = Record<string, { x?: number; z?: number }>
+/** Swedish wall-clock moments, e.g. { clear: '2026-06-21 12:00' }. */
+export type Moments = Record<string, string>
+
+export const DEFAULT_MOMENTS: Moments = {
+  overcast: '2026-05-10 09:00',
+  midday: '2026-06-21 12:00',
+  golden: '2026-09-22 08:30',
+  night: '2026-11-15 21:00',
+}
+
+function overlap(a: [number, number][], b: [number, number][]) {
+  // Quarter turns only: axis-aligned boxes.
+  const box = (p: [number, number][]) => [0, 1].map((k) => [Math.min(...p.map((q) => q[k])), Math.max(...p.map((q) => q[k]))])
+  const [A, B] = [box(a), box(b)]
+  return [0, 1].every((k) => Math.min(A[k][1], B[k][1]) - Math.max(A[k][0], B[k][0]) > 0.001)
+}
+
+function furniture(geo: Geometry, plan: PlanV2, it: Furniture) {
+  const { w, d, h, checks } = furnitureChecks(it)
+  const corners = ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([a, b]) => toWorld(it, (a * w) / 2, (b * d) / 2) as [number, number])
+  return {
+    id: it.id, type: it.type, x: it.x, z: it.z, rot: it.rot, w, d, h, corners,
+    warnings: furnWarnings(geo, plan, it, checks).warn.map((v) => v.code as string),
+    ...(it.type === 'nightstand' ? { lampScale: bedsideScale(geo, plan.options.board, it, BEDROOM_LAMP) } : {}),
+  }
+}
+
+export function resolvePlan(raw: unknown, moves: Moves = {}, moments: Moments = DEFAULT_MOMENTS) {
+  const plan = sanitizePlan(raw)
+  if (!plan) throw new Error('Not a usable plan')
+  const moved: string[] = []
+  for (const [id, to] of Object.entries(moves)) {
+    const it = plan.items.find((i) => i.id === id)
+    if (!it || !isFurniture(it)) throw new Error(`No furniture with id ${id}`)
+    moved.push(`${it.type} ${id}: (${it.x.toFixed(3)}, ${it.z.toFixed(3)}) -> (${(to.x ?? it.x).toFixed(3)}, ${(to.z ?? it.z).toFixed(3)})`)
+    Object.assign(it, to)
+  }
+  const geo = deriveGeometry(plan.options.attic)
+  const board = plan.options.board
+  const ok = skyHolesOk(geo, plan.items)
+  const items = plan.items.filter(isFurniture).map((it) => furniture(geo, plan, it))
+  const clashes: string[] = []
+  const solid = items.filter((i) => i.type !== 'rug')
+  solid.forEach((a, i) => solid.slice(i + 1).forEach((b) => {
+    if (overlap(a.corners, b.corners)) clashes.push(`${a.id}/${b.id}`)
+  }))
+  const windows = plan.items.flatMap((it) => {
+    if (it.type !== 'skylight' || !ok.has(it.id)) return []
+    const r = skyRect(geo, it)
+    const at = (inset: number) => ([[r.x0, r.s0], [r.x1, r.s0], [r.x1, r.s1], [r.x0, r.s1]] as const).map(([u, v]) => slopePoint(geo, it.slope, u, v, inset))
+    return [{ id: it.id, slope: it.slope, ...r, roof: at(0), ceiling: at(board.includes(it.bay) ? geo.BOARD_D : 0) }]
+  })
+  const partitions = plan.items.flatMap((it) => {
+    if (it.type !== 'wall') return []
+    const { zc, dh } = wallInfo(geo, it)
+    // The finished ceiling at the leaf's top corners. wallInfo measures to the roof.
+    const clear = Math.min(...[-1, 1].map((s) => ceilAt(geo, board, it.x, zc + (s * PARTITION_DOOR_W) / 2)))
+    return [{ id: it.id, x: it.x, t: PARTITION_T, door: it.door, doorW: PARTITION_DOOR_W, doorZ: zc, doorH: dh, ceilingAtCorner: clear, hinge: it.hinge, swingTo: it.swingTo }]
+  })
+  const { lat, lon, ridgeBearing } = plan.options.site
+  const suns = Object.fromEntries(Object.entries(moments).map(([name, when]) => {
+    const m = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)$/.exec(when)
+    if (!m) throw new Error(`Bad moment ${when}`)
+    const [y, mo, d, hh, mm] = m.slice(1).map(Number)
+    const { altitude, azimuth } = solarPosition(stockholmWallTimeToUtc(y, mo, d, hh * 60 + mm), lat, lon)
+    return [name, { when, altitude, azimuth, direction: sunVector(altitude, azimuth, ridgeBearing) }]
+  }))
+  return {
+    geo: { L: geo.L, H: geo.H, KZ: geo.KZ, HALF: geo.HALF, THETA: geo.THETA, KNEE_H: geo.KNEE_H, SLEN: geo.SLEN, BOARD_D: geo.BOARD_D, BOARD_DY: geo.BOARD_DY, ROOF_T: geo.ROOF_T },
+    ceiling: { ridge: ceilAt(geo, board, 1, 0), knee: ceilAt(geo, board, 1, geo.KZ) },
+    board, materials: plan.materials, site: plan.options.site,
+    windows, partitions, furniture: items, clashes, moved, suns,
+    storage: plan.items.flatMap((it) => (it.type === 'storage' ? [storageGeom(geo, plan, it)] : [])),
+    closets: plan.items.flatMap((it) => (it.type === 'closet' ? [closetGeom(geo, plan, it)] : [])),
+    stairHoles: stairHoles(geo, plan, geo.KZ).holes,
+  }
+}
