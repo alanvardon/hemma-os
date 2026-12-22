@@ -225,9 +225,9 @@ class Landing:
         a, b, c, d = (x, self.zp), (self.xp, self.zp), (self.xp, self.z1), (self.x1, self.z1)
         e = (self.x1, self.P['closets'][0]['zd'] - self.P['closets'][0]['sg'] * T / 2)
         run = lambda name, prof, pts: self.oak(sweep(name, prof, [(u, 0, v) for u, v in pts], (0, 1, 0), M['floor']), True)
-        for o in (run('OpeningEdge', flat(0), [a, b, c, d, e]),
+        for o in (run('OpeningEdge', flat(.003), [a, b, c, d, e]),
                   run('OpeningNose', [(-NOSE, -h), (-NOSE, -.008), (-NOSE + .008, 0), (.0004, 0), (.0004, -h)], [(self.xp + .0005, self.z1), (self.x1 - .0005, self.z1)]),
-                  run('OpeningEdgeN', [(0, -h), (0, -.004), (.004, 0), (.0592, 0), (.0592, -h)], [(self.x1, self.z0), (x, self.z0)])):
+                  run('OpeningEdgeN', [(-.003, -h), (-.003, -.004), (.001, 0), (.0592, 0), (.0592, -h)], [(self.x1, self.z0), (x, self.z0)])):
             bevel(o, .001, 2)
 
     def hall_ceiling(self):
@@ -468,6 +468,15 @@ class Landing:
                     bm.faces.new((hole[i], hole[j], deep[j], deep[i]))
                 bevel(add('HallEast', bm, M['paint']), .002, 2)
                 self.window = (z0, z1, y0 + s0, y0 + s1)
+        # The old stairwell's far walls, down to the floor below
+        h, sw, low = self.P['below']['hall'], self.P['below']['sw'], self.P['below']['y0']
+        L, under = self.P['geo']['L'], min(q['y'] for q in self.P['below']['parts'] if q['kind'] == 'plane' and q['mat'] == 'floor')
+        west = min(q['x'] - q['w'] / 2 for q in self.P['below']['parts'] if q['kind'] == 'plane' and q['mat'] == 'floor' and q['y'] == under)
+        for pts in (((west, h['za']), (L, h['za'])), ((L, h['za']), (L, sw['z1']))):
+            bm = bmesh.new()
+            bm.faces.new([bm.verts.new(B(x, y, z)) for y, (x, z) in ((under, pts[0]), (under, pts[1]), (low, pts[1]), (low, pts[0]))])
+            uv_box(bm)
+            add('HallWell', bm, M['paint'])
         self.outer()
 
     def outer(self):

@@ -47,7 +47,9 @@ if landing:
 DOOR = ('DoorLeaf', 'Rose', 'Key', 'Neck', 'Handle')  # swings open in the browser
 PAD = 8  # texels of its own light round every chart
 MESH = .026  # longest edge, in metres, where light is kept per vertex
-FINE = {'Headboard': .018, 'BedFrame': .02, 'Print': .06, 'Lamp0': .06, 'Lamp1': .06}
+FINE = {'Headboard': .018, 'BedFrame': .02, 'Print': .06, 'Lamp0': .06, 'Lamp1': .06,
+        # Sun falls through the railing on to the stairs
+        'Tread': .013, 'Riser': .02, 'OpeningEdge': .013, 'OpeningNose': .013, 'Handrail': .014, 'Banister': .014, 'Newel': .014, 'Baluster': .014}
 
 for o in S.objects:  # grown pile has no counterpart in the browser's mesh
     for m in [m for m in o.modifiers if m.type == 'PARTICLE_SYSTEM']:
@@ -350,7 +352,8 @@ groups = {}
 for name, me in parts:
     g = target(name, me)
     if g == 'verts':
-        refine(me, FINE.get(name.split('.')[0], MESH))
+        part = name.split('.')[0]
+        refine(me, FINE.get(part, FINE.get(part.rstrip('0123456789'), MESH)))
     prepare(name, me)
     groups.setdefault(g, []).append((name, me))
 
