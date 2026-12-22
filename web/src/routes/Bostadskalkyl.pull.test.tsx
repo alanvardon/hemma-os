@@ -14,7 +14,7 @@ import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import Bostadskalkyl from './Bostadskalkyl'
-import { useStore } from '../store/useStore'
+import { flushScenarioSave, useStore } from '../store/useStore'
 import { DEFAULT_INPUTS, DEFAULT_CONSTANTS } from '../lib/calc'
 import * as MortgageStore from '../lib/mortgage-store'
 import * as BudgetStore from '../lib/hushallsbudget-store'
@@ -88,6 +88,7 @@ function resetStore() {
     draftInputs: null,
     draftConstants: null,
     hydrated: false,
+    savePending: false,
     driftItems: [],
     savingsItems: [],
     driftYearly: false,
@@ -271,6 +272,7 @@ describe('Bostadskalkyl — Hämta från Bolånekoll (plan 118)', () => {
     await user.click(apply)
     await waitFor(() => expect(useStore.getState().scenarios[0].inputs.currentMortgage).toBe(PULLED))
     // Persisted through the existing setField path, no new scenario.
+    flushScenarioSave() // don't wait for the pause (plan 206)
     expect(storage.saveScenarios).toHaveBeenCalled()
     const lastSaved = vi.mocked(storage.saveScenarios).mock.calls.at(-1)![0]
     expect(lastSaved).toHaveLength(1)
