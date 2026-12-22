@@ -158,7 +158,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
       s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
         varying vec3 vAt;
         #ifdef VERTEX_LIGHT
-          attribute vec3 light; varying vec3 vLight;
+          attribute vec3 light; centroid varying vec3 vLight;
         #endif`).replace('#include <begin_vertex>', `#include <begin_vertex>
         vAt = position;
         #ifdef VERTEX_LIGHT
@@ -168,7 +168,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
         .replace('#include <common>', `#include <common>
           varying vec3 vAt;
           #ifdef VERTEX_LIGHT
-            varying vec3 vLight;
+            centroid varying vec3 vLight;
           #endif
           ${GRADE}${ROOM}`)
         .replace('#include <envmap_physical_pars_fragment>', `
@@ -241,6 +241,8 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
 
   const glassMat = (solid: boolean) => new THREE.ShaderMaterial({
     uniforms: { ...U, envMap: { value: null } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    // What it mirrors comes on top of what lies behind, but white cannot get whiter
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcColorFactor,
     vertexShader: 'varying vec3 w, n; void main(){ w = position; n = normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: `varying vec3 w, n; uniform sampler2D envMap; ${GRADE}${ROOM}
       void main(){
@@ -253,10 +255,10 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
         vec3 c = vec3(0.);
         for (int i = 0; i < 16; i++) {
           vec3 o = normalize(q + .22 * sqrt((float(i) + .5) / 16.) * vec3(cos(float(i) * 2.4), sin(float(i) * 2.4), cos(float(i) * 2.4 + 1.)));
-          c += min(texture2D(envMap, vec2(.5 + atan(o.z, o.x) / 6.28318530718, .5 + asin(clamp(o.y, -1., 1.)) / 3.14159265359)).rgb, vec3(6. * probeMean)) / 16.;
+          vec3 s = texture2D(envMap, vec2(.5 + atan(o.z, o.x) / 6.28318530718, .5 + asin(clamp(o.y, -1., 1.)) / 3.14159265359)).rgb;
+          c += s * min(1., 6. * probeMean / max(s.r, max(s.g, s.b))) / 16.; // dimmer, but the same colour
         }
-        float a = clamp(f + ${solid ? '.05' : '.02'}, 0., 1.);
-        gl_FragColor = vec4(grade(c * f / a${solid ? ' * .7' : ''}), a);
+        gl_FragColor = vec4(min(grade(c * f${solid ? ' * .5' : ''}), 1.), 1.);
       }`,
   })
   const glass = [glassMat(false), glassMat(true)]

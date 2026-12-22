@@ -127,6 +127,8 @@ def photograph(m, spp, tmp, denoise):
     R.filepath = str(f)
     bpy.ops.render.render(write_still=True)
     C.pixel_filter_type, C.filter_width, C.use_denoising = old
+    if hasattr(R.image_settings, 'media_type'):  # as whoever renders next expects it
+        R.image_settings.media_type = 'IMAGE'
     x = read_exr(f)
     bpy.data.objects.remove(cam)
     take = lambda key, axes: np.stack([next(v for n, v in x.items() if f'.{key}.' in n and n.endswith('.' + a)) for a in axes], -1)  # noqa: E731

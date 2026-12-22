@@ -119,66 +119,102 @@ def denoise(rgb, normal=None):
     return r
 
 
-def verts_light(o, spp):
-    """Light per corner. At the corner itself lie cracks and contact lines, so
-    each face is sampled a little inside every corner, and faces that meet
-    smoothly share the result. What no picture shows is baked directly."""
-    me = o.data
-    n, k = len(me.loops), len(me.polygons)
+def read(data, key, size, kind='f4'):
+    a = np.empty(len(data) * size, kind)
+    data.foreach_get(key, a)
+    return a.reshape(-1, size) if size > 1 else a
 
-    def read(data, key, size, kind='f4'):
-        a = np.empty(len(data) * size, kind)
-        data.foreach_get(key, a)
-        return a.reshape(-1, size) if size > 1 else a
 
-    vi, G = read(me.loops, 'vertex_index', 1, 'i4'), read(me.attributes['G'].data, 'value', 1, 'i4')
-    co, N = read(me.vertices, 'co', 3)[vi], read(me.attributes['N'].data, 'vector', 3)
-    TOTAL, start, slot = (read(me.polygons, x, 1, 'i4') for x in ('loop_total', 'loop_start', 'material_index'))
-    face = np.repeat(np.arange(k), TOTAL)
-    centre = read(me.polygons, 'center', 3)[face]
-    through = np.array([json.loads(m['web']).get('through', 0) if m and 'web' in m else 0 for m in me.materials])[slot]
-    white = bpy.data.materials.new('Sample')
-    white.use_nodes = True
-    white.node_tree.nodes['Principled BSDF'].inputs['Specular IOR Level'].default_value = 0
+class Corners:
+    """The corners of a mesh. At the corner itself lie cracks and contact lines,
+    so each face is sampled a little inside every corner."""
 
-    P = co + (centre - co) * .22
+    def __init__(self, me):
+        self.vi = read(me.loops, 'vertex_index', 1, 'i4')
+        self.co, self.N = read(me.vertices, 'co', 3)[self.vi], read(me.attributes['N'].data, 'vector', 3)
+        self.total, self.start, slot = (read(me.polygons, x, 1, 'i4') for x in ('loop_total', 'loop_start', 'material_index'))
+        self.face = np.repeat(np.arange(len(me.polygons)), self.total)
+        self.P = self.co + (read(me.polygons, 'center', 3)[self.face] - self.co) * .22
+        self.through = np.array([json.loads(m['web']).get('through', 0) if m and 'web' in m else 0 for m in me.materials])[slot]
 
-    def sample(side, pick):  # pick: which faces
-        n, k, total = len(pick_loops := np.nonzero(pick[face])[0]), int(pick.sum()), TOTAL[pick]
-        start = np.cumsum(total) - total
-        face_, co_, N_ = np.repeat(np.arange(k), total), P[pick_loops], N[pick_loops]
+    def sample(self, side, pick, spp):
+        """Light just in front of (or behind) the picked faces, straight from Cycles."""
+        k, total = int(pick.sum()), self.total[pick]
+        loops = pick[self.face]
+        n, start = int(loops.sum()), np.cumsum(total) - total
+        face, P, N = np.repeat(np.arange(k), total), self.P[loops], self.N[loops]
         s = bpy.data.meshes.new('Sample')
         s.vertices.add(n)
         s.loops.add(n)
         s.polygons.add(k)
-        order = np.arange(n) if side > 0 else (start + total - 1)[face_] - (np.arange(n) - start[face_])
-        s.vertices.foreach_set('co', (co_ + N_ * .0004 * side).astype('f4').ravel())
+        order = np.arange(n) if side > 0 else (start + total - 1)[face] - (np.arange(n) - start[face])
+        s.vertices.foreach_set('co', (P + N * .0004 * side).astype('f4').ravel())
         s.loops.foreach_set('vertex_index', order.astype('i4'))
         s.polygons.foreach_set('loop_start', start)
+        white = bpy.data.materials.new('Sample')
+        white.use_nodes = True
+        white.node_tree.nodes['Principled BSDF'].inputs['Specular IOR Level'].default_value = 0
         s.materials.append(white)
         s.update(calc_edges=True)
         s.shade_smooth()
-        s.normals_split_custom_set_from_vertices((N_ * side).tolist())
+        s.normals_split_custom_set_from_vertices((N * side).tolist())
         x = bpy.data.objects.new('Sample', s)
         S.collection.objects.link(x)
         for ray in ('camera', 'diffuse', 'glossy', 'transmission', 'volume_scatter', 'shadow'):
             setattr(x, 'visible_' + ray, False)
         c = s.color_attributes.new('Light', 'FLOAT_COLOR', 'POINT')
         s.color_attributes.active_color = c
-        C.samples = spp * 6
+        C.samples = spp
         bake(x)
         a = read(c.data, 'color', 4)[:, :3].copy()
         bpy.data.objects.remove(x)
         return a
 
+
+def shades_shine(o):
+    """A path finds the light behind a lampshade only if it happens upon the
+    shade, which leaves a dark room grainy. Make the shade itself a lamp, as
+    bright as what it lets through: Cycles aims at lamps."""
+    me = o.data
+    c = Corners(me)
+    pick = np.isin(read(me.polygons, 'material_index', 1, 'i4'), [i for i, m in enumerate(me.materials) if m and m.name.startswith('LampShade')])
+    a = np.zeros((len(me.loops), 4), 'f4')
+    a[pick[c.face], :3] = c.sample(-1, pick, 512)
+    me.color_attributes.new('Glow', 'FLOAT_COLOR', 'CORNER').data.foreach_set('color', a.ravel())
+    for m in {m for m in me.materials if m and m.name.startswith('LampShade')}:
+        T = m.node_tree
+        t = next(n for n in T.nodes if n.bl_idname == 'ShaderNodeBsdfTranslucent')
+        glow, tint, out, lamp = (T.nodes.new('ShaderNode' + k) for k in ('VertexColor', 'VectorMath', 'NewGeometry', 'Emission'))
+        glow.layer_name, tint.operation = 'Glow', 'MULTIPLY'
+        T.links.new(glow.outputs[0], tint.inputs[0])
+        T.links.new(t.inputs[0].links[0].from_socket, tint.inputs[1])
+        T.links.new(tint.outputs[0], lamp.inputs[0])
+        front = T.nodes.new('ShaderNodeMath')
+        front.operation, front.inputs[0].default_value = 'SUBTRACT', 1
+        T.links.new(out.outputs['Backfacing'], front.inputs[1])
+        T.links.new(front.outputs[0], lamp.inputs[1])
+        T.links.new(lamp.outputs[0], t.outputs[0].links[0].to_socket)
+        m.cycles.emission_sampling = 'FRONT'
+    print(f'SHADES {int(pick.sum())} faces, {a[pick[c.face], :3].mean():.2f} behind them', flush=True)
+
+
+def verts_light(o, spp):
+    """Light per corner. Faces that meet smoothly share the result. What no
+    picture shows is baked directly."""
+    me = o.data
+    n, k, C_ = len(me.loops), len(me.polygons), Corners(me)
+    G, P, N, face, through = read(me.attributes['G'].data, 'value', 1, 'i4'), C_.P, C_.N, C_.face, C_.through
+    like = G, C_.vi, N, C_.co, C_.start, C_.total, face
+    sample = lambda side, pick: C_.sample(side, pick, spp * 6)  # noqa: E731
+
     rng = np.random.default_rng(3)
     size = read(me.polygons, 'area', 1)
-    share = (size / TOTAL)[face].astype('f8')
+    share = (size / C_.total)[face].astype('f8')
     some = rng.choice(n, 6000, p=share / share.sum())
     kept = Path(opt['raw']).expanduser() / f'{preset}-verts.npz' if 'raw' in opt else None
     if kept and kept.exists():
         a, found = (np.load(kept)[x] for x in ('a', 'found'))
-        return settle(a, found, G, vi, N, co, start, TOTAL, face)
+        return settle(a, found, *like)
     poses = views.choose(P[some], N[some], (plan['partitions'][0]['x'] - .05, plan['geo']['KZ'], plan['ceiling']['ridge'], plan['ceiling']['knee']), int(opt.get('views', 24)))
     a, found = views.gather(((m, views.photograph(m, spp, tmp, denoise)) for m in poses), P, N)
     glow = through > 0
@@ -192,7 +228,7 @@ def verts_light(o, spp):
     print(f'SEEN {found.mean():.3f} of the corners; {int(rest.sum())} faces baked directly', flush=True)
     if kept:
         np.savez(kept, a=a, found=found)
-    return settle(a, found, G, vi, N, co, start, TOTAL, face)
+    return settle(a, found, *like)
 
 
 def settle(a, found, G, vi, N, co, start, TOTAL, face):
@@ -214,8 +250,9 @@ def settle(a, found, G, vi, N, co, start, TOTAL, face):
     e.append(np.stack([G[by[1:]], G[by[:-1]]], 1)[vi[by[1:]] == vi[by[:-1]]])
     e = np.unique(np.sort(np.concatenate(e), 1), axis=0)
     e = e[e[:, 0] != e[:, 1]]
-    alike = np.clip((nor[e[:, 0]] * nor[e[:, 1]]).sum(1), 0, 1) ** 3
+    alike = np.clip((nor[e[:, 0]] * nor[e[:, 1]]).sum(1), 0, 1) ** 24  # a moulding turns a little and its light with it
     length = np.linalg.norm(at[e[:, 0]] - at[e[:, 1]], axis=1)
+    light = strays(light, e[alike > .1], m)
     for _ in range(60):  # what no photograph shows takes its light from neighbours that one does
         tone = np.log(light.mean(1) + 1e-3)
         q = alike * np.exp(-((tone[e[:, 0]] - tone[e[:, 1]]) / 1.5) ** 2) / (length + .004)
@@ -236,6 +273,30 @@ def settle(a, found, G, vi, N, co, start, TOTAL, face):
             for c in range(3):
                 t[:, c] += np.bincount(e[:, i], q * light[e[:, j], c], m)
         light = t / z[:, None]
+    return light
+
+
+def strays(light, e, m):
+    """A photograph can catch the bright gap beside an edge, and a sample can
+    fall in a crack: a corner unlike nearly all those around it takes theirs."""
+    ends = np.concatenate([e, e[:, ::-1]])
+    ends = ends[np.argsort(ends[:, 0], kind='stable')]
+    to, first = ends[:, 1], np.searchsorted(ends[:, 0], np.arange(m + 1))
+    n = 0
+    for _ in range(3):
+        tone = light.mean(1) + 1e-6
+        around = np.bincount(ends[:, 0], tone[to], m) / np.maximum(np.diff(first), 1)
+        odd = np.abs(np.log(tone / np.maximum(around, 1e-6))) > .5
+        new = light.copy()
+        for i in np.nonzero(odd & (np.diff(first) > 0))[0]:
+            ring = np.unique(np.concatenate([to[first[j]:first[j + 1]] for j in (i, *to[first[i]:first[i + 1]])]))
+            ring = ring[ring != i]
+            r = tone[ring] / tone[i]
+            same = r > .65 if tone[i] > around[i] else r < 1 / .65
+            if len(ring) > 4 and same.mean() < .2:
+                new[i], n = np.median(light[ring[~same]], 0), n + 1
+        light = new
+    print(f'STRAYS {n} of {m}', flush=True)
     return light
 
 
@@ -275,6 +336,8 @@ def bake(o, im=None):
     bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, target='IMAGE_TEXTURES' if im else 'VERTEX_COLORS', margin=0, use_clear=True)
 
 
+if any(o.type == 'LIGHT' and o.name.startswith('Bulb') for o in S.objects):
+    shades_shine(web['verts'])
 for g, (w, h) in atlases.items():
     if g not in web or not wanted(g):
         continue
@@ -285,21 +348,27 @@ for g, (w, h) in atlases.items():
         a = np.load(kept)
     else:
         im = cycles_image(w, h, 'light_' + g)
-        C.samples = spp * (3 if g == 'room' else 1)  # bare walls hide nothing
+        C.samples = spp * {'room': 3, 'far': 16}.get(g, 1)  # bare walls hide nothing; the landing is small and dim
         bake(web[g], im)
         a = get(im)
         if kept:
             np.save(kept, a)
     mask = a[..., 3] > .5
     if g == 'room':  # wall behind the skirting or beyond a partition: its darkness must not seep out
-        mask &= a[..., :3].max(-1) > .003 * a[..., :3][mask].mean()
+        # Only daylight tells hidden from dark: at night the storage behind the partition is truly black
+        known = Path(parts).expanduser().with_suffix(f'.lit{w}.npy')
+        if preset == 'midday':
+            np.save(known, a[..., :3].max(-1) > .003 * a[..., :3][mask].mean())
+        elif not known.exists():
+            raise SystemExit(f'Bake the room for midday first: {known} is missing')
+        mask &= np.load(known)
     if g not in ('floor', 'rug'):  # border texels see half a neighbour: use the light just inside
         m = np.pad(mask, 1)
         mask = m[1:-1, 1:-1] & m[:-2, 1:-1] & m[2:, 1:-1] & m[1:-1, :-2] & m[1:-1, 2:]
     raw = a[..., :3]
     raw = np.where(mask[..., None], raw, surround(raw, mask))
     # Told that a wall is flat and plain, the denoiser cannot take noise for texture
-    a = np.maximum(denoise(raw, np.broadcast_to(np.float32([0, 0, 1]), raw.shape) if g == 'room' else None), 0)
+    a = np.maximum(denoise(raw, np.broadcast_to(np.float32([0, 0, 1]), raw.shape) if g in ('room', 'far') else None), 0)
     (out / f'light-{g}.bin').write_bytes(rgb9e5(fill(*grow(a, mask, 8))).tobytes())
     info['atlases'][g] = [w, h]
     print(f'BAKED {g} {w}x{h} filled {mask.mean():.2f} mean {a[mask].mean():.3f} raw {raw[mask].mean():.3f} {time.time() - t:.0f} s', flush=True)

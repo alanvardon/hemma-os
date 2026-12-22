@@ -637,4 +637,6 @@ print('WROTE', len(meshes), 'meshes', sum(e['index'][1] for e in meshes) // 3, '
 for o in [o for o in S.objects if o.name.startswith(OUTSIDE) or o.type in ('CAMERA', 'LIGHT')]:
     bpy.data.objects.remove(o)
 bpy.data.orphans_purge(do_recursive=True)
+for f in Path(out_blend).expanduser().parent.glob(Path(out_blend).stem + '.lit*.npy'):  # tells hidden wall of the old layout
+    f.unlink()
 bpy.ops.wm.save_as_mainfile(filepath=str(Path(out_blend).expanduser()), compress=True)

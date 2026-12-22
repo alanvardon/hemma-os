@@ -36,7 +36,7 @@ pile. One bake shows one layout; moved furniture needs a new bake.
 
 ```sh
 $B -b $P/build/midday.blend -P $T/web_export.py -- $P $P/build/web.blend
-for L in overcast midday golden night; do
+for L in midday overcast golden night; do   # midday first: it finds the hidden wall
   $B -b $P/build/$L.blend -P $T/web_bake.py -- $P $P/build/web.blend spp=96
 done
 node $T/pack.mjs $P $P/attic.hemroom
@@ -56,6 +56,8 @@ else keeps it per corner of a fine mesh, read from denoised photographs of the
 room (`views.py`, `views=40`); corners no photograph shows are baked directly.
 `only=room,verts` bakes a part, `spp=32` is enough to judge a change, and
 `raw=<dir>` keeps the undenoised pictures there and starts from them next time.
+Run one bake at a time: each rewrites its `light.json`. While baking, a lampshade is
+itself a lamp as bright as the light it lets through, or dark rooms stay grainy.
 
 To compare the browser with Cycles, `render.py` also takes a free view:
 `at=x,y,z to=x,y,z lens=50`, in the plan's axes. Scenes link to their textures
