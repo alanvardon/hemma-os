@@ -11,7 +11,7 @@
 // SWEA must be called server-side (it 200s with an empty body when an Origin
 // header is present — see riksbank-proxy/index.ts).
 
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from '../_shared/supabase.ts'
 import {
   buildNotificationEmail,
   currentRate,
