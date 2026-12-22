@@ -193,7 +193,9 @@ class Library:
         """One pane as a single surface: both faces' reflections in one
         Fresnel mix, with straight transmission so daylight is sampled."""
         n = Nodes(name)
-        f = n('Fresnel', IOR=1.52)
+        # Cycles takes the back of a surface for the inside of the glass: undo that
+        back = n('NewGeometry').node.outputs['Backfacing']
+        f = n('Fresnel', IOR=n.math('ADD', 1.52, n.math('MULTIPLY', back, 1 / 1.52 - 1.52)))
         both = n.math('DIVIDE', n.math('MULTIPLY', f, 2.), n.math('ADD', f, 1.))
         cam = n('LightPath')
         lp = cam.node
@@ -230,6 +232,23 @@ class Library:
         e = n('Emission', Color=n('Blackbody', 2700.), Strength=on)
         n.t.links.new(e, n.out.inputs[0])
         return n.mat
+
+    def opal(self, on):
+        """A ceiling lamp's white glass, `on` as bright as it shines."""
+        n = Nodes('OpalGlass')
+        n.web(colour=(.86, .86, .84), rough=.2)
+        n.p(Base_Color=(.86, .86, .84), Roughness=.2)
+        if on:
+            self.shine(n.mat, on)
+        return n.mat
+
+    @staticmethod
+    def shine(mat, strength):
+        T, b = mat.node_tree, mat.node_tree.nodes['Principled BSDF']
+        warm = T.nodes.new('ShaderNodeBlackbody')
+        warm.inputs[0].default_value = 2700
+        T.links.new(warm.outputs[0], b.inputs['Emission Color'])
+        b.inputs['Emission Strength'].default_value = strength
 
     def picture(self, name, image, rough=.5):
         n = Nodes(name)

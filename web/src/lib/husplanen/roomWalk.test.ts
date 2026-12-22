@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canStand, ceilingAt, EYE_HEIGHT, roomFrom, sameLayout, startWalk, stepWalk, type RoomLayout, type Walker } from './roomWalk'
+import { canStand, ceilingAt, doorOpen, EYE_HEIGHT, roomFrom, sameLanding, sameLayout, startWalk, stepWalk, type RoomLayout, type Walker } from './roomWalk'
 
 const box = (type: string, x0: number, x1: number, z0: number, z1: number) => ({ type, corners: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]] })
 const plan: RoomLayout = {
@@ -13,6 +13,55 @@ const go = (w: Walker, k: Parameters<typeof stepWalk>[2], seconds: number) => {
   return w
 }
 const still = { f: 0, s: 0, turn: 0 }
+
+// Beyond the wall at x = 5: storage to the north, an L-shaped stair opening and a closet by the gable
+const whole: RoomLayout = {
+  ...plan, geo: { KZ: 1.5, L: 9 }, partitions: [{ x: 5, t: 0.1, doorZ: 0, doorW: 0.8, hinge: 'N', swingTo: 'E' }],
+  storage: [{ x0: 4.8, xe: 6.2, zf: -0.5, zb: -1.5, sg: -1, door: 'slide' }],
+  closets: [{ x0: 8.3, x1: 9, zd: -0.3, zb: -1.5, sg: -1, E: true }],
+  stairHoles: [[[6.3, -1.2], [8, -1.2], [8, 0.4], [7.3, 0.4], [7.3, -0.6], [6.3, -0.6]]],
+}
+const attic = roomFrom(whole, true)
+
+describe('walking on to the landing', () => {
+  const through = (shut: boolean, seconds = 10) => {
+    let w: Walker = { ...startWalk(attic), yaw: -Math.PI / 2 }
+    for (let t = 0; t < seconds; t += 1 / 60) w = stepWalk({ ...attic, shut }, w, { ...still, f: 1 }, 1 / 60)
+    return w
+  }
+  it('starts in the bedroom', () => expect(startWalk(attic).x).toBeLessThan(attic.home))
+  it('passes the open door but not the shut one', () => {
+    expect(through(true).x).toBeLessThan(5)
+    expect(through(false, 2.5).x).toBeGreaterThan(5.4)
+  })
+  it('opens the door to someone walking up to it, not to one who turns their back', () => {
+    const by: Walker = { ...startWalk(attic), x: 4, z: 0, yaw: -Math.PI / 2 }, on = { ...still, f: 1 }
+    expect(doorOpen(attic, by, still, false)).toBe(false)
+    expect(doorOpen(attic, by, on, false)).toBe(true)
+    expect(doorOpen(attic, { ...by, yaw: Math.PI / 2 }, on, false)).toBe(false)
+    expect(doorOpen(attic, { ...by, yaw: Math.PI / 2, goal: { x: 6, z: 0 } }, still, false)).toBe(true)
+    expect(doorOpen(attic, { ...by, x: 3 }, on, false)).toBe(false)
+    expect(doorOpen(attic, { ...by, x: 5.6 }, still, true)).toBe(true) // stays until they have gone through
+    expect(doorOpen(attic, { ...by, x: 7 }, still, true)).toBe(false)
+    expect(doorOpen(room, by, on, false)).toBe(false)
+  })
+  it('stops at the stairs and walks round them', () => {
+    expect(canStand(attic, 6.9, 0)).toBe(true) // in the corner of the L
+    expect(canStand(attic, 7.2, 0)).toBe(false)
+    expect(canStand(attic, 6.9, -0.5)).toBe(false)
+    expect(canStand(attic, 7.6, 0.8)).toBe(true)
+    expect(through(false, 12).x).toBeLessThan(7.3)
+  })
+  it('keeps out of the storage room, the closet and the walls beside the door', () => {
+    for (const [x, z] of [[5.6, -0.6], [8.6, -0.4], [5, 0.7], [5, -0.7], [8.9, 0.5]]) expect(canStand(attic, x, z)).toBe(false)
+  })
+  it('notices a changed landing, and leaves the bedroom to sameLayout', () => {
+    expect(sameLanding(whole, { ...whole, furniture: [] })).toBe(true)
+    expect(sameLanding(whole, { ...whole, storage: [{ ...whole.storage![0], xe: 6.4 }] })).toBe(false)
+    expect(sameLanding(whole, { ...whole, stairHoles: [] })).toBe(false)
+    expect(sameLayout(whole, plan)).toBe(true)
+  })
+})
 
 describe('roomWalk', () => {
   it('starts on free floor facing the bed', () => {

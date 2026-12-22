@@ -1,5 +1,6 @@
 """The attic shell from the resolved plan: one closed skin per room with real
 openings, floorboards, roof windows, partition, door, trim and services."""
+import json
 import math
 import random
 
@@ -12,6 +13,21 @@ from kit import B, abox, add, basis, bevel, box, grid, lathe, ring, sweep, tube
 SASH_OUT = .05  # sash centre from the outer face of the roof, as the app
 SASH_HALF = .035
 FRAME = .06
+
+
+def sawn(rect, holes):
+    """What is left of a rectangle (x0, x1, z0, z1) outside the holes."""
+    left = [rect]
+    for h in holes:
+        out = []
+        for a, b, c, d in left:
+            x0, x1, z0, z1 = max(a, h[0]), min(b, h[1]), max(c, h[2]), min(d, h[3])
+            if x0 >= x1 or z0 >= z1:
+                out.append((a, b, c, d))
+                continue
+            out += [r for r in ((a, x0, c, d), (x1, b, c, d), (x0, x1, c, z0), (x0, x1, z1, d)) if r[1] - r[0] > 1e-6 and r[3] - r[2] > 1e-6]
+        left = out
+    return left
 
 
 class Shell:
@@ -76,8 +92,9 @@ class Shell:
         o = add(name, bm, self.M['paint'])
         return bevel(o, .0025, 3, 20)
 
-    def jacket(self):
-        """The roof outside the plasterboard, so no joint passes sunlight."""
+    def jacket(self, low=-1.):
+        """The roof outside the plasterboard, so no joint passes sunlight.
+        The gables reach down to `low`."""
         bm = bmesh.new()
         n, e = -.10, .35
         for side in 'SN':
@@ -92,7 +109,7 @@ class Shell:
                     if not any(w['x0'] < x < w['x1'] and w['s0'] < s < w['s1'] for w in wins):
                         bm.faces.new([bm.verts.new(self.ceiling_point(side, u, v, n)) for u, v in ((a, c), (b, c), (b, d), (a, d))])
         for x in (-e, self.L + e):
-            bm.faces.new([bm.verts.new(B(x, y, z)) for y, z in ((-1, -3), (-1, 3), (.2, 3), (3, .3), (3, -.3), (.2, -3))])
+            bm.faces.new([bm.verts.new(B(x, y, z)) for y, z in ((low, -3), (low, 3), (.2, 3), (3, .3), (3, -.3), (.2, -3))])
         add('RoofJacket', bm, self.M['dark'])
 
     def partition(self):
@@ -122,7 +139,8 @@ class Shell:
 
     # --- Floor
     def floor(self, x0, x1, name, holes=()):
-        """Boards run along the room, 185 mm wide, 1.4-2.2 m long, staggered."""
+        """Boards run along the room, 185 mm wide, 1.4-2.2 m long, staggered.
+        `holes` are (x0, x1, z0, z1): boards are sawn off at their edges."""
         rnd = random.Random(11)
         bm = bmesh.new()
         uv = bm.loops.layers.uv.new('UV')
@@ -135,22 +153,25 @@ class Shell:
                 n = rnd.uniform(1.4, 2.2)
                 a, b = max(x, x0), min(x + n, x1)
                 za, zb = max(z, -self.KZ), min(z + wide, self.KZ)
-                inside = any(a < h[1] and b > h[0] and za < h[3] and zb > h[2] for h in holes)
-                if b - a > .02 and zb - za > .004 and not inside:
+                if b - a > .02 and zb - za > .004:
                     lift = rnd.uniform(-.00025, .00025)
-                    vs = [bm.verts.new(B(px, py, pz)) for px in (a + gap, b - gap) for py in (-thick, lift) for pz in (za + gap, zb - gap)]
                     t, ou, ov, flip = rnd.random(), rnd.uniform(0, 9), rnd.uniform(0, 9), rnd.choice((-1, 1))
-                    for q in ((2, 3, 7, 6), (0, 1, 3, 2), (4, 6, 7, 5), (1, 5, 7, 3), (0, 2, 6, 4)):
-                        f = bm.faces.new([vs[i] for i in q])
-                        f[tone] = t
-                        for l in f.loops:  # the scan's grain runs up the image
-                            l[uv].uv = (ou - l.vert.co.y * flip, ov + l.vert.co.x)
+                    for a1, b1, z1, z2 in sawn((a, b, za, zb), holes):
+                        if b1 - a1 < .004 or z2 - z1 < .004:
+                            continue
+                        vs = [bm.verts.new(B(px, py, pz)) for px in (a1 + gap, b1 - gap) for py in (-thick, lift) for pz in (z1 + gap, z2 - gap)]
+                        for q in ((2, 3, 7, 6), (0, 1, 3, 2), (4, 6, 7, 5), (1, 5, 7, 3), (0, 2, 6, 4)):
+                            f = bm.faces.new([vs[i] for i in q])
+                            f[tone] = t
+                            for l in f.loops:  # the scan's grain runs up the image
+                                l[uv].uv = (ou - l.vert.co.y * flip, ov + l.vert.co.x)
                 x += n
             z += wide
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
         o = add(name, bm, self.M['floor'])
         bevel(o, .0009, 2)
-        abox(name + 'Sub', (x0, x1), (-.05, -.0141), (-self.KZ - .05, self.KZ + .05), self.M['dark'], 0)
+        for a, b, za, zb in sawn((x0, x1, -self.KZ - .05, self.KZ + .05), holes):
+            abox(name + 'Sub', (a, b), (-.05, -.0141), (za, zb), self.M['dark'], 0)
 
     # --- Trim
     SKIRT = [(0, 0), (.014, 0), (.014, .058), (.0125, .0605), (.0105, .0615), (.0105, .066), (.009, .069), (.006, .07), (0, .07)]
@@ -192,6 +213,8 @@ class Shell:
         u, nrm = (d.x, 0, d.y), (0, 1, 0)
         out = Vector(u).cross(Vector(nrm))
         mat = basis((hinge[0], 0, hinge[1]), u, nrm, tuple(out))
+        # For the browser, which swings it: hinge, width, degrees open, side and outline of the top
+        bpy.context.scene['door'] = json.dumps(dict(at=hinge, width=w, angle=self.door_angle, side=sg, top=[ys, yt, zt]))
         lay = self.panelled(leaf, w, ys, yt, .040, J)
         for o in lay:
             o.matrix_world = mat
@@ -411,19 +434,24 @@ class Shell:
         self.disc('AlarmLed', (.028, 0, .031), .0016, .001, self.M['led']).matrix_world = m
 
     # --- Everything
-    def build(self, door_angle=9., blinds=None):
+    def build(self, door_angle=9., blinds=None, landing=None):
+        """`landing` is a landing.Landing: the whole landing with its stairs,
+        instead of the little that shows from the bedroom."""
         self.door_angle, self.blinds = door_angle, blinds or {}
         p, t = self.part, self.part['t'] / 2
         self.room('Bedroom', 0, p['x'])
         self.room('Landing', p['x'], self.L)
-        self.jacket()
+        self.jacket(-.3 if landing else -1.)
         self.partition()
         self.floor(0, p['x'], 'Floor')
-        self.floor(p['x'], self.L, 'FloorLanding')
+        self.floor(p['x'], self.L, 'FloorLanding', landing.holes if landing else ())
         self.skirting()
         self.door()
         for w in self.P['windows']:
             self.window(w)
+        if landing:
+            landing.build(self)
+            return
         # The storage front, seen through the gap beside the door. The plan's
         # side wall stands inside the bedroom, so it starts at the partition.
         for s in self.P['storage']:

@@ -42,6 +42,29 @@ done
 node $T/pack.mjs $P $P/attic.hemroom
 ```
 
+### The landing
+
+The landing with its stairs, storage and closet is a second room: it has its own
+files under `web/landing/` and its own bakes, so the bedroom keeps its own. Its
+furniture must match the bedroom's bake, or the light through the door is wrong.
+
+```sh
+node $T/extract.mjs $P/plan.json $P/build/landing.json
+$B -b --factory-startup -P $T/build.py -- $P midday $P/build/landing-midday.blend detail landing plan=landing.json
+$B -b $P/build/landing-midday.blend -P $T/check.py -- $P/build/landing.json
+$B -b $P/build/landing-midday.blend -P $T/web_export.py -- $P $P/build/web-landing.blend zone=landing plan=landing.json
+for L in midday overcast golden night; do   # any scene of that time of day will do for its light
+  $B -b $P/build/$L.blend -P $T/web_bake.py -- $P $P/build/web-landing.blend zone=landing plan=landing.json
+done
+```
+
+`landing.py` builds only what the plan holds, plus what stairs cannot do without
+(strings, risers, linings, newels at the ends of railings) and a bare hallway
+below, there for its light. The browser joins the rooms down the middle of the
+wall between them, swings the door for someone walking up to it, and offers a
+time of day once both rooms have it. `cpu=6 scale=.25 spp=4` makes a draft on
+the processor beside other work, given memory to spare.
+
 Import `attic.hemroom` in House plan → Materials. It is kept in that browser's
 IndexedDB under the signed-in user, is never uploaded, and is not part of the
 plan. `web/src/routes/husplanen/realistic/` holds the format and the viewer.

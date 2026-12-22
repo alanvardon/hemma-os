@@ -2,10 +2,11 @@
 // the app's own geometry functions. Nothing here re-implements that maths.
 import { ceilAt, deriveGeometry, slopePoint, type Geometry } from './attic'
 import { PARTITION_DOOR_W, PARTITION_T } from './doors'
-import { closetGeom, furnitureChecks, skyHolesOk, skyRect, storageGeom } from './items'
+import { belowLayout } from './below'
+import { closetGeom, furnitureChecks, railContext, skyHolesOk, skyRect, storageGeom } from './items'
 import { bedsideScale, BEDROOM_LAMP } from './lamps'
 import { sanitizePlan, type Item, type PlanV2 } from './plan'
-import { toWorld, stairHoles } from './stairs'
+import { isUpStair, planOf, railSegments, stairHoles, toWorld, type UpStair } from './stairs'
 import { solarPosition, stockholmWallTimeToUtc, sunVector } from './sun'
 import { furnWarnings, wallInfo } from './warnings'
 
@@ -39,6 +40,27 @@ function furniture(geo: Geometry, plan: PlanV2, it: Furniture) {
     id: it.id, type: it.type, x: it.x, z: it.z, rot: it.rot, w, d, h, corners,
     warnings: furnWarnings(geo, plan, it, checks).warn.map((v) => v.code as string),
     ...(it.type === 'nightstand' ? { lampScale: bedsideScale(geo, plan.options.board, it, BEDROOM_LAMP) } : {}),
+  }
+}
+
+/** Stairs up from the floor below, in the attic's coordinates: heights count from the attic floor. */
+function upStair(geo: Geometry, plan: PlanV2, it: UpStair) {
+  const P = planOf(plan.options.below, it)
+  const at = (lx: number, y: number, lz: number) => {
+    const [x, z] = toWorld(it, lx, lz)
+    return [x, y - P.F, z] as [number, number, number]
+  }
+  return {
+    id: it.id, type: it.type, drop: P.F, rise: P.r, going: P.g, post: toWorld(it, ...P.pivot),
+    opening: P.opening.map(([x, z]) => toWorld(it, x, z)), arrive: P.arrive,
+    treads: P.treads.filter((t) => !t.landing).map((t) => {
+      const poly = t.poly.map(([x, z]) => toWorld(it, x, z))
+      // The edge you meet first on the way up: across the flight, or the winder's leading line
+      return { y: t.t - P.F, poly, front: t.straight && !t.dir ? [poly[3], poly[0]] : [poly[0], poly[1]] }
+    }),
+    rails: railSegments(geo, plan, it, P, railContext(geo, plan)).map((p) => (p.kind === 'bar'
+      ? { kind: p.kind, from: at(...p.p), to: at(...p.q), w: p.w, h: p.h }
+      : { kind: p.kind, at: at(p.x, p.y, p.z), w: p.w, h: p.h })),
   }
 }
 
@@ -87,8 +109,18 @@ export function resolvePlan(raw: unknown, moves: Moves = {}, moments: Moments = 
     ceiling: { ridge: ceilAt(geo, board, 1, 0), knee: ceilAt(geo, board, 1, geo.KZ) },
     board, materials: plan.materials, site: plan.options.site,
     windows, partitions, furniture: items, clashes, moved, suns,
-    storage: plan.items.flatMap((it) => (it.type === 'storage' ? [storageGeom(geo, plan, it)] : [])),
-    closets: plan.items.flatMap((it) => (it.type === 'closet' ? [closetGeom(geo, plan, it)] : [])),
+    storage: plan.items.flatMap((it) => {
+      if (it.type !== 'storage') return []
+      const s = storageGeom(geo, plan, it)
+      return [{ ...s, door: it.door, clear: ceilAt(geo, board, s.dc, s.zf) }] // finished ceiling over the door
+    }),
+    closets: plan.items.flatMap((it) => {
+      if (it.type !== 'closet') return []
+      const c = closetGeom(geo, plan, it)
+      return [{ ...c, clear: ceilAt(geo, board, c.dc, c.zd) }]
+    }),
     stairHoles: stairHoles(geo, plan, geo.KZ).holes,
+    stairs: plan.items.filter(isUpStair).map((it) => upStair(geo, plan, it)),
+    below: { ceil: plan.options.below.ceil, slab: plan.options.below.slab, ...belowLayout(geo, plan) },
   }
 }

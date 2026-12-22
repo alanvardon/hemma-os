@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import bpy
+from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).parent))
 from kit import B  # noqa: E402
@@ -47,7 +48,7 @@ for w in plan['windows']:
         near('window ' + w['id'], B(*p), rooms)
 p = plan['partitions'][0]
 for s in (-1, 1):
-    near('partition', B(p['x'] + s * p['t'] / 2, c['ridge'], 0), part)
+    near('partition', B(p['x'] + s * p['t'] / 2, c['ridge'] + .006, 0), part)  # its edge stands 6 mm into the plaster
     near('door jamb', B(p['x'] + s * p['t'] / 2, 0, p['doorZ'] + s * p['doorW'] / 2), part)
 by = {}
 for f in plan['furniture']:
@@ -58,6 +59,30 @@ for i, f in enumerate(sorted(by['nightstand'], key=lambda f: f['z'])):
     extent(f'bedside table {i}', verts(f'Nightstand{i}'), *box(f, f['h']), axes=(0, 1, 2))
 lo_hi = [box(f, f['h']) for f in by['dresser']]
 extent('chests', verts('Chest'), [min(b[0][i] for b in lo_hi) for i in range(3)], [max(b[1][i] for b in lo_hi) for i in range(3)])
+if verts('Tread01'):  # built with its landing
+    st = plan['stairs'][0]
+    # The outer ends sit 10 mm inside the string
+    x1, z0 = max(q[0] for q in st['opening']) - .010, min(q[1] for q in st['opening']) + .010
+    for i, t in enumerate(st['treads']):
+        for q in t['front']:
+            near(f'tread {i + 1}', B(min(q[0], x1), t['y'], max(q[1], z0)), verts(f'Tread{i + 1:02}'))
+    for x, z in st['opening']:
+        near('stair opening', B(x, -plan['below']['slab'], z), verts('HallCeiling'))
+    (x, z), r = st['post'], .045
+    extent('stair post', verts('StairPost'), (x - r, -z - r, -st['drop']), (x + r, -z + r, 0))
+    middle = lambda o: [(min(q) + max(q)) / 2 for q in zip(*(o.matrix_world @ v.co for v in o.data.vertices))]
+    at = {k: [middle(o) for o in bpy.data.objects if o.name.split('.')[0] == k] for k in ('Newel', 'Baluster', 'Handrail')}
+    for r in st['rails']:
+        if r['kind'] == 'box':
+            near('railing post', B(r['at'][0], 0, r['at'][2]), [Vector((q[0], q[1], 0)) for k in ('Newel', 'Baluster') for q in at[k]])
+        elif abs(r['from'][1] - r['to'][1]) < 1e-6:
+            near('handrail', (B(*r['from']) + B(*r['to'])) / 2, [Vector(q) for q in at['Handrail']])
+    nooks = [('Storage', s['xe'] + .04, s['zf'], s) for s in plan['storage']] + [('Closet', q['xi'] + q['dir'] * .04, q['zd'], q) for q in plan['closets']]
+    for name, free, z, q in nooks:
+        front = z - q['sg'] * .04
+        near(name + ' corner', B(free, -.022, front), verts(name))
+        for k in (-1, 1):
+            near(name + ' door', B(q['dc'] + k * q['dw'] / 2, -.022, front), verts(name))
 print(f'CHECK {n} points, worst {worst * 1000:.1f} mm, {len(bad)} outside 5 mm')
 for b in bad:
     print('CHECK FAIL', b)

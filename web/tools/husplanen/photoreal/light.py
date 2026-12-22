@@ -25,7 +25,13 @@ CAMERAS = {
     'E': dict(at=(.62, 1.40, .16), to=(4.85, 1.40, .0), lens=24, shift=-.07),
 }
 LAMP_LUMENS = 470
+HALL_LUMENS = 900  # the hallway's ceiling lamp, on at night
 W_PER_LUMEN = 1 / 683 * 4.2  # radiant watts per lumen of a warm white LED, in Cycles' RGB watts
+
+
+def hall_glow(r=.2):
+    """Radiance of a disc of radius r that gives the hallway lamp's light."""
+    return HALL_LUMENS * W_PER_LUMEN / (math.pi * math.pi * r ** 2)
 
 
 def cameras():

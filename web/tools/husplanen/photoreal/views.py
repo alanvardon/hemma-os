@@ -63,10 +63,10 @@ def project(m, p):
 def choose(points, normals, room, count):
     """Pick viewpoints greedily: each adds the most surface not yet seen well."""
     rnd, scene, dg = random.Random(7), bpy.context.scene, bpy.context.evaluated_depsgraph_get()
-    end, kz, ridge, knee = room
+    start, end, low, kz, ridge, knee = room
     eyes = []
     for _ in range(4000):
-        x, y, z = rnd.uniform(.1, end - .08), rnd.uniform(.07, 2.1), rnd.uniform(-kz + .07, kz - .07)
+        x, y, z = rnd.uniform(start + .1, end - .08), rnd.uniform(low + .07, 2.1), rnd.uniform(-kz + .07, kz - .07)
         if y > ridge - (ridge - knee) * abs(z) / kz - .07:
             continue
         e = Vector((x, -z, y))

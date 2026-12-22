@@ -6,7 +6,7 @@ import { useMessages } from '../../../components/LanguageProvider'
 import Segmented from '../../../components/Segmented'
 import type { PlanV2 } from '../../../lib/husplanen/plan'
 import { resolvePlan } from '../../../lib/husplanen/resolve'
-import { sameLayout, type RoomLayout } from '../../../lib/husplanen/roomWalk'
+import { sameLanding, sameLayout, type RoomLayout } from '../../../lib/husplanen/roomWalk'
 import { m } from '../messages'
 import WalkStick from '../WalkStick'
 import { createRoom, type Preset, type RealisticRoom } from './engine'
@@ -44,10 +44,11 @@ export default function RealisticView({ load, plan, onExit }: { load: () => Prom
     let gone = false
     exit.current?.focus({ preventScroll: true })
     async function start() {
-      let files: RoomFiles, baked: RoomLayout
+      let files: RoomFiles, baked: RoomLayout, landing: RoomLayout | undefined
       try {
         files = await load()
         baked = await files.json<RoomLayout>('room.json')
+        if (files.names.includes('landing/room.json')) landing = await files.json<RoomLayout>('landing/room.json')
       } catch {
         if (!gone) setPhase('loadFailed')
         return
@@ -58,7 +59,8 @@ export default function RealisticView({ load, plan, onExit }: { load: () => Prom
         const r = await createRoom(host.current, files, first)
         if (gone) { r.dispose(); return }
         room.current = r
-        setOther(!sameLayout(resolvePlan(live.current.plan), baked))
+        const now = resolvePlan(live.current.plan)
+        setOther(!sameLayout(now, baked) || !!landing && !sameLanding(now, landing))
         setPresets(r.presets)
         setLight(first)
         setPhase('ready')

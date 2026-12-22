@@ -4,7 +4,7 @@
 
 const MAGIC = 'HEMROOM1'
 export const MAX_PACK = 400 * 1024 * 1024
-const NAME = /^(?:tex\/|(?:overcast|midday|golden|night)\/)?[\w-]+\.(?:json|bin|jpg)$/
+const NAME = /^(?:landing\/)?(?:tex\/|(?:overcast|midday|golden|night)\/)?[\w-]+\.(?:json|bin|jpg)$/
 
 export interface RoomFiles {
   names: string[]

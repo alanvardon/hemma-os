@@ -272,7 +272,7 @@ export const m = defineMessages({
     realistic: {
       open: 'Realistisk',
       openTitle: 'Gå runt i det färdigbelysta sovrummet',
-      aria: 'Realistisk vy av sovrummet',
+      aria: 'Realistisk vy av vinden',
       loading: 'Läser in rummet…',
       failed: 'Rummet kunde inte visas i den här webbläsaren.',
       exit: 'Stäng',
@@ -807,7 +807,7 @@ export const m = defineMessages({
     realistic: {
       open: 'Realistic',
       openTitle: 'Walk around the pre-lit bedroom',
-      aria: 'Realistic view of the bedroom',
+      aria: 'Realistic view of the attic',
       loading: 'Loading the room…',
       failed: 'This browser could not show the room.',
       exit: 'Close',

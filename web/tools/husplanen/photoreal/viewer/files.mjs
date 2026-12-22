@@ -14,5 +14,13 @@ export function roomFiles(dir) {
     if (!existsSync(join(at, 'light.json')) || !existsSync(join(at, 'outside.jpg'))) continue
     for (const f of readdirSync(at)) out[`${p}/${f}`] = join(at, f)
   }
+  // The landing, once it has been baked for the first time of day
+  const beyond = join(web, 'landing'), plan = join(dir, 'build/landing.json')
+  const lit = PRESETS.filter((p) => existsSync(join(beyond, p, 'light.json')))
+  if (lit.length && existsSync(plan)) {
+    out['landing/room.json'] = plan
+    for (const f of ['scene.json', 'scene.bin']) out['landing/' + f] = join(beyond, f)
+    for (const p of lit) for (const f of readdirSync(join(beyond, p))) out[`landing/${p}/${f}`] = join(beyond, p, f)
+  }
   return out
 }

@@ -1,6 +1,6 @@
 """Build the attic scene for one preset.
 
-blender -b --factory-startup -P build.py -- <private-dir> <preset> <out.blend> [clay] [detail]
+blender -b --factory-startup -P build.py -- <private-dir> <preset> <out.blend> [clay] [detail] [landing] [plan=attic.json]
 """
 import json
 import sys
@@ -11,13 +11,15 @@ from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).parent))
 import furnish  # noqa: E402
+import landing  # noqa: E402
 import light  # noqa: E402
 import materials  # noqa: E402
 import shell  # noqa: E402
 
 root, preset, out, *flags = sys.argv[sys.argv.index('--') + 1:]
 root = Path(root).expanduser()
-plan = json.loads((root / 'build/attic.json').read_text())
+name = next((f[5:] for f in flags if f.startswith('plan=')), 'attic.json')
+plan = json.loads((root / 'build' / name).read_text())
 bpy.ops.wm.read_factory_settings(use_empty=True)
 lib = materials.Library(root)
 night = preset == 'night'
@@ -50,6 +52,7 @@ M = {
     'throwfuzz': lib.cloth('ThrowFuzz', 'poly_wool_herringbone', (.28, .088, .046), contrast=0, normal=0, sheen=0),
     'blind': lib.cloth('BlindFabric', 'rough_linen', (.70, .67, .60), contrast=.4, normal=.4, through=.35),
     'shade': lib.shade(), 'bulb': lib.bulb(0),
+    'halllamp': lib.opal(light.hall_glow() if night else 0),
     'lawn': N('Lawn').p(Base_Color=(.055, .085, .025), Roughness=.95),
     'render': N('Render').p(Base_Color=(.55, .50, .40), Roughness=.9), 'render2': N('Falu').p(Base_Color=(.20, .045, .025), Roughness=.9),
     'brick': N('Brick').p(Base_Color=(.22, .09, .055), Roughness=.9),
@@ -73,7 +76,7 @@ def rug_material():
 
 M['rug'] = rug_material()
 sh = shell.Shell(plan, M)
-sh.build(door_angle=11, blinds={'s1': .13})
+sh.build(door_angle=11, blinds={'s1': .13}, landing=landing.Landing(plan, M) if 'landing' in flags else None)
 sh.radiator(2.42, 3.42, 'S')
 sh.smoke_alarm(3.75, 'N', 2.06)
 KZ = plan['geo']['KZ']

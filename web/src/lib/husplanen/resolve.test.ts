@@ -56,6 +56,42 @@ describe('resolvePlan', () => {
     expect(direction[2]).toBeCloseTo(0.56, 1)
   })
 
+  it('gives the stairs in attic coordinates, down to the floor below', () => {
+    const p = plan()
+    p.options.below = { ...p.options.below, ceil: 2.4, slab: 0.3 }
+    p.items.push({ id: 'up', type: 'curved', x: 5.7, z: -0.8, rot: 0, turn: 'R', a: 5, w: 0.7, risers: 13 })
+    const r = resolvePlan(p)
+    const [s] = r.stairs
+    expect(s.drop).toBeCloseTo(2.7)
+    expect(s.treads).toHaveLength(12)
+    // First tread one rise above the hallway floor, last one a rise below the attic
+    expect(s.treads[0].y).toBeCloseTo(-2.7 + 2.7 / 13)
+    expect(s.treads[11].y).toBeCloseTo(-2.7 / 13)
+    expect(s.treads[0].front).toEqual([[5.7, expect.closeTo(-1.15)], [5.7, expect.closeTo(-0.45)]])
+    // The winders and the top flight start at the post, on the line before
+    expect(s.post).toEqual([expect.closeTo(6.9), expect.closeTo(-0.45)])
+    expect(s.treads[5].front[0]).toEqual(s.post)
+    expect(s.treads[8].front.map((q) => q[1])).toEqual([expect.closeTo(-0.45), expect.closeTo(-0.45)])
+    // The railing stands on the attic floor and its top is 0.9 m above it
+    const guard = s.rails.filter((q) => q.kind === 'bar' && q.from![1] === q.to![1])
+    expect(guard.length).toBeGreaterThan(0)
+    guard.forEach((q) => expect(q.from![1] + q.h / 2).toBeCloseTo(0.895))
+    expect(r.below).toMatchObject({ ceil: 2.4, slab: 0.3 })
+  })
+
+  it('measures the finished ceiling over the storage and closet doors', () => {
+    const p = plan()
+    p.items.push(
+      { id: 'st', type: 'storage', side: 'N', x: 5.6, z: 0, w: 1.2, d: 0.9, door: 'slide', wrap: false, rot: 0 },
+      { id: 'cl', type: 'closet', wall: 'E', side: 'N', fit: false, d: 0.7, len: 1 },
+    )
+    const r = resolvePlan(p)
+    expect(r.storage[0]).toMatchObject({ door: 'slide', dc: 5.6 })
+    // The app measures to the roof; the plasterboard hangs lower
+    expect(r.storage[0].clear).toBeLessThan(r.storage[0].hF)
+    expect(r.closets[0].clear).toBeLessThan(r.closets[0].hD)
+  })
+
   it('rejects unknown ids, malformed moments and unusable plans', () => {
     expect(() => resolvePlan(plan(), { nope: { x: 1 } })).toThrow('No furniture')
     expect(() => resolvePlan(plan(), {}, { a: 'noon' })).toThrow('Bad moment')

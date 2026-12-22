@@ -1,10 +1,11 @@
 """Turn a built scene into what a browser can draw: visible surfaces only, joined
 per lightmap, with tiling textures kept apart from light.
 
-blender -b <scene.blend> -P web_export.py -- <private-dir> <web.blend>
+blender -b <scene.blend> -P web_export.py -- <private-dir> <web.blend> [zone=landing] [plan=attic.json]
 
 Writes <private-dir>/web/{scene.bin,scene.json,tex/*} and a .blend holding the
-prepared parts, which web_bake.py lights once per preset.
+prepared parts, which web_bake.py lights once per preset. A zone other than the
+bedroom goes to web/<zone>/; the browser draws it beside the bedroom.
 """
 import json
 import math
@@ -23,20 +24,27 @@ sys.path.insert(0, str(Path(__file__).parent))
 from kit import need_textures  # noqa: E402
 from materials import SIZE, Library  # noqa: E402
 
-root, out_blend = sys.argv[sys.argv.index('--') + 1:]
+root, out_blend, *extra = sys.argv[sys.argv.index('--') + 1:]
+opt = dict(e.split('=') for e in extra)
 root = Path(root).expanduser()
 web = root / 'web'
-(web / 'tex').mkdir(parents=True, exist_ok=True)
-plan = json.loads((root / 'build/attic.json').read_text())
+(web / 'tex').mkdir(parents=True, exist_ok=True)  # every zone shares its textures
+plan = json.loads((root / 'build' / opt.get('plan', 'attic.json')).read_text())
+landing = opt.get('zone') == 'landing'
+here = web / 'landing' if landing else web
+here.mkdir(exist_ok=True)
 need_textures()
 S = bpy.context.scene
 lib = Library(root)
 OUTSIDE = ('Tree', 'Lawn', 'Neighbour', 'Chimney')
-SOLID = ('RoofJacket',)  # blocks light, never seen
+SOLID = ('RoofJacket', 'OuterE', 'OuterN', 'OuterS', 'OuterW', 'OuterFloor', 'Between')  # blocks light, never seen
 GLASS = ('Pane', 'Glass', 'Water')
 CLOTH = ('Duvet', 'PillowBackL', 'PillowBackR', 'PillowRuffleL', 'PillowRuffleR', 'Cushion', 'Throw')
 WALLS = ('Bedroom', 'Partition', 'Storage')
 ATLAS = {'floor': (2048, 1216), 'room': (2048, 2048), 'soft': (2048, 2048), 'far': (512, 512)}
+if landing:
+    ATLAS = {'floor': (1536, 1216), 'room': (2048, 2048), 'far': (1024, 1024)}
+DOOR = ('DoorLeaf', 'Rose', 'Key', 'Neck', 'Handle')  # swings open in the browser
 PAD = 8  # texels of its own light round every chart
 MESH = .026  # longest edge, in metres, where light is kept per vertex
 FINE = {'Headboard': .018, 'BedFrame': .02, 'Print': .06, 'Lamp0': .06, 'Lamp1': .06}
@@ -95,13 +103,30 @@ rnd = random.Random(1)
 KZ, wall = plan['geo']['KZ'], plan['partitions'][0]['x'] - .1
 ridge, knee = plan['ceiling']['ridge'], plan['ceiling']['knee']
 eyes = []
-while len(eyes) < 70:
-    x, y, z = rnd.uniform(.08, wall), rnd.uniform(.12, 2.2), rnd.uniform(-KZ + .08, KZ - .08)
-    if y < ridge - (ridge - knee) * abs(z) / KZ - .06:
-        eyes.append(Vector((x, -z, y)))
+if landing:
+    # Anywhere on the landing or the stairs, and in the bedroom before the open door
+    x0, x1 = wall + .15, plan['geo']['L']  # what its floor spans
+    st, nooks = plan['stairs'][0], [(x0, s['xe'] + .05, s['zb'], s['zf']) for s in plan['storage']] + [(c['x0'] - .05, c['x1'], c['zb'], c['zd']) for c in plan['closets']]
+    nooks = [(a, b, min(c, d) - .06, max(c, d) + .06) for a, b, c, d in nooks]
+    lies = lambda x, z, b: b[0] < x < b[1] and b[2] < z < b[3]  # noqa: E731
+    while len(eyes) < 110:
+        x, y, z = rnd.uniform(x0 + .04, x1 - .08), rnd.uniform(.12, 2.2), rnd.uniform(-KZ + .08, KZ - .08)
+        if y < ridge - (ridge - knee) * abs(z) / KZ - .06 and not any(lies(x, z, b) for b in nooks):
+            eyes.append(Vector((x, -z, y)))
+    for t in st['treads']:
+        x, z = (sum(q[k] for q in t['poly']) / len(t['poly']) for k in (0, 1))
+        eyes += [Vector((x, -z, t['y'] + h)) for h in (.9, 1.55) if t['y'] + h < ridge - (ridge - knee) * abs(z) / KZ - .06]
+    eyes += [Vector((x, -z, y)) for x in (wall - .5, wall - 1.4) for z in (-.25, 0, .25) for y in (1., 1.6)]
+    rnd.shuffle(eyes)
+else:
+    x0, x1 = 0, wall + .1
+    while len(eyes) < 70:
+        x, y, z = rnd.uniform(.08, wall), rnd.uniform(.12, 2.2), rnd.uniform(-KZ + .08, KZ - .08)
+        if y < ridge - (ridge - knee) * abs(z) / KZ - .06:
+            eyes.append(Vector((x, -z, y)))
 verts, polys, base = [], [], 0
 for name, me in parts:
-    if me.materials and me.materials[0] and me.materials[0].name.split('.')[0] in GLASS:
+    if me.materials and me.materials[0] and me.materials[0].name.split('.')[0] in GLASS or landing and name.split('.')[0] in DOOR:
         continue
     verts += [v.co.copy() for v in me.vertices]
     me.calc_loop_triangles()
@@ -149,6 +174,12 @@ def target(name, me):
     b = name.split('.')[0]
     if me.materials[0].name.split('.')[0] in GLASS:
         return 'glass'
+    if landing:
+        if b == 'FloorLanding':
+            return 'floor'
+        if b in ('Landing', 'Partition', 'Storage', 'Closet', 'HallCeiling'):
+            return 'room'
+        return 'far' if b.startswith('Hall') or b == 'FloorLandingSub' else 'verts'
     if b in ('Floor', 'Rug'):
         return b.lower()
     if b in ('Landing', 'FloorLanding', 'FloorSub', 'FloorLandingSub'):
@@ -176,7 +207,7 @@ def refine(me, longest):
 
 rest = []
 for k, (name, me) in enumerate(parts):
-    if name == 'FloorSub':  # seen only through the gaps between boards
+    if name.startswith('FloorSub') or landing and max(v.co.x for v in me.vertices) < x0 - .02:  # seen only through the gaps between boards, or by the bedroom
         rest.append((name, me))
         continue
     mats = [m.name.split('.')[0] if m else '' for m in me.materials]
@@ -228,6 +259,8 @@ for k, (name, me) in enumerate(parts):
         bm.to_mesh(m)
         bm.free()
     rest.append((name, hidden))
+if landing:  # the bedroom draws its own
+    parts = [(n, m) for n, m in parts if len(m.polygons) and max(v.co.x for v in m.vertices) >= x0 - .02]
 parts = [(n, m) for n, m in parts if len(m.polygons)]
 print('CULLED', len(parts), sum(len(m.polygons) for _, m in parts), 'kept', sum(len(m.polygons) for _, m in rest), 'hidden', flush=True)
 
@@ -288,7 +321,8 @@ def prepare(name, me):
         v = v[face] if a.domain == 'FACE' else v[vi] if a.domain == 'POINT' else v
         lo, hi = np.array(d['boards'])
         col[:, :3] = (lo + (hi - lo) * v[:, None]) / ((lo + hi) / 2)
-        col[np.abs(pn.reshape(-1, 3)[face][:, 2]) < .97, :3] *= .3  # the eased edges and gaps between boards
+        if name.startswith('Floor'):
+            col[np.abs(pn.reshape(-1, 3)[face][:, 2]) < .97, :3] *= .3  # the eased edges and gaps between boards
     elif 'Color' in me.color_attributes:
         a = me.color_attributes['Color']
         v = np.empty(len(a.data) * 4, 'f4')
@@ -348,9 +382,6 @@ def uv_get(me, k):
     a = np.empty(len(me.loops) * 2, 'f4')
     me.uv_layers[k].data.foreach_get('uv', a)
     return a.reshape(-1, 2)
-
-
-x1 = wall + .1
 
 
 def upright(c, faces, ids):
@@ -458,7 +489,7 @@ for g, items in groups.items():
         o.data.vertices.foreach_get('co', co)
         co = co.reshape(-1, 3)[uv]
         if g == 'floor':
-            c = np.stack([co[:, 0] / x1, (co[:, 1] + KZ) / (2 * KZ)], 1)
+            c = np.stack([(co[:, 0] - x0) / (x1 - x0), (co[:, 1] + KZ) / (2 * KZ)], 1)
         else:
             c = (co[:, :2] - co[:, :2].min(0)) / np.ptp(co[:, :2], 0)
         o.data.uv_layers['L'].data.foreach_set('uv', (c * .99 + .005).astype('f4').ravel())
@@ -628,10 +659,13 @@ for g, o in joined.items():
         if np.ptp(u[:, 10:13]) > 1e-3:
             e['tint'] = put(u[:, 10:13].astype('f4'))
         meshes.append(e)
-(web / 'scene.bin').write_bytes(b''.join(blob))
+(here / 'scene.bin').write_bytes(b''.join(blob))
 # What reflections meet besides the walls
 boxes = [[min(x for x, _ in f['corners']), min(z for _, z in f['corners']), max(x for x, _ in f['corners']), max(z for _, z in f['corners']), f['h']] for f in plan['furniture'] if f['h'] > .3]
-(web / 'scene.json').write_text(json.dumps(dict(meshes=meshes, materials=list(mats.values()), atlases=ATLAS, vertexCount=light_count, boxes=boxes)))
+if landing:
+    boxes = [[b[0], b[2] + .06, b[1], b[3] - .02, 2.] for b in nooks]
+# `span` is what its walls enclose, west to east
+(here / 'scene.json').write_text(json.dumps(dict(meshes=meshes, materials=list(mats.values()), atlases=ATLAS, vertexCount=light_count, boxes=boxes, span=[x0, x1], door=json.loads(S.get('door', 'null')))))
 print('WROTE', len(meshes), 'meshes', sum(e['index'][1] for e in meshes) // 3, 'triangles', cursor // 1024, 'KB', flush=True)
 
 for o in [o for o in S.objects if o.name.startswith(OUTSIDE) or o.type in ('CAMERA', 'LIGHT')]:

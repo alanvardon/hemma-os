@@ -1,9 +1,10 @@
 """Bake one light preset onto the parts prepared by web_export.py.
 
-blender -b <preset.blend> -P web_bake.py -- <private-dir> <web.blend> [scale=1] [spp=128] [only=floor,room,...] [views=24] [raw=<dir>]
+blender -b <preset.blend> -P web_bake.py -- <private-dir> <web.blend> [scale=1] [spp=128] [only=floor,room,...] [views=24] [raw=<dir>] [zone=landing] [plan=attic.json] [cpu=<threads>]
 
 Writes <private-dir>/web/<preset>/: light-*.bin (shared-exponent HDR irradiance / pi),
-light-verts.bin, probe.bin, outside.jpg, lut.bin and light.json.
+light-verts.bin, probe.bin, outside.jpg, lut.bin and light.json. The landing goes to
+web/landing/<preset>/ and shares the bedroom's outside view and colour table.
 """
 import json
 import math
@@ -20,23 +21,25 @@ import light  # noqa: E402
 import views  # noqa: E402
 from atlas import fill, grow, rgb9e5, surround  # noqa: E402
 from kit import need_textures  # noqa: E402
+from materials import Library  # noqa: E402
 
 root, parts, *extra = sys.argv[sys.argv.index('--') + 1:]
 opt = dict(e.split('=') for e in extra)
 root = Path(root).expanduser()
 S = bpy.context.scene
 preset = S['preset']
-out = root / 'web' / preset
+zone = opt.get('zone', '')
+out = root / 'web' / zone / preset
 out.mkdir(parents=True, exist_ok=True)
 scale, spp = float(opt.get('scale', 1)), int(opt.get('spp', 128))
 only = opt['only'].split(',') if 'only' in opt else None
-wanted = lambda k: only is None or k in only  # noqa: E731
+wanted = lambda k: (only is None or k in only) and not (zone and k in ('lut', 'outside'))  # noqa: E731
 info_file = out / 'light.json'
 info = json.loads(info_file.read_text()) if info_file.exists() else {}
 info.setdefault('atlases', {})
-atlases = json.loads((root / 'web/scene.json').read_text())['atlases'] | {'rug': [1024, 704]}
+atlases = json.loads((root / 'web' / zone / 'scene.json').read_text())['atlases'] | ({} if zone else {'rug': [1024, 704]})
 tmp = Path(tempfile.mkdtemp())
-plan = json.loads((root / 'build/attic.json').read_text())
+plan = json.loads((root / 'build' / opt.get('plan', 'attic.json')).read_text())
 
 # --- Swap the interior for the prepared parts; the outdoors and lights stay
 OUTSIDE = ('Tree', 'Lawn', 'Neighbour', 'Chimney')
@@ -58,7 +61,9 @@ for d in prefs.devices:
     d.use = d.type == 'METAL'
 S.render.engine = 'CYCLES'
 C = S.cycles
-C.device = 'GPU'
+C.device = 'CPU' if 'cpu' in opt else 'GPU'
+if 'cpu' in opt:  # a draft beside other work
+    S.render.threads_mode, S.render.threads = 'FIXED', int(opt['cpu'])
 C.max_bounces, C.diffuse_bounces, C.glossy_bounces, C.transmission_bounces, C.transparent_max_bounces = 14, 8, 6, 12, 24
 C.sample_clamp_indirect, C.caustics_reflective, C.caustics_refractive = 12, False, False
 C.use_adaptive_sampling = False
@@ -131,7 +136,8 @@ class Corners:
 
     def __init__(self, me):
         self.vi = read(me.loops, 'vertex_index', 1, 'i4')
-        self.co, self.N = read(me.vertices, 'co', 3)[self.vi], read(me.attributes['N'].data, 'vector', 3)
+        nor = me.attributes['N'].data if 'N' in me.attributes else me.corner_normals  # a part that is only there to give light
+        self.co, self.N = read(me.vertices, 'co', 3)[self.vi], read(nor, 'vector', 3)
         self.total, self.start, slot = (read(me.polygons, x, 1, 'i4') for x in ('loop_total', 'loop_start', 'material_index'))
         self.face = np.repeat(np.arange(len(me.polygons)), self.total)
         self.P = self.co + (read(me.polygons, 'center', 3)[self.face] - self.co) * .22
@@ -215,7 +221,9 @@ def verts_light(o, spp):
     if kept and kept.exists():
         a, found = (np.load(kept)[x] for x in ('a', 'found'))
         return settle(a, found, *like)
-    poses = views.choose(P[some], N[some], (plan['partitions'][0]['x'] - .05, plan['geo']['KZ'], plan['ceiling']['ridge'], plan['ceiling']['knee']), int(opt.get('views', 24)))
+    mid, half = plan['partitions'][0]['x'], plan['partitions'][0]['t'] / 2
+    span, low = ((mid + half, plan['geo']['L']), -1.2) if zone else ((0, mid - half), 0)  # on the stairs, too
+    poses = views.choose(P[some], N[some], (*span, low, plan['geo']['KZ'], plan['ceiling']['ridge'], plan['ceiling']['knee']), int(opt.get('views', 24)))
     a, found = views.gather(((m, views.photograph(m, spp, tmp, denoise)) for m in poses), P, N)
     glow = through > 0
     rest = np.bincount(face, ~found, k) > 0
@@ -336,8 +344,14 @@ def bake(o, im=None):
     bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, target='IMAGE_TEXTURES' if im else 'VERTEX_COLORS', margin=0, use_clear=True)
 
 
+if zone and preset == 'night':  # the parts come from a daytime scene
+    for m in bpy.data.materials:
+        if m.name.startswith('OpalGlass'):
+            Library.shine(m, light.hall_glow())
 if any(o.type == 'LIGHT' and o.name.startswith('Bulb') for o in S.objects):
-    shades_shine(web['verts'])
+    for o in new if zone else [web['verts']]:  # from the landing, the bedroom's lamps are hidden parts
+        if any(m and m.name.startswith('LampShade') for m in o.data.materials):
+            shades_shine(o)
 for g, (w, h) in atlases.items():
     if g not in web or not wanted(g):
         continue
@@ -348,7 +362,7 @@ for g, (w, h) in atlases.items():
         a = np.load(kept)
     else:
         im = cycles_image(w, h, 'light_' + g)
-        C.samples = spp * {'room': 3, 'far': 16}.get(g, 1)  # bare walls hide nothing; the landing is small and dim
+        C.samples = spp * {'room': 3, 'far': 3 if zone else 16}.get(g, 1)  # bare walls hide nothing; the landing beyond the door is small and dim
         bake(web[g], im)
         a = get(im)
         if kept:
@@ -406,7 +420,7 @@ def panorama(w, at, samples, name):
 
 if wanted('probe'):
     t = time.time()
-    at = (2.75, 1.45, 0.)
+    at = (6.3, 1.45, .25) if zone else (2.75, 1.45, 0.)
     a = panorama(1024, at, max(64, spp), 'probe')
     (out / 'probe.bin').write_bytes(rgb9e5(np.minimum(a, 400)).tobytes())
     info['probe'] = dict(size=[1024, 512], at=at)
