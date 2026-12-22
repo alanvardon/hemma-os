@@ -55,7 +55,7 @@ interface AppState {
   openDraft: () => void
   saveDraftAsScenario: (name: string) => string
   renameScenario: (id: string, name: string) => void
-  duplicateScenario: (id: string) => string | null
+  duplicateScenario: (id: string, name?: string) => string | null
   deleteScenario: (id: string) => DeletedInfo | null
   restoreScenario: (info: DeletedInfo) => void
   discardDraft: () => void
@@ -179,7 +179,7 @@ export const useStore = create<AppState>((set, get) => ({
     const { inputs, constants } = get()
     const scenario: Scenario = {
       id: newId(),
-      name: name.trim() || 'Unnamed scenario',
+      name: name.trim() || 'Namnlöst',
       savedAt: nowISO(),
       inputs,
       constants: cloneConstants(constants),
@@ -198,14 +198,17 @@ export const useStore = create<AppState>((set, get) => ({
     persist(storage.saveScenarios(scenarios))
   },
 
-  duplicateScenario: (id) => {
+  duplicateScenario: (id, name) => {
     const s = get().scenarios.find((x) => x.id === id)
     if (!s) return null
     const copy: Scenario = {
       id: newId(),
-      name: `${s.name} (copy)`,
+      name: name?.trim() || s.name,
       savedAt: nowISO(),
       inputs: { ...s.inputs },
+      // A scenario without its own constants follows the global ones. Keep it that
+      // way: writing today's globals into the copy would silently freeze them.
+      ...(s.constants ? { constants: cloneConstants(s.constants) } : {}),
     }
     const scenarios = [...get().scenarios, copy]
     set({ scenarios })

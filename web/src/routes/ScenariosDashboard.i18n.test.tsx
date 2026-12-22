@@ -121,3 +121,23 @@ describe('ScenariosDashboard copy', () => {
     expect((await screen.findAllByText(/Saved 1 Jul/)).length).toBe(3)
   })
 })
+
+describe('ScenariosDashboard duplicate', () => {
+  async function duplicate(lang: Lang, name: string) {
+    useStore.setState({ hydrated: true, scenarios: [saved(name)] })
+    renderPage(lang)
+    const [actions, item] = lang === 'sv' ? ['Scenarioåtgärder', 'Duplicera'] : ['Scenario actions', 'Duplicate']
+    await userEvent.click(await screen.findByRole('button', { name: actions }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: item }))
+    return useStore.getState().scenarios.map((s) => s.name)
+  }
+
+  it.each([
+    ['sv', 'Lägenheten', 'Lägenheten (kopia)'],
+    ['en', 'Flat', 'Flat (copy)'],
+    ['sv', '', 'Namnlöst (kopia)'],
+    ['en', '', 'Untitled (copy)'],
+  ] as const)('names a copy in %s from “%s”', async (lang, name, expected) => {
+    expect(await duplicate(lang, name)).toContain(expected)
+  })
+})
