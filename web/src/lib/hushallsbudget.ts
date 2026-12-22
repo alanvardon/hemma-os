@@ -82,6 +82,7 @@ export interface BudgetResult {
 export { formatWithSpaces, parseFormatted, money } from './format'
 
 // ── Defaults & computation ───────────────────────────────────────
+// Example figures only: fictional, round amounts.
 export function defaultState(): BudgetState {
   let id = 0
   function row(label: string, amount: number, owner: Owner, category?: string): Row {
@@ -102,40 +103,40 @@ export function defaultState(): BudgetState {
       { id: 'c-ovrigt', name: 'Övrigt' },
     ],
     incomes: [
-      row('Lön / Salary', 46000, 'a'),
-      row('Lön / Salary', 39000, 'b'),
+      row('Lön / Salary', 42000, 'a'),
+      row('Lön / Salary', 36000, 'b'),
     ],
     costs: [
       // Joint — grouped into categories
-      row('Bolån (ränta & amortering)', 12775, 'joint', 'c-boende'),
-      row('El / Electricity', 2101, 'joint', 'c-boende'),
-      row('Vatten & avlopp', 231, 'joint', 'c-boende'),
-      row('Fastighetsavgift', 397, 'joint', 'c-boende'),
-      row('Matvaror & hushåll', 9700, 'joint', 'c-hushall'),
-      row('Restaurang & takeaway', 3000, 'joint', 'c-hushall'),
-      row('Bilkostnad / leasing', 3500, 'joint', 'c-transport'),
-      row('Bränsle, parkering & SL', 2970, 'joint', 'c-transport'),
-      row('Försäkringar (hem, bil, barn, liv)', 1455, 'joint', 'c-forsakring'),
-      row('Förskola, fritids & aktiviteter', 3300, 'joint', 'c-forsakring'),
-      row('Bredband & streaming', 413, 'joint', 'c-ovrigt'),
-      row('Kläder, hälsa & presenter', 2700, 'joint', 'c-ovrigt'),
-      row('Diverse / oförutsett', 2000, 'joint', 'c-ovrigt'),
+      row('Bolån (ränta & amortering)', 14000, 'joint', 'c-boende'),
+      row('El / Electricity', 1500, 'joint', 'c-boende'),
+      row('Vatten & avlopp', 300, 'joint', 'c-boende'),
+      row('Fastighetsavgift', 800, 'joint', 'c-boende'),
+      row('Matvaror & hushåll', 8000, 'joint', 'c-hushall'),
+      row('Restaurang & takeaway', 2000, 'joint', 'c-hushall'),
+      row('Bilkostnad / leasing', 3000, 'joint', 'c-transport'),
+      row('Bränsle, parkering & SL', 2000, 'joint', 'c-transport'),
+      row('Försäkringar (hem, bil, barn, liv)', 1200, 'joint', 'c-forsakring'),
+      row('Förskola, fritids & aktiviteter', 2500, 'joint', 'c-forsakring'),
+      row('Bredband & streaming', 500, 'joint', 'c-ovrigt'),
+      row('Kläder, hälsa & presenter', 1500, 'joint', 'c-ovrigt'),
+      row('Diverse / oförutsett', 1500, 'joint', 'c-ovrigt'),
       // Individual
       row('Mobil', 300, 'a'),
-      row('Gym', 500, 'a'),
-      row('Hobby', 700, 'a'),
+      row('Gym', 400, 'a'),
+      row('Hobby', 600, 'a'),
       row('Mobil', 300, 'b'),
-      row('Gym', 450, 'b'),
-      row('Hobby', 600, 'b'),
+      row('Gym', 500, 'b'),
+      row('Hobby', 400, 'b'),
     ],
     savings: [
       // Each person saves from their own take-home share
-      row('Pension (eget)', 4000, 'a'),
-      row('ISK / fondsparande', 3000, 'a'),
-      row('Sparkonto / buffert', 1500, 'a'),
-      row('Pension (eget)', 4000, 'b'),
-      row('ISK / fondsparande', 3000, 'b'),
-      row('Sparkonto / buffert', 1500, 'b'),
+      row('Pension (eget)', 3000, 'a'),
+      row('ISK / fondsparande', 2500, 'a'),
+      row('Sparkonto / buffert', 1000, 'a'),
+      row('Pension (eget)', 3000, 'b'),
+      row('ISK / fondsparande', 2500, 'b'),
+      row('Sparkonto / buffert', 1000, 'b'),
     ],
     seq: id,
     catSeq: 0,
