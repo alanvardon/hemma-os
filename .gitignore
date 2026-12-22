@@ -31,3 +31,7 @@ react-*.png
 
 # Claude Code per-session runtime lock (not versioned)
 .claude/scheduled_tasks.lock
+
+# Private notes (never versioned)
+personal-ai-review.md
+claude-setup-review.md
