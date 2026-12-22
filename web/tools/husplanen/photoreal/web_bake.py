@@ -261,12 +261,17 @@ def settle(a, found, G, vi, N, co, start, TOTAL, face):
     alike = np.clip((nor[e[:, 0]] * nor[e[:, 1]]).sum(1), 0, 1) ** 24  # a moulding turns a little and its light with it
     length = np.linalg.norm(at[e[:, 0]] - at[e[:, 1]], axis=1)
     light = strays(light, e[alike > .1], m)
+    # Quite black beside a lit neighbour on the same surface: a corner inside another part, not in its shade
+    near, lum = np.zeros(m), light.max(1)
+    for i, j in ((0, 1), (1, 0)):
+        np.maximum.at(near, e[alike > .5, i], lum[e[alike > .5, j]])
+    buried = (trust == 0) & (lum < .04 * near)
     for _ in range(60):  # what no photograph shows takes its light from neighbours that one does
         tone = np.log(light.mean(1) + 1e-3)
         q = alike * np.exp(-((tone[e[:, 0]] - tone[e[:, 1]]) / 1.5) ** 2) / (length + .004)
         t, z = np.zeros_like(light), np.full(m, 1e-9)
         for i, j in ((0, 1), (1, 0)):
-            p = q * (.03 + trust[e[:, j]])
+            p = np.where(buried[e[:, i]], alike / (length + .004), q) * (.03 + trust[e[:, j]]) * ~buried[e[:, j]]
             z += np.bincount(e[:, i], p, m)
             for c in range(3):
                 t[:, c] += np.bincount(e[:, i], p * light[e[:, j], c], m)

@@ -43,7 +43,7 @@ CLOTH = ('Duvet', 'PillowBackL', 'PillowBackR', 'PillowRuffleL', 'PillowRuffleR'
 WALLS = ('Bedroom', 'Partition', 'Storage')
 ATLAS = {'floor': (2048, 1216), 'room': (2048, 2048), 'soft': (2048, 2048), 'far': (512, 512)}
 if landing:
-    ATLAS = {'floor': (1536, 1216), 'room': (2048, 2048), 'far': (1024, 1024)}
+    ATLAS = {'floor': (1536, 1216), 'room': (2048, 2048), 'steps': (1024, 1024), 'far': (1024, 1024)}
 DOOR = ('DoorLeaf', 'Rose', 'Key', 'Neck', 'Handle')  # swings open in the browser
 PAD = 8  # texels of its own light round every chart
 MESH = .026  # longest edge, in metres, where light is kept per vertex
@@ -181,6 +181,8 @@ def target(name, me):
             return 'floor'
         if b in ('Landing', 'Partition', 'Storage', 'Closet', 'HallCeiling'):
             return 'room'
+        if b.startswith('StepTop'):
+            return 'steps'
         return 'far' if b.startswith('Hall') or b == 'FloorLandingSub' else 'verts'
     if b in ('Floor', 'Rug'):
         return b.lower()
@@ -265,6 +267,17 @@ for k, (name, me) in enumerate(parts):
     rest.append((name, hidden))
 if landing:  # the bedroom draws its own
     parts = [(n, m) for n, m in parts if len(m.polygons) and max(v.co.x for v in m.vertices) >= x0 - .02]
+parts = [(n, m) for n, m in parts if len(m.polygons)]
+for name, me in [p for p in parts if p[0].startswith('Tread')]:  # sun falls across the steps: its edges need finer light than corners hold
+    top = me.copy()
+    for m, flat in ((me, False), (top, True)):
+        bm = bmesh.new()
+        bm.from_mesh(m)
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if (f.normal.z > .999 and f.calc_area() > .0004) != flat], context='FACES')
+        bm.to_mesh(m)
+        bm.free()
+    if len(top.polygons):
+        parts.append((name.replace('Tread', 'StepTop'), top))
 parts = [(n, m) for n, m in parts if len(m.polygons)]
 print('CULLED', len(parts), sum(len(m.polygons) for _, m in parts), 'kept', sum(len(m.polygons) for _, m in rest), 'hidden', flush=True)
 
