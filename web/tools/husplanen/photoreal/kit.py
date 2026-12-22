@@ -1,10 +1,19 @@
 """Mesh helpers shared by the scene scripts. Everything takes app coordinates
 (x east, y up, z south, metres) and converts to Blender (x, -z, y)."""
 import math
+from pathlib import Path
 
 import bmesh
 import bpy
 from mathutils import Matrix, Vector
+
+
+def need_textures():
+    """Cycles paints a missing picture pink and carries on, which tints the
+    whole room. A scene moved after saving loses its relative paths."""
+    lost = [i.filepath for i in bpy.data.images if i.source == 'FILE' and not i.packed_file and not Path(bpy.path.abspath(i.filepath)).exists()]
+    if lost:
+        raise SystemExit(f'Error: {len(lost)} textures are missing, for example {lost[0]}. Save the scene where it will stay.')
 
 
 def B(x, y, z):

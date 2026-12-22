@@ -30,12 +30,12 @@ export interface RealisticRoom {
   resize: () => void
   dispose: () => void
   /** For the comparison tool: stand exactly where a Cycles still was taken. */
-  still: (camera: string) => void
+  still: (camera: string | Cam) => void
   stats: () => { triangles: number; calls: number; frames: number[] }
 }
 
 export async function createRoom(host: HTMLElement, files: RoomFiles, first: Preset, debug = ''): Promise<RealisticRoom> {
-  const [layout, desc, bin] = await Promise.all([files.json<RoomLayout>('room.json'), files.json<{ meshes: Mesh[]; materials: Mat[] }>('scene.json'), files.bytes('scene.bin')])
+  const [layout, desc, bin] = await Promise.all([files.json<RoomLayout>('room.json'), files.json<{ meshes: Mesh[]; materials: Mat[]; boxes?: number[][] }>('scene.json'), files.bytes('scene.bin')])
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace // the table already returns display values
   const canvas = renderer.domElement
@@ -48,10 +48,16 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
   const area = roomFrom(layout)
   const { kz: KZ, ridge, knee, end: E } = area
   const slope = new THREE.Vector2(ridge - knee, KZ).normalize() // (z, y) of the outward ceiling normal
+  // Furniture as [x0, z0, x1, z1, height]; unused places lie out of reach
+  const corner = (x: number, z: number, top: number) => Array.from({ length: 8 }, (_, i) => {
+    const b = desc.boxes?.[i]
+    return b ? new THREE.Vector3(b[x], top ? b[top] : -2, b[z]) : new THREE.Vector3(1e4, 1e4, 1e4)
+  })
   const U = {
     lut: { value: null as THREE.Data3DTexture | null }, lutRange: { value: new THREE.Vector3() }, gain: { value: 1 },
     probeAt: { value: new THREE.Vector3() }, room: { value: new THREE.Vector4(E, KZ, ridge * slope.y, 0) }, slope: { value: slope },
     probeMean: { value: 1 }, glare: { value: 0 },
+    boxLo: { value: corner(0, 1, 0) }, boxHi: { value: corner(2, 3, 4) },
   }
   const GRADE = `
     uniform highp sampler3D lut; uniform vec3 lutRange; uniform float gain, glare;
@@ -63,16 +69,40 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
       return o + (n - .5) / 255.;
     }`
   const ROOM = `
-    uniform vec3 probeAt; uniform vec4 room; uniform vec2 slope; uniform float probeMean;
-    // Where a reflected ray meets the room's own walls, seen from the probe
-    vec3 toRoom(vec3 p, vec3 d){
+    uniform vec3 probeAt; uniform vec4 room; uniform vec2 slope; uniform float probeMean; uniform vec3 boxLo[8], boxHi[8];
+    float stretch; // how much smaller the thing looks from here than from the probe
+    // The way from the probe to a point t along a ray
+    vec3 seen(vec3 p, vec3 d, float t){
+      vec3 q = p + d * t - probeAt;
+      stretch = t / max(length(q), .1);
+      return normalize(vec3(-q.x, q.y, -q.z)); // the probe image looks west at its centre
+    }
+    float toWall(vec3 p, vec3 d){
       float t = 1e3;
       #define PLANE(n, w) { float k = dot(n, d); if (k > 1e-4) t = min(t, max(.02, (w - dot(n, p)) / k)); }
       PLANE(vec3(-1., 0., 0.), 0.) PLANE(vec3(1., 0., 0.), room.x) PLANE(vec3(0., -1., 0.), 0.)
       PLANE(vec3(0., 0., 1.), room.y) PLANE(vec3(0., 0., -1.), room.y)
       PLANE(vec3(0., slope.y, slope.x), room.z) PLANE(vec3(0., slope.y, -slope.x), room.z)
-      vec3 q = p + d * t - probeAt;
-      return vec3(-q.x, q.y, -q.z); // the probe image looks west at its centre
+      return t;
+    }
+    // The larger furniture: how much of a blurred ray, 'wide' radians across, it catches, and where
+    float toThing(vec3 p, vec3 d, float wide, float wall, out float t){
+      float most = 0.;
+      t = wall;
+      for (int i = 0; i < 8; i++) {
+        if (boxLo[i].x > 1e3) break;
+        vec3 a = (boxLo[i] - p) / d, b = (boxHi[i] - p) / d, near = min(a, b), far = max(a, b);
+        float into = max(max(near.x, near.y), near.z), leave = min(min(far.x, far.y), far.z);
+        bool hit = into < leave;
+        if (leave < .03 || (hit && into < .03)) continue;
+        vec3 c = .5 * (boxLo[i] + boxHi[i]);
+        float at = hit ? clamp(dot(c - p, d), into, leave) : .5 * (into + leave);
+        if (at < .03 || (hit ? into : at) > wall) continue;
+        vec3 g = abs(p + d * at - c) - .5 * (boxHi[i] - boxLo[i]);
+        float k = at * wide + .004, w = smoothstep(k, -k, length(max(g, 0.)) + min(max(g.x, max(g.y, g.z)), 0.));
+        if (w > most) { most = w; t = hit ? into : at; }
+      }
+      return most;
     }`
 
   const textures = new Map<string, Promise<THREE.Texture>>()
@@ -102,7 +132,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
   }
   /** ?debug=probe lays the reflection image over the room: it must line up. */
   const DEBUG: Record<string, string> = {
-    probe: 'gl_FragColor.rgb = probe(normalize(toRoom(cameraPosition, normalize(vAt - cameraPosition))), 0.);',
+    probe: 'gl_FragColor.rgb = probe(seen(cameraPosition, normalize(vAt - cameraPosition), distance(vAt, cameraPosition)), 0.);',
     normal: 'gl_FragColor.rgb = .2 * (inverseTransformDirection(normal, viewMatrix) * .5 + .5);',
     light: 'gl_FragColor.rgb = E * .8;',
     shine: 'gl_FragColor.rgb = totalSpecular;',
@@ -146,7 +176,16 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
           vec3 getIBLRadiance(const in vec3 viewDir, const in vec3 normal, const in float roughness){
             vec3 r = normalize(mix(reflect(-viewDir, normal), normal, pow4(roughness)));
             r = inverseTransformDirection(r, viewMatrix);
-            return probe(normalize(toRoom(vAt, r)), roughness);
+            float t, wall = toWall(vAt, r), w = toThing(vAt, r, roughness * roughness, wall, t);
+            vec3 q = seen(vAt, r, wall);
+            vec3 c = probe(q, clamp(roughness * sqrt(clamp(stretch, .5, 4.)), 0., 1.));
+            if (w > .01) {
+              q = seen(vAt, r, t);
+              c = mix(c, probe(q, clamp(roughness * sqrt(clamp(stretch, .5, 4.)), 0., 1.)), w);
+            }
+            // The probe hangs close above the bed and sees its sunlit part far larger than a door does:
+            // on anything but a polished surface, no single bright thing may stand out
+            return c * min(1., probeMean * mix(1e3, 1.5, smoothstep(.15, .32, roughness)) / max(luminance(c), 1e-5));
           }`)
         .replace('#include <lights_fragment_maps>', `
           #ifdef VERTEX_LIGHT
@@ -160,9 +199,12 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
             vec3 a = probe(vec3(-n0.x, n0.y, -n0.z), 1.), b = probe(vec3(-n1.x, n1.y, -n1.z), 1.);
             E *= clamp(luminance(b) / max(luminance(a), 1e-5), .35, 2.2);
           #endif
-          irradiance += E * PI;
+          // What the surface mirrors never reaches the paint beneath it
+          irradiance += E * PI * (1. - EnvironmentBRDF(geometryNormal, geometryViewDir, vec3(.04), 1., material.roughness));
           // Nothing in shadow mirrors a bright room
-          radiance += getIBLRadiance(geometryViewDir, geometryNormal, material.roughness) * clamp(luminance(E) / probeMean * 1.6, 0., 1.);`)
+          vec3 mirrored = getIBLRadiance(geometryViewDir, geometryNormal, material.roughness) * clamp(luminance(E) / probeMean * 1.6, 0., 1.);
+          // Matte paint and cloth reflect whatever is around, not a picture of it
+          radiance += mix(mirrored, E, smoothstep(.3, .6, material.roughness));`)
         .replace('#include <tonemapping_fragment>', (DEBUG[debug] ?? '') + 'gl_FragColor.rgb = grade(gl_FragColor.rgb);')
         .replace('#include <colorspace_fragment>', '')
     }
@@ -204,10 +246,17 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
       void main(){
         vec3 v = normalize(w - cameraPosition), m = normalize(n) * -sign(dot(v, n));
         float f = .043 + .957 * pow(1. - abs(dot(v, m)), 5.); f = 2. * f / (1. + f);
-        vec3 q = normalize(toRoom(w, reflect(v, m)));
-        vec3 c = texture2D(envMap, vec2(.5 + atan(q.z, q.x) / 6.28318530718, .5 + asin(clamp(q.y, -1., 1.)) / 3.14159265359)).rgb;
+        vec3 r = reflect(v, m);
+        float t, wall = toWall(w, r);
+        vec3 q = seen(w, r, toThing(w, r, .01, wall, t) > .5 ? t : wall);
+        // One probe cannot say exactly what a pane mirrors, so keep it soft: a sharp wrong picture is worse
+        vec3 c = vec3(0.);
+        for (int i = 0; i < 16; i++) {
+          vec3 o = normalize(q + .22 * sqrt((float(i) + .5) / 16.) * vec3(cos(float(i) * 2.4), sin(float(i) * 2.4), cos(float(i) * 2.4 + 1.)));
+          c += min(texture2D(envMap, vec2(.5 + atan(o.z, o.x) / 6.28318530718, .5 + asin(clamp(o.y, -1., 1.)) / 3.14159265359)).rgb, vec3(6. * probeMean)) / 16.;
+        }
         float a = clamp(f + ${solid ? '.05' : '.02'}, 0., 1.);
-        gl_FragColor = vec4(grade(c * f / a), a);
+        gl_FragColor = vec4(grade(c * f / a${solid ? ' * .7' : ''}), a);
       }`,
   })
   const glass = [glassMat(false), glassMat(true)]
@@ -254,12 +303,11 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
         vec3 c = textureLod(map, vec2(.5 + atan(-q.z, -q.x) / 6.28318530718, .5 + asin(q.y) / 3.14159265359), 0.).rgb;
         c *= top;
         // Seen anywhere but through a window, this is a hairline crack between two parts: show the wall there
-        vec3 r = toRoom(cameraPosition, normalize(d + vec3(2.4, 1.6, 0.) - cameraPosition));
-        vec3 at = vec3(-r.x, r.y, -r.z) + probeAt;
+        vec3 r = normalize(d + vec3(2.4, 1.6, 0.) - cameraPosition), at = cameraPosition + r * toWall(cameraPosition, r);
         bool open = false;
         for (int i = 0; i < 8; i++) open = open || (at.x > holes[i].x && at.x < holes[i].y && at.z * holes[i].z > 0. && at.x > .02 && at.x < room.x - .02 && at.y > .05);
         if (!open) {
-          r = normalize(r);
+          r = seen(cameraPosition, r, toWall(cameraPosition, r));
           c = textureLod(envMap, vec2(.5 + atan(r.z, r.x) / 6.28318530718, .5 + asin(clamp(r.y, -1., 1.)) / 3.14159265359), 0.).rgb;
           if (at.y < .02) c *= .12; // between floorboards
         }
@@ -443,7 +491,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
       canvas.remove()
     },
     still: (name) => {
-      const c = lutInfo!.cameras[name]
+      const c = typeof name === 'string' ? lutInfo!.cameras[name] : name
       fixed = true
       camera.position.set(...c.at)
       camera.lookAt(...c.to)

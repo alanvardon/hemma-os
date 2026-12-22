@@ -243,7 +243,6 @@
   }
   .vp-real-help p { margin: 0; }
   .vp-real-help p + p { margin-top: 4px; color: var(--ink-soft); }
-  @keyframes vp-real-help { to { opacity: 0; } }
   .vp-real .vp-stick { position: absolute; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); }
   .vp-sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; flex: none; }
   .vp-sw-stand { background: oklch(62% 0.1 153); }
@@ -639,3 +638,6 @@ body.vp-sheet-open { overflow: hidden; }
 .vp-root.vp-ready.vp-full .vp-stage .vp-hist { top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); }
 .vp-root.vp-ready.vp-full .vp-stage .vp-viewtools { top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); }
 .vp-root.vp-ready.vp-full .vp-stage .vp-cams { bottom: max(8px, env(safe-area-inset-bottom)); }
+
+/* Outside .vp-root: the production build rejects keyframes nested in a rule */
+@keyframes vp-real-help { to { opacity: 0; } }

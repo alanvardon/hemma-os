@@ -106,7 +106,8 @@ class Shell:
         shoulder = min(top, edge(half))
         c = p['doorZ']
         self.opening = [(c - half, 0), (c - half, shoulder), (c - ztop, top), (c + ztop, top), (c + half, shoulder), (c + half, 0)]
-        outer = [(-self.KZ, 0), (-self.KZ, self.knee), (0, self.ridge), (self.KZ, self.knee), (self.KZ, 0)]
+        o = .003  # into the plaster: the rounded edge must not show as a groove
+        outer = [(-self.KZ - o, 0), (-self.KZ - o, self.knee + o), (0, self.ridge + 2 * o), (self.KZ + o, self.knee + o), (self.KZ + o, 0)]
         poly = outer + self.opening[::-1]
         bm = bmesh.new()
         for x in (p['x'] - p['t'] / 2, p['x'] + p['t'] / 2):
@@ -323,7 +324,7 @@ class Shell:
         bpy.context.scene.collection.objects.link(o)
         o.matrix_world = m @ Matrix.Translation((0, 0, hi + .06))
         # Keep daylight out of the gap round the lining
-        ring(name + 'Kerb', W + .22, H + .22, .11, lo - .02, hi + .03, M['dark'], 0, m)
+        ring(name + 'Kerb', W + .228, H + .228, .11, lo - .02, hi + .03, M['dark'], 0, m)  # 4 mm behind the plaster, not flush with it
 
     # --- Services
     def socket(self, at, n, gang=2):

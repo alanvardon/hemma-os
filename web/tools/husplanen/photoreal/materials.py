@@ -118,7 +118,7 @@ class Library:
         if uneven:
             b = n('Bump', Strength=1., Distance=.006 * uneven, Height=broad, Normal=b)
         tone = n.ramp(n.noise(co, 2.3, 3), .3, .7, .975, 1.0)
-        n.web(colour=colour, rough=rough, plaster=True)
+        n.web(colour=[c * .9875 for c in colour], rough=rough, plaster=True)  # the mean of `tone`
         return n.p(Base_Color=n('VectorMath', colour, (0, 0, 0), props={'operation': 'SCALE'}, Scale=tone),
                    Roughness=n.ramp(n.noise(co, 7, 3), .3, .7, rough - .05, rough + .06), Normal=b)
 
@@ -174,7 +174,7 @@ class Library:
     # --- Cloth
     def cloth(self, name, tex, colour, *, contrast=.6, normal=.8, sheen=.15, rough=.9, sss=0., scale=1., rot=0., uv=None, tone=.05, through=0.):
         n = Nodes(name)
-        n.web(tex=tex, scale=scale, rot=rot, contrast=contrast, normal=normal, rough=rough, colour=colour, sheen=sheen)
+        n.web(tex=tex, scale=scale, rot=rot, contrast=contrast, normal=normal, rough=rough, colour=colour, sheen=sheen, through=through)
         co = self.coords(n, tex, uv(n) if uv else None, rot, scale=scale)
         d = self.detail(n, tex, co, contrast)
         slow = n.ramp(n.noise(n('TexCoord', out=3), 6, 3), .3, .7, 1 - tone, 1 + tone)
@@ -215,7 +215,7 @@ class Library:
     def shade(self, name='LampShade'):
         """Pleated cotton: half the light it does not absorb goes through."""
         n = Nodes(name)
-        n.web(tex='rough_linen', scale=1., rot=0., contrast=.5, normal=0., rough=.9, colour=(.80, .70, .56))
+        n.web(tex='rough_linen', scale=1., rot=0., contrast=.5, normal=0., rough=.9, colour=(.80, .70, .56), through=.52)
         co = self.coords(n, 'rough_linen', n('TexCoord', out=3))
         col = n('VectorMath', (.80, .70, .56), props={'operation': 'SCALE'}, Scale=self.detail(n, 'rough_linen', co, .5))
         d = n('BsdfDiffuse', Color=col)

@@ -38,7 +38,6 @@ pile. One bake shows one layout; moved furniture needs a new bake.
 $B -b $P/build/midday.blend -P $T/web_export.py -- $P $P/build/web.blend
 for L in overcast midday golden night; do
   $B -b $P/build/$L.blend -P $T/web_bake.py -- $P $P/build/web.blend spp=96
-  uv run --with numpy --with scipy python $T/web_smooth.py $P $L
 done
 node $T/pack.mjs $P $P/attic.hemroom
 ```
@@ -51,6 +50,17 @@ plan. `web/src/routes/husplanen/realistic/` holds the format and the viewer.
 this machine only: `?light=night`, `?cam=A` for a still's exact view, and
 `&debug=light|normal|shine|probe`. `viewer/shots.mjs` photographs those views.
 Export and bakes belong together: re-exporting makes every older bake wrong.
+
+Walls, floor and textiles keep their light in pictures (`atlas.py`). Everything
+else keeps it per corner of a fine mesh, read from denoised photographs of the
+room (`views.py`, `views=40`); corners no photograph shows are baked directly.
+`only=room,verts` bakes a part, `spp=32` is enough to judge a change, and
+`raw=<dir>` keeps the undenoised pictures there and starts from them next time.
+
+To compare the browser with Cycles, `render.py` also takes a free view:
+`at=x,y,z to=x,y,z lens=50`, in the plan's axes. Scenes link to their textures
+by relative path, so save a scene where it will stay; the scripts stop if a
+texture is missing.
 
 - Presets: `overcast`, `midday`, `golden`, `night` (`light.py`). The sun follows
   the plan's site and the dates in `src/lib/husplanen/resolve.ts`.

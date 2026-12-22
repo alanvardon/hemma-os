@@ -20,6 +20,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, str(Path(__file__).parent))
+from kit import need_textures  # noqa: E402
 from materials import SIZE, Library  # noqa: E402
 
 root, out_blend = sys.argv[sys.argv.index('--') + 1:]
@@ -27,14 +28,18 @@ root = Path(root).expanduser()
 web = root / 'web'
 (web / 'tex').mkdir(parents=True, exist_ok=True)
 plan = json.loads((root / 'build/attic.json').read_text())
+need_textures()
 S = bpy.context.scene
 lib = Library(root)
 OUTSIDE = ('Tree', 'Lawn', 'Neighbour', 'Chimney')
 SOLID = ('RoofJacket',)  # blocks light, never seen
 GLASS = ('Pane', 'Glass', 'Water')
 CLOTH = ('Duvet', 'PillowBackL', 'PillowBackR', 'PillowRuffleL', 'PillowRuffleR', 'Cushion', 'Throw')
-SOFT = (*CLOTH, 'Mattress', 'Headboard', 'BedFrame')
-ATLAS = {'floor': (2048, 1216), 'room': (2048, 2048), 'soft': (2048, 2048), 'props': (2048, 2048), 'far': (512, 512), 'trim': (2048, 1024)}
+WALLS = ('Bedroom', 'Partition', 'Storage')
+ATLAS = {'floor': (2048, 1216), 'room': (2048, 2048), 'soft': (2048, 2048), 'far': (512, 512)}
+PAD = 8  # texels of its own light round every chart
+MESH = .026  # longest edge, in metres, where light is kept per vertex
+FINE = {'Headboard': .018, 'BedFrame': .02, 'Print': .06, 'Lamp0': .06, 'Lamp1': .06}
 
 for o in S.objects:  # grown pile has no counterpart in the browser's mesh
     for m in [m for m in o.modifiers if m.type == 'PARTICLE_SYSTEM']:
@@ -140,6 +145,35 @@ for name, me in parts:
         bm.to_mesh(me)
         bm.free()
 
+def target(name, me):
+    b = name.split('.')[0]
+    if me.materials[0].name.split('.')[0] in GLASS:
+        return 'glass'
+    if b in ('Floor', 'Rug'):
+        return b.lower()
+    if b in ('Landing', 'FloorLanding', 'FloorSub', 'FloorLandingSub'):
+        return 'far'
+    if b in CLOTH:
+        return 'soft'
+    return 'room' if b.startswith(WALLS) else 'verts'
+
+
+def refine(me, longest):
+    """Split faces until light can be kept at their corners."""
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    ngons = lambda: [f for f in bm.faces if len(f.verts) > 4]  # noqa: E731
+    bmesh.ops.triangulate(bm, faces=ngons(), ngon_method='BEAUTY')
+    for _ in range(10):
+        long = [e for e in bm.edges if e.calc_length() > longest]
+        if not long:
+            break
+        bmesh.ops.subdivide_edges(bm, edges=long, cuts=1, use_grid_fill=True)
+        bmesh.ops.triangulate(bm, faces=ngons(), ngon_method='BEAUTY')
+    bm.to_mesh(me)
+    bm.free()
+
+
 rest = []
 for k, (name, me) in enumerate(parts):
     if name == 'FloorSub':  # seen only through the gaps between boards
@@ -148,6 +182,10 @@ for k, (name, me) in enumerate(parts):
     mats = [m.name.split('.')[0] if m else '' for m in me.materials]
     if mats and mats[0] in GLASS:
         continue
+    dense, small = len(me.polygons) > 400, .02
+    if target(name, me) == 'verts':  # find out which part of a large face is ever seen
+        refine(me, .1)
+        small = .0015
     fan = {}
     me.calc_loop_triangles()
     for t in me.loop_triangles:
@@ -163,7 +201,7 @@ for k, (name, me) in enumerate(parts):
                     me.attributes['N'].data[i].vector *= -1
         me.update()
         print('FLIPPED', name, int((look < 0).sum()), flush=True)
-    if len(me.polygons) > 400 and keep.any():  # smooth, dense meshes: no pinholes
+    if dense and keep.any():  # smooth, dense meshes: no pinholes
         bm = bmesh.new()
         bm.from_mesh(me)
         bm.faces.ensure_lookup_table()
@@ -176,7 +214,7 @@ for k, (name, me) in enumerate(parts):
         bm.from_mesh(me)
         bm.faces.ensure_lookup_table()
         for _ in range(3):
-            near = {f.index for e in bm.edges for f in e.link_faces if not keep[f.index] and f.calc_area() < .02 and any(keep[g.index] for g in e.link_faces)}
+            near = {f.index for e in bm.edges for f in e.link_faces if not keep[f.index] and f.calc_area() < small and any(keep[g.index] for g in e.link_faces)}
             keep[list(near)] = True
         bm.free()
     if keep.all():
@@ -260,31 +298,27 @@ def prepare(name, me):
     me.attributes.new('Tint', 'FLOAT_COLOR', 'CORNER').data.foreach_set('color', col.astype('f4').ravel())
 
 
-def target(name, me):
-    b = name.split('.')[0]
-    if me.materials[0].name.split('.')[0] in GLASS:
-        return 'glass'
-    if b in ('Floor', 'Rug'):
-        return b.lower()
-    if b in ('Landing', 'FloorLanding', 'FloorSub', 'FloorLandingSub'):
-        return 'far'
-    if b in SOFT:
-        return 'soft'
-    if me.materials[0].name.split('.')[0] == 'LampShade':
-        return 'verts'
-    P = np.array([v.co for v in me.vertices])
-    area = sum(p.area for p in me.polygons)
-    tris = sum(p.loop_total - 2 for p in me.polygons)
-    if np.linalg.norm(np.ptp(P, 0)) < .13 or math.sqrt(area / tris) < .006 and not b.startswith('wicker'):
-        return 'verts'
-    room = ('Bedroom', 'Partition', 'Storage', 'Skirting', 'Architrave', 'Door', 'Threshold', 'Window')
-    return 'room' if b.startswith(room) else 'props'
+def corners(me):
+    """Number the places light is kept: a vertex, once per direction it faces."""
+    n = len(me.loops)
+    vi, nor = np.empty(n, 'i4'), np.empty(n * 3, 'f4')
+    me.loops.foreach_get('vertex_index', vi)
+    me.attributes['N'].data.foreach_get('vector', nor)
+    nor = nor.reshape(-1, 3)
+    nor /= np.maximum(np.linalg.norm(nor, axis=1, keepdims=True), 1e-6)
+    me.attributes['N'].data.foreach_set('vector', nor.ravel())
+    _, g = np.unique(np.column_stack([vi, np.round(nor * 4)]).astype('i4'), axis=0, return_inverse=True)
+    me.attributes.new('G', 'INT', 'CORNER').data.foreach_set('value', g.astype('i4').ravel())
+    return int(g.max()) + 1
 
 
 groups = {}
 for name, me in parts:
+    g = target(name, me)
+    if g == 'verts':
+        refine(me, FINE.get(name.split('.')[0], MESH))
     prepare(name, me)
-    groups.setdefault(target(name, me), []).append((name, me))
+    groups.setdefault(g, []).append((name, me))
 
 
 def link(name, me):
@@ -347,15 +381,7 @@ def chart_list(me, cloth):
         right = np.array([uv[l].mean(0)[0] > 2.9 for l in loops])
         isles = [np.nonzero(right)[0], np.nonzero(~right)[0]]
     else:
-        isles = []
-        for isl in mesh_linked_uv_islands(me):
-            # A frame or a skirting's top edge unwraps to a hollow ring: mostly
-            # empty sheet and mostly border. Lay its sides out one by one.
-            wide = breadth(me, isl)
-            c = uv[np.concatenate([loops[i] for i in isl])]
-            a2 = sum(abs(np.sum(q[:, 0] * np.roll(q[:, 1], -1) - np.roll(q[:, 0], -1) * q[:, 1])) / 2 for q in (uv[loops[i]] for i in isl))
-            size = np.ptp(c, 0).min() * math.sqrt(sum(me.polygons[i].area for i in isl) / max(a2, 1e-12))
-            isles += [[i] for i in isl] if wide < .12 and size > 4 * wide and len(isl) < 200 else [isl]
+        isles = mesh_linked_uv_islands(me)
     out = []
     for isl in isles:
         if not len(isl):
@@ -378,14 +404,14 @@ def pack(items, size):
     ext = np.array([np.ptp(c, 0) for _, _, c in items])
 
     def place(texel):
-        n = np.clip(np.ceil(ext / texel) + 1, 4, W - 4).astype(int)
-        spot, x, y, row = np.zeros_like(n), 1, 1, 0
+        n = np.clip(np.ceil(ext / texel) + 1, 4, W - 2 * PAD).astype(int)
+        spot, x, y, row = np.zeros_like(n), PAD, PAD, 0
         for i in np.lexsort((-n[:, 0], -n[:, 1])):
-            if x + n[i, 0] + 2 > W:
-                x, y, row = 1, y + row + 3, 0
+            if x + n[i, 0] + PAD > W:
+                x, y, row = PAD, y + row + 2 * PAD, 0
             spot[i] = x, y
-            x, row = x + n[i, 0] + 3, max(row, n[i, 1])
-        return (n, spot) if y + row + 1 <= H else None
+            x, row = x + n[i, 0] + 2 * PAD, max(row, n[i, 1])
+        return (n, spot) if y + row + PAD <= H else None
 
     lo, hi = 1e-4, .2
     for _ in range(24):
@@ -402,19 +428,6 @@ def pack(items, size):
     return hi
 
 
-def split(me, mask):
-    """Move the masked faces to a new mesh."""
-    other = me.copy()
-    for m, kill in ((me, mask), (other, ~mask)):
-        bm = bmesh.new()
-        bm.from_mesh(m)
-        bm.faces.ensure_lookup_table()
-        bmesh.ops.delete(bm, geom=[f for f in bm.faces if kill[f.index]], context='FACES')
-        bm.to_mesh(m)
-        bm.free()
-    return other
-
-
 def unwrap(name, me):
     if name.split('.')[0] in CLOTH:  # the cut pattern is already flat
         me.uv_layers['L'].data.foreach_set('uv', uv_get(me, 'T').ravel())
@@ -426,16 +439,6 @@ def unwrap(name, me):
     return chart_list(me, False)
 
 
-for g in [g for g in ATLAS if g in groups and g not in ('floor', 'trim')]:
-    texel = math.sqrt(sum(p.area for _, m in groups[g] for p in m.polygons) / (.6 * ATLAS[g][0] * ATLAS[g][1]))
-    for name, me in list(groups[g]):
-        thin = np.zeros(len(me.polygons), bool)
-        for faces, _, c in unwrap(name, me):
-            thin[faces] = name.split('.')[0] not in CLOTH and breadth(me, faces) < 14 * texel
-        if thin.any() and g != 'far':  # slivers get their own sheet, which is not denoised
-            groups.setdefault('trim', []).append((name + '_trim', split(me, thin)))
-            if thin.all():
-                groups[g].remove((name, me))
 for g in [g for g in ATLAS if g in groups and g != 'floor']:
     texel = pack([(me, ids, c) for name, me in groups[g] for _, ids, c in unwrap(name, me)], ATLAS[g])
     print(f'PACKED {g} {texel * 1000:.1f} mm per texel', flush=True)
@@ -459,6 +462,8 @@ for g, items in groups.items():
         else:
             c = (co[:, :2] - co[:, :2].min(0)) / np.ptp(co[:, :2], 0)
         o.data.uv_layers['L'].data.foreach_set('uv', (c * .99 + .005).astype('f4').ravel())
+    if g == 'verts':
+        light_count = corners(o.data)
     joined[g] = o
     print('GROUP', g, len(items), len(o.data.polygons), flush=True)
 for name, me in rest:
@@ -583,6 +588,12 @@ def put(a):
     return [cursor - len(b), a.size]
 
 
+def ints(me, k):
+    a = np.empty(len(me.loops), 'i4')
+    me.attributes[k].data.foreach_get('value', a)
+    return a
+
+
 for g, o in joined.items():
     me = o.data
     me.calc_loop_triangles()
@@ -600,7 +611,7 @@ for g, o in joined.items():
     me.attributes['Tint'].data.foreach_get('color', col)
     app = lambda a: np.stack([a[:, 0], a[:, 2], -a[:, 1]], 1)  # noqa: E731
     P, N = app(co.reshape(-1, 3)[vi]), app(nor.reshape(-1, 3))
-    rows = np.concatenate([P, np.round(N, 2), uv_get(me, 'W'), uv_get(me, 'L'), col.reshape(-1, 4)[:, :3], vi[:, None]], 1).astype('f4')
+    rows = np.concatenate([P, np.round(N, 2), uv_get(me, 'W'), uv_get(me, 'L'), col.reshape(-1, 4)[:, :3], vi[:, None] * 0 if g != 'verts' else ints(me, 'G')[:, None]], 1).astype('f8' if g == 'verts' else 'f4')
     for i, m in enumerate(me.materials):
         idx = tri.reshape(-1, 3)[tm == i].ravel()
         if not len(idx):
@@ -618,7 +629,9 @@ for g, o in joined.items():
             e['tint'] = put(u[:, 10:13].astype('f4'))
         meshes.append(e)
 (web / 'scene.bin').write_bytes(b''.join(blob))
-(web / 'scene.json').write_text(json.dumps(dict(meshes=meshes, materials=list(mats.values()), atlases=ATLAS, vertexCount=len(joined['verts'].data.vertices) if 'verts' in joined else 0)))
+# What reflections meet besides the walls
+boxes = [[min(x for x, _ in f['corners']), min(z for _, z in f['corners']), max(x for x, _ in f['corners']), max(z for _, z in f['corners']), f['h']] for f in plan['furniture'] if f['h'] > .3]
+(web / 'scene.json').write_text(json.dumps(dict(meshes=meshes, materials=list(mats.values()), atlases=ATLAS, vertexCount=light_count, boxes=boxes)))
 print('WROTE', len(meshes), 'meshes', sum(e['index'][1] for e in meshes) // 3, 'triangles', cursor // 1024, 'KB', flush=True)
 
 for o in [o for o in S.objects if o.name.startswith(OUTSIDE) or o.type in ('CAMERA', 'LIGHT')]:

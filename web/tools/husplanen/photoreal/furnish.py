@@ -111,6 +111,8 @@ class Furnisher:
         self.by = {}
         for f in plan['furniture']:
             self.by.setdefault(f['type'], []).append(f)
+        for kind in self.by.keys() - {'bed', 'nightstand', 'dresser', 'rug'}:
+            print(f'WARNING: there is no realistic {kind} yet; {len(self.by[kind])} left out of the room', flush=True)
 
     # --- The Studio models
     def studio(self):

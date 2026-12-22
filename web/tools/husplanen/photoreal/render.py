@@ -10,11 +10,16 @@ from pathlib import Path
 
 import bpy
 
+sys.path.insert(0, str(Path(__file__).parent))
+from kit import need_textures  # noqa: E402
+from mathutils import Matrix, Vector  # noqa: E402
+
 out, names, quality, *extra = sys.argv[sys.argv.index('--') + 1:]
 opt = dict(e.split('=') for e in extra)
 out = Path(out).expanduser()
 out.mkdir(parents=True, exist_ok=True)
 S = bpy.context.scene
+need_textures()
 final = quality == 'final'
 S.render.engine = 'CYCLES'
 prefs = bpy.context.preferences.addons['cycles'].preferences
@@ -25,7 +30,7 @@ for d in prefs.devices:
 C = S.cycles
 C.device = 'GPU'
 C.samples = int(opt.get('spp', 1024 if final else 96))
-C.use_adaptive_sampling, C.adaptive_threshold = True, .01 if final else .04
+C.use_adaptive_sampling, C.adaptive_threshold = opt.get('exact') != '1', .01 if final else .04  # exact=1: a reference to measure against
 C.use_denoising, C.denoiser, C.denoising_input_passes = True, 'OPENIMAGEDENOISE', 'RGB_ALBEDO_NORMAL'
 C.denoising_prefilter = 'ACCURATE'
 C.max_bounces, C.diffuse_bounces, C.glossy_bounces, C.transmission_bounces, C.transparent_max_bounces = 14, 8, 6, 12, 24
@@ -39,6 +44,11 @@ if 'ev' in opt:
     S.view_settings.exposure = float(opt['ev'])
 base = S.view_settings.exposure
 preset, tag = S['preset'], opt.get('tag', '')
+if 'at' in opt:  # a view of one's own, in the plan's axes: at=x,y,z to=x,y,z lens=50
+    a, b = (Vector((x, -z, y)) for x, y, z in (map(float, opt[k].split(',')) for k in ('at', 'to')))
+    own = bpy.data.objects['Cam' + names[0]]
+    own.matrix_world = Matrix.Translation(a) @ (b - a).to_track_quat('-Z', 'Y').to_matrix().to_4x4()
+    own.data.lens, own.data.shift_y, own.data.dof.use_dof, own['ev'] = float(opt.get('lens', 50)), 0, False, 0.
 for name in names:
     S.camera = bpy.data.objects['Cam' + name]
     S.view_settings.exposure = base + S.camera['ev']
