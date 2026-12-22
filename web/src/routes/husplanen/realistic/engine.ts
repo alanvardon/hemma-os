@@ -67,7 +67,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
   const zones = parts.map(({ dir, desc, bin }) => {
     const [x0, x1] = dir ? desc.span! : [0, area.home]
     return {
-      dir, desc, bin, lit: [] as { mat: THREE.MeshStandardMaterial; light: string }[], vertexLit: [] as { attr: THREE.BufferAttribute; vert: Uint32Array; leaf: number[] }[], glass: [] as THREE.ShaderMaterial[],
+      dir, desc, bin, here: new THREE.Group(), lit: [] as { mat: THREE.MeshStandardMaterial; light: string }[], vertexLit: [] as { attr: THREE.BufferAttribute; vert: Uint32Array; leaf: number[] }[], glass: [] as THREE.ShaderMaterial[],
       U: {
         ...U, probeAt: { value: new THREE.Vector3() }, room: { value: new THREE.Vector4(x1, KZ, ridge * slope.y, x0) }, slope: { value: slope }, probeMean: { value: 1 },
         boxLo: { value: corner(desc.boxes, 0, 1, 0) }, boxHi: { value: corner(desc.boxes, 2, 3, 4) },
@@ -369,8 +369,9 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
       leaf.push(part)
       scene.add(part)
     }
-    scene.add(mesh)
+    zone.here.add(mesh)
   })))
+  scene.add(...zones.map((z) => z.here))
 
   // --- The view outside
   const outside = new THREE.Mesh(new THREE.SphereGeometry(VIEW.radius, 64, 32), new THREE.ShaderMaterial({
@@ -423,6 +424,16 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
   }
   renderer.info.autoReset = false
 
+  // --- The other room is drawn only when its doorway is in view
+  const doorway = area.door && new THREE.Box3(new THREE.Vector3(area.door[0], 0, area.door[2]), new THREE.Vector3(area.door[1], ridge, area.door[3])).expandByScalar(0.05)
+  const sight = new THREE.Frustum(), through = new THREE.Matrix4()
+  function show(from: THREE.Camera) {
+    if (!doorway) return
+    const east = camera.position.x > wall.x
+    const open = sight.setFromProjectionMatrix(through.multiplyMatrices(from.projectionMatrix, from.matrixWorldInverse)).intersectsBox(doorway)
+    for (const z of zones) z.here.visible = open || !!z.dir === east
+  }
+
   // --- Window panes: at night they show the room more than the garden. All
   // panes of one slope lie in one plane, so one mirrored view serves them all.
   const mirrors = !wide || debug === 'nomirror' ? [] : [1, -1].flatMap((side) => {
@@ -443,7 +454,6 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
   const leftRight = new THREE.Matrix4().makeScale(-1, 1, 1)
   const spot = new THREE.Vector3(), near = new THREE.Vector4(), cut = new THREE.Plane()
   function mirror() {
-    camera.updateMatrixWorld()
     const near_ = both && camera.position.x > area.home
     for (const { at: all, plane, to, flip } of mirrors) {
       if (plane.distanceToPoint(camera.position) < 0.05) continue
@@ -466,7 +476,8 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
       beyond.matrixWorldNeedsUpdate = true
       beyond.updateMatrixWorld()
       // Start at the glass (Lengyel's oblique near plane, as three's Reflector)
-      const P = beyond.projectionMatrix.copy(camera.projectionMatrix), e = P.elements
+      const e = beyond.projectionMatrix.copy(camera.projectionMatrix).elements
+      show(beyond)
       cut.copy(plane).applyMatrix4(beyond.matrixWorldInverse)
       near.set(cut.normal.x, cut.normal.y, cut.normal.z, cut.constant)
       near.multiplyScalar(2 / near.dot(new THREE.Vector4((Math.sign(near.x) + e[8]) / e[0], (Math.sign(near.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14])))
@@ -483,11 +494,14 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
 
   function draw() {
     renderer.info.reset()
+    camera.updateMatrixWorld()
+    show(camera)
     if (!wide || !glow) { renderer.render(scene, camera); return }
     for (const g of piles) g.instanceCount = 1 // fibres do not show at this size
     U.glare.value = -1
     for (const m of shiny) m.visible = false
     mirror()
+    show(camera)
     for (const m of shiny) m.visible = true
     U.glare.value = 1
     renderer.setRenderTarget(bright)

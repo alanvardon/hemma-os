@@ -10,7 +10,7 @@ from kit import B, add, uv_box
 
 # exposure in stops, white balance in kelvin: set as a photographer would
 PRESETS = {
-    'overcast': dict(exposure=2.4, wb=6600, tint=20, lamps=0),
+    'overcast': dict(exposure=2.85, wb=6600, tint=20, lamps=0),
     'midday': dict(exposure=-1.2, wb=5400, tint=12, lamps=0),
     'golden': dict(exposure=-.1, wb=5500, tint=12, lamps=0),
     'night': dict(exposure=2.5, wb=2950, tint=0, lamps=1),
