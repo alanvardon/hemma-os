@@ -214,12 +214,14 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
 
   // --- Meshes
   const byName = new Map<string, Mat>(desc.materials.map((m: Mat) => [m.name, m]))
+  const piles: THREE.InstancedBufferGeometry[] = []
   const vertexLit: { attr: THREE.BufferAttribute; vert: Uint32Array }[] = []
   const f32 = ([o, n]: Span) => new Float32Array(bin, o, n)
   const made = new Map<string, Promise<THREE.Material>>()
   await Promise.all(desc.meshes.map(async (m: Mesh) => {
     const pile = m.light === 'verts' ? undefined : PILE[m.material]
     const g = pile ? Object.assign(new THREE.InstancedBufferGeometry(), { instanceCount: pile.layers }) : new THREE.BufferGeometry()
+    if (g instanceof THREE.InstancedBufferGeometry) { g.userData.layers = pile!.layers; piles.push(g) }
     g.setIndex(new THREE.BufferAttribute(new Uint32Array(bin, ...m.index), 1))
     g.setAttribute('position', new THREE.BufferAttribute(f32(m.position), 3))
     g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(bin, ...m.normal), 4, true))
@@ -268,6 +270,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
 
   // --- Glare: a lens spreads a little of the brightest light around it. The
   // room is drawn small, only what exceeds white is kept, blurred, and added.
+  const glow = debug !== 'plain'
   const wide = matchMedia('(pointer: fine)').matches // phones have better uses for the work
   const small = () => new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, depthBuffer: false })
   const bright = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType })
@@ -293,11 +296,13 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
   renderer.info.autoReset = false
   function draw() {
     renderer.info.reset()
-    if (!wide) { renderer.render(scene, camera); return }
+    if (!wide || !glow) { renderer.render(scene, camera); return }
     U.glare.value = 1
+    for (const g of piles) g.instanceCount = 1 // fibres do not show at this size
     renderer.setRenderTarget(bright)
     renderer.render(scene, camera)
     U.glare.value = 0
+    for (const g of piles) g.instanceCount = g.userData.layers
     const { width: w, height: h } = blurs[0]
     pass(blur, bright.texture, blurs[0], 1 / w, 0)
     pass(blur, blurs[0].texture, blurs[1], 0, 1 / h)
