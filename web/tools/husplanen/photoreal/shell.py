@@ -8,7 +8,7 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
-from kit import B, abox, add, basis, bevel, box, grid, lathe, ring, sweep, tube
+from kit import B, abox, add, basis, bevel, box, grid, lathe, portal, ring, sweep, tube
 
 SASH_OUT = .05  # sash centre from the outer face of the roof, as the app
 SASH_HALF = .035
@@ -252,7 +252,6 @@ class Shell:
 
     def panelled(self, outline, w, ys, yt, t, mat):
         """Framed leaf with recessed, bevelled panels on both faces."""
-        out = []
         stile = .105
         cuts = [(stile, .21, w / 2 - .045, .80), (w / 2 + .045, .21, w - stile, .80)]
         # upper panels stop under the sloping head
@@ -261,6 +260,10 @@ class Shell:
         polys = []
         for x0, y0, x1, y1 in cuts:
             polys.append([(x0, y0), (x1, y0), (x1, y1 or top(x1)), (x0, y1 or top(x0))])
+        return [self.moulded('DoorLeaf', outline, polys, t, mat)]
+
+    def moulded(self, name, outline, polys, t, mat):
+        """A leaf with a bevelled panel in each of the four-cornered `polys`, on both faces."""
         bm = bmesh.new()
         for s in (-1, 1):
             z = s * t / 2
@@ -287,8 +290,7 @@ class Shell:
             j = (i + 1) % len(outline)
             bm.faces.new((first[i], first[j], base[j], base[i]))
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-        out.append(bevel(add('DoorLeaf', bm, mat), .0012, 2, 25))
-        return out
+        return bevel(add(name, bm, mat), .0012, 2, 25)
 
     # --- Roof windows
     def window(self, w):
@@ -338,13 +340,7 @@ class Shell:
         # Outside: cladding, flashing and the edge of the roof covering
         ring(name + 'Cladding', W + .03, H + .03, .072, hi + .001, hi + .045, M['cladding'], .004, m)
         ring(name + 'Flashing', W + .30, H + .30, .15, hi - .02, hi + .006, M['cladding'], .003, m)
-        # Sampling hint for the sky, not a light source
-        portal = bpy.data.lights.new(name + 'Portal', 'AREA')
-        portal.shape, portal.size, portal.size_y = 'RECTANGLE', W + .02, H + .02
-        portal.cycles.is_portal = True
-        o = bpy.data.objects.new(name + 'Portal', portal)
-        bpy.context.scene.collection.objects.link(o)
-        o.matrix_world = m @ Matrix.Translation((0, 0, hi + .06))
+        portal(name + 'Portal', W + .02, H + .02, m @ Matrix.Translation((0, 0, hi + .06)))
         # Keep daylight out of the gap round the lining
         ring(name + 'Kerb', W + .228, H + .228, .11, lo - .02, hi + .03, M['dark'], 0, m)  # 4 mm behind the plaster, not flush with it
 
@@ -423,19 +419,23 @@ class Shell:
             lathe('PipeCollar', [(.0076, .006), (.017, .005), (.019, .0), (.0076, 0)], self.M['cap'], (a, .001, z(d)), 32)
 
     def smoke_alarm(self, x, side, y):
+        """On the slope, where the ceiling is `y` high."""
         sg = 1 if side == 'S' else -1
         zc = sg * (self.ridge - y) / self.tan
         m = basis((x, y, zc), (sg, 0, 0), (0, self.sin, -sg * self.cos), (0, -self.cos, -sg * self.sin))
         if m.to_3x3().determinant() < 0:
             m = basis((x, y, zc), (-sg, 0, 0), (0, self.sin, -sg * self.cos), (0, -self.cos, -sg * self.sin))
+        self.alarm(m)
+
+    def alarm(self, m):
         o = lathe('SmokeAlarm', [(.0, .034), (.020, .034), (.022, .0325), (.036, .031), (.046, .026), (.049, .019), (.049, .015), (.052, .013), (.053, 0), (0, 0)], self.M['cap'])
         o.matrix_world = m
         self.disc('AlarmLed', (.028, 0, .031), .0016, .001, self.M['led']).matrix_world = m
 
     # --- Everything
-    def build(self, door_angle=9., blinds=None, landing=None):
-        """`landing` is a landing.Landing: the whole landing with its stairs,
-        instead of the little that shows from the bedroom."""
+    def build(self, door_angle=9., blinds=None, landing=None, hallway=None):
+        """`landing` is a landing.Landing and `hallway` a hallway.Hallway: the
+        rest of the house, instead of the little that shows from the bedroom."""
         self.door_angle, self.blinds = door_angle, blinds or {}
         p, t = self.part, self.part['t'] / 2
         self.room('Bedroom', 0, p['x'])
@@ -450,6 +450,7 @@ class Shell:
             self.window(w)
         if landing:
             landing.build(self)
+            hallway.build(self)
             return
         # The storage front, seen through the gap beside the door. The plan's
         # side wall stands inside the bedroom, so it starts at the partition.

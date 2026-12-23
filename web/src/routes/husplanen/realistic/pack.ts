@@ -3,8 +3,8 @@
 // URL, so opening one never makes a request.
 
 const MAGIC = 'HEMROOM1'
-export const MAX_PACK = 400 * 1024 * 1024
-const NAME = /^(?:landing\/)?(?:tex\/|(?:overcast|midday|golden|night)\/)?[\w-]+\.(?:json|bin|jpg)$/
+export const MAX_PACK = 640 * 1024 * 1024
+const NAME = /^(?:(?:landing|hallway)\/)?(?:tex\/|(?:overcast|midday|golden|night)\/)?[\w-]+\.(?:json|bin|jpg)$/
 
 export interface RoomFiles {
   names: string[]

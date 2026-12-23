@@ -79,6 +79,21 @@ describe('resolvePlan', () => {
     expect(r.below).toMatchObject({ ceil: 2.4, slab: 0.3 })
   })
 
+  it('continues the old stairs from the hallway to the ground floor', () => {
+    const p = plan()
+    p.options.below = { ...p.options.below, ceil: 2.4, slab: 0.3, ground: 2.6, oldN: 13 }
+    const { oldStairs: s, below } = resolvePlan(p)
+    expect(s.foot).toBeCloseTo(-2.7 - 2.6)
+    expect(s.treads).toHaveLength(12)
+    expect(s.treads[0].y).toBeCloseTo(-5.3 + 0.2)
+    expect(s.treads[11].y).toBeCloseTo(-2.7 - 0.2)
+    // It arrives inside the stairwell, and the handrail follows it 0.9 m or so above the steps
+    s.nosing.forEach(([x]) => { expect(x).toBeGreaterThanOrEqual(below.sw.x0); expect(x).toBeLessThanOrEqual(below.sw.x1) })
+    const ys = s.rail.points.map((q) => q[1])
+    expect(Math.min(...ys)).toBeGreaterThan(-5.3 + 0.7)
+    expect(Math.max(...ys)).toBeLessThan(-2.7 + 1.1)
+  })
+
   it('measures the finished ceiling over the storage and closet doors', () => {
     const p = plan()
     p.items.push(
