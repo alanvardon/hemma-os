@@ -6,7 +6,7 @@ import { useStore, type DeletedInfo } from '../store/useStore'
 import { useTheme } from '../App'
 import Icon from '../components/Icon'
 import LanguageToggle from '../components/LanguageToggle'
-import { derive } from '../lib/calc'
+import { derive, ltvLimits, outdatedRules, withCurrentRules, type Constants } from '../lib/calc'
 import { filterScenarios, sortScenarios, SORT_KEYS, type SortKey } from '../lib/scenarioList'
 import { useLang, useMessages } from '../components/LanguageProvider'
 import { m as sharedMessages } from '../components/messages'
@@ -14,6 +14,7 @@ import { dashboardMessages } from './Bostadskalkyl.messages'
 import ScenarioCard from '../components/ScenarioCard'
 import UndoToast from '../components/UndoToast'
 import ConstantsModal from '../components/ConstantsModal'
+import RulesNotice from '../components/RulesNotice'
 import { markVtTransition } from '../lib/viewTransition'
 import { useToolPageActive } from '../lib/toolTransition'
 
@@ -26,6 +27,9 @@ const cardVariants = (reduce: boolean): Variants =>
         hidden: { opacity: 0, y: 8 },
         show: { opacity: 1, y: 0, transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] } },
       }
+
+// What a card says about the settings it is calculated with.
+const ruleProps = (c: Constants) => ({ limits: ltvLimits(c), olderRules: outdatedRules(c).length > 0 })
 
 // Landing page for Bostadskalkyl — a purpose-built launcher (not the retired
 // modal cards stretched onto a page). You land on a grid of saved scenarios and
@@ -95,7 +99,8 @@ export default function ScenariosDashboard() {
   // Add-tile + draft are pinned and excluded from sort/filter; only saved cards
   // are sorted and name-filtered.
   const visible = sortScenarios(filterScenarios(scenarios, query, untitled), sortKey, globalConstants, untitled)
-  const draftFigures = draftInputs ? derive(draftInputs, draftConstants ?? globalConstants) : null
+  const draftRules = draftConstants ?? globalConstants
+  const draftFigures = draftInputs ? derive(draftInputs, draftRules) : null
   const noMatches = scenarios.length > 0 && visible.length === 0
   const isEmpty = scenarios.length === 0 && !draftFigures
   // Searching/sorting a handful of scenarios is furniture — only surface the
@@ -213,6 +218,7 @@ export default function ScenariosDashboard() {
                 dateLabel={t.notSaved}
                 inputs={draftInputs}
                 figures={draftFigures}
+                {...ruleProps(draftRules)}
                 reduce={reduce}
                 countUp={!entranceInstant}
                 variants={variants}
@@ -229,13 +235,15 @@ export default function ScenariosDashboard() {
                   month: 'short',
                   year: 'numeric',
                 })
+                const constants = s.constants ?? globalConstants
                 return (
                   <ScenarioCard
                     key={s.id}
                     name={s.name}
                     dateLabel={t.saved(dateStr)}
                     inputs={s.inputs}
-                    figures={derive(s.inputs, s.constants ?? globalConstants)}
+                    figures={derive(s.inputs, constants)}
+                    {...ruleProps(constants)}
                     reduce={reduce}
                     countUp={!entranceInstant}
                     variants={variants}
@@ -263,6 +271,7 @@ export default function ScenariosDashboard() {
         onChange={setGlobalConstants}
         title={t.defaultSettings}
         subtitle={t.defaultSettingsSubtitle}
+        notice={<RulesNotice constants={globalConstants} onUpdate={() => setGlobalConstants(withCurrentRules(globalConstants))} />}
       />
     </>
   )
