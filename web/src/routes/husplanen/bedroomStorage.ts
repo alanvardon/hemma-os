@@ -34,6 +34,17 @@ function transact(user: string, mode: IDBTransactionMode, run: (store: IDBObject
 }
 
 export const readPack = (user: string) => transact(user, 'readonly', (store) => store.get(user))
+
+// The realistic room (plan-specific, much larger) sits beside it under its own key.
+const roomKey = (user: string) => `room:${user}`
+export const hasRoom = async (user: string) => (await transact(user, 'readonly', (store) => store.count(roomKey(user)))) !== 0
+export const readRoom = (user: string) => transact(user, 'readonly', (store) => store.get(roomKey(user)))
+export const writeRoom = async (user: string, room: ArrayBuffer) => {
+  await transact(user, 'readwrite', (store) => store.put(room, roomKey(user)))
+}
+export const removeRoom = async (user: string) => {
+  await transact(user, 'readwrite', (store) => store.delete(roomKey(user)))
+}
 export const writePack = async (user: string, pack: ArrayBuffer) => {
   await transact(user, 'readwrite', (store) => store.put(pack, user))
 }
