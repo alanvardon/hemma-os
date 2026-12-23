@@ -40,6 +40,7 @@ import { downloadJson } from './husplanen/importPlan'
 import { photoStatus, type PhotoPhase } from './husplanen/photoMode'
 import { addItem, duplicateItem, newItemId, patchItem, removeItem } from './husplanen/planOps'
 import { useBedroomPack } from './husplanen/useBedroomPack'
+import { useRealisticRoom } from './husplanen/realistic/useRealisticRoom'
 import { usePlanEditor } from './husplanen/usePlanEditor'
 import { useWarningFocus } from './husplanen/useWarningFocus'
 import { fixTarget, useFixes } from './husplanen/useFixes'
@@ -49,6 +50,8 @@ import { m } from './husplanen/messages'
 
 // walk mode is its own small chunk, loaded the first time someone walks
 const WalkMode = lazy(() => import('./husplanen/WalkMode'))
+// so is the realistic room, which only exists for someone who imported one
+const RealisticView = lazy(() => import('./husplanen/realistic/RealisticView'))
 
 const NO_WARNINGS: Record<string, Warning[]> = {}
 const NO_RULES: readonly RuleResult[] = []
@@ -69,6 +72,7 @@ export default function Husplanen() {
   const { saveVisible: saved, flashSaved } = useSaveFlash()
   const confirm = useConfirm()
   const bedroom = useBedroomPack()
+  const room = useRealisticRoom()
   const editor = usePlanEditor({ onSaved: flashSaved, onError: showToast })
   const { phase, plan, update } = editor
 
@@ -80,6 +84,10 @@ export default function Husplanen() {
   const [activeStep, setActiveStep] = useState<string | null>(null)
   const [showImport, setShowImport] = useState(false)
   const [walking, setWalking] = useState(false)
+  const [realistic, setRealistic] = useState(false)
+  const realBtn = useRef<HTMLButtonElement>(null)
+  /** The realistic room opens full screen; closing it goes back to how the view was. */
+  const fullBefore = useRef(false)
   const [sheetOpen, setSheetOpen] = useState(false)
   /** Photo mode (plan 143): the path tracer's phase and progress, null when off. */
   const [photo, setPhoto] = useState<{ phase: Exclude<PhotoPhase, 'off' | 'failed'>; samples: number; max: number } | null>(null)
@@ -116,8 +124,8 @@ export default function Husplanen() {
     stageRef,
     select: setSelectedId,
     showBelow: () => update((p) => (p.options.below.show ? p : { ...p, options: { ...p.options, below: { ...p.options.below, show: true } } })),
-    beforeShow: () => { setActiveStep(null); setWalking(false) },
-    escBusy: walking || photoOn || measuring,
+    beforeShow: () => { setActiveStep(null); setWalking(false); setRealistic(false) },
+    escBusy: walking || realistic || photoOn || measuring,
   })
   const hideWhere = where.hide
 
@@ -248,7 +256,7 @@ export default function Husplanen() {
     }
   }, [])
   // Without the browser's fullscreen, Esc leaves ours — unless Esc already means something else right now
-  const escElsewhere = walking || photoOn || measuring || !!where.focus || sheetOpen
+  const escElsewhere = walking || realistic || photoOn || measuring || !!where.focus || sheetOpen
   useEffect(() => {
     if (!full || escElsewhere) return
     const onKey = (e: KeyboardEvent) => {
@@ -261,9 +269,11 @@ export default function Husplanen() {
 
   const changeTab = (t: Tab) => { if (t !== tab) hideWhere(); setTab(t); if (t !== 'measure') setActiveStep(null) }
   // opening a measuring step leaves walk mode, and starting a walk closes the step (v41 openStep / fpStart)
-  const openStep = (code: string | null) => { if (code) { setWalking(false); hideWhere() } setActiveStep(code) }
+  const openStep = (code: string | null) => { if (code) { setWalking(false); setRealistic(false); hideWhere() } setActiveStep(code) }
   const openMeasure = (code: string | null) => { setTab('measure'); openStep(code) }
   const startWalk = () => { setActiveStep(null); hideWhere(); setSelectedId(null); setCam(null); setWalking(true) }
+  const startRealistic = () => { setActiveStep(null); hideWhere(); setSelectedId(null); setCam(null); setWalking(false); setRealistic(true); fullBefore.current = full; if (!full) enterFull() }
+  const exitRealistic = () => { setRealistic(false); if (!fullBefore.current) exitFull(); requestAnimationFrame(() => realBtn.current?.focus()) }
   const goCamera = (id: CameraPresetId) => { setWalking(false); setCam(id) }
   function startPhoto() {
     const scene = sceneRef.current
@@ -417,8 +427,8 @@ export default function Husplanen() {
     const area = (n: number) => fmt(n * z.cellArea, 1)
     body = (
       <main className="vp-main">
-        <section ref={stageRef} className={'vp-stage' + (view.sunMode === 'real' && !walking && !photoOn ? ' has-sun' : '')} aria-label={t.stage.view3d}>
-          <SceneHost
+        <section ref={stageRef} className={'vp-stage' + (view.sunMode === 'real' && !walking && !realistic && !photoOn ? ' has-sun' : '')} aria-label={t.stage.view3d}>
+          {!realistic && <SceneHost
             bedroomPack={bedroom.pack}
             onBedroomPackError={bedroom.onRenderError}
             sceneRef={sceneRef}
@@ -434,13 +444,18 @@ export default function Husplanen() {
             shellToday={!!step?.attic}
             walking={walking}
             ghost={step ? null : ghost}
-          />
+          />}
+          {realistic && (
+            <Suspense fallback={null}>
+              <RealisticView load={room.load} plan={plan} onExit={exitRealistic} />
+            </Suspense>
+          )}
           {walking && (
             <Suspense fallback={null}>
               <WalkMode sceneRef={sceneRef} geo={geo} plan={plan} onExit={() => setWalking(false)} />
             </Suspense>
           )}
-          <div className="vp-hist" role="group" aria-label={t.stage.history} hidden={walking || photoOn}>
+          <div className="vp-hist" role="group" aria-label={t.stage.history} hidden={walking || realistic || photoOn}>
             <button type="button" className="btn btn-ghost" onClick={editor.undo} disabled={!editor.canUndo} title={t.stage.undoTitle}>
               {t.stage.undo}
             </button>
@@ -469,12 +484,17 @@ export default function Husplanen() {
               aria-label={t.viewTools.lock}
               title={view.locked ? t.viewTools.lockedTitle : t.viewTools.unlockedTitle}
               onClick={() => setView({ ...view, locked: !view.locked })}
-              hidden={walking}
+              hidden={walking || realistic}
             >
               {view.locked ? <Lock size={16} strokeWidth={1.9} aria-hidden /> : <LockOpen size={16} strokeWidth={1.9} aria-hidden />}
             </button>
           </div>
-          <div className="vp-cams" role="group" aria-label={t.cameras.aria} hidden={walking || photoOn}>
+          <div className="vp-cams" role="group" aria-label={t.cameras.aria} hidden={walking || realistic || photoOn}>
+            {room.stored && (
+              <button ref={realBtn} type="button" className="btn btn-ghost" onClick={startRealistic} title={t.realistic.openTitle}>
+                {t.realistic.open}
+              </button>
+            )}
             <button type="button" className="btn btn-ghost vp-walk-btn" aria-pressed={walking} onClick={startWalk} title={t.stage.walkTitle}>
               {t.stage.walk}
             </button>
@@ -522,7 +542,7 @@ export default function Husplanen() {
               {fixList('vp-pill')}
             </div>
           )}
-          {view.sunMode === 'real' && !walking && !photoOn && <SunControl view={view} site={plan.options.site} onView={setView} />}
+          {view.sunMode === 'real' && !walking && !realistic && !photoOn && <SunControl view={view} site={plan.options.site} onView={setView} />}
           {photo && photoSt && (
             <div className="vp-photo" role="group" aria-label={t.photoMode.group}>
               <p className="vp-photo-status">
@@ -539,7 +559,7 @@ export default function Husplanen() {
               </div>
             </div>
           )}
-          {view.zones && !walking && !photoOn && (
+          {view.zones && !walking && !realistic && !photoOn && (
             <div className="vp-legend" aria-label={t.stage.legend}>
               <span><i className="vp-sw vp-sw-stand" aria-hidden="true" />{t.stage.legendStand}</span>
               <span><i className="vp-sw vp-sw-boa" aria-hidden="true" />{t.stage.legendBoa}</span>
@@ -599,7 +619,7 @@ export default function Husplanen() {
               fixList={fixList('vp-ed')}
             />
           )}
-          {tab === 'material' && <MaterialsPanel bedroom={bedroom} geo={geo} plan={plan} onChange={editor.edit} />}
+          {tab === 'material' && <MaterialsPanel bedroom={bedroom} room={room} geo={geo} plan={plan} onChange={editor.edit} />}
           {tab === 'room' && <RoomPanel geo={geo} plan={plan} view={view} onView={setView} onChange={editor.edit} onMeasure={openMeasure} />}
           {tab === 'measure' && (
             <MeasurePanel geo={geo} plan={plan} steps={steps} activeCode={activeStep} onOpen={openStep} onChange={editor.edit} onToast={showToast} />
