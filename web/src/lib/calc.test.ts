@@ -11,7 +11,30 @@ import {
   DEFAULT_CONSTANTS,
   mortgageComparisonDeltas,
   mortgageComparisonLeg,
+  outdatedRules,
+  withCurrentRules,
+  type Constants,
+  type Inputs,
 } from './calc'
+
+// The statutory values in force until 31 March 2026, written out here so they do
+// not follow the code: 85 % loan cap → 100 − 85 = 15 % deposit, and +1 % when the
+// loan is above 4.5 × gross income. Saved scenarios still carry these.
+const RULES_BEFORE_APRIL_2026: Constants = {
+  ...DEFAULT_CONSTANTS,
+  minDownPaymentPct: 15,
+  amort: { ...DEFAULT_CONSTANTS.amort, incomeMultiple: 4.5, incomeSurchargePct: 1 },
+}
+
+// Fictional purchase at the new loan cap, with a loan above 4.5 × income:
+// loan 6 500 000 − 650 000 = 5 850 000; LTV 5 850 000 / 6 500 000 = 90 %;
+// 4.5 × 1 200 000 = 5 400 000 < 5 850 000.
+const HIGH_LOAN_PURCHASE: Inputs = {
+  ...DEFAULT_INPUTS,
+  newPrice: 6_500_000,
+  deposit: 650_000,
+  grossAnnualIncome: 1_200_000,
+}
 
 // ── Ported from the vanilla calc.test.js ────────────────────────────
 describe('pure functions', () => {
@@ -76,10 +99,170 @@ describe('requiredAmortRate', () => {
   it('above 70% LTV → 2%', () => expect(requiredAmortRate(85, 5_000_000, 0)).toBe(2))
   it('50–70% LTV → 1%', () => expect(requiredAmortRate(60, 5_000_000, 0)).toBe(1))
   it('below 50% LTV → 0%', () => expect(requiredAmortRate(40, 5_000_000, 0)).toBe(0))
-  it('+1% surcharge when loan exceeds 4.5× gross income', () =>
-    expect(requiredAmortRate(85, 5_000_000, 1_000_000)).toBe(3))
-  it('no surcharge when income is unknown (0)', () =>
-    expect(requiredAmortRate(85, 5_000_000, 0)).toBe(2))
+  // Loan 5 000 000 is above 4.5 × 1 000 000 = 4 500 000 in both tests below.
+  it('no income surcharge on today’s rules, even above 4.5× gross income', () =>
+    // 85 % is above 70 % → 2; the surcharge was abolished on 1 April 2026 → 2 + 0
+    expect(requiredAmortRate(85, 5_000_000, 1_000_000)).toBe(2))
+  it('+1% surcharge above 4.5× gross income when the scenario keeps the old rules', () =>
+    // 85 % is above 70 % → 2; loan above 4.5 × income → 2 + 1
+    expect(requiredAmortRate(85, 5_000_000, 1_000_000, RULES_BEFORE_APRIL_2026)).toBe(3))
+  it('no surcharge when income is unknown (0), on either set of rules', () => {
+    expect(requiredAmortRate(85, 5_000_000, 0)).toBe(2)
+    expect(requiredAmortRate(85, 5_000_000, 0, RULES_BEFORE_APRIL_2026)).toBe(2)
+  })
+
+  // 7 §: "överstiger 50 men inte 70 procent" → 1 %, "överstiger 70 procent" → 2 %.
+  // Exactly 50 and exactly 70 therefore belong to the lower band.
+  it.each([
+    [50, 0],
+    [50.01, 1],
+    [70, 1],
+    [70.01, 2],
+    [90, 2],
+  ])('LTV %f % requires %i %', (ltv, required) =>
+    expect(requiredAmortRate(ltv, 5_000_000, 1_000_000)).toBe(required))
+
+  // The same boundaries in whole kronor on a 6 500 000 kr home:
+  // 50 % = 3 250 000 and 70 % = 4 550 000. One krona more is above the limit.
+  it.each([
+    [3_250_000, 0],
+    [3_250_001, 1],
+    [4_550_000, 1],
+    [4_550_001, 2],
+  ])('a loan of %i kr on a 6 500 000 kr home requires %i %', (loan, required) => {
+    const f = derive({ ...HIGH_LOAN_PURCHASE, deposit: 6_500_000 - loan })
+    expect(f.loanAmount).toBe(loan)
+    expect(f.requiredAmortRate).toBe(required)
+  })
+})
+
+// ── Lag (2026:226), in force 1 April 2026 ───────────────────────────
+describe('rules since 1 April 2026', () => {
+  it('defaults: 90 % loan cap for a purchase and no income surcharge', () => {
+    expect(DEFAULT_CONSTANTS.minDownPaymentPct).toBe(10) // 4 §: 100 − 90
+    expect(DEFAULT_CONSTANTS.amort).toEqual({
+      highLtvPct: 70, highLtvRatePct: 2, // 7 §: above 70 % → 2 %
+      midLtvPct: 50, midLtvRatePct: 1, // 7 §: above 50 % up to 70 % → 1 %
+      incomeMultiple: 4.5, incomeSurchargePct: 0, // no income rule in the law
+    })
+  })
+
+  it('GOLDEN: 6 500 000 kr home, 650 000 kr deposit, income 1 200 000 kr → 2 %', () => {
+    const f = derive(HIGH_LOAN_PURCHASE)
+    expect(f.loanAmount).toBe(5_850_000) // 6 500 000 − 650 000
+    expect(f.requiredAmortRate).toBe(2) // 90 % LTV is above 70 %, nothing added
+    // Same purchase on the old rules: 5 850 000 > 4.5 × 1 200 000 → 2 + 1
+    expect(derive(HIGH_LOAN_PURCHASE, RULES_BEFORE_APRIL_2026).requiredAmortRate).toBe(3)
+  })
+
+  it('that example is exactly at the 90 % cap, so not above it', () => {
+    const f = derive(HIGH_LOAN_PURCHASE)
+    expect(f.ltv).toBe(90) // 5 850 000 / 6 500 000
+    expect(f.depositPct).toBe(10) // 650 000 / 6 500 000
+    expect(f.ltv > 100 - DEFAULT_CONSTANTS.minDownPaymentPct).toBe(false) // 90 > 90
+    expect(f.equityShare < DEFAULT_CONSTANTS.minDownPaymentPct).toBe(false) // 10 < 10
+    // One krona less deposit is above the cap.
+    const over = derive({ ...HIGH_LOAN_PURCHASE, deposit: 649_999 })
+    expect(over.ltv > 100 - DEFAULT_CONSTANTS.minDownPaymentPct).toBe(true)
+  })
+})
+
+describe('outdatedRules', () => {
+  it('reports both rules for a scenario saved before April 2026', () =>
+    expect(outdatedRules(RULES_BEFORE_APRIL_2026)).toEqual(['minDownPayment', 'incomeSurcharge']))
+  it('reports only the deposit when only the deposit is old', () =>
+    expect(outdatedRules({ ...DEFAULT_CONSTANTS, minDownPaymentPct: 15 })).toEqual(['minDownPayment']))
+  it('reports only the surcharge when only the surcharge is old', () =>
+    expect(outdatedRules({ ...RULES_BEFORE_APRIL_2026, minDownPaymentPct: 10 })).toEqual(['incomeSurcharge']))
+  it('leaves the user’s own surcharge alone (1 % above 5 × income)', () =>
+    expect(outdatedRules({
+      ...DEFAULT_CONSTANTS,
+      amort: { ...DEFAULT_CONSTANTS.amort, incomeMultiple: 5, incomeSurchargePct: 1 },
+    })).toEqual([]))
+  it('reports nothing for today’s defaults', () =>
+    expect(outdatedRules(DEFAULT_CONSTANTS)).toEqual([]))
+})
+
+describe('withCurrentRules', () => {
+  // Every value here that is not an old statutory one is the user's own.
+  const customised = (): Constants => ({
+    fastighetsavgiftCap: 9_999,
+    minDownPaymentPct: 15,
+    lagfartPct: 2.5,
+    pantbrevPct: 3,
+    ranteavdrag: { thresholdKr: 120_000, lowPct: 28, highPct: 19 },
+    amort: { highLtvPct: 75, midLtvPct: 55, highLtvRatePct: 2.5, midLtvRatePct: 1.5, incomeMultiple: 4.5, incomeSurchargePct: 1 },
+  })
+
+  it('replaces the two outdated values and keeps everything the user changed', () =>
+    expect(withCurrentRules(customised())).toEqual({
+      fastighetsavgiftCap: 9_999,
+      minDownPaymentPct: 10, // was 15
+      lagfartPct: 2.5,
+      pantbrevPct: 3,
+      ranteavdrag: { thresholdKr: 120_000, lowPct: 28, highPct: 19 },
+      amort: { highLtvPct: 75, midLtvPct: 55, highLtvRatePct: 2.5, midLtvRatePct: 1.5, incomeMultiple: 4.5, incomeSurchargePct: 0 }, // was 1
+    }))
+
+  it('updates the deposit but keeps the user’s own surcharge (1 % above 5 × income)', () => {
+    const own: Constants = { ...customised(), amort: { ...customised().amort, incomeMultiple: 5 } }
+    const updated = withCurrentRules(own)
+    expect(updated.minDownPaymentPct).toBe(10)
+    expect(updated.amort).toEqual(own.amort)
+  })
+
+  it('updates the surcharge but keeps the user’s own deposit', () => {
+    const updated = withCurrentRules({ ...customised(), minDownPaymentPct: 20 })
+    expect(updated.minDownPaymentPct).toBe(20)
+    expect(updated.amort.incomeSurchargePct).toBe(0)
+  })
+
+  it('turns the old statutory set into today’s defaults, with nothing left outdated', () => {
+    expect(withCurrentRules(RULES_BEFORE_APRIL_2026)).toEqual(DEFAULT_CONSTANTS)
+    expect(outdatedRules(withCurrentRules(RULES_BEFORE_APRIL_2026))).toEqual([])
+  })
+
+  it('is idempotent', () => {
+    const once = withCurrentRules(customised())
+    expect(withCurrentRules(once)).toEqual(once)
+    expect(withCurrentRules(DEFAULT_CONSTANTS)).toEqual(DEFAULT_CONSTANTS)
+  })
+
+  it('does not mutate its argument, nested objects included', () => {
+    const arg = customised()
+    Object.freeze(arg.ranteavdrag)
+    Object.freeze(arg.amort)
+    Object.freeze(arg)
+    withCurrentRules(arg)
+    expect(arg).toEqual(customised())
+  })
+
+  it.each([
+    ['outdated', customised],
+    ['already current', () => structuredClone(DEFAULT_CONSTANTS)],
+  ])('changing the result never changes the argument or the defaults (%s)', (_name, make) => {
+    const arg = make()
+    const defaultsBefore = structuredClone(DEFAULT_CONSTANTS)
+    const result = withCurrentRules(arg)
+    result.lagfartPct = 99
+    result.ranteavdrag.lowPct = 99
+    result.amort.highLtvPct = 99
+    expect(arg).toEqual(make())
+    expect(DEFAULT_CONSTANTS).toEqual(defaultsBefore)
+  })
+
+  it('GOLDEN: updating the rules never changes the monthly cost', () => {
+    const updated = withCurrentRules(RULES_BEFORE_APRIL_2026)
+    const before = derive(HIGH_LOAN_PURCHASE, RULES_BEFORE_APRIL_2026)
+    const after = derive(HIGH_LOAN_PURCHASE, updated)
+    expect(after.totalMonthly).toBe(before.totalMonthly)
+    // Interest 5 850 000 × 3.5 % / 12 = 17 062.50; the user's own 2 % amortisation
+    // 5 850 000 × 2 % / 12 = 9 750; fee 9 725 / 12 = 810.4167; running costs 3 000.
+    // Sum 30 622.9167.
+    expect(after.totalMonthly).toBeCloseTo(30_622.9167, 4)
+    // The rules did change, so the equality above proves something: 2 + 1 → 2.
+    expect([before.requiredAmortRate, after.requiredAmortRate]).toEqual([3, 2])
+  })
 })
 
 // ── derive() honours custom constants ───────────────────────────────

@@ -126,6 +126,11 @@
   text-overflow: ellipsis;
 }
 .row-date { font-size: 11px; color: var(--ink-soft); opacity: 0.85; }
+.row-chip {
+  align-self: flex-start; margin-top: 2px; padding: 1px 9px;
+  font-size: 11px; font-weight: 600; color: var(--ink);
+  background: var(--warn-faint); border: 1px solid var(--warn-light); border-radius: 999px;
+}
 .scenario-row-rename { font-size: 1.25rem; line-height: 1.2; max-width: 100%; margin: 0; }
 
 /* Stat columns — fixed min-widths so they line up down the list. Grouped into
