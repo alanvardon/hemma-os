@@ -640,11 +640,11 @@ export function salvageMortgageEnvelope(raw: unknown): { value: MortgageEnvelope
   const mortgageIds = new Set(mortgages.map((row) => row.id))
   const loan_parts = salvage(raw.loan_parts ?? [], 'loan part', parseLoanPart).filter((row) => { if (!row.mortgage_id || mortgageIds.has(row.mortgage_id)) return true; rejected.push({ record: `loan part ${row.id}`, reason: 'references an unknown mortgage' }); return false })
   const partIds = new Set(loan_parts.map((row) => row.id))
-  // Deliberately no payment.mortgage_id → mortgages filter here: partial cache
-  // refreshes (loadMortgageSyncSnapshot) rewrite payments without touching the
-  // mortgages slice, so an agreement created on another device would make its
-  // payment history vanish from cached reads. Provenance pointing at an
-  // agreement missing from a passive read never invalidates the ledger row.
+  // Deliberately no payment.mortgage_id → mortgages filter here: a new down
+  // payment can carry an agreement that was just looked up in the cloud
+  // (_activeMortgageId in mortgage-store.ts) and is not in the cache yet, and it
+  // must not vanish from cached reads. Provenance pointing at an agreement
+  // missing from a passive read never invalidates the ledger row.
   const payments = salvage(raw.payments ?? [], 'payment', parseMortgagePayment).filter((row) => { if (!row.loan_part_id || partIds.has(row.loan_part_id)) return true; rejected.push({ record: `payment ${row.id}`, reason: 'references an unknown loan part' }); return false })
   const rate_periods = salvage(raw.rate_periods ?? [], 'rate period', parseRatePeriod).filter((row) => { if (!row.loan_part_id || partIds.has(row.loan_part_id)) return true; rejected.push({ record: `rate period ${row.id}`, reason: 'references an unknown loan part' }); return false })
   const valuations = salvage(raw.valuations ?? [], 'valuation', parseValuation); const contributions = salvage(raw.contributions ?? [], 'contribution', parseContribution)

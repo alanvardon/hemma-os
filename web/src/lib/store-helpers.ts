@@ -90,3 +90,8 @@ export function sortedDesc<T extends { id?: unknown; created_at?: unknown }>(row
     .sort((a, b) => (a.key === b.key ? 0 : a.key < b.key ? 1 : -1))
     .map(({ row }) => row)
 }
+
+// Oldest first: the exact reverse, so that times and ties are read the same way.
+export function sortedAsc<T extends { id?: unknown; created_at?: unknown }>(rows: T[]): T[] {
+  return sortedDesc(rows).reverse()
+}
