@@ -778,6 +778,47 @@ input::placeholder { color: var(--ink-faint); }
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
 
+/* ── Line at the top while a page is on its way (RouteProgress, plan 205) ────
+   Above everything on the page, the full-screen 3D view (90) included, and
+   below dialogs (100) and the notices. Under the offline banner when it shows.
+   The still, solid line is the default; it only moves for those who allow it. */
+.route-progress {
+  position: fixed;
+  top: max(env(safe-area-inset-top), var(--offline-banner-h, 0px));
+  left: 0;
+  right: 0;
+  z-index: 95;
+  height: 3px;
+  background: var(--accent);
+  pointer-events: none;
+  /* The line is still there when a page transition takes its picture of the old
+     page. With a name of its own it isn't part of that picture, which zooms or
+     slides away, and the rule below leaves it out of the transition. */
+  view-transition-name: route-progress;
+}
+::view-transition-old(route-progress) {
+  animation: none;
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .route-progress {
+    overflow: hidden;
+    background: color-mix(in srgb, var(--accent) 25%, transparent);
+  }
+  .route-progress::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    width: 40%;
+    background: var(--accent);
+    animation: route-progress 1.2s ease-in-out infinite;
+  }
+}
+@keyframes route-progress {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
+
 /* ── Person identity primitives (plan 111) ───────────────────────────────────
    Shared "Du"/avatar/column treatment. Self = filled accent + text; other =
    outlined copper; neutral = quiet. Never colour-only: a self avatar is always
@@ -857,3 +898,12 @@ input::placeholder { color: var(--ink-faint); }
   color: var(--ink);
 }
 .person-col-head-sub { font-size: 12px; color: var(--ink-soft); }
+
+/* Bostadskalkyl: settings that still hold the rules replaced on 1 April 2026. */
+.rules-notice {
+  margin-bottom: 1.25rem; padding: 0.85rem 1rem;
+  background: var(--warn-faint); border: 1px solid var(--warn-light); border-radius: var(--r-md);
+  color: var(--ink); font-size: 13px; line-height: 1.5;
+}
+.rules-notice-title { margin: 0; font-weight: 600; }
+.rules-notice ul { margin: 0.35rem 0 0.7rem; padding-left: 1.1rem; }

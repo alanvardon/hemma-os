@@ -26,6 +26,8 @@ export const m = defineMessages({
     removed: 'Borttagen.',
     confirmDeleteTitle: (title: string) => `Ta bort "${title}"?`,
     confirmDeleteMessage: 'Det går inte att ångra.',
+    loading: 'Laddar…',
+    readFailed: 'Kunde inte hämta Huskalendern.',
     empty: {
       title: 'Husets minne, på ett ställe',
       leadBefore: 'Två sorters poster: ',
@@ -92,6 +94,8 @@ export const m = defineMessages({
     removed: 'Deleted.',
     confirmDeleteTitle: (title: string) => `Delete "${title}"?`,
     confirmDeleteMessage: 'This cannot be undone.',
+    loading: 'Loading…',
+    readFailed: `Could not fetch the ${toolNames.Huskalendern}.`,
     empty: {
       title: "The house's memory, in one place",
       leadBefore: 'Two kinds of entries: ',

@@ -71,3 +71,22 @@ export function materializeImport<T>(resource: string, source: string, create: (
     return value
   }
 }
+
+// The time as text that sorts like the time itself. As written it doesn't: the
+// device writes `…00.000Z` and the server `…00+00:00`, with 0 to 6 decimals.
+// Date alone would drop the last three of them.
+function sortableTime(raw: unknown): string {
+  const text = String(raw ?? '')
+  const seconds = Date.parse(text.replace(/\.\d+/, ''))
+  if (Number.isNaN(seconds)) return text
+  return new Date(seconds).toISOString().slice(0, 19) + (/\.(\d+)/.exec(text)?.[1] ?? '').padEnd(9, '0')
+}
+
+// Newest first. Rows imported together can share a time; those go by id, so that
+// the list never changes order between two reads.
+export function sortedDesc<T extends { id?: unknown; created_at?: unknown }>(rows: T[]): T[] {
+  return rows
+    .map((row) => ({ row, key: `${sortableTime(row.created_at)} ${String(row.id)}` }))
+    .sort((a, b) => (a.key === b.key ? 0 : a.key < b.key ? 1 : -1))
+    .map(({ row }) => row)
+}

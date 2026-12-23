@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import { syncCoordinator } from './sync'
+import { syncCoordinator, type SyncScope } from './sync'
 import type { SyncOperation } from './sync-coordinator'
 import { expectedRevisions, receiptRpc, rejectLegacyRowOperation, syncRpcResult } from './sync-rpc'
 
@@ -20,33 +20,51 @@ function parseLedger(raw: unknown): TombstoneLedger | null {
   return value as TombstoneLedger
 }
 
-function cachedLedger(scope: ReturnType<typeof syncCoordinator.captureScope>): TombstoneLedger | null {
+function cachedLedger(scope: SyncScope): TombstoneLedger | null {
   try {
     const raw = scope.read(TOMBSTONE_CACHE)
     return raw ? parseLedger(JSON.parse(raw)) : null
   } catch { return null }
 }
 
-export function cachedTombstoneIds(
-  scope: ReturnType<typeof syncCoordinator.captureScope>, resource: string,
-): Set<string> {
+export function cachedTombstoneIds(scope: SyncScope, resource: string): Set<string> {
   return new Set(Object.keys(cachedLedger(scope)?.resources?.[resource] ?? {}))
 }
 
-export async function loadTombstoneIds(
-  scope: ReturnType<typeof syncCoordinator.captureScope>,
-  resource: string,
-): Promise<Set<string>> {
-  const fallback = () => cachedTombstoneIds(scope, resource)
+/**
+ * Requests for the deletion list that are in progress, by user and household. A
+ * page reads many tables at once and each needs the list, so they share the
+ * request, never the result: a read that starts after an answer asks again.
+ * Joining a request that is already on its way is safe. The caller's rows are
+ * fetched now, and readTable notices this device's own deletions by itself.
+ */
+const ledgersInFlight = new Map<string, Promise<TombstoneLedger | null>>()
+
+/** The deletion list, also saved on the device; null when it could not be read. */
+async function fetchLedger(scope: SyncScope): Promise<TombstoneLedger | null> {
   const { data, error } = await supabase.from('tool_state').select('data').eq('tool', TOMBSTONE_TOOL).maybeSingle()
-  if (!scope.isActive() || error) return fallback()
-  if (!data) {
-    try { scope.write(TOMBSTONE_CACHE, JSON.stringify({ version: 1, resources: {} })) } catch { /* best effort */ }
-    return new Set()
-  }
-  const ledger = parseLedger((data as { data?: unknown }).data)
-  if (!ledger) return fallback()
+  if (!scope.isActive() || error) return null
+  const ledger = data ? parseLedger((data as { data?: unknown }).data) : { version: 1 as const, resources: {} }
+  if (!ledger) return null
   try { scope.write(TOMBSTONE_CACHE, JSON.stringify(ledger)) } catch { /* best effort */ }
+  return ledger
+}
+
+function sharedLedger(scope: SyncScope): Promise<TombstoneLedger | null> {
+  const key = JSON.stringify([scope.identity.userId, scope.identity.householdId])
+  const running = ledgersInFlight.get(key)
+  if (running) return running
+  const request = fetchLedger(scope)
+  ledgersInFlight.set(key, request)
+  const settled = () => { ledgersInFlight.delete(key) }
+  request.then(settled, settled)
+  return request
+}
+
+export async function loadTombstoneIds(scope: SyncScope, resource: string): Promise<Set<string>> {
+  // Never start a request for others to join on behalf of a household that is not active.
+  const ledger = scope.isActive() ? await sharedLedger(scope) : null
+  if (!ledger || !scope.isActive()) return cachedTombstoneIds(scope, resource)
   return new Set(Object.keys(ledger.resources[resource] ?? {}))
 }
 

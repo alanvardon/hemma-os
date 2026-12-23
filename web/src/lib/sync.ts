@@ -1,3 +1,4 @@
+import { setReadOwner } from './read-status'
 import { createSyncCoordinator, type KeyValueStorage, type SyncIdentity, type SyncStatus } from './sync-coordinator'
 
 export const SYNC_STATUS_EVENT = 'hemma:sync-status'
@@ -20,6 +21,7 @@ function publishStatus(status: SyncStatus): void {
 }
 
 export const syncCoordinator = createSyncCoordinator({ storage: browserStorage, publishStatus })
+export type SyncScope = ReturnType<typeof syncCoordinator.captureScope>
 
 let onlineListenerInstalled = false
 const REMOVE_JOURNAL_KEY = 'hemma-sync-v1:pending-device-removal'
@@ -35,6 +37,7 @@ export function activateSyncIdentity(identity: SyncIdentity): void {
   // that transaction until success/failure finalizes it.
   if (transition) return
   syncCoordinator.activate(identity)
+  setReadOwner(identity)
   if (typeof window !== 'undefined' && !onlineListenerInstalled) {
     onlineListenerInstalled = true
     // `online` is only a retry hint. A successful replay request is the sole
@@ -44,8 +47,10 @@ export function activateSyncIdentity(identity: SyncIdentity): void {
   void syncCoordinator.replay()
 }
 
+/** Nobody is signed in to a household. Not for a transition that can still fail. */
 export function quarantineSyncIdentity(): void {
   syncCoordinator.quarantineActive()
+  setReadOwner(null)
 }
 
 export function removeActiveDeviceData(): void {
@@ -144,7 +149,7 @@ export function completeSyncHouseholdTransition(identity: SyncIdentity): void {
   if (!transitionMatches('household', identity)) return
   transition = null
   syncCoordinator.resumeMutations()
-  syncCoordinator.quarantineActive()
+  quarantineSyncIdentity()
 }
 
 export function completeSyncSignOut(identity: SyncIdentity, removeLocalData: boolean): void {
@@ -159,7 +164,7 @@ export function completeSyncSignOut(identity: SyncIdentity, removeLocalData: boo
     // reactivate a signed-out financial namespace; the journal enables retry.
     transition = null
     syncCoordinator.resumeMutations()
-    syncCoordinator.quarantineActive()
+    quarantineSyncIdentity()
   }
 }
 

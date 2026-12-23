@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
-import { beforeEach, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { failedReads, reportRead } from './read-status'
 import {
   activateSyncIdentity,
+  completeSyncHouseholdTransition,
+  completeSyncSignOut,
   prepareSyncForHouseholdTransition,
+  prepareSyncForSignOut,
+  quarantineSyncIdentity,
   restoreSyncAfterFailedHouseholdTransition,
+  restoreSyncAfterFailedSignOut,
   SYNC_STATUS_EVENT,
   syncCoordinator,
 } from './sync'
@@ -48,4 +54,31 @@ it('drains the old household before a transition and ignores racing activation',
   expect(syncCoordinator.getActiveIdentity()).toBeNull()
   restoreSyncAfterFailedHouseholdTransition(snapshot!)
   expect(syncCoordinator.getActiveIdentity()).toEqual(snapshot)
+})
+
+describe('failed reads', () => {
+  const same = { userId: 'online-user', householdId: 'online-house' }
+  beforeEach(() => { reportRead('scenarios', 'failed') })
+
+  it.each([
+    ['another user signs in', () => activateSyncIdentity({ ...same, userId: 'other-user' })],
+    ['the household changes', () => activateSyncIdentity({ ...same, householdId: 'other-house' })],
+    ['the session ends', () => quarantineSyncIdentity()],
+    ['the user signs out', async () => completeSyncSignOut((await prepareSyncForSignOut(false))!, false)],
+    ['the user moves to another household', async () =>
+      completeSyncHouseholdTransition((await prepareSyncForHouseholdTransition())!)],
+  ])('are forgotten when %s', async (_name, change) => {
+    await change()
+    expect(failedReads().size).toBe(0)
+  })
+
+  it.each([
+    ['the same user and household are activated again', () => activateSyncIdentity({ ...same })],
+    ['signing out fails', async () => restoreSyncAfterFailedSignOut((await prepareSyncForSignOut(false))!)],
+    ['changing household fails', async () =>
+      restoreSyncAfterFailedHouseholdTransition((await prepareSyncForHouseholdTransition())!)],
+  ])('are kept when %s: the data on screen is still old', async (_name, attempt) => {
+    await attempt()
+    expect([...failedReads()]).toEqual(['scenarios'])
+  })
 })

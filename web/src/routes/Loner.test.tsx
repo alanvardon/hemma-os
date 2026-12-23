@@ -7,10 +7,10 @@
 // visible at once with its amounts; and editing a complete month shows the
 // recomputed transfer. Also ports the still-relevant reminder-settings
 // assertions from the old Hushallsbudget.salary-email test.
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildSubmission, defaultState, money as fmt } from '../lib/hushallsbudget'
 import type { SalarySubmission } from '../lib/hushallsbudget'
 import * as budgetStore from '../lib/hushallsbudget-store'
@@ -20,12 +20,15 @@ import * as emailStore from '../lib/salary-email-store'
 import * as transferStore from '../lib/salary-transfer-store'
 import * as settingsStore from '../lib/salary-reminder-settings-store'
 import { PersistenceError } from '../lib/persistence-error'
+import { reportRead } from '../lib/read-status'
+import { reloadApp } from '../lib/version'
 import { usePersonIdentity } from '../components/usePersonIdentity'
 import type { PersonIdentityView } from '../components/usePersonIdentity'
 import Loner from './Loner'
 import { currentMonth, monthLabel } from './loner-labels'
 
 vi.mock('../lib/hushallsbudget-store')
+vi.mock('../lib/version', () => ({ reloadApp: vi.fn() }))
 vi.mock('../lib/salary-store')
 // Keep the real typed errors (the route matches them with instanceof); mock the I/O.
 vi.mock('../lib/salary-drafts-store', async (importActual) => {
@@ -559,5 +562,56 @@ describe('Resend the results email (D8)', () => {
     await user.click(await dialog().findByRole('button', { name: 'Spara' }))
     await waitFor(() => expect(draftsStore.saveHalf).toHaveBeenCalled())
     expect(screen.queryByText('Sparat. Mejla det nya resultatet?')).not.toBeInTheDocument()
+  })
+})
+
+describe('Löner when the salaries cannot be read (plan 204)', () => {
+  const EMPTY = 'Inga månader har skickats in än — använd “Skicka in din lön” ovan.'
+  const FAILED = 'Kunde inte hämta lönerna.'
+  const answer = (source: 'cloud' | 'failed', rows: SalarySubmission[] = []) => async () => {
+    reportRead('salary_submissions', source)
+    return rows
+  }
+  const monthCard = () => screen.queryByRole('region', { name: /^Löner för/ })
+  afterEach(() => { reportRead('salary_submissions', 'cloud') })
+
+  it('says so instead of claiming that nothing is submitted, until a later read is good', async () => {
+    vi.mocked(salaryStore.list).mockImplementation(answer('failed'))
+    renderRoute()
+    expect(await screen.findByText(FAILED)).toBeInTheDocument()
+    expect(screen.queryByText(EMPTY)).not.toBeInTheDocument()
+    expect(monthCard()).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Skicka in din lön' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Försök igen' }))
+    expect(reloadApp).toHaveBeenCalledTimes(1)
+
+    act(() => { reportRead('salary_submissions', 'cloud') })
+    expect(screen.getByText(EMPTY)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Skicka in din lön' })).toBeInTheDocument()
+    expect(screen.queryByText(FAILED)).not.toBeInTheDocument()
+  })
+
+  it('keeps showing a half sent by email, next to the message that the history is missing', async () => {
+    vi.mocked(salaryStore.list).mockImplementation(answer('failed'))
+    vi.mocked(draftsStore.listDrafts).mockResolvedValue([draft('b', 38900, 'email')])
+    renderRoute()
+    expect(await screen.findByText(FAILED)).toBeInTheDocument()
+    expect(screen.getByText(fmt(38900), { selector: '.ln-person-amount' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: new RegExp(monthLabel(THIS_MONTH, 'sv'), 'i') })).toBeInTheDocument()
+  })
+
+  it('shows the normal start screen after a good, empty read', async () => {
+    vi.mocked(salaryStore.list).mockImplementation(answer('cloud'))
+    renderRoute()
+    expect(await screen.findByText(EMPTY)).toBeInTheDocument()
+    expect(monthCard()).toBeInTheDocument()
+    expect(screen.queryByText(FAILED)).not.toBeInTheDocument()
+  })
+
+  it('shows the saved months after a failed read', async () => {
+    vi.mocked(salaryStore.list).mockImplementation(answer('failed', [baseRow()]))
+    renderRoute()
+    expect(await screen.findByRole('button', { name: new RegExp(monthLabel(THIS_MONTH, 'sv'), 'i') })).toBeInTheDocument()
+    expect(screen.queryByText(FAILED)).not.toBeInTheDocument()
   })
 })

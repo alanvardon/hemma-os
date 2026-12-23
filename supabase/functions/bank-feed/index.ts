@@ -9,7 +9,7 @@
 // client + auth.getUser); the service-role client is used ONLY for the
 // bank_feed_* RPCs (20261203110000_bank_feed_rpc.sql), each of which is scoped
 // to that user id.
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient } from '../_shared/supabase.ts'
 import { createEbClient } from '../_shared/bank-feed-api.ts'
 import { handleRequest, type HandlerDeps } from '../_shared/bank-feed-handler.ts'
 
