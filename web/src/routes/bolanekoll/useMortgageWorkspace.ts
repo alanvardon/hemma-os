@@ -236,6 +236,13 @@ export function useMortgageWorkspace() {
     showToast(t.toast.profileSaved)
   }
 
+  async function saveIncomeSurcharge(mortgageId: string, value: boolean | null): Promise<void> {
+    await Store.updateMortgage(mortgageId, { income_surcharge: value })
+    await refresh()
+    flashSaved()
+    showToast(t.toast.settingsSaved)
+  }
+
   async function createAgreement(input: CreateAgreementInput): Promise<void> {
     const bankId = await resolveBankSelection(input.selection, null)
     await Store.addMortgage({
@@ -542,7 +549,7 @@ export function useMortgageWorkspace() {
     actions: {
       refresh,
       parts: { save: savePart, remove: removePart, savePeriod, removePeriod },
-      agreements: { saveBankProfile, create: createAgreement, changeBank, revertBankChange },
+      agreements: { saveBankProfile, saveIncomeSurcharge, create: createAgreement, changeBank, revertBankChange },
       valuations: { save: saveValuation, remove: removeValuation },
       payments: { save: savePayment, remove: removePayment, copy: copyPayment, logPredicted, clear: clearPayments },
       settings: { save: saveSettings, enableContributionTracking },

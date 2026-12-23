@@ -240,6 +240,7 @@ export const m = defineMessages({
     history: {
       heading: 'Tidigare avslut',
       none: 'Inga uppgörelser än. När du gör upp en månads gemensamma utgifter arkiveras den här.',
+      readFailed: 'Kunde inte hämta tidigare avslut.',
       even: 'Jämnt — ingen överföring',
       meta: (n: number, money: string) => `${n} ${p(n, 'post', 'poster')} · ${money}`,
       paid: (name: string, money: string) => `${name} betalade ${money}`,
@@ -579,6 +580,7 @@ export const m = defineMessages({
     history: {
       heading: 'History',
       none: 'No settlements yet. Once you settle a month’s shared spending, it’s archived here.',
+      readFailed: 'Could not fetch the history.',
       even: 'Even — no transfer',
       meta: (n: number, money: string) => `${n} item${n === 1 ? '' : 's'} · ${money}`,
       paid: (name: string, money: string) => `${name} paid ${money}`,

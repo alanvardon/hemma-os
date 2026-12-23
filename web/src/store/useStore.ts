@@ -3,10 +3,54 @@ import { DEFAULT_INPUTS, DEFAULT_CONSTANTS, type Inputs, type Constants } from '
 import * as storage from '../lib/storage'
 import type { Scenario, LineItem } from '../lib/storage'
 import { reportPersistenceError } from '../lib/persistence-error'
+import { syncCoordinator } from '../lib/sync'
 
 const sumAmounts = (items: LineItem[]): number => items.reduce((s, i) => s + (i.amount || 0), 0)
 const nowISO = () => new Date().toISOString()
 const persist = (operation: Promise<void>): void => { void operation.catch(reportPersistenceError) }
+
+/** An edit to a saved scenario is sent this long after the last change. */
+export const SAVE_DEBOUNCE_MS = 1500
+let waiting: { timer: ReturnType<typeof setTimeout>; isActive: () => boolean } | null = null
+
+// Is the household that is active now still the active one later? Signed out
+// there is nothing to compare with, and saveScenarios reports the error.
+function currentScopeCheck(): () => boolean {
+  try {
+    return syncCoordinator.captureScope().isActive
+  } catch {
+    return () => true
+  }
+}
+
+// Only the store holds the edit until the flush. Don't write it to the local
+// scenario copy before that: saveScenarios finds what changed by comparing with
+// the copy, so the edit would look saved and never reach the cloud.
+function saveScenariosSoon(): void {
+  if (waiting) clearTimeout(waiting.timer)
+  waiting = { timer: setTimeout(flushScenarioSave, SAVE_DEBOUNCE_MS), isActive: currentScopeCheck() }
+  useStore.setState({ savePending: true })
+}
+
+/**
+ * Save now if a change is waiting. Safe to call at any time. The edit is in the
+ * outbox before this returns, so it survives a page that is about to close.
+ */
+export function flushScenarioSave(): void {
+  if (!waiting) return
+  const { timer, isActive } = waiting
+  clearTimeout(timer)
+  waiting = null
+  // Another household or user by now: never write one household's data into another.
+  if (isActive()) persist(storage.saveScenarios(useStore.getState().scenarios))
+  useStore.setState({ savePending: false })
+}
+
+// Calls made while a run is in progress share it.
+function singleFlight(run: () => Promise<void>): () => Promise<void> {
+  let running: Promise<void> | null = null
+  return () => (running ??= run().finally(() => { running = null }))
+}
 
 // Deep copy so a scenario / global / draft never share a constants reference
 // (editing one would otherwise leak into the others).
@@ -41,6 +85,7 @@ interface AppState {
   draftConstants: Constants | null // the scratch draft's constants override
   globalConstants: Constants // defaults that seed new scenarios + back old ones
   hydrated: boolean
+  savePending: boolean // an edit to a saved scenario is waiting to be sent
   // Phase 7 — driftkostnad breakdown + savings line items (session-level, not
   // per-scenario). Drift amounts are monthly; the yearly flag is a view toggle.
   driftItems: LineItem[]
@@ -75,23 +120,27 @@ export const useStore = create<AppState>((set, get) => ({
   draftConstants: null,
   globalConstants: DEFAULT_CONSTANTS,
   hydrated: false,
+  savePending: false,
   driftItems: [],
   driftYearly: false,
   savingsItems: [],
 
-  // Every edit auto-saves: into the active scenario (bound) or the scratch draft.
+  // Every edit auto-saves: into the active scenario (bound, once per pause) or
+  // the scratch draft (at once, on this device only).
   setField: (key, value) => {
     const s = get()
     const inputs = { ...s.inputs, [key]: value }
     if (s.mode === 'bound' && s.activeScenarioId) {
+      // Fields report their value again when they lose focus. That is no change.
+      if (Object.is(s.inputs[key], value)) return
       const scenarios = s.scenarios.map((sc) =>
         sc.id === s.activeScenarioId ? { ...sc, inputs, savedAt: nowISO() } : sc,
       )
       set({ inputs, scenarios })
-      persist(storage.saveScenarios(scenarios))
+      saveScenariosSoon()
     } else {
       set({ inputs, draftInputs: inputs })
-      storage.saveDraft(inputs)
+      persist(storage.saveDraft(inputs))
     }
   },
 
@@ -104,10 +153,10 @@ export const useStore = create<AppState>((set, get) => ({
         sc.id === s.activeScenarioId ? { ...sc, constants: cloneConstants(c), savedAt: nowISO() } : sc,
       )
       set({ constants: c, scenarios })
-      persist(storage.saveScenarios(scenarios))
+      saveScenariosSoon()
     } else {
       set({ constants: c, draftConstants: c })
-      storage.saveDraftConstants(c)
+      persist(storage.saveDraftConstants(c))
     }
   },
 
@@ -116,7 +165,9 @@ export const useStore = create<AppState>((set, get) => ({
     persist(storage.saveGlobalConstants(c))
   },
 
-  hydrate: async () => {
+  // One load at a time: a second one that finishes later would replace
+  // `scenarios` while an edit is waiting, and the edit would be lost.
+  hydrate: singleFlight(async () => {
     if (get().hydrated) return
     storage.runMigrations()
     const [scenarios, draft, driftItems, savingsItems, driftYearly, session, globalC, draftC] = await Promise.all([
@@ -141,8 +192,11 @@ export const useStore = create<AppState>((set, get) => ({
       }
     }
     if (session) storage.clearSession()
+    // A scenario saved before this load was done is newer than what was read,
+    // and may have an edit waiting. Keep it.
+    const own = get().scenarios
     set({
-      scenarios,
+      scenarios: [...scenarios.filter((s) => !own.some((o) => o.id === s.id)), ...own],
       draftInputs: draftInputs ?? null,
       draftConstants: draftC ?? null,
       globalConstants: globalC ?? DEFAULT_CONSTANTS,
@@ -151,7 +205,7 @@ export const useStore = create<AppState>((set, get) => ({
       driftYearly,
       hydrated: true,
     })
-  },
+  }),
 
   openScenario: (id) => {
     const sc = get().scenarios.find((x) => x.id === id)

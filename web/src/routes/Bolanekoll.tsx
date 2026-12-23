@@ -52,6 +52,7 @@ import PaymentDialog from './bolanekoll/PaymentDialog'
 import CopyToPartsDialog from './bolanekoll/CopyToPartsDialog'
 import SettingsDialog from './bolanekoll/SettingsDialog'
 import BankProfileDialog from './bolanekoll/BankProfileDialog'
+import SurchargeDialog from './bolanekoll/SurchargeDialog'
 import AgreementDialog from './bolanekoll/AgreementDialog'
 import BankChangeWizard from './bolanekoll/BankChangeWizard'
 import AgreementHistoryDialog from './bolanekoll/AgreementHistoryDialog'
@@ -190,6 +191,8 @@ export default function Bolanekoll() {
   const reduceMotion = useReducedMotion()
   const [settingsDlg, setSettingsDlg] = useState(false)
   const [profileDlg, setProfileDlg] = useState(false)
+  // Plan 202 — the agreement the surcharge dialog was opened for, as it was then.
+  const [surchargeFor, setSurchargeFor] = useState<Mortgage | null>(null)
   const [createDlg, setCreateDlg] = useState(false)
   const [changeDlg, setChangeDlg] = useState(false)
   const [historyDlg, setHistoryDlg] = useState(false)
@@ -410,7 +413,7 @@ export default function Bolanekoll() {
   // captured day the groups and member badges use. A part with no current
   // coverage contributes nothing rather than contributing a future rate.
   const blended = useMemo(() => weightedAvgRate(activeViewParts, periods, activeViewPayments, today), [activeViewParts, periods, activeViewPayments, today])
-  const krav = useMemo(() => amorteringskravStatus(activeViewParts, activeViewPayments, valuations, settings), [activeViewParts, activeViewPayments, valuations, settings])
+  const krav = useMemo(() => amorteringskravStatus(activeViewParts, activeViewPayments, valuations, settings, activeMortgage), [activeViewParts, activeViewPayments, valuations, settings, activeMortgage])
 
   const extra = Math.max(0, parseAmount(extraAmort) || 0)
   const base = useMemo(() => monthlyAmortizationRate(activeViewParts, activeViewPayments), [activeViewParts, activeViewPayments])
@@ -1187,7 +1190,7 @@ export default function Bolanekoll() {
               <div className="metric-row">
                 {lastCost && <div className="metric-chip"><span className="metric-label">{settings.ranteavdrag ? t.insights.latestNet : t.insights.latest}</span><span className="metric-val">{M(lastCost.net)}</span></div>}
                 {blended > 0 && <div className="metric-chip is-accent"><span className="metric-label">{t.insights.blended}</span><span className="metric-val">{P(blended)}</span></div>}
-                {krav.has_value && <div className="metric-chip"><span className="metric-label">{t.insights.amortReq}</span><span className="metric-val">{krav.exempt ? t.insights.amortExempt : <>{krav.required_pct + ' % · '}<span className="nobr">{fmtMoney(krav.required_annual) + t.insights.perYear}</span></>}</span></div>}
+                {krav.has_value && <div className="metric-chip"><span className="metric-label">{t.insights.amortReq}</span><span className="metric-val">{krav.exempt ? t.insights.amortExempt : <>{krav.required_pct + ' % · '}<span className="nobr">{fmtMoney(krav.required_annual) + t.insights.perYear}</span></>}</span>{krav.surcharge === 'unanswered' && activeMortgage && <button type="button" className="link-btn krav-ask" onClick={() => setSurchargeFor(activeMortgage)}>{t.surcharge.ask}</button>}</div>}
                 <div className="metric-chip"><span className="metric-label">{t.insights.interestPaid}</span><span className="metric-val">{M(interest, false, true)}</span></div>
                 {settings.ranteavdrag && <div className="metric-chip"><span className="metric-label">{t.insights.deduction}</span><span className="metric-val">{M(deduction, false, true)}</span></div>}
               </div>
@@ -1506,6 +1509,7 @@ export default function Bolanekoll() {
               </div>
               <div className="agreement-actions">
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setProfileDlg(true)}>{t.agreement.bankProfile}</button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSurchargeFor(activeMortgage)}>{t.surcharge.action}</button>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setChangeDlg(true)}>{t.agreement.changeBank}</button>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setHistoryDlg(true)}>{t.agreement.history}</button>
               </div>
@@ -2160,6 +2164,9 @@ export default function Bolanekoll() {
       <BankProfileDialog open={profileDlg} bank={activeBank} banks={banks} catalogBanks={catalogBanks}
         effective={effectiveProfile} suggestion={bankSuggestion} agreementCount={agreementCount} fit={activeBankFit}
         onSave={handleSaveBankProfile} onClose={() => setProfileDlg(false)} />
+
+      <SurchargeDialog agreement={surchargeFor}
+        onSave={workspaceActions.agreements.saveIncomeSurcharge} onClose={() => setSurchargeFor(null)} onLateError={saveErr} />
 
       <AgreementDialog open={createDlg} banks={banks} catalogBanks={catalogBanks}
         onSave={handleCreateAgreement} onClose={() => setCreateDlg(false)} />

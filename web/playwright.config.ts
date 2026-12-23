@@ -13,6 +13,11 @@ const SUPABASE_URL = 'http://localhost:54321'
 
 export default defineConfig({
   testDir: './e2e',
+  // One test at a time on CI. Two spec files at once means two browsers drawing 3D
+  // in software (Husplanen) on one small runner, and opening a new browser window
+  // then sometimes took more than a test's 30 seconds.
+  workers: process.env.CI ? 1 : undefined,
+  reporter: 'list', // with each test's time; CI's default only prints dots
   webServer: {
     command: 'npm run build && npm run preview -- --port 5175 --strictPort',
     port: 5175,

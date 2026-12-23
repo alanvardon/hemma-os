@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Moon, Settings2, Sun } from 'lucide-react'
-import { derive } from '../lib/calc'
-import { useStore } from '../store/useStore'
+import { derive, withCurrentRules, type Constants } from '../lib/calc'
+import { flushScenarioSave, useStore } from '../store/useStore'
 import { useTheme } from '../App'
 import Icon from '../components/Icon'
 import LanguageToggle from '../components/LanguageToggle'
@@ -15,6 +15,8 @@ import SavePrompt from '../components/SavePrompt'
 import DriftModal from '../components/DriftModal'
 import SavingsModal from '../components/SavingsModal'
 import ConstantsModal from '../components/ConstantsModal'
+import RulesNotice from '../components/RulesNotice'
+import UndoToast from '../components/UndoToast'
 import { Money } from '../components/AnimatedNumber'
 import { loadActiveMortgageCostSnapshot, loadMortgageBalanceSnapshot } from '../lib/mortgage-store'
 import { activeAgreementBalance, activeAgreementMonthlyCost, activeAgreementMortgage } from '../lib/mortgage'
@@ -52,6 +54,7 @@ export default function Bostadskalkyl() {
   const renameScenario = useStore((s) => s.renameScenario)
   const duplicateScenario = useStore((s) => s.duplicateScenario)
   const savingsItems = useStore((s) => s.savingsItems)
+  const savePending = useStore((s) => s.savePending)
 
   // Bind the calculator to the route: the scratch draft (/new) or a saved
   // scenario (/:id). Hydrate is idempotent, so this is safe on every mount.
@@ -61,6 +64,20 @@ export default function Bostadskalkyl() {
       else if (id && !openScenario(id)) navigate('/bostadskalkyl', { replace: true })
     })
   }, [id, isNew, hydrate, openScenario, openDraft, navigate])
+
+  // Save a waiting edit on hide / page close / leaving the route.
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') flushScenarioSave()
+    }
+    document.addEventListener('visibilitychange', onHide)
+    window.addEventListener('pagehide', flushScenarioSave)
+    return () => {
+      document.removeEventListener('visibilitychange', onHide)
+      window.removeEventListener('pagehide', flushScenarioSave)
+      flushScenarioSave()
+    }
+  }, [])
 
   // Sync theme-color meta + page title on this route
   useEffect(() => {
@@ -84,6 +101,30 @@ export default function Bostadskalkyl() {
 
   const active = scenarios.find((s) => s.id === activeScenarioId)
   const isBound = mode === 'bound' && !!active
+
+  // Undo for "update to today's rules". It may only write back to the scenario
+  // or draft it came from, and never over a later edit, so it is forgotten as
+  // soon as the target or the settings object differs from what the update left.
+  const [rulesUndo, setRulesUndo] = useState<{ previous: Constants; applied: Constants; scenarioId: string | null } | null>(null)
+  if (rulesUndo && (rulesUndo.applied !== constants || rulesUndo.scenarioId !== activeScenarioId)) {
+    setRulesUndo(null)
+  }
+  useEffect(() => {
+    if (!rulesUndo) return
+    const timer = setTimeout(() => setRulesUndo(null), 6000)
+    return () => clearTimeout(timer)
+  }, [rulesUndo])
+
+  const handleUpdateRules = () => {
+    const applied = withCurrentRules(constants)
+    setConstants(applied)
+    setRulesUndo({ previous: constants, applied, scenarioId: activeScenarioId })
+  }
+  const handleUndoRules = () => {
+    if (!rulesUndo) return
+    setConstants(rulesUndo.previous)
+    setRulesUndo(null)
+  }
 
   // Plan 118 — explicit pull of Bolånekoll's current mortgage balance into this
   // scenario/draft. The store read guards household scope internally; the
@@ -223,7 +264,7 @@ export default function Bostadskalkyl() {
             )}
             <p className="tagline">
               {isBound ? (
-                <span className="save-indicator">{t.allSaved}</span>
+                <span className="save-indicator">{savePending ? shared.common.saving : t.allSaved}</span>
               ) : (
                 t.unsavedDraft
               )}
@@ -269,6 +310,7 @@ export default function Bostadskalkyl() {
 
       <main className="layout">
         <InputsColumn
+          notice={<RulesNotice constants={constants} onUpdate={handleUpdateRules} />}
           inputs={inputs}
           setField={setField}
           figures={figures}
@@ -310,6 +352,8 @@ export default function Bostadskalkyl() {
           </div>
         </div>
       </div>
+
+      <UndoToast open={rulesUndo !== null} message={t.rulesUpdated} onUndo={handleUndoRules} />
 
       <SavePrompt
         open={savePromptOpen}
