@@ -5,8 +5,9 @@
    route-css-scoping.test.ts's routeSheets list.
    ════════════════════════════════════════════════════════════════ */
 
-/* ── ErrorBoundary (router errorElement) ──────────────────────────────── */
-.errpage {
+/* ── ErrorBoundary (router errorElement), and a direct link's loading page ── */
+.errpage,
+.page-loading {
   min-height: 100dvh;
   display: flex;
   align-items: center;
