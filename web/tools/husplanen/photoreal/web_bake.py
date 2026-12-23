@@ -388,13 +388,13 @@ for g, (w, h) in atlases.items():
         if kept:
             np.save(kept, a)
     mask = a[..., 3] > .5
-    if g == 'room':  # wall behind the skirting or beyond a partition: its darkness must not seep out
+    if g in ('room', 'far'):  # wall behind the skirting or beyond a partition: its darkness must not seep out
         # Only daylight tells hidden from dark: at night the storage behind the partition is truly black
         known = Path(parts).expanduser().with_suffix(f'.lit{w}.npy')
         if preset == 'midday':
-            np.save(known, a[..., :3].max(-1) > .003 * a[..., :3][mask].mean())
+            np.save(known, a[..., :3].max(-1) > (.003 if g == 'room' else .02) * a[..., :3][mask].mean())
         elif not known.exists():
-            raise SystemExit(f'Bake the room for midday first: {known} is missing')
+            raise SystemExit(f'Bake {g} for midday first: {known} is missing')
         mask &= np.load(known)
     if g not in ('floor', 'rug'):  # border texels see half a neighbour: use the light just inside
         m = np.pad(mask, 1)
