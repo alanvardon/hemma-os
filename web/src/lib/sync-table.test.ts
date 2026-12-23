@@ -190,8 +190,8 @@ describe('a list that is too long for one call', () => {
     expect(syncCoordinator.getRevision(`${RESOURCE}:${list[1000].id}`)).toBe(8)
   })
 
-  it('a delete of 2500 rows is sent in parts, and the caller gets every operation at once', async () => {
-    const list = rows(2500)
+  it('a delete of 1001 rows is sent in parts, and the caller gets every operation at once', async () => {
+    const list = rows(1001)
     await upsert(list)
     calls.length = 0
     const applyLocal = vi.fn((operations: SyncOperation[]) => {

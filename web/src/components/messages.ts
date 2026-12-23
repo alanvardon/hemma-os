@@ -39,6 +39,13 @@ export const m = defineMessages({
       failedRetry: 'Kopplingen kunde inte slutföras — försök igen',
       failed: 'Kopplingen kunde inte slutföras',
     },
+    secondFactor: {
+      title: 'Bekräfta med din autentiseringsapp',
+      lead: 'Dina bankköp skyddas av en extra kod. Öppna appen och skriv koden som visas för Hemma OS.',
+      codeLabel: 'Kod (6 siffror)',
+      confirm: 'Bekräfta',
+      confirming: 'Kontrollerar…',
+    },
     offlineBanner: {
       text: 'Offline — ändringar sparas lokalt och synkas när du är online igen.',
       readFailed: 'Kunde inte hämta det senaste. Du ser den senast sparade versionen.',
@@ -499,6 +506,13 @@ export const m = defineMessages({
       cancelled: 'Bank connection cancelled',
       failedRetry: 'The connection could not be completed — try again',
       failed: 'The connection could not be completed',
+    },
+    secondFactor: {
+      title: 'Confirm with your authenticator app',
+      lead: 'Your bank purchases are protected by an extra code. Open the app and enter the code it shows for Hemma OS.',
+      codeLabel: 'Code (6 digits)',
+      confirm: 'Confirm',
+      confirming: 'Checking…',
     },
     offlineBanner: {
       text: 'Offline — changes are saved locally and synced when you are back online.',

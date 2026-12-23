@@ -12,6 +12,7 @@ import ErrorBoundary from './components/ErrorBoundary'
 import OfflineBanner from './components/OfflineBanner'
 import RouteProgress from './components/RouteProgress'
 import { ConfirmProvider } from './components/useConfirm'
+import { SecondFactorProvider } from './components/useSecondFactor'
 import BankCallbackHandler from './components/BankCallbackHandler'
 import { useMessages } from './components/LanguageProvider'
 import { pageRoute, pages, prefetchPages } from './lib/route-pages'
@@ -74,10 +75,12 @@ export default function AppShell() {
     <>
       <AuthGate>
         <ConfirmProvider>
-          <BackgroundDownload />
-          <BankCallbackHandler />
-          <RouterProvider router={router} />
-          <PersistenceNotice />
+          <SecondFactorProvider>
+            <BackgroundDownload />
+            <BankCallbackHandler />
+            <RouterProvider router={router} />
+            <PersistenceNotice />
+          </SecondFactorProvider>
         </ConfirmProvider>
       </AuthGate>
       {/* Outside AuthGate: a stale bundle should offer a reload even from the

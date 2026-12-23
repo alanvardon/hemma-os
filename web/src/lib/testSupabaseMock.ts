@@ -23,6 +23,15 @@ export interface SupabaseMockControl {
   lostResponseOnce: Set<string>
   /** The signed-in user returned by `auth.getUser()`; null when signed out. */
   user: { id?: string; email?: string } | null
+  /** The user's authenticator factors, as the auth server holds them. */
+  factors: { id: string; factor_type: 'totp'; status: 'verified' | 'unverified'; friendly_name?: string }[]
+  /** This session's level: 'aal2' once a code has been entered in it. */
+  aal: 'aal1' | 'aal2'
+  /**
+   * Tables the database hides from a session that still needs a code (plan 170):
+   * no rows and nothing changed, WITHOUT an error.
+   */
+  hiddenWithoutCode: Set<string>
   /** The server's `max_rows`: a longer list is cut here, WITHOUT an error. */
   maxRows: number
   /**
@@ -33,6 +42,10 @@ export interface SupabaseMockControl {
   /** Runs before every rpc is answered, and may change this object: a connection lost half-way. */
   onRpc: ((name: string, args: Record<string, unknown>) => void) | null
 }
+
+/** The code the mocked authenticator app shows, and the key it is made from. */
+export const MOCK_TOTP_CODE = '123456'
+export const MOCK_TOTP_KEY = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'
 
 type Row = Record<string, unknown>
 type Filter = { type: 'eq' | 'in' | 'ilike' | 'gt'; col: string; val: unknown }
@@ -58,6 +71,7 @@ export function createSupabaseMock() {
   const tables: Record<string, Row[]> = {}
   const control: SupabaseMockControl = {
     fail: false, failing: new Set(), errors: {}, rpcHandlers: {}, lostResponseOnce: new Set(), user: null,
+    factors: [], aal: 'aal1', hiddenWithoutCode: new Set(['bank_inbox']),
     maxRows: 1000, inTransit: null, onRpc: null,
   }
   const receipts = new Map<string, unknown>()
@@ -70,6 +84,9 @@ export function createSupabaseMock() {
   function shouldFail(key: string): boolean {
     return control.fail || control.failing.has(key)
   }
+
+  /** A verified factor, and no code entered in this session. */
+  const locked = () => control.aal !== 'aal2' && control.factors.some((f) => f.status === 'verified')
 
   function from(table: string) {
     let op: 'select' | 'insert' | 'upsert' | 'update' | 'delete' | null = null
@@ -86,6 +103,7 @@ export function createSupabaseMock() {
     const exec = (): { data: unknown; error: { message: string } | null; count?: number | null } => {
       if (shouldFail(table)) return { data: null, error: control.errors[table] ?? { message: `mock: ${table} ${op} failed` } }
       const rows = rowsOf(table)
+      const hidden = control.hiddenWithoutCode.has(table) && locked()
 
       if (op === 'insert') {
         const incoming = Array.isArray(payload) ? payload : payload ? [payload] : []
@@ -105,7 +123,7 @@ export function createSupabaseMock() {
       if (op === 'update') {
         let updated: Row | null = null
         for (let i = 0; i < rows.length; i++) {
-          if (matchRow(rows[i], filters)) {
+          if (!hidden && matchRow(rows[i], filters)) {
             rows[i] = { ...rows[i], ...(payload as Row) }
             updated = rows[i]
           }
@@ -119,7 +137,7 @@ export function createSupabaseMock() {
         return { data: null, error: null }
       }
       // select
-      let result = rows.filter((r) => matchRow(r, filters))
+      let result = hidden ? [] : rows.filter((r) => matchRow(r, filters))
       const count = counted ? result.length : null
       if (orders.length) {
         result = result.slice().sort((a, b) => {
@@ -488,6 +506,48 @@ export function createSupabaseMock() {
     return Promise.resolve({ data: null, error: null })
   }
 
+  // Authenticator factors, with the answers measured on auth server v2.192.0:
+  // a name can be used once, a wrong code is a 422, and a session without a code
+  // can't add or remove anything once there is a verified factor.
+  const authFailure = (key: string) => ({
+    data: null, error: { name: 'AuthApiError', status: 400, ...(control.errors[key] ?? { message: `mock: ${key} failed` }) },
+  })
+  const refused = (status: number, code: string) => ({ data: null, error: { name: 'AuthApiError', message: `mock: ${code}`, status, code } })
+  let enrolled = 0
+  const mfa = {
+    getAuthenticatorAssuranceLevel: async () => shouldFail('getAuthenticatorAssuranceLevel')
+      ? authFailure('getAuthenticatorAssuranceLevel')
+      : { data: { currentLevel: control.aal, nextLevel: control.aal, currentAuthenticationMethods: [] }, error: null },
+    listFactors: async () => shouldFail('listFactors')
+      ? authFailure('listFactors')
+      : { data: { all: control.factors.map((f) => ({ ...f })), totp: control.factors.filter((f) => f.status === 'verified'), phone: [], webauthn: [] }, error: null },
+    enroll: async (params: { friendlyName?: string }) => {
+      if (shouldFail('enroll')) return authFailure('enroll')
+      if (locked()) return refused(403, 'insufficient_aal')
+      if (control.factors.some((f) => f.friendly_name === params.friendlyName)) return refused(422, 'mfa_factor_name_conflict')
+      const id = `factor-${++enrolled}`
+      control.factors.push({ id, factor_type: 'totp', status: 'unverified', friendly_name: params.friendlyName })
+      return { data: { id, type: 'totp', totp: { qr_code: `data:image/svg+xml;utf-8,<svg id="${id}"/>`, secret: MOCK_TOTP_KEY, uri: '' } }, error: null }
+    },
+    challengeAndVerify: async ({ factorId, code }: { factorId: string; code: string }) => {
+      if (shouldFail('challengeAndVerify')) return authFailure('challengeAndVerify')
+      const factor = control.factors.find((f) => f.id === factorId)
+      if (!factor) return refused(404, 'mfa_factor_not_found')
+      if (code !== MOCK_TOTP_CODE) return refused(422, 'mfa_verification_failed')
+      factor.status = 'verified'
+      control.aal = 'aal2'
+      return { data: {}, error: null }
+    },
+    unenroll: async ({ factorId }: { factorId: string }) => {
+      if (shouldFail('unenroll')) return authFailure('unenroll')
+      const factor = control.factors.find((f) => f.id === factorId)
+      if (!factor) return refused(404, 'mfa_factor_not_found')
+      if (factor.status === 'verified' && locked()) return refused(403, 'insufficient_aal')
+      control.factors = control.factors.filter((f) => f !== factor)
+      return { data: { id: factorId }, error: null }
+    },
+  }
+
   const supabase = {
     from,
     rpc,
@@ -496,6 +556,13 @@ export function createSupabaseMock() {
         ? { error: { message: 'mock: sign out failed' } }
         : { error: null },
       getUser: async () => ({ data: { user: control.user }, error: null }),
+      // Without a factor the next token says 'aal1' again.
+      refreshSession: async () => {
+        if (shouldFail('refreshSession')) return authFailure('refreshSession')
+        if (!control.factors.some((f) => f.status === 'verified')) control.aal = 'aal1'
+        return { data: {}, error: null }
+      },
+      mfa,
     },
   }
   return { supabase, tables, control, receipts }

@@ -27,7 +27,7 @@ const HH_UUID = '00000000-aaaa-4aaa-8aaa-000000000001'
 // A structurally valid (unverified — the client never checks the signature)
 // JWT + session envelope that supabase-js accepts from storage. expires_at in
 // 2100 keeps the client from ever attempting a token refresh over the network.
-function fakeSession(): string {
+function fakeSession(aal?: 'aal2'): string {
   const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url')
   const exp = 4102444800 // 2100-01-01
   const user = {
@@ -41,8 +41,10 @@ function fakeSession(): string {
   }
   const jwt = [
     b64({ alg: 'HS256', typ: 'JWT' }),
-    b64({ sub: user.id, email: user.email, role: 'authenticated', aud: 'authenticated', exp }),
-    'e2e-signature',
+    b64({ sub: user.id, email: user.email, role: 'authenticated', aud: 'authenticated', exp, ...(aal && { aal }) }),
+    // 16 characters: supabase-js reads the token's level (plan 170) only from a
+    // token whose three parts all have a possible base64url length.
+    'e2e-signature-00',
   ].join('.')
   return JSON.stringify({
     access_token: jwt,
@@ -100,6 +102,8 @@ interface BankState {
   /** Every PATCH the client made to bank_inbox. */
   inboxPatches: { ids: string[]; state: string }[]
   syncCalls: number
+  /** Plan 170: set when the user has an authenticator app; this is the code it shows. */
+  secondFactorCode: string | null
 }
 
 // A list the way PostgREST sends it. The total in Content-Range is how the app
@@ -140,7 +144,7 @@ async function mockBackend(page: Page): Promise<Backend> {
   const atticPlans: Record<string, unknown>[] = []
   const cvDocuments: Record<string, unknown>[] = []
   const cvThemes: Record<string, unknown>[] = []
-  const bank: BankState = { accounts: [], inbox: [], feed: [], syncError: null, inboxPatches: [], syncCalls: 0 }
+  const bank: BankState = { accounts: [], inbox: [], feed: [], syncError: null, inboxPatches: [], syncCalls: 0, secondFactorCode: null }
   const resources: Record<string, Record<string, unknown>[]> = {
     salary_submissions: salaryRows,
     salary_submission_drafts: salaryDrafts,
@@ -231,6 +235,15 @@ async function mockBackend(page: Page): Promise<Backend> {
   await page.route(`${SUPABASE}/**`, async (route) => {
     const req = route.request()
     const path = new URL(req.url()).pathname
+    // Plan 170: with an authenticator app, a session that hasn't entered a code is
+    // refused by the function, and sees and changes no inbox rows, without an error.
+    const needsCode = bank.secondFactorCode !== null && req.headers().authorization !== `Bearer ${JSON.parse(fakeSession('aal2')).access_token}`
+    if (path === '/functions/v1/bank-feed' && req.method() === 'POST' && needsCode) {
+      return route.fulfill({ status: 403, json: { error: 'mfa_required' } })
+    }
+    if (path === '/rest/v1/bank_inbox' && needsCode) {
+      return route.fulfill(req.method() === 'GET' ? list([]) : { status: 204, body: '' })
+    }
     // Plan 169: the bank-feed Edge Function. Only `sync` is exercised here.
     if (path === '/functions/v1/bank-feed' && req.method() === 'POST') {
       const body = req.postDataJSON() as { action?: string }
@@ -255,7 +268,17 @@ async function mockBackend(page: Page): Promise<Backend> {
     if (path === '/rest/v1/rpc/claim_household') return route.fulfill({ json: 'hh-e2e' })
     // Defensive: the seeded session shouldn't trigger auth traffic, but if a
     // future supabase-js version phones home, don't let it hang the test.
-    if (path === '/auth/v1/user') return route.fulfill({ json: JSON.parse(fakeSession()).user })
+    if (path === '/auth/v1/user') {
+      const factors = bank.secondFactorCode === null ? undefined
+        : [{ id: 'factor-e2e', factor_type: 'totp', status: 'verified', created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z' }]
+      return route.fulfill({ json: { ...JSON.parse(fakeSession()).user, factors } })
+    }
+    if (path === '/auth/v1/factors/factor-e2e/challenge') return route.fulfill({ json: { id: 'challenge-e2e', type: 'totp', expires_at: 4102444800 } })
+    if (path === '/auth/v1/factors/factor-e2e/verify') {
+      return (req.postDataJSON() as { code: string }).code === bank.secondFactorCode
+        ? route.fulfill({ json: JSON.parse(fakeSession('aal2')) })
+        : route.fulfill({ status: 422, json: { code: 422, error_code: 'mfa_verification_failed', msg: 'Invalid TOTP code entered' } })
+    }
     if (path.startsWith('/auth/')) return route.fulfill({ json: {} })
     if (path === '/rest/v1/bank_inbox') {
       if (req.method() === 'GET') {
@@ -1622,5 +1645,38 @@ test('bank feed: an expired consent shows a renewal notice on the account', asyn
   await expect(notice).toBeVisible()
   await expect(notice.getByRole('button', { name: 'Förnya' })).toBeVisible()
   await expect(page.locator('table.triage-table')).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+// Plan 170: the app must ask, never answer "nothing new" for purchases it can't see.
+test('bank feed: with an authenticator app, the fetch asks for a code and then goes on to the import', async ({ page }) => {
+  const errors = trackPageErrors(page)
+  const backend = await mockBackend(page)
+  seedBank(backend)
+  backend.bank.secondFactorCode = '246802'
+  backend.bank.feed.push({ id: 'cccccccc-0000-4000-8000-000000000002', date_purchased: '2026-11-21', description: 'Testbageriet', charge: 1183.4, created_at: '2026-12-01T10:00:01Z' })
+  await page.goto('/#/manadsavslut')
+  await page.getByRole('button', { name: 'Hämta nya transaktioner' }).click()
+
+  const question = page.getByRole('dialog', { name: 'Bekräfta med din autentiseringsapp' })
+  await question.getByLabel('Kod (6 siffror)').fill('111111')
+  await expect(question.getByRole('alert')).toContainText('Koden stämmer inte.')
+  expect(backend.bank.syncCalls).toBe(0)
+  await question.getByLabel('Kod (6 siffror)').fill('246802')
+
+  await expect(page.locator('.file-pill')).toHaveText('Bank · 1 transaktion')
+  await expect(question).toBeHidden()
+  await page.getByRole('button', { name: /^Lägg till 1 post$/ }).click()
+  const itemRow = page.locator('table.items-table td.col-desc', { hasText: 'Testbageriet' })
+  await expect(itemRow).toBeVisible()
+  await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['imported'])
+  expect(backend.bank.syncCalls).toBe(1)
+
+  // The mocked session starts over without a code on a reload, like a new sign-in.
+  await page.reload()
+  await expect(itemRow).toBeVisible()
+  await page.getByRole('button', { name: 'Hämta nya transaktioner' }).click()
+  await expect(question).toBeVisible()
+  await expect(page.getByText(/Inga nya transaktioner/)).toHaveCount(0)
   expect(errors).toEqual([])
 })

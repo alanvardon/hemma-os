@@ -27,6 +27,7 @@ import { openHouseholdDialog } from '../components/HouseholdMenu'
 import { useSaveFlash } from '../components/useSaveFlash'
 import { useToast } from '../components/useToast'
 import { useConfirm } from '../components/useConfirm'
+import { useSecondFactor } from '../components/useSecondFactor'
 import { normalizeMonthEndItemDate } from '../lib/persistence-schema'
 import { IMPORT_ACCEPT, readTabular, type TabularResult } from '../lib/tabular'
 import { importSource } from '../lib/import-source'
@@ -80,6 +81,8 @@ export default function Manadsavslut() {
 
   const { toast, showToast } = useToast()
   const confirm = useConfirm()
+  // Bank purchases can need a code from the authenticator app (plan 170).
+  const withSecondFactor = useSecondFactor()
   const { saveVisible: saved, flashSaved } = useSaveFlash()
 
   const [defaultClass, setDefaultClass] = useState<Treatment>('split')
@@ -142,8 +145,9 @@ export default function Manadsavslut() {
     if (!account) { setBankDlg({ open: true, renewFor: null }); return }
     setRenewingBank(accountId)
     try {
-      if (await renewBankLink(account)) return
-      setBankDlg({ open: true, renewFor: account.fronted_by })
+      const renewed = await withSecondFactor(() => renewBankLink(account))
+      if (renewed.done && renewed.value) return
+      if (renewed.done) setBankDlg({ open: true, renewFor: account.fronted_by })
     } catch (err) {
       showToast(bankErrorMessage(err, t))
     }
@@ -224,7 +228,8 @@ export default function Manadsavslut() {
     })
   }
   // Suggestions learn from every saved item, plus this user's skipped bank rows.
-  // Those are only a hint, so a failed read falls back to item history alone.
+  // Those are only a hint, so a failed read falls back to item history alone. The
+  // same goes for a read that needs a code: a hint is not worth asking for one.
   async function loadTreatmentHistory(): Promise<TreatmentHistory> {
     const dismissed = ownBankAccounts.length ? await Bank.listDismissedInbox().catch(() => []) : []
     return buildTreatmentHistory(items, dismissed)
@@ -310,6 +315,24 @@ export default function Manadsavslut() {
     await refresh()
   }
 
+  // A code that is needed is asked for before anything is saved (plan 170).
+  // Afterwards the inbox rows could not be marked, and cancelling has to leave the
+  // review as it is. The check can take a moment, so a second press does nothing.
+  // A check that fails stops nobody: without a connection the items wait on this
+  // device, as they do for a user without a factor. Marking the rows checks again.
+  const bankImporting = useRef(false)
+  async function confirmBankImport(cfg: BankImportCfg) {
+    if (bankImporting.current) return
+    bankImporting.current = true
+    try {
+      const review = readSeq.current
+      const allowed = await withSecondFactor(Bank.requireBankAccess).then(access => access.done, () => true)
+      if (allowed && review === readSeq.current) await saveBankImport(cfg)
+    } finally {
+      bankImporting.current = false
+    }
+  }
+
   // Bank feed commit (plan 169). Order matters: the items are written FIRST and
   // the inbox rows are only marked decided once that succeeded. If addItems
   // throws, nothing about the inbox changed. If it succeeds but the inbox update
@@ -317,7 +340,7 @@ export default function Manadsavslut() {
   // 'new'. In both cases the next fetch re-offers them, and flagDuplicates
   // pre-excludes those that are saved or queued on this device, so this is not a
   // double-charge path.
-  async function confirmBankImport(cfg: BankImportCfg) {
+  async function saveBankImport(cfg: BankImportCfg) {
     const drafts: Omit<Item, 'id' | 'created_at'>[] = []
     const includedIds: string[] = [], excludedIds: string[] = []
     cfg.rows.forEach((r, i) => {
@@ -356,13 +379,17 @@ export default function Manadsavslut() {
     try {
       // "since" refers to the last successful fetch BEFORE this one.
       const prevSync = ownBankAccounts.map(a => a.last_sync_at).filter((d): d is string => !!d).sort().pop()
-      const results = await Bank.syncBanks()
+      const synced = await withSecondFactor(() => Bank.syncBanks())
+      if (!synced.done) return
+      const results = synced.value
       const accounts = await Bank.listBankAccounts()
       setBankAccounts(accounts)
       const nameOf = (id: string) => accounts.find(a => a.id === id)?.display_name ?? t.unknownAccount
       setBankNotices(results.filter(r => r.error).map(r => ({ accountId: r.id, name: nameOf(r.id), error: r.error! })))
       const skipped = results.reduce((s, r) => s + (r.skipped || 0), 0)
-      const inbox = await Bank.listNewInbox()
+      const read = await withSecondFactor(() => Bank.listNewInbox())
+      if (!read.done) return
+      const inbox = read.value
       const skippedNote = skipped ? t.imp.skippedNote(skipped) : ''
       if (!inbox.length) {
         showToast(t.imp.noNew(prevSync ? prevSync.slice(0, 10) : '', skippedNote))

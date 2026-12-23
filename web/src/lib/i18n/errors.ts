@@ -1,8 +1,8 @@
 // User-facing copy for the pure error builders in lib/ (plan 157): persistence
-// failures, email-code sign-in errors, household-identity rule rejections and
-// the bank-link result line. Pure — no React, stores or Supabase — so the
-// builders take a `Lang` and stay testable in node. Swedish strings are the
-// pre-existing copy, byte-identical.
+// failures, email-code sign-in errors, authenticator-code errors, household-
+// identity rule rejections and the bank-link result line. Pure — no React,
+// stores or Supabase — so the builders take a `Lang` and stay testable in node.
+// Swedish strings are the pre-existing copy, byte-identical.
 import { defineMessages, pick, type Lang } from './lang'
 
 /** Where a recoverable read failure came from. */
@@ -67,6 +67,14 @@ export const errorMessages = defineMessages({
       rateLimit: 'För många försök. Vänta en stund och försök igen.',
       network: 'Kunde inte logga in. Kontrollera anslutningen och försök igen.',
     },
+    secondFactor: {
+      wrongCode: 'Koden stämmer inte. Vänta på nästa kod i appen och försök igen.',
+      rateLimit: 'För många försök. Vänta en stund och försök igen.',
+      network: 'Ingen kontakt med servern. Kontrollera anslutningen och försök igen.',
+      signedOut: 'Din session har gått ut. Logga in igen.',
+      notEnabled: 'Det går inte att använda en autentiseringsapp med Hemma OS ännu.',
+      unknown: 'Något gick fel. Försök igen.',
+    },
     identity: {
       unknownEmail: 'E-postadressen tillhör inte hushållet.',
       duplicateEmail: 'Person A och Person B kan inte vara samma konto.',
@@ -102,6 +110,14 @@ export const errorMessages = defineMessages({
       invalid: 'The code is wrong or has expired. Check your email or request a new code.',
       rateLimit: 'Too many attempts. Wait a moment and try again.',
       network: 'Couldn’t sign in. Check your connection and try again.',
+    },
+    secondFactor: {
+      wrongCode: 'That code is wrong. Wait for the next code in the app and try again.',
+      rateLimit: 'Too many attempts. Wait a moment and try again.',
+      network: 'Couldn’t reach the server. Check your connection and try again.',
+      signedOut: 'Your session has expired. Sign in again.',
+      notEnabled: 'You can’t use an authenticator app with Hemma OS yet.',
+      unknown: 'Something went wrong. Try again.',
     },
     identity: {
       unknownEmail: 'The email address does not belong to the household.',

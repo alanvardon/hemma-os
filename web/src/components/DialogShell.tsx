@@ -6,12 +6,14 @@ import { useEffect, useRef, type ReactNode } from 'react'
 // focus trap, Escape-to-close and background inert-ing for free. The per-tool
 // look is supplied via `className` (e.g. 'bk-dialog', 'ma-dialog'); the dialog
 // body is the children. `ariaLabel` names the dialog when there's no visible
-// heading to reference.
-export default function DialogShell({ open, onClose, className, ariaLabel, children }: {
+// heading to reference. `closeOnBackdrop={false}` is for a dialog whose content
+// can't be opened again.
+export default function DialogShell({ open, onClose, className, ariaLabel, closeOnBackdrop = true, children }: {
   open: boolean
   onClose: () => void
   className?: string
   ariaLabel?: string
+  closeOnBackdrop?: boolean
   children: ReactNode
 }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -25,7 +27,7 @@ export default function DialogShell({ open, onClose, className, ariaLabel, child
       // DOM; sync that back to React state so `open` doesn't get stuck true
       // (which would leave the dialog un-reopenable).
       onCancel={onClose}
-      onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
+      onClick={(e) => { if (closeOnBackdrop && e.target === e.currentTarget) onClose() }}
     >
       {children}
     </dialog>
