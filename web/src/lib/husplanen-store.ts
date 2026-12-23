@@ -13,8 +13,8 @@
 // * A revision conflict is surfaced, never merged: savePlan rejects with a
 //   PersistenceError('conflict') and the operation stays in the outbox as a
 //   failed conflict (syncCoordinator.getConflicts()). Conflicts are per row:
-//   pendingConflict/takeTheirs/keepMine take the open variant's id, so a
-//   conflict on one variant never resolves or blocks another.
+//   pendingConflict takes the open variant's id, so a conflict on one variant
+//   never shows on or blocks another.
 // * A delete is all-or-nothing from the user's point of view: the row leaves
 //   the cache only after the server applied the delete. A failed delete
 //   throws, keeps the row, and its operation is dropped from the outbox so it
@@ -311,7 +311,7 @@ export async function loadPlan(): Promise<LoadPlanResult> {
  * Save the whole plan document of one variant. Applies to that variant's
  * cache entry once durably queued (siblings untouched), then replays. Throws
  * a PersistenceError on failure; the edit stays dirty for replay (or, for
- * category 'conflict', until takeTheirs/keepMine).
+ * category 'conflict', until the user chooses a version).
  */
 export async function savePlan(row: AtticPlanRow): Promise<void> {
   if (!row || typeof row.id !== 'string' || !row.id || invalidIds.has(row.id) || deletedIds.has(row.id)) {
@@ -354,11 +354,6 @@ export async function deletePlan(id: string): Promise<void> {
 }
 
 // ── Conflicts ──────────────────────────────────────────────────────────────
-/** True when a save rejected because the partner saved a newer revision. */
-export function isConflictError(error: unknown): boolean {
-  return toPersistenceError(error).category === 'conflict'
-}
-
 const isPlanConflict = (op: SyncOperation, id?: string) =>
   op.resource === RESOURCE && (id === undefined || op.entityIds.includes(id))
 
@@ -380,30 +375,4 @@ export function onConflictChange(listener: (conflict: SyncOperation | null) => v
   const handler = () => listener(pendingConflict(id))
   window.addEventListener(SYNC_STATUS_EVENT, handler)
   return () => window.removeEventListener(SYNC_STATUS_EVENT, handler)
-}
-
-/**
- * "Load theirs": drop the conflicting local edits of variant `id` (every
- * variant when omitted) and reload. Other variants' conflicts are kept, in
- * which case the reload is served from the cache.
- */
-export async function takeTheirs(id?: string): Promise<LoadPlansResult> {
-  for (const op of syncCoordinator.getConflicts()) {
-    if (isPlanConflict(op, id)) syncCoordinator.reloadConflict(op.id)
-  }
-  return loadPlans()
-}
-
-/**
- * "Keep mine": re-send variant `id`'s local plan (the first conflicted
- * variant when omitted) with the server's new revision as its base. Throws if
- * it still does not land (e.g. the partner saved again, which surfaces as a
- * fresh conflict).
- */
-export async function keepMine(id?: string): Promise<void> {
-  const conflict = pendingConflict(id)
-  if (!conflict) return
-  await syncCoordinator.keepConflict(conflict.id)
-  const retained = syncCoordinator.getOutbox().find((op) => op.id === conflict.id)
-  if (retained) throw new PersistenceError(retained.lastErrorCategory ?? 'unknown')
 }

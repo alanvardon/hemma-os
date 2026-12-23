@@ -875,30 +875,6 @@ input::placeholder { color: var(--ink-faint); }
   color: var(--on-accent);
 }
 
-.person-col-header {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  border: 1px solid var(--rule);
-  background: var(--paper-card);
-}
-.person-col-header.is-self {
-  border-color: var(--accent-light);
-  background: var(--accent-faint);
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-.person-col-head-main {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  font-weight: 600;
-  color: var(--ink);
-}
-.person-col-head-sub { font-size: 12px; color: var(--ink-soft); }
-
 /* Bostadskalkyl: settings that still hold the rules replaced on 1 April 2026. */
 .rules-notice {
   margin-bottom: 1.25rem; padding: 0.85rem 1rem;

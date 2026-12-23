@@ -679,10 +679,6 @@ export function costBasisSplit(price: number, balance: number, payments: Payment
 export function marketEquitySplit(value: number, balance: number, payments: Payment[], contributions: Contribution[], s: Partial<MortgageSettings>): OwnerCapitalSplit {
   return directCapitalSplit(equity(value, balance), payments, contributions, s)
 }
-// Payments flagged as insatser (extra amorteringar) — for the Insatser card.
-export function insatsPayments(payments: Payment[]): Payment[] {
-  return (payments || []).filter(p => p?.is_insats)
-}
 
 function clamp(pct: number, dflt = 50): number {
   const p = Number(pct); return isFinite(p) ? Math.max(0, Math.min(100, p)) : dflt
@@ -1683,17 +1679,6 @@ function chargePeriodMonths(sortedDates: string[]): number {
 // parallel detector. Omitting the bag still works: no bank context resolves to
 // the generic Swedish defaults.
 export interface ForecastOpts { banks?: Bank[]; mortgages?: Mortgage[]; parts?: LoanPart[]; catalogBanks?: CatalogBank[] }
-
-// The declared day-count year for a part's bank, or null when there is no
-// declared lock. ONLY a `year_basis_source === 'declared'` value short-circuits
-// the learner; 'detected'/'suggested'/null do NOT override in Phase 1 (they are
-// still surfaced as provenance, but detection stays authoritative until the
-// owner confirms). A missing bank / mortgage link also yields null → detection.
-export function profileYearBasis(part: LoanPart | null | undefined, mortgages: Mortgage[], banks: Bank[]): 360 | 365 | null {
-  const bank = bankForPart(part, mortgages, banks)
-  if (!bank || bank.year_basis_source !== 'declared') return null
-  return bank.year_basis === 360 ? 360 : bank.year_basis === 365 ? 365 : null
-}
 
 // Plan 104 (Phase 2) — the declared billing cadence for a part's bank, or null
 // when there is no declared pin. Only a 'declared' billing_source overrides
@@ -2889,19 +2874,6 @@ export function activeAgreementMonthlyCost(
     amortizationSource,
     missingRatePartIds,
   }
-}
-
-// Lifetime amortised principal across the FULL agreement history: every part
-// (archived and old-agreement parts included) contributes its own
-// origination-to-resolved-balance reduction exactly once. Debt transfers
-// contribute zero by construction — a refinance payoff is never recorded as
-// amortisation, so the old part keeps its closing balance (orig − closing)
-// while the new part starts at that same figure (opening − current). The old
-// closing debt and the new opening debt therefore cancel instead of double
-// counting (plan 109 decision 6).
-export function lifetimeAmortized(parts: LoanPart[], payments: Payment[]): number {
-  return r2((parts || []).filter(p => p != null).reduce((s, p) =>
-    s + Math.max(0, r2(partOriginal(p, payments) - partBalance(p, payments))), 0))
 }
 
 // Typed "rate terms missing" signal: the active parts with NO effective rate

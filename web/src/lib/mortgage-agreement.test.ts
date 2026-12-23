@@ -7,7 +7,7 @@ import {
   effectiveBankProfile, copyPartsPreview,
   activeMortgage, partsForMortgage, paymentsForMortgage,
   activeAgreementMortgage, activeAgreementParts, activeAgreementPayments, activeAgreementBalance,
-  lifetimeAmortized, partsMissingRateTerms,
+  partsMissingRateTerms,
   learnYearBasis, expectedCharge, expectedCharges, totalBalance, totalAmortized,
   contributionSplit, costBasisSplit, costBasisEquity, defaultSettings, groupLoanParts,
 } from './mortgage'
@@ -557,14 +557,9 @@ describe('agreement scoping and cross-agreement ownership', () => {
     expect(rows.some(r => r.loan_part_id === 'p1')).toBe(false)
   })
 
-  it('GOLDEN: lifetime amortisation spans both agreements without double counting the transfer', () => {
-    // M1: 4 000 000 original − 3 700 000 closing = 300 000 amortised.
-    // M2: 3 700 000 opening − 3 600 000 current  = 100 000 amortised.
-    // Lifetime = 400 000. The 3 700 000 transfer contributes ZERO — the old
-    // closing debt and new opening debt cancel by construction.
-    expect(lifetimeAmortized([oldPart(), newPart()], ledger())).toBe(400_000)
-    // The active-only figure (existing behaviour, untouched) sees only M2's
-    // 100 000 — which is exactly why the lifetime figure exists.
+  it('GOLDEN: amortisation of the active agreement leaves out the old one', () => {
+    // M2: 3 700 000 opening − 3 600 000 current = 100 000. The 300 000 paid
+    // under M1 belongs to the old agreement.
     const active = partsForMortgage([oldPart(), newPart()], 'm2')
     expect(totalAmortized(active, ledger())).toBe(100_000)
   })
@@ -578,10 +573,9 @@ describe('agreement scoping and cross-agreement ownership', () => {
     expect(split.a_pct).toBe(64.29)
     expect(split.b_pct).toBe(35.71)
     // Cost-basis equity against the ACTIVE debt: 5 000 000 − 3 600 000 =
-    // 1 400 000 = deposit 1 000 000 + lifetime amortised 400 000 (invariant).
+    // 1 400 000 = deposit 1 000 000 + amortised 300 000 + 100 000.
     const equity = costBasisEquity(5_000_000, 3_600_000)
     expect(equity).toBe(1_400_000)
-    expect(equity).toBe(1_000_000 + lifetimeAmortized([oldPart(), newPart()], ledger()))
     const cb = costBasisSplit(5_000_000, 3_600_000, ledger(), [], settings)
     expect(cb).toMatchObject({ a: 900_000, b: 500_000 })
   })
@@ -589,12 +583,10 @@ describe('agreement scoping and cross-agreement ownership', () => {
   it('recording the payoff as amortisation WOULD double count — which is why it is forbidden', () => {
     // Documenting test: if the 3 700 000 Bank-X payoff were logged as an
     // ordinary amortering, the "contributed equity" would explode from
-    // 1 400 000 to 5 100 000 and lifetime amortisation from 400 000 to
-    // 4 100 000 (old part resolves to 0). The model therefore never records
-    // a refinance payoff as amortisation (plan 109 decision 6).
+    // 1 400 000 to 5 100 000. The model therefore never records a refinance
+    // payoff as amortisation (plan 109 decision 6).
     const wrongWorld = [...ledger(), amortRow('p1', '2026-01-01', 3_700_000, { id: 'payoff' })]
     expect(contributionSplit(wrongWorld, [], settings).total).toBe(5_100_000)
-    expect(lifetimeAmortized([oldPart(), newPart()], wrongWorld)).toBe(4_100_000)
   })
 })
 
@@ -749,10 +741,6 @@ describe('lifecycle invariants', () => {
     expect(partsForMortgage([archivedOld, new1, new2], 'm1')).toHaveLength(3)
     // Active debt counts only the new parts: 400 000 + 200 000.
     expect(totalBalance([archivedOld, new1, new2], ledger)).toBe(600_000)
-    // Lifetime amortisation counts the old part's history exactly once:
-    // (1 000 000 − 600 000) + 0 + 0 = 400 000 — the restructure transfer
-    // (600 000 closing → 600 000 opening) contributes nothing.
-    expect(lifetimeAmortized([archivedOld, new1, new2], ledger)).toBe(400_000)
   })
 
   it('parts lacking a current rate period signal missing rate terms — never a silent 0 % forecast', () => {

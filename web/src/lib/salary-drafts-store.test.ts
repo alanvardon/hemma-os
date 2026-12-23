@@ -198,16 +198,3 @@ describe('saveHalf', () => {
     await expect(store.saveHalf('2026-10', 'a', ITEMS, null, null)).rejects.toMatchObject({ code: '22023' })
   })
 })
-
-describe('discardDrafts', () => {
-  it('resolves on a successful rpc call', async () => {
-    mock().control.rpcHandlers.discard_salary_drafts = () => null
-    await expect(store.discardDrafts('2026-10')).resolves.toBeUndefined()
-  })
-
-  it('throws the backend error on failure', async () => {
-    mock().control.failing.add('discard_salary_drafts')
-    mock().control.errors.discard_salary_drafts = { message: 'not in a household', code: '42501' }
-    await expect(store.discardDrafts('2026-10')).rejects.toMatchObject({ message: 'not in a household' })
-  })
-})

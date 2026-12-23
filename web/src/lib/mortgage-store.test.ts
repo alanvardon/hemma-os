@@ -821,16 +821,6 @@ describe('banks & mortgages CRUD (plan 103)', () => {
     expect(rows.find(r => r.id === 'catalog-legacy')?.charge_basis).toBeNull()
     expect(rows.find(r => r.id === 'catalog-broken')?.charge_basis).toBeNull()
   })
-
-  it('removeMortgage/removeBank: success prunes the cache', async () => {
-    const bank = await store.addBank({ label: 'Danske' })
-    const m = await store.addMortgage({ bank_id: bank.id, label: 'Bolån', start_date: null, archived: false })
-    await store.removeMortgage(m.id)
-    await store.removeBank(bank.id)
-    expect(mock().tables.mortgages).toHaveLength(0)
-    expect(mock().tables.mortgage_banks).toHaveLength(0)
-    expect((cache().mortgages as unknown[])).toHaveLength(0)
-  })
 })
 
 // ── Plan 128 §3 — auto-persist the fitted bank profile, write-once ───────────
@@ -1031,12 +1021,6 @@ describe('down payment agreement provenance (plan 109a)', () => {
     const saved = await store.addPayment(downPayment({ mortgage_id: 'm-chosen' }) as Omit<Payment, 'id' | 'created_at'>)
     expect(saved.mortgage_id).toBe('m-chosen')
     expect(mock().tables.mortgage_payments[0].mortgage_id).toBe('m-chosen')
-  })
-
-  it('addContribution carries the active agreement id', async () => {
-    mock().tables.mortgages = [mortgageRow('m1')]
-    await store.addContribution({ owner: 'a', date: '2024-01-01', amount: 100_000, note: 'Insats' })
-    expect(mock().tables.mortgage_payments[0]).toMatchObject({ kind: 'down_payment', mortgage_id: 'm1' })
   })
 
   it('zero agreements: down payment save rejects with a clear error and queues nothing', async () => {

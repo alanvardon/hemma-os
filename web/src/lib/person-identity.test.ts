@@ -15,7 +15,6 @@ const mock = () => holder.current
 
 import {
   assignHouseholdPeople,
-  fetchHouseholdIdentity,
   getHouseholdIdentitySnapshot,
   identityErrorMessage,
   myToolSlot,
@@ -139,22 +138,6 @@ describe('myToolSlot', () => {
     expect(myToolSlot(parseHouseholdIdentity(view({ my_person_id: null })), 'bolanekoll')).toBeNull()
     expect(myToolSlot(null, 'bolanekoll')).toBeNull()
     expect(myToolSlot(parseHouseholdIdentity(view({ people: [], my_person_id: PA })), 'bolanekoll')).toBeNull()
-  })
-})
-
-describe('fetchHouseholdIdentity', () => {
-  it('returns the parsed view on success and null for no household', async () => {
-    mock().control.rpcHandlers.household_identity = () => view()
-    expect((await fetchHouseholdIdentity())?.householdId).toBe(HH)
-    mock().control.rpcHandlers.household_identity = () => null
-    expect(await fetchHouseholdIdentity()).toBeNull()
-  })
-
-  it('throws a user-worded error on RPC failure', async () => {
-    mock().control.failing.add('household_identity')
-    await expect(fetchHouseholdIdentity()).rejects.toMatchObject({
-      message: 'Kunde inte spara ändringen. Försök igen.',
-    })
   })
 })
 

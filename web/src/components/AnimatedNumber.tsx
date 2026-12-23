@@ -102,7 +102,7 @@ export function Money({ value, signed, prefix, suffix, currencySuffix, maxDecima
 
 interface PercentProps {
   value: number
-  /** Decimal places (default 1, matching the legacy `pct()`). */
+  /** Decimal places (default 1). */
   decimals?: number
   /** Insert a space before the % sign ("62 %" vs "62%"). */
   space?: boolean
@@ -116,7 +116,7 @@ interface PercentProps {
 }
 
 /**
- * Percentage figure. Defaults to the legacy `pct()` output ("21.1%", one
+ * Percentage figure. Defaults to the original format ("21.1%", one
  * decimal, en-US dot, no space) so existing call sites are unchanged; pass
  * `decimals`/`space`/`locale`/`signed` for tools that format differently (e.g.
  * Konsult's "62 %", Bolånekoll's "3,54 %", Löneväxling's signed "+12 %").
@@ -183,7 +183,7 @@ interface MoneyCompactProps {
 }
 
 /**
- * Compact animated money matching `fmtCompact()` — animates the mantissa while
+ * Compact animated money ("4,2 mnkr", "120 tkr") — animates the mantissa while
  * keeping the Swedish abbreviated unit (tkr/mnkr/kr) so dense cards don't overflow.
  * Scale is determined by the final `value`; the animated mantissa rolls 0 → final.
  */

@@ -213,14 +213,11 @@ describe('attic plan revision conflict', () => {
     const { row } = await store.loadPlan()
     // The partner saves on another device.
     mock().tables[TABLE][0] = { ...mock().tables[TABLE][0], plan: planWithBedAt(7), revision: 2 }
-    const save = store.savePlan({ ...row!, plan: planWithBedAt(4) })
-    await expect(save).rejects.toMatchObject({ category: 'conflict' })
-    return save.catch((error: unknown) => error)
+    await expect(store.savePlan({ ...row!, plan: planWithBedAt(4) })).rejects.toMatchObject({ category: 'conflict' })
   }
 
   it('surfaces a typed conflict and overwrites nothing', async () => {
-    const error = await conflicted()
-    expect(store.isConflictError(error)).toBe(true)
+    await conflicted()
     expect(mock().tables[TABLE][0]).toMatchObject({ revision: 2 })
     expect(bedX(mock().tables[TABLE][0].plan)).toBe(7)
     const conflict = store.pendingConflict()
@@ -242,36 +239,6 @@ describe('attic plan revision conflict', () => {
     stop()
     expect(seen).toContain(TABLE)
     vi.unstubAllGlobals()
-  })
-
-  it('take theirs drops the local edit and reloads the cloud row', async () => {
-    await conflicted()
-    const result = await store.takeTheirs()
-    expect(result.fromCache).toBe(false)
-    expect(bedX(result.rows[0]?.plan)).toBe(7)
-    expect(store.pendingConflict()).toBeNull()
-    expect(sync.syncCoordinator.isDirty(TABLE)).toBe(false)
-    expect(sync.syncCoordinator.getRevision(KEY)).toBe(2)
-    expect(bedX(store.cachedSnapshot()[0]?.plan)).toBe(7)
-    expect(bedX(mock().tables[TABLE][0].plan)).toBe(7)
-  })
-
-  it('keep mine re-saves the local plan over the new revision', async () => {
-    await conflicted()
-    await store.keepMine()
-    expect(store.pendingConflict()).toBeNull()
-    expect(sync.syncCoordinator.isDirty(TABLE)).toBe(false)
-    expect(mock().tables[TABLE][0]).toMatchObject({ revision: 3 })
-    expect(bedX(mock().tables[TABLE][0].plan)).toBe(4)
-    expect(sync.syncCoordinator.getRevision(KEY)).toBe(3)
-  })
-
-  it('keep mine rejects again if the partner saved once more', async () => {
-    await conflicted()
-    mock().tables[TABLE][0] = { ...mock().tables[TABLE][0], plan: planWithBedAt(8), revision: 3 }
-    await expect(store.keepMine()).rejects.toMatchObject({ category: 'conflict' })
-    expect(bedX(mock().tables[TABLE][0].plan)).toBe(8)
-    expect(store.pendingConflict()).toMatchObject({ conflictRevisions: { [KEY]: 3 } })
   })
 })
 
@@ -640,41 +607,6 @@ describe('attic plan variants: conflicts are per row', () => {
     expect(rowById(mock().tables[TABLE], ID_A)).toMatchObject({ revision: 2 })
     expect(bedX(rowById(store.cachedSnapshot(), ID_A)!.plan)).toBe(3)
     expect(store.pendingConflict(ID_B)).not.toBeNull()
-  })
-
-  it('keepMine(A) with no conflict on A leaves B\'s conflict alone', async () => {
-    await conflictOnB()
-    await store.keepMine(ID_A)
-    expect(store.pendingConflict(ID_B)).not.toBeNull()
-    expect(bedX(rowById(mock().tables[TABLE], ID_B)!.plan)).toBe(7)
-  })
-
-  it('takeTheirs(A) does not drop B\'s conflicted edit', async () => {
-    await conflictOnB()
-    const result = await store.takeTheirs(ID_A)
-    expect(result.fromCache).toBe(true)
-    expect(store.pendingConflict(ID_B)).not.toBeNull()
-    expect(bedX(rowById(result.rows, ID_B)!.plan)).toBe(4)
-  })
-
-  it('takeTheirs(B) reloads B from the cloud and leaves A untouched', async () => {
-    await conflictOnB()
-    const result = await store.takeTheirs(ID_B)
-    expect(result.fromCache).toBe(false)
-    expect(store.pendingConflict()).toBeNull()
-    expect(bedX(rowById(result.rows, ID_B)!.plan)).toBe(7)
-    expect(bedX(rowById(result.rows, ID_A)!.plan)).toBe(1)
-    expect(rowById(mock().tables[TABLE], ID_A)).toMatchObject({ revision: 1 })
-  })
-
-  it('keepMine(B) re-saves B over the new revision and leaves A untouched', async () => {
-    await conflictOnB()
-    await store.keepMine(ID_B)
-    expect(store.pendingConflict()).toBeNull()
-    expect(rowById(mock().tables[TABLE], ID_B)).toMatchObject({ revision: 3 })
-    expect(bedX(rowById(mock().tables[TABLE], ID_B)!.plan)).toBe(4)
-    expect(rowById(mock().tables[TABLE], ID_A)).toMatchObject({ revision: 1 })
-    expect(bedX(rowById(store.cachedSnapshot(), ID_A)!.plan)).toBe(1)
   })
 
   it('onConflictChange(listener, A) never reports B\'s conflict', async () => {

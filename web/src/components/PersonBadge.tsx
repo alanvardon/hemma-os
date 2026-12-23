@@ -3,9 +3,8 @@
 // Bolånekoll, Hushållsbudget, Månadsavslut and the hub summaries so the "Du"
 // language is identical everywhere:
 //
-//   • PersonAvatar       — initials; filled accent for self, outlined copper for other.
-//   • PersonLabel        — canonical name + a visible, accessibly-named "Du" chip.
-//   • PersonColumnHeader — the shared comparison-column treatment (accent edge for self).
+//   • PersonAvatar — initials; filled accent for self, outlined copper for other.
+//   • PersonLabel  — canonical name + a visible, accessibly-named "Du" chip.
 //
 // This is a PERSPECTIVE treatment, not a hierarchy: self is emphasized in place,
 // never enlarged, reordered, or coloured positive/negative. `self` is always
@@ -99,33 +98,5 @@ export function PersonLabel({
         )}
       {suffix}
     </span>
-  )
-}
-
-interface PersonColumnHeaderProps {
-  name: string
-  self?: boolean
-  other?: boolean
-  /** Optional secondary line under the name (e.g. a percentage or role). */
-  sub?: ReactNode
-  className?: string
-}
-
-/** The shared comparison-column header treatment: a restrained accent edge and
-    tinted header for self, with the same neutral header otherwise. Values below
-    it are never enlarged. */
-export function PersonColumnHeader({
-  name, self, other, sub, className,
-}: PersonColumnHeaderProps) {
-  const t = useMessages(m).personBadge
-  const tone = toneOf(self, other)
-  const cls = ['person-col-header', `is-${tone}`, className].filter(Boolean).join(' ')
-  return (
-    <div className={cls} aria-label={self ? t.selfAria(name) : undefined}>
-      <span className="person-col-head-main">
-        <PersonLabel name={name} self={self} other={other} />
-      </span>
-      {sub != null && <span className="person-col-head-sub">{sub}</span>}
-    </div>
   )
 }
