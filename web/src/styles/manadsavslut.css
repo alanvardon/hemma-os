@@ -404,3 +404,20 @@ dialog.ma-dialog {
 .ma-root .ma-bank-option.is-selected { background: var(--accent-faint); box-shadow: inset 3px 0 0 var(--accent); font-weight: 600; }
 .ma-root .ma-bank-option:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .ma-root .ma-bank-dialog .form-field { margin-bottom: 0.9rem; }
+
+/* Extra code for bank purchases (plan 170): the row in the settings, and the setup. */
+.ma-root .ma-code-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; min-height: 2.4rem; }
+.ma-root .ma-code-state { font-size: 14px; font-weight: 550; color: var(--ink); }
+.ma-root .ma-code-row .btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
+.ma-root .ma-code-setup > p, .ma-root .ma-code-setup .code-form > p { font-size: 13.5px; line-height: 1.5; color: var(--ink-mid); }
+.ma-root .ma-code-setup .dialog-title:focus { outline: none; }
+/* Always black on white: a camera can't read it on a dark page. In its own size,
+   where every square is whole pixels; the white edge is part of the picture. */
+.ma-root .ma-code-qr { display: block; max-width: 100%; height: auto; margin: 0.9rem auto; background: #fff; border: 1px solid var(--rule); border-radius: var(--r-sm); }
+.ma-root .ma-code-key-row { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; }
+.ma-root .ma-code-key {
+  flex: 1 1 14rem; min-width: 0; display: flex; flex-wrap: wrap; gap: 0.15rem 0.6em;
+  padding: 0.55rem 0.7rem; border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--input-bg);
+  font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; color: var(--ink); user-select: all; -webkit-user-select: all;
+}
+.ma-root .ma-code-setup .code-form { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
