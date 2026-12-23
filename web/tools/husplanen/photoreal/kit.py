@@ -185,3 +185,21 @@ def grid(name, w, h, nx, ny, mat, matrix=None, fn=None):
             for l in f.loops:
                 l[uv].uv = (l.vert.co.x + w / 2, l.vert.co.y + h / 2)
     return add(name, bm, mat, matrix, smooth=True)
+
+
+def portal(name, w, h, m):
+    """A sampling hint for the sky before a window, not a light source."""
+    p = bpy.data.lights.new(name, 'AREA')
+    p.shape, p.size, p.size_y = 'RECTANGLE', w, h
+    p.cycles.is_portal = True
+    o = bpy.data.objects.new(name, p)
+    bpy.context.scene.collection.objects.link(o)
+    o.matrix_world = m
+    return o
+
+
+def hall_portal(plan):
+    """The one before the hallway's window."""
+    w, L = plan['below']['window'], plan['geo']['L']
+    at = (L + .19, plan['below']['y0'] + w['sill'] + w['h'] / 2, w['z0'] + w['w'] / 2)
+    return portal('HallPortal', w['w'] + .04, w['h'] + .04, basis(at, (0, 0, -1), (0, 1, 0), (1, 0, 0)))

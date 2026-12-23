@@ -1,9 +1,9 @@
-// Walk through the baked attic: the bedroom and, when it was baked, the landing
-// beyond its door. Each room keeps its own light, which comes from Cycles
-// (see tools/husplanen/photoreal); the browser adds only reflections, weave, pile and
-// Blender's own colour transform.
+// Walk through the baked house: the bedroom and, when they were baked, the
+// landing beyond its door and the hallway down the stairs. Each keeps its own
+// light, which comes from Cycles (see tools/husplanen/photoreal); the browser adds
+// only reflections, weave, pile and Blender's own colour transform.
 import * as THREE from 'three'
-import { doorOpen, lookBy, roomFrom, startWalk, stepWalk, widen, type RoomLayout, type Steps } from '../../../lib/husplanen/roomWalk'
+import { doorOpen, lookBy, pointAt, roomFrom, startWalk, stepWalk, widen, type RoomLayout, type Steps } from '../../../lib/husplanen/roomWalk'
 import type { RoomFiles } from './pack'
 
 type V3 = [number, number, number]
@@ -20,10 +20,12 @@ interface Door { at: [number, number]; width: number; angle: number; side: 1 | -
 interface RoomLight {
   atlases: Record<string, [number, number]>
   probe: { size: [number, number]; at: V3 }
+  /** The view outside as seen from `at`, and how bright its white is. */
+  outside?: { top: number; at?: V3 }
 }
 interface LightInfo extends RoomLight {
   lut: { size: number; lo: number; hi: number; exposure: number; cameras: Record<string, Cam> }
-  outside: { top: number }
+  outside: { top: number; at?: V3 }
 }
 
 export interface RealisticRoom {
@@ -37,12 +39,14 @@ export interface RealisticRoom {
   dispose: () => void
   /** For the comparison tool: stand exactly where a Cycles still was taken. */
   still: (camera: string | Cam) => void
-  stats: () => { triangles: number; calls: number; frames: number[]; at: { x: number; z: number; yaw: number; eye: number; door: number } }
+  stats: () => { triangles: number; calls: number; frames: number[]; at: { x: number; z: number; feet: number; yaw: number; eye: number; door: number } }
 }
 
 export async function createRoom(host: HTMLElement, files: RoomFiles, first: Preset, debug = ''): Promise<RealisticRoom> {
-  const both = files.names.includes('landing/scene.json') && files.names.includes(`landing/${first}/light.json`)
-  const [layout, ...parts] = await Promise.all([files.json<RoomLayout>(both ? 'landing/room.json' : 'room.json'), ...['', ...(both ? ['landing/'] : [])].map(async (dir) => ({
+  const baked = (zone: string) => files.names.includes(`${zone}/scene.json`) && files.names.includes(`${zone}/${first}/light.json`)
+  const both = baked('landing'), stairs = both && baked('hallway')
+  const dirs = ['', ...(both ? ['landing/'] : []), ...(stairs ? ['hallway/'] : [])]
+  const [layout, ...parts] = await Promise.all([files.json<RoomLayout>(dirs.at(-1) + 'room.json'), ...dirs.map(async (dir) => ({
     dir, desc: await files.json<Scene>(dir + 'scene.json'), bin: await files.bytes(dir + 'scene.bin'),
   }))])
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
@@ -54,27 +58,40 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
   const maxAniso = renderer.capabilities.getMaxAnisotropy()
 
   // --- Shared uniforms
-  const area = roomFrom(layout, both)
+  const area = roomFrom(layout, both, stairs)
   const { kz: KZ, ridge, knee } = area
   const slope = new THREE.Vector2(ridge - knee, KZ).normalize() // (z, y) of the outward ceiling normal
   // Furniture as [x0, z0, x1, z1, height]; unused places lie out of reach
-  const corner = (boxes: number[][] = [], x: number, z: number, top: number) => Array.from({ length: 8 }, (_, i) => {
+  const corner = (boxes: number[][] = [], x: number, z: number, top: number, low: number) => Array.from({ length: 8 }, (_, i) => {
     const b = boxes[i]
-    return b ? new THREE.Vector3(b[x], top ? b[top] : -2, b[z]) : new THREE.Vector3(1e4, 1e4, 1e4)
+    return b ? new THREE.Vector3(b[x], top ? b[top] : low, b[z]) : new THREE.Vector3(1e4, 1e4, 1e4)
   })
+  // What encloses a room, as planes: outward normal and distance from the origin
+  const plane = (x: number, y: number, z: number, w: number) => new THREE.Vector4(x, y, z, w)
+  const attic = (x0: number, x1: number) => [
+    plane(-1, 0, 0, -x0), plane(1, 0, 0, x1), plane(0, -1, 0, 0), plane(0, 0, 1, KZ), plane(0, 0, -1, KZ),
+    plane(0, slope.y, slope.x, ridge * slope.y), plane(0, slope.y, -slope.x, ridge * slope.y),
+  ]
+  const under = stairs ? layout.below! : undefined
+  const cellar = under ? [
+    plane(-1, 0, 0, -under.hall.xw), plane(1, 0, 0, area.end), plane(0, -1, 0, -under.y0), plane(0, 0, 1, under.hall.zb), plane(0, 0, -1, -under.hall.za),
+    plane(0, 1, 0, -under.slab), plane(0, 1, 0, -under.slab),
+  ] : attic(0, area.end)
   const U = { lut: { value: null as THREE.Data3DTexture | null }, lutRange: { value: new THREE.Vector3() }, gain: { value: 1 }, glare: { value: 0 } }
   const wall = layout.partitions.reduce((a, b) => (b.x < a.x ? b : a))
   const zones = parts.map(({ dir, desc, bin }) => {
-    const [x0, x1] = dir ? desc.span! : [0, area.home]
+    const low = dir === 'hallway/' ? under!.y0 : 0
     return {
       dir, desc, bin, here: new THREE.Group(), lit: [] as { mat: THREE.MeshStandardMaterial; light: string }[], vertexLit: [] as { attr: THREE.BufferAttribute; vert: Uint32Array; leaf: number[]; frame: number[]; wood: boolean; base?: Float32Array }[], usual: [1, 1, 1], glass: [] as THREE.ShaderMaterial[],
       U: {
-        ...U, probeAt: { value: new THREE.Vector3() }, room: { value: new THREE.Vector4(x1, KZ, ridge * slope.y, x0) }, slope: { value: slope }, probeMean: { value: 1 },
-        boxLo: { value: corner(desc.boxes, 0, 1, 0) }, boxHi: { value: corner(desc.boxes, 2, 3, 4) },
+        ...U, probeAt: { value: new THREE.Vector3() }, planes: { value: low ? cellar : dir ? attic(...desc.span!) : attic(0, area.home) }, probeMean: { value: 1 },
+        boxLo: { value: corner(desc.boxes, 0, 1, 0, low - 2) }, boxHi: { value: corner(desc.boxes, 2, 3, 4, low - 2) },
       },
     }
   })
   type Zone = (typeof zones)[number]
+  /** Which of them a point is in: 0 the bedroom, 1 the landing, 2 the hallway and all that lies below the attic floor. */
+  const zoneAt = (p: { x: number; y: number }) => (stairs && p.y < -0.15 ? 2 : both && p.x > wall.x ? 1 : 0)
   const GRADE = `
     uniform highp sampler3D lut; uniform vec3 lutRange; uniform float gain, glare;
     vec3 grade(vec3 c){
@@ -85,8 +102,18 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
       float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
       return o + (n - .5) / 255.;
     }`
+  /** The way along a ray to the first of a room's planes. Whoever stands below its floor, on the stairs, sees past that. */
+  const trace = (name: string, planes: string) => `
+    float ${name}(vec3 p, vec3 d){
+      float t = 1e3;
+      for (int i = 0; i < 7; i++) {
+        float k = dot(${planes}[i].xyz, d), far = ${planes}[i].w - dot(${planes}[i].xyz, p);
+        if (k > 1e-4 && (i != 2 || far > -.05)) t = min(t, max(.02, far / k));
+      }
+      return t;
+    }`
   const ROOM = `
-    uniform vec3 probeAt; uniform vec4 room; uniform vec2 slope; uniform float probeMean; uniform vec3 boxLo[8], boxHi[8];
+    uniform vec3 probeAt; uniform vec4 planes[7]; uniform float probeMean; uniform vec3 boxLo[8], boxHi[8];
     float stretch; // how much smaller the thing looks from here than from the probe
     // The way from the probe to a point t along a ray
     vec3 seen(vec3 p, vec3 d, float t){
@@ -94,14 +121,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
       stretch = t / max(length(q), .1);
       return normalize(vec3(-q.x, q.y, -q.z)); // the probe image looks west at its centre
     }
-    float toWall(vec3 p, vec3 d){
-      float t = 1e3;
-      #define PLANE(n, w) { float k = dot(n, d); if (k > 1e-4) t = min(t, max(.02, (w - dot(n, p)) / k)); }
-      PLANE(vec3(-1., 0., 0.), -room.w) PLANE(vec3(1., 0., 0.), room.x) PLANE(vec3(0., -1., 0.), 0.)
-      PLANE(vec3(0., 0., 1.), room.y) PLANE(vec3(0., 0., -1.), room.y)
-      PLANE(vec3(0., slope.y, slope.x), room.z) PLANE(vec3(0., slope.y, -slope.x), room.z)
-      return t;
-    }
+    ${trace('toWall', 'planes')}
     // The larger furniture: how much of a blurred ray, 'wide' radians across, it catches, and where
     float toThing(vec3 p, vec3 d, float wide, float wall, out float t){
       float most = 0.;
@@ -255,18 +275,28 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
     return mat
   }
 
-  // The view outside is a picture on a sphere at the distance of the nearest trees
-  const VIEW = { centre: new THREE.Vector3(2.4, 1.6, 0), radius: 16, map: { value: null as THREE.Texture | null }, top: { value: 1 } }
-  const OUTSIDE = `uniform sampler2D map; uniform float top;
-    vec3 outside(vec3 d){ vec3 q = normalize(d); return textureLod(map, vec2(.5 + atan(-q.z, -q.x) / 6.28318530718, .5 + asin(q.y) / 3.14159265359), 0.).rgb * top; }`
-  const panes = { map: VIEW.map, top: VIEW.top, mirrorS: { value: null as THREE.Texture | null }, mirrorN: { value: null as THREE.Texture | null }, mirrors: { value: false } }
+  // The view outside is a picture on a sphere at the distance of the nearest
+  // trees. The hallway's window has its own, taken from there.
+  const RADIUS = 16
+  const sky = () => ({ centre: { value: new THREE.Vector3(2.4, 1.6, 0) }, map: { value: null as THREE.Texture | null }, top: { value: 1 } })
+  const views = [sky(), sky()]
+  const OUTSIDE = `
+    vec3 outside(sampler2D map, float top, vec3 centre, vec3 v){
+      vec3 o = cameraPosition - centre;
+      float b = dot(o, v);
+      vec3 q = normalize(o + v * (sqrt(max(b * b - dot(o, o) + ${(RADIUS ** 2).toFixed(1)}, 0.)) - b));
+      return textureLod(map, vec2(.5 + atan(-q.z, -q.x) / 6.28318530718, .5 + asin(q.y) / 3.14159265359), 0.).rgb * top;
+    }`
+  const mirrored = { S: { value: null as THREE.Texture | null }, N: { value: null as THREE.Texture | null }, E: { value: null as THREE.Texture | null }, on: { value: false } }
+  // The hallway's only window stands upright in the east wall
+  const panes = (zone: Zone) => ({ ...views[zone === zones[2] ? 1 : 0], mirrorS: zone === zones[2] ? mirrored.E : mirrored.S, mirrorN: zone === zones[2] ? mirrored.E : mirrored.N, mirrors: mirrored.on })
   const paneAt: { at: THREE.Vector3; zone: Zone }[] = []
   const glassMat = (zone: Zone, solid: boolean) => new THREE.ShaderMaterial({
-    uniforms: { ...zone.U, ...(solid ? {} : panes), envMap: { value: null } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: { ...zone.U, ...(solid ? {} : panes(zone)), envMap: { value: null } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     // What it mirrors comes on top of what lies behind, but white cannot get whiter
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcColorFactor,
     vertexShader: 'varying vec3 w, n; varying vec4 on; void main(){ w = position; n = normal; gl_Position = on = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: `varying vec3 w, n; varying vec4 on; uniform sampler2D envMap; ${solid ? '' : 'uniform sampler2D mirrorS, mirrorN; uniform bool mirrors;' + OUTSIDE} ${GRADE}${ROOM}
+    fragmentShader: `varying vec3 w, n; varying vec4 on; uniform sampler2D envMap; ${solid ? '' : 'uniform sampler2D mirrorS, mirrorN, map; uniform float top; uniform vec3 centre; uniform bool mirrors;' + OUTSIDE} ${GRADE}${ROOM}
       void main(){
         vec3 v = normalize(w - cameraPosition), m = normalize(n) * -sign(dot(v, n));
         float f = .043 + .957 * pow(1. - abs(dot(v, m)), 5.); f = 2. * f / (1. + f);
@@ -275,9 +305,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
           vec3 c = w.z > 0. ? texture2D(mirrorS, at).rgb : texture2D(mirrorN, at).rgb;
           // Light adds up before the camera's curve, not after it. Both panes
           // together mirror 2f / (1 + f); each of the two meshes adds half.
-          vec3 o = cameraPosition - vec3(${VIEW.centre.toArray().map((v) => v.toFixed(2)).join(', ')});
-          float b = dot(o, v);
-          vec3 behind = outside(o + v * (sqrt(max(b * b - dot(o, o) + ${(VIEW.radius ** 2).toFixed(1)}, 0.)) - b));
+          vec3 behind = outside(map, top, centre, v);
           gl_FragColor = vec4(.5 * max(grade(behind + c * 2. * f / (1. + f)) - grade(behind), 0.), 1.);
           return;
         }`}
@@ -300,7 +328,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
   const piles: THREE.InstancedBufferGeometry[] = []
   const shiny: THREE.Mesh[] = []
   // The door leaf turns: its triangles are told apart by where they were baked
-  const door = parts.at(-1)!.desc.door
+  const door = (parts[1] ?? parts[0]).desc.door
   const leaf: THREE.Mesh[] = []
   const turned = door && { c: Math.cos((door.angle * Math.PI) / 180), s: Math.sin((door.angle * Math.PI) / 180) }
   /** The lining and hinges, which the door hides from the light while it is shut. */
@@ -322,7 +350,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
   }
   /** Each room draws what is on its own side of the wall between them, and the leaf apart. */
   const share = (zone: Zone, m: Mesh, index: Uint32Array, at: Float32Array) => {
-    if (!both) return { rest: index, leaf: new Uint32Array() }
+    if (!both || zone === zones[2]) return { rest: index, leaf: new Uint32Array() }
     const mine: number[] = [], turning: number[] = [], brass = m.material === 'Brass'
     for (let i = 0; i < index.length; i += 3) {
       const t = [index[i], index[i + 1], index[i + 2]]
@@ -390,36 +418,52 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
     zones[1].here.add(mesh)
   }
   const well = hole.isEmpty() ? new THREE.Vector4() : new THREE.Vector4(hole.min.x, hole.max.x, hole.min.y, hole.max.y)
-  const outside = new THREE.Mesh(new THREE.SphereGeometry(VIEW.radius, 64, 32), new THREE.ShaderMaterial({
+  const low = under ? new THREE.Vector4(under.window.z0, under.window.z0 + under.window.w, under.y0 + under.window.sill, under.y0 + under.window.sill + under.window.h) : new THREE.Vector4()
+  const outside = new THREE.Mesh(new THREE.SphereGeometry(RADIUS, 64, 32), new THREE.ShaderMaterial({
     side: THREE.BackSide, uniforms: {
-      ...zones[0].U, room: { value: new THREE.Vector4(area.end, KZ, ridge * slope.y, 0) }, map: VIEW.map, top: VIEW.top, envMap: { value: null },
-      beyond: { value: null }, beyondAt: (zones[1] ?? zones[0]).U.probeAt, split: { value: both ? wall.x : 1e3 }, door: { value: new THREE.Vector2(wall.doorZ ?? 0, (wall.doorW ?? 0) / 2) },
+      ...zones[0].U, planes: { value: attic(0, area.end) }, ...views[0], map2: views[1].map, top2: views[1].top, centre2: views[1].centre, envMap: { value: null },
+      beyond: { value: null }, beyondAt: (zones[1] ?? zones[0]).U.probeAt, under: { value: null }, underAt: (zones[2] ?? zones[0]).U.probeAt, cellar: { value: cellar }, pane: { value: low }, stairs: { value: stairs }, end: { value: area.end }, split: { value: both ? wall.x : 1e3 }, door: { value: new THREE.Vector2(wall.doorZ ?? 0, (wall.doorW ?? 0) / 2) },
       well: { value: well }, holes: { value: [...layout.windows.slice(0, 8), ...Array(8).fill(null)].slice(0, 8).map((w) => w ? new THREE.Vector3(w.x0, w.x1, w.slope === 'S' ? 1 : -1) : new THREE.Vector3()) },
     },
     vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: `varying vec3 d; uniform sampler2D envMap, beyond; uniform vec3 beyondAt, holes[8]; uniform vec4 well; uniform float split; uniform vec2 door; ${OUTSIDE} ${GRADE}${ROOM}
+    fragmentShader: `varying vec3 d; uniform sampler2D envMap, beyond, under, map, map2; uniform float top, top2; uniform vec3 centre, centre2, beyondAt, underAt, holes[8]; uniform vec4 well, pane, cellar[7]; uniform float split, end; uniform vec2 door; uniform bool stairs; ${OUTSIDE} ${GRADE}${ROOM}
+      ${trace('toLow', 'cellar')}
+      bool inWell(vec3 p){ return p.x > well.x && p.x < well.y && p.z > well.z && p.z < well.w; }
+      vec3 picture(sampler2D env, vec3 q){
+        vec3 r = normalize(vec3(-q.x, q.y, -q.z));
+        return textureLod(env, vec2(.5 + atan(r.z, r.x) / 6.28318530718, .5 + asin(clamp(r.y, -1., 1.)) / 3.14159265359), 0.).rgb;
+      }
       void main(){
-        vec3 c = outside(d);
+        vec3 c;
         // Seen anywhere but through a window, this is a hairline crack between two parts: show the wall there
-        vec3 r = normalize(d + vec3(2.4, 1.6, 0.) - cameraPosition), at = cameraPosition + r * toWall(cameraPosition, r);
-        bool open = glare < 0.;
-        for (int i = 0; i < 8; i++) open = open || (at.x > holes[i].x && at.x < holes[i].y && at.z * holes[i].z > 0. && at.x > .02 && at.x < room.x - .02 && at.y > .05);
-        vec3 low = cameraPosition - r * cameraPosition.y / min(r.y, -1e-4); // down the stairs and out of a window there
-        if (r.y < 0. && low.x > well.x && low.x < well.y && low.z > well.z && low.z < well.w) open = true;
-        if (!open) {
-          bool past = at.x > split; // in the landing: it has light of its own
-          float k = (split - cameraPosition.x) / r.x;
-          vec3 between = cameraPosition + r * k;
-          if (k > 0. && past != (cameraPosition.x > split) && abs(between.z - door.x) > door.y) { at = between; past = !past; }
-          vec3 q = at - (past ? beyondAt : probeAt);
-          r = normalize(vec3(-q.x, q.y, -q.z));
-          vec2 uv = vec2(.5 + atan(r.z, r.x) / 6.28318530718, .5 + asin(clamp(r.y, -1., 1.)) / 3.14159265359);
-          c = past ? textureLod(beyond, uv, 0.).rgb : textureLod(envMap, uv, 0.).rgb;
-          if (at.y < .02) c *= .12; // between floorboards
+        vec3 r = normalize(d + centre - cameraPosition), from = cameraPosition;
+        bool open = glare < 0., below = stairs && from.y < -.15; // a mirror image is seen from outside
+        if (!open && !below && r.y < 0.) { // down the stairs
+          vec3 low = from - r * from.y / r.y;
+          if (inWell(low)) { if (stairs) { below = true; from = low + r * .3 / max(-r.y, .3); } else open = true; }
         }
+        if (!open && below) {
+          vec3 at = from + r * toLow(from, r);
+          if (r.y > 0. && at.y > cellar[5].w - .01 && inWell(at)) { below = false; from = at + r * .3 / max(r.y, .3); }
+          else if (at.x > end - .02 && at.z > pane.x && at.z < pane.y && at.y > pane.z && at.y < pane.w) open = true;
+          else c = picture(under, at - underAt) * (at.y < -cellar[2].w ? .2 : 1.);
+        }
+        if (!open && !below) {
+          vec3 at = from + r * toWall(from, r);
+          for (int i = 0; i < 8; i++) open = open || (at.x > holes[i].x && at.x < holes[i].y && at.z * holes[i].z > 0. && at.x > .02 && at.x < end - .02 && at.y > .05);
+          if (!open) {
+            bool past = at.x > split; // in the landing: it has light of its own
+            float k = (split - from.x) / r.x;
+            vec3 between = from + r * k;
+            if (k > 0. && past != (from.x > split) && abs(between.z - door.x) > door.y) { at = between; past = !past; }
+            c = past ? picture(beyond, at - beyondAt) : picture(envMap, at - probeAt);
+            if (at.y < .02) c *= .12; // between floorboards
+          }
+        }
+        if (open) c = below ? outside(map2, top2, centre2, r) : outside(map, top, centre, r);
         gl_FragColor = vec4(grade(c), 1.); }`,
   }))
-  outside.position.copy(VIEW.centre)
+  outside.position.copy(views[0].centre.value)
   scene.add(outside)
 
   // --- Glare: a lens spreads a little of the brightest light around it. The
@@ -449,40 +493,44 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
   }
   renderer.info.autoReset = false
 
-  // --- The other room is drawn only when its doorway is in view
+  // --- Another room is drawn only when the way there, door or stairs, is in view
   const doorway = area.door && new THREE.Box3(new THREE.Vector3(area.door[0], 0, area.door[2]), new THREE.Vector3(area.door[1], ridge, area.door[3])).expandByScalar(0.05)
+  const opening = under && new THREE.Box3(new THREE.Vector3(hole.min.x, -under.slab, hole.min.y), new THREE.Vector3(hole.max.x, 0, hole.max.y)).expandByScalar(0.05)
   const sight = new THREE.Frustum(), through = new THREE.Matrix4()
   function show(from: THREE.Camera) {
     if (!doorway) return
-    const east = camera.position.x > wall.x
-    const open = sight.setFromProjectionMatrix(through.multiplyMatrices(from.projectionMatrix, from.matrixWorldInverse)).intersectsBox(doorway)
-    for (const z of zones) z.here.visible = open || !!z.dir === east
+    const here = zoneAt(camera.position)
+    sight.setFromProjectionMatrix(through.multiplyMatrices(from.projectionMatrix, from.matrixWorldInverse))
+    const way = [sight.intersectsBox(doorway), !!opening && sight.intersectsBox(opening)] // from room 0 to 1, from 1 to 2
+    zones.forEach((z, i) => { z.here.visible = way.slice(Math.min(i, here), Math.max(i, here)).every(Boolean) })
   }
 
   // --- Window panes: at night they show the room more than the garden. All
   // panes of one slope lie in one plane, so one mirrored view serves them all.
-  const mirrors = !wide || debug === 'nomirror' ? [] : [1, -1].flatMap((side) => {
-    const at = paneAt.filter((p) => p.at.z * side > 0)
+  const mirrors = !wide || debug === 'nomirror' ? [] : (['S', 'N', 'E'] as const).flatMap((side) => {
+    const at = paneAt.filter((p) => side === (p.zone === zones[2] ? 'E' : p.at.z > 0 ? 'S' : 'N'))
     if (!at.length) return []
-    const inward = new THREE.Vector3(0, -slope.y, -side * slope.x)
+    const inward = side === 'E' ? new THREE.Vector3(-1, 0, 0) : new THREE.Vector3(0, -slope.y, side === 'S' ? -slope.x : slope.x)
     const plane = new THREE.Plane(inward, -at.reduce((sum, p) => sum + p.at.dot(inward), 0) / at.length)
     const to = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: 4 })
-    panes[side > 0 ? 'mirrorS' : 'mirrorN'].value = to.texture
+    mirrored[side].value = to.texture
     const { x, y, z } = inward, d = plane.constant
     const flip = new THREE.Matrix4().set(1 - 2 * x * x, -2 * x * y, -2 * x * z, -2 * x * d, -2 * x * y, 1 - 2 * y * y, -2 * y * z, -2 * y * d, -2 * x * z, -2 * y * z, 1 - 2 * z * z, -2 * z * d, 0, 0, 0, 1)
     return [{ at, plane, to, flip }]
   })
-  panes.mirrors.value = mirrors.length > 0
+  mirrored.on.value = mirrors.length > 0
   if (mirrors.length) for (const z of zones) z.glass[0].blendDst = THREE.OneFactor
   const beyond = new THREE.PerspectiveCamera()
   beyond.matrixAutoUpdate = false
   const leftRight = new THREE.Matrix4().makeScale(-1, 1, 1)
   const spot = new THREE.Vector3(), near = new THREE.Vector4(), cut = new THREE.Plane()
   function mirror() {
-    const near_ = both && camera.position.x > area.home
+    const here = zoneAt(camera.position)
+    show(camera)
+    const seen = zones.filter((z, i) => z.here.visible && (ajar > 30 || i === here || !!i === !!here)) // past the door only while it is open
     for (const { at: all, plane, to, flip } of mirrors) {
       if (plane.distanceToPoint(camera.position) < 0.05) continue
-      const at = all.filter((p) => ajar > 30 || !!p.zone.dir === near_) // the other room's only through the open door
+      const at = all.filter((p) => seen.includes(p.zone))
       if (!at.length) continue
       // Where the panes are on screen: nothing else needs drawing
       let [x0, x1, y0, y1, behind] = [1, -1, 1, -1, 0]
@@ -586,7 +634,8 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
   }
   const pmrem = new THREE.PMREMGenerator(renderer)
   let lutInfo: LightInfo['lut'] | null = null
-  let beyondEv = 0, adapted = 0
+  const ADAPT = [0, 0.5, 0.5]
+  let evs = [0], adapted = 0
   let perPreset: { dispose: () => void }[] = []
   let asked = 0
   let disposed = false
@@ -601,8 +650,9 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
       const [probe, verts, ...maps] = await Promise.all(['probe.bin', 'light-verts.bin', ...names.map((k) => `light-${k}.bin`)].map((f) => files.bytes(dir + D + f)))
       return { info, names, probe, verts, maps }
     }))
-    const s = await picture(D + 'outside.jpg', true)
-    if (mine !== asked || disposed) { s.dispose(); return } // a later choice won
+    const own = zones[2] && lights[2].info.outside ? zones[2].dir : ''
+    const [s, s2 = s] = await Promise.all(['', ...(own ? [own] : [])].map((dir) => picture(dir + D + 'outside.jpg', true)))
+    if (mine !== asked || disposed) { s.dispose(); s2.dispose(); return } // a later choice won
     const n = d.lut.size
     const t3 = new THREE.Data3DTexture(new Uint16Array(lut), n, n, n)
     t3.type = THREE.HalfFloatType
@@ -611,13 +661,17 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
     U.lut.value = t3
     U.lutRange.value.set(d.lut.lo, d.lut.hi, n)
     U.gain.value = 2 ** (d.lut.exposure + adapted)
-    s.generateMipmaps = false
-    s.minFilter = THREE.LinearFilter
     const om = outside.material as THREE.ShaderMaterial
-    VIEW.map.value = s
-    VIEW.top.value = d.outside.top
+    ;[s, s2].forEach((t, i) => {
+      t.generateMipmaps = false
+      t.minFilter = THREE.LinearFilter
+      const { top, at } = i && own ? lights[2].info.outside! : d.outside
+      views[i].map.value = t
+      views[i].top.value = top
+      if (at) views[i].centre.value.set(...at)
+    })
     const old = perPreset
-    perPreset = [t3, s]
+    perPreset = [t3, s, s2]
     zones.forEach((zone, z) => {
       const { info, names, probe, verts, maps } = lights[z]
       const eq = packed(probe, info.probe.size[0], info.probe.size[1])
@@ -625,7 +679,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
       zone.U.probeAt.value.set(...info.probe.at)
       const env = pmrem.fromEquirectangular(eq)
       for (const g of zone.glass) g.uniforms.envMap.value = eq
-      om.uniforms[z ? 'beyond' : 'envMap'].value = eq
+      om.uniforms[['envMap', 'beyond', 'under'][z]].value = eq
       const v = new Uint16Array(verts)
       for (const { attr, vert } of zone.vertexLit) {
         const a = attr.array as Float32Array
@@ -664,8 +718,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
     lutInfo = d.lut
     turn(ajar)
     // Eyes adapt, though not all the way, to a room that is darker or brighter
-    const [a, b = a] = zones.map((zone) => zone.U.probeMean.value)
-    beyondEv = THREE.MathUtils.clamp(0.5 * Math.log2(a / b), -1, 1.5)
+    evs = zones.map((zone, i) => THREE.MathUtils.clamp(ADAPT[i] * Math.log2(zones[0].U.probeMean.value / zone.U.probeMean.value), -1, 1 + i / 2))
     old.forEach((t) => t.dispose())
   }
   await setLight(first)
@@ -697,7 +750,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
     if (!fixed) {
       swing(dt)
       me = stepWalk({ ...area, shut: ajar < 55 }, me, steps, dt)
-      adapted += ((me.x > area.home ? beyondEv : 0) - adapted) * (1 - Math.exp(-dt * 1.5))
+      adapted += (evs[zoneAt({ x: me.x, y: me.eye })] - adapted) * (1 - Math.exp(-dt * 1.5))
       U.gain.value = 2 ** ((lutInfo?.exposure ?? 0) + adapted)
       camera.position.set(me.x, me.eye, me.z)
       camera.rotation.set(me.pitch, me.yaw, 0)
@@ -710,12 +763,12 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
     setLight,
     steps,
     look: (dx, dy) => { me = lookBy(me, dx, dy) },
-    tap: (x, y) => { // tap the floor to walk there
+    tap: (x, y) => { // tap a floor or a step to walk there
       const r = canvas.getBoundingClientRect()
       const ray = new THREE.Raycaster()
       ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, 1 - ((y - r.top) / r.height) * 2), camera)
-      const h = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3())
-      if (h) me = { ...me, goal: { x: h.x, z: h.z } }
+      const goal = pointAt(area, ray.ray.origin.toArray(), ray.ray.direction.toArray())
+      if (goal) me = { ...me, goal }
     },
     resize,
     dispose: () => {
@@ -741,9 +794,9 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
       camera.updateProjectionMatrix()
       camera.projectionMatrix.elements[9] += 2 * (c.shift ?? 0) * camera.aspect
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
-      U.gain.value = 2 ** (lutInfo!.exposure + (c.ev ?? 0) + (c.at[0] > area.home && both ? beyondEv : 0))
+      U.gain.value = 2 ** (lutInfo!.exposure + (c.ev ?? 0) + evs[zoneAt({ x: c.at[0], y: c.at[1] })])
       if (c.door !== undefined) turn(ajar = c.door)
     },
-    stats: () => ({ triangles: renderer.info.render.triangles, calls: renderer.info.render.calls, frames, at: { x: me.x, z: me.z, yaw: me.yaw, eye: me.eye, door: ajar } }),
+    stats: () => ({ triangles: renderer.info.render.triangles, calls: renderer.info.render.calls, frames, at: { x: me.x, z: me.z, feet: me.feet, yaw: me.yaw, eye: me.eye, door: ajar } }),
   }
 }

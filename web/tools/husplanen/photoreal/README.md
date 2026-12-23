@@ -42,28 +42,37 @@ done
 node $T/pack.mjs $P $P/attic.hemroom
 ```
 
-### The landing
+### The landing and the hallway
 
-The landing with its stairs, storage and closet is a second room: it has its own
-files under `web/landing/` and its own bakes, so the bedroom keeps its own. Its
-furniture must match the bedroom's bake, or the light through the door is wrong.
+The landing with its stairs, storage and closet is a second room, and the
+hallway below, with the old stairs down to the ground floor, a third. Each has
+its own files under `web/<zone>/` and its own bakes, so a change to one leaves
+the light of the others. The furniture must match the bedroom's bake, or the
+light through the door is wrong.
 
 ```sh
-node $T/extract.mjs $P/plan.json $P/build/landing.json
-$B -b --factory-startup -P $T/build.py -- $P midday $P/build/landing-midday.blend detail landing plan=landing.json
-$B -b $P/build/landing-midday.blend -P $T/check.py -- $P/build/landing.json
-$B -b $P/build/landing-midday.blend -P $T/web_export.py -- $P $P/build/web-landing.blend zone=landing plan=landing.json
-for L in midday overcast golden night; do   # any scene of that time of day will do for its light
-  $B -b $P/build/$L.blend -P $T/web_bake.py -- $P $P/build/web-landing.blend zone=landing plan=landing.json
+node $T/extract.mjs $P/plan.json $P/build/house.json
+$B -b --factory-startup -P $T/build.py -- $P midday $P/build/house-midday.blend detail landing plan=house.json
+$B -b $P/build/house-midday.blend -P $T/check.py -- $P/build/house.json
+for Z in landing hallway; do
+  $B -b $P/build/house-midday.blend -P $T/web_export.py -- $P $P/build/web-$Z.blend zone=$Z plan=house.json
+  for L in midday overcast golden night; do   # any scene of that time of day will do for its light
+    $B -b $P/build/$L.blend -P $T/web_bake.py -- $P $P/build/web-$Z.blend zone=$Z plan=house.json
+  done
 done
 ```
 
-`landing.py` builds only what the plan holds, plus what stairs cannot do without
-(strings, risers, linings, newels at the ends of railings) and a bare hallway
-below, there for its light. The browser joins the rooms down the middle of the
-wall between them, swings the door for someone walking up to it, and offers a
-time of day once both rooms have it. `cpu=6 scale=.25 spp=4` makes a draft on
-the processor beside other work, given memory to spare.
+`landing.py` and `hallway.py` build only what the plan holds, plus what such
+things cannot do without: strings, risers, linings, newels, hinges and handles,
+sockets beside doors. `joiner.py` holds the joinery they share. What the plan
+does not know, the rooms behind the hallway's doors and the ground floor, stays
+behind shut doors; the one at the foot of the old stairs stands in for whatever
+is there. `places.py` says where on the lower floors people can stand, for the
+export and the bake. The browser joins the rooms at the door and the stair
+opening, draws only those in view, swings the bedroom's door for someone
+walking up to it, and offers a time of day once every room has it.
+`cpu=6 scale=.25 spp=4` makes a draft on the processor beside other work, given
+memory to spare.
 
 Import `attic.hemroom` in House plan → Materials. It is kept in that browser's
 IndexedDB under the signed-in user, is never uploaded, and is not part of the
@@ -74,7 +83,7 @@ this machine only: `?light=night`, `?cam=A` for a still's exact view, and
 `&debug=light|normal|shine|probe`. `viewer/shots.mjs` photographs those views.
 Export and bakes belong together: re-exporting makes every older bake wrong.
 
-Walls, floor, steps, the storage door and textiles keep their light in pictures (`atlas.py`). Everything
+Walls, floors, steps, the larger doors and textiles keep their light in pictures (`atlas.py`). Everything
 else keeps it per corner of a fine mesh, read from denoised photographs of the
 room (`views.py`, `views=40`); corners no photograph shows are baked directly.
 `only=room,verts` bakes a part, `spp=32` is enough to judge a change, and

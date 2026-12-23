@@ -11,6 +11,7 @@ from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).parent))
 import furnish  # noqa: E402
+import hallway  # noqa: E402
 import landing  # noqa: E402
 import light  # noqa: E402
 import materials  # noqa: E402
@@ -28,6 +29,7 @@ N = materials.Nodes
 STUDIO = root / 'export/studio.glb'
 M = {
     'paint': lib.paint(roller=1.6), 'joinery': lib.joinery(), 'floor': lib.floor(),
+    'parquet': lib.floor('Parquet', [(.40, .225, .100), (.585, .365, .185)], .30),
     'oak': lib.wood('Oak', 'white_oak_veneer', (.46, .34, .22), .4),
     'chest': lib.wood('OiledOak', 'white_oak_veneer', (.44, .315, .195), .42, .7),
     'ash': lib.wood('Ash', 'ash_veneer', (.50, .375, .255), .42, 1.1),
@@ -76,7 +78,7 @@ def rug_material():
 
 M['rug'] = rug_material()
 sh = shell.Shell(plan, M)
-sh.build(door_angle=11, blinds={'s1': .13}, landing=landing.Landing(plan, M) if 'landing' in flags else None)
+sh.build(door_angle=11, blinds={'s1': .13}, **(dict(landing=landing.Landing(plan, M), hallway=hallway.Hallway(plan, M)) if 'landing' in flags else {}))
 sh.radiator(2.42, 3.42, 'S')
 sh.smoke_alarm(3.75, 'N', 2.06)
 KZ = plan['geo']['KZ']

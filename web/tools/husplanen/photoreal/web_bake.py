@@ -1,10 +1,11 @@
 """Bake one light preset onto the parts prepared by web_export.py.
 
-blender -b <preset.blend> -P web_bake.py -- <private-dir> <web.blend> [scale=1] [spp=128] [only=floor,room,...] [views=24] [raw=<dir>] [zone=landing] [plan=attic.json] [cpu=<threads>]
+blender -b <preset.blend> -P web_bake.py -- <private-dir> <web.blend> [scale=1] [spp=128] [only=floor,room,...] [views=24] [raw=<dir>] [zone=landing|hallway] [plan=attic.json] [cpu=<threads>]
 
 Writes <private-dir>/web/<preset>/: light-*.bin (shared-exponent HDR irradiance / pi),
-light-verts.bin, probe.bin, outside.jpg, lut.bin and light.json. The landing goes to
-web/landing/<preset>/ and shares the bedroom's outside view and colour table.
+light-verts.bin, probe.bin, outside.jpg, lut.bin and light.json. The landing and the hallway
+go to web/<zone>/<preset>/ and share the bedroom's colour table; the hallway's window has its
+own view outside.
 """
 import json
 import math
@@ -18,9 +19,10 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 import light  # noqa: E402
+import places  # noqa: E402
 import views  # noqa: E402
 from atlas import fill, grow, rgb9e5, surround  # noqa: E402
-from kit import need_textures  # noqa: E402
+from kit import hall_portal, need_textures  # noqa: E402
 from materials import Library  # noqa: E402
 
 root, parts, *extra = sys.argv[sys.argv.index('--') + 1:]
@@ -33,7 +35,7 @@ out = root / 'web' / zone / preset
 out.mkdir(parents=True, exist_ok=True)
 scale, spp = float(opt.get('scale', 1)), int(opt.get('spp', 128))
 only = opt['only'].split(',') if 'only' in opt else None
-wanted = lambda k: (only is None or k in only) and not (zone and k in ('lut', 'outside'))  # noqa: E731
+wanted = lambda k: (only is None or k in only) and not (zone and k == 'lut' or zone == 'landing' and k == 'outside')  # noqa: E731
 info_file = out / 'light.json'
 info = json.loads(info_file.read_text()) if info_file.exists() else {}
 info.setdefault('atlases', {})
@@ -52,6 +54,8 @@ new = [o for o in dst.objects if o]
 for o in new:
     S.collection.objects.link(o)
 web = {o.name.split('.')[0][4:]: o for o in new if o.name.startswith('Web_')}
+if zone == 'hallway' and 'HallPortal' not in S.objects:  # the scene that lends its light may have been built without one
+    hall_portal(plan)
 
 need_textures()
 prefs = bpy.context.preferences.addons['cycles'].preferences
@@ -223,7 +227,10 @@ def verts_light(o, spp):
         return settle(a, found, *like)
     mid, half = plan['partitions'][0]['x'], plan['partitions'][0]['t'] / 2
     span, low = ((mid + half, plan['geo']['L']), -1.2) if zone else ((0, mid - half), 0)  # on the stairs, too
-    poses = views.choose(P[some], N[some], (*span, low, plan['geo']['KZ'], plan['ceiling']['ridge'], plan['ceiling']['knee']), int(opt.get('views', 24)))
+    spots = places.spots(plan, 4000) if zone == 'hallway' else views.under(*span, low, plan['geo']['KZ'], plan['ceiling']['ridge'], plan['ceiling']['knee'])
+    y0, foot = plan['below']['y0'], plan.get('oldStairs', {}).get('foot', 0)
+    stands = (lambda y: y > y0 + .9 or foot + .9 < y < y0) if zone == 'hallway' else (lambda y: y > .9)  # noqa: E731
+    poses = views.choose(P[some], N[some], spots, int(opt.get('views', 24)), stands)
     a, found = views.gather(((m, views.photograph(m, spp, tmp, denoise)) for m in poses), P, N)
     glow = through > 0
     rest = np.bincount(face, ~found, k) > 0
@@ -234,6 +241,10 @@ def verts_light(o, spp):
         t = through[face][glow[face]][:, None]
         a[glow[face]] = a[glow[face]] * (1 - t) + sample(-1, glow) * t
     print(f'SEEN {found.mean():.3f} of the corners; {int(rest.sum())} faces baked directly', flush=True)
+    if zone and preset == 'night':  # a lamp shows its own light, not what falls on it
+        lit = np.isin(read(me.polygons, 'material_index', 1, 'i4'), [i for i, m in enumerate(me.materials) if m and m.name.startswith('OpalGlass')])[face]
+        a[lit] += light.hall_glow() * np.array(light.WARM) / .86
+        found |= lit
     if kept:
         np.savez(kept, a=a, found=found)
     return settle(a, found, *like)
@@ -425,7 +436,7 @@ def panorama(w, at, samples, name):
 
 if wanted('probe'):
     t = time.time()
-    at = (6.3, 1.45, .25) if zone else (2.75, 1.45, 0.)
+    at = {'': (2.75, 1.45, 0.), 'landing': (6.3, 1.45, .25), 'hallway': (5.2, -1.15, -.1)}[zone]
     a = panorama(1024, at, max(64, spp), 'probe')
     (out / 'probe.bin').write_bytes(rgb9e5(np.minimum(a, 400)).tobytes())
     info['probe'] = dict(size=[1024, 512], at=at)
@@ -459,8 +470,11 @@ if wanted('outside'):
     t = time.time()
     for o in [o for o in S.objects if o.type == 'MESH' and not o.name.startswith(OUTSIDE)]:
         o.hide_render = True
-    w = int(6144 * min(1, scale * 1.0001))
-    a = panorama(w, (2.4, 1.6, 0.), 48, 'outside')
+    w, at = 6144, (2.4, 1.6, 0.)
+    if zone:  # one window looks out, and only to the east
+        w, at = 4096, (plan['geo']['L'] + .1, plan['below']['y0'] + 1.55, plan['below']['window']['z0'] + plan['below']['window']['w'] / 2)
+    w = int(w * min(1, scale * 1.0001))
+    a = panorama(w, at, 48, 'outside')
     top = float(max(1e-4, np.percentile(a.max(-1), 99.0) * 1.3))
     x = np.clip(a / top, 0, 1)
     x = np.where(x <= .0031308, x * 12.92, 1.055 * x ** (1 / 2.4) - .055)
@@ -469,7 +483,7 @@ if wanted('outside'):
     im.pixels.foreach_set(np.dstack([x, np.ones(x.shape[:2])]).astype('f4').ravel())
     im.file_format, im.filepath_raw = 'JPEG', str(out / 'outside.jpg')
     im.save(quality=94)
-    info['outside'] = dict(top=top)
+    info['outside'] = dict(top=top, at=at)
     print(f'OUTSIDE top {top:.2f} {time.time() - t:.0f} s', flush=True)
 
 info_file.write_text(json.dumps(info, indent=1) + '\n')

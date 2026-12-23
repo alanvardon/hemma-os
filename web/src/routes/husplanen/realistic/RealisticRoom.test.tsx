@@ -106,6 +106,16 @@ describe('Realistic view', () => {
     render(<RealisticView load={load({ ...baked, furniture: [] })} plan={plan} onExit={vi.fn()} />)
     expect(await screen.findByText(/open plan is different/)).toBeInTheDocument()
   })
+  it('says so when only the hallway below has changed', async () => {
+    room()
+    const files = (hallway: unknown) => async () => ({ names: ['midday/light.json', 'hallway/room.json'], json: async (n: string) => (n === 'hallway/room.json' ? hallway : baked), bytes: vi.fn() }) as unknown as RoomFiles
+    const same = render(<RealisticView load={files(baked)} plan={plan} onExit={vi.fn()} />)
+    await screen.findByText(/Walk with/)
+    expect(screen.queryByText(/open plan is different/)).toBeNull()
+    same.unmount()
+    render(<RealisticView load={files({ ...baked, below: { ...baked.below, y0: baked.below.y0 - 0.1 } })} plan={plan} onExit={vi.fn()} />)
+    expect(await screen.findByText(/open plan is different/)).toBeInTheDocument()
+  })
   it('reports a room it cannot read, and one it cannot draw', async () => {
     const view = render(<RealisticView load={() => Promise.reject(new Error('gone'))} plan={plan} onExit={vi.fn()} />)
     expect(await screen.findByText(/Could not load the room/)).toBeInTheDocument()

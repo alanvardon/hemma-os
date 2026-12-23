@@ -1,7 +1,7 @@
 """Turn a built scene into what a browser can draw: visible surfaces only, joined
 per lightmap, with tiling textures kept apart from light.
 
-blender -b <scene.blend> -P web_export.py -- <private-dir> <web.blend> [zone=landing] [plan=attic.json]
+blender -b <scene.blend> -P web_export.py -- <private-dir> <web.blend> [zone=landing|hallway] [plan=attic.json]
 
 Writes <private-dir>/web/{scene.bin,scene.json,tex/*} and a .blend holding the
 prepared parts, which web_bake.py lights once per preset. A zone other than the
@@ -21,6 +21,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, str(Path(__file__).parent))
+import places  # noqa: E402
 from kit import need_textures  # noqa: E402
 from materials import SIZE, Library  # noqa: E402
 
@@ -30,8 +31,9 @@ root = Path(root).expanduser()
 web = root / 'web'
 (web / 'tex').mkdir(parents=True, exist_ok=True)  # every zone shares its textures
 plan = json.loads((root / 'build' / opt.get('plan', 'attic.json')).read_text())
-landing = opt.get('zone') == 'landing'
-here = web / 'landing' if landing else web
+zone = opt.get('zone', '')
+landing, hallway = zone == 'landing', zone == 'hallway'
+here = web / zone
 here.mkdir(exist_ok=True)
 need_textures()
 S = bpy.context.scene
@@ -44,12 +46,15 @@ WALLS = ('Bedroom', 'Partition', 'Storage')
 ATLAS = {'floor': (2048, 1216), 'room': (2048, 2048), 'soft': (2048, 2048), 'far': (512, 512)}
 if landing:
     ATLAS = {'floor': (1536, 1216), 'room': (2048, 2048), 'steps': (1024, 1024), 'fronts': (1024, 1024), 'far': (1024, 1024)}
+if hallway:
+    ATLAS = {'floor': (2048, 1096), 'room': (2048, 2048), 'steps': (1536, 1024), 'fronts': (2048, 1536)}
 DOOR = ('DoorLeaf', 'Rose', 'Key', 'Neck', 'Handle')  # swings open in the browser
 PAD = 8  # texels of its own light round every chart
 MESH = .026  # longest edge, in metres, where light is kept per vertex
 FINE = {'Headboard': .018, 'BedFrame': .02, 'Print': .06, 'Lamp0': .06, 'Lamp1': .06,
         # Sun falls through the railing on to the stairs
-        'Tread': .013, 'Riser': .02, 'OpeningEdge': .013, 'OpeningNose': .013, 'Handrail': .014, 'Banister': .014, 'Newel': .014, 'Baluster': .014}
+        'Tread': .013, 'TreadOld': .013, 'Riser': .02, 'RiserOld': .02, 'HallSill': .015, 'HallSlat': .02, 'HallBaluster': .016, 'HallRail': .016,
+        'HallCasing': .035, 'HallFrame': .035, 'HallStop': .05, 'HallBack': .1, 'HallLeaf': .04, 'HallLamp': .03, 'HallLampBase': .03, 'OpeningEdge': .013, 'OpeningNose': .013, 'Handrail': .014, 'Banister': .014, 'Newel': .014, 'Baluster': .014}
 
 for o in S.objects:  # grown pile has no counterpart in the browser's mesh
     for m in [m for m in o.modifiers if m.type == 'PARTICLE_SYSTEM']:
@@ -95,6 +100,7 @@ for o in list(S.objects):
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=2e-5)
     bm.to_mesh(me)
     bm.free()
+    me['zone'] = o.get('zone', '')
     if len(me.polygons):
         parts.append((o.name, me))
     S.collection.objects.unlink(o) if o.name in S.collection.objects else None
@@ -120,6 +126,9 @@ if landing:
         eyes += [Vector((x, -z, t['y'] + h)) for h in (.9, 1.55) if t['y'] + h < ridge - (ridge - knee) * abs(z) / KZ - .06]
     eyes += [Vector((x, -z, y)) for x in (wall - .5, wall - 1.4) for z in (-.25, 0, .25) for y in (1., 1.6)]
     rnd.shuffle(eyes)
+elif hallway:
+    x0, x1, nooks = plan['below']['hall']['xw'], plan['geo']['L'], []
+    eyes = [Vector((x, -z, y)) for x, y, z in places.spots(plan, 150)]
 else:
     x0, x1 = 0, wall + .1
     while len(eyes) < 70:
@@ -176,16 +185,22 @@ def target(name, me):
     b = name.split('.')[0]
     if me.materials[0].name.split('.')[0] in GLASS:
         return 'glass'
+    if hallway:
+        if b in ('FloorHallway', 'GroundFloor'):
+            return 'floor'
+        if b in ('Hallway', 'HallCeiling'):
+            return 'room'
+        return 'steps' if b.startswith('StepTop') else 'fronts' if b.startswith(('Front', 'Side')) else 'verts'
     if landing:
         if b == 'FloorLanding':
             return 'floor'
-        if b in ('Landing', 'Partition', 'Storage', 'Closet', 'HallCeiling'):
+        if b in ('Landing', 'Partition', 'Storage', 'Closet'):
             return 'room'
         if b.startswith('StepTop'):
             return 'steps'
         if b.startswith(('Front', 'Side')):
             return 'fronts'
-        return 'far' if b.startswith('Hall') or b == 'FloorLandingSub' else 'verts'
+        return 'far' if b == 'FloorLandingSub' else 'verts'
     if b in ('Floor', 'Rug'):
         return b.lower()
     if b in ('Landing', 'FloorLanding', 'FloorSub', 'FloorLandingSub'):
@@ -211,9 +226,16 @@ def refine(me, longest):
     bm.free()
 
 
+def elsewhere(me):
+    """Drawn by another room."""
+    if hallway or me['zone'] == 'hallway':
+        return zone != me['zone']
+    return landing and max(v.co.x for v in me.vertices) < x0 - .02
+
+
 rest = []
 for k, (name, me) in enumerate(parts):
-    if name.startswith('FloorSub') or landing and max(v.co.x for v in me.vertices) < x0 - .02:  # seen only through the gaps between boards, or by the bedroom
+    if name.startswith('FloorSub') or elsewhere(me):  # seen only through the gaps between boards, or not from here
         rest.append((name, me))
         continue
     mats = [m.name.split('.')[0] if m else '' for m in me.materials]
@@ -267,21 +289,32 @@ for k, (name, me) in enumerate(parts):
         bm.to_mesh(m)
         bm.free()
     rest.append((name, hidden))
-if landing:  # the bedroom draws its own
-    parts = [(n, m) for n, m in parts if len(m.polygons) and max(v.co.x for v in m.vertices) >= x0 - .02]
+if zone:  # the others draw their own
+    parts = [(n, m) for n, m in parts if len(m.polygons) and not elsewhere(m)]
 parts = [(n, m) for n, m in parts if len(m.polygons)]
 # Sun falls across these: its edges need finer light than corners hold
 big = lambda f: f.calc_area() > .0004  # noqa: E731
-SUNLIT = {'Tread': ('StepTop', lambda f: f.normal.z > .999 and big(f)),
-          'StorageDoor': ('Front', lambda f: f.normal.y * f.calc_center_median().y < 0 and abs(f.normal.y) > .2),  # facing the ridge
-          'Newel': ('Side', lambda f: max(map(abs, f.normal)) > .999 and big(f))}
+middle = Vector((6.2, .8, 0))  # of the hallway
+
+
+def inwards(f, axis):
+    """The side of a door, `axis` thick, that looks into the hallway."""
+    return abs(f.normal[axis]) > .3 and f.normal[axis] * (middle - f.calc_center_median())[axis] > 0
+
+
+SUNLIT = {'Tread': ('StepTop', lambda f, _: f.normal.z > .999 and big(f)),
+          'HallSill': ('StepTop', lambda f, _: f.normal.z > .999 and big(f)),
+          'StorageDoor': ('Front', lambda f, _: f.normal.y * f.calc_center_median().y < 0 and abs(f.normal.y) > .2),  # facing the ridge
+          'HallLeaf': ('Front', inwards),
+          'Newel': ('Side', lambda f, _: max(map(abs, f.normal)) > .999 and big(f))}
 for start, (new, lit) in SUNLIT.items():
     for name, me in [p for p in parts if p[0].startswith(start) and p[1].materials[0].name.split('.')[0] != 'Brass']:
         top = me.copy()
+        thin = int(np.argmin([np.ptp([v.co[k] for v in me.vertices]) for k in range(3)]))
         for m, flat in ((me, False), (top, True)):
             bm = bmesh.new()
             bm.from_mesh(m)
-            bmesh.ops.delete(bm, geom=[f for f in bm.faces if lit(f) != flat], context='FACES')
+            bmesh.ops.delete(bm, geom=[f for f in bm.faces if lit(f, thin) != flat], context='FACES')
             bm.to_mesh(m)
             bm.free()
         if len(top.polygons):
@@ -346,6 +379,7 @@ def prepare(name, me):
         v = v[face] if a.domain == 'FACE' else v[vi] if a.domain == 'POINT' else v
         lo, hi = np.array(d['boards'])
         col[:, :3] = (lo + (hi - lo) * v[:, None]) / ((lo + hi) / 2)
+        col = np.maximum(col, .12)  # a joint is dark, not black
         if name.startswith('Floor'):
             col[np.abs(pn.reshape(-1, 3)[face][:, 2]) < .97, :3] *= .3  # the eased edges and gaps between boards
     elif 'Color' in me.color_attributes:
@@ -431,8 +465,9 @@ def upright(c, faces, ids):
     return best[1]
 
 
-def chart_list(me, cloth):
-    """[faces, loops, flat coordinates in metres] per chart, long side first."""
+def chart_list(me, cloth, metres=False):
+    """[faces, loops, flat coordinates in metres] per chart, long side first.
+    `metres`: that is what its coordinates are in already."""
     uv, loops = uv_get(me, 'L').astype('f8'), [np.array(p.loop_indices) for p in me.polygons]
     if cloth:  # two sheets, drawn side by side
         right = np.array([uv[l].mean(0)[0] > 2.9 for l in loops])
@@ -446,7 +481,8 @@ def chart_list(me, cloth):
         ids = np.concatenate([loops[i] for i in isl])
         a2 = sum(abs(np.sum(c[:, 0] * np.roll(c[:, 1], -1) - np.roll(c[:, 0], -1) * c[:, 1])) / 2 for c in (uv[loops[i]] for i in isl))
         c = uv[ids] - uv[ids].mean(0)
-        c = c * math.sqrt(sum(me.polygons[int(i)].area for i in isl) / max(a2, 1e-12))
+        if not metres:
+            c = c * math.sqrt(sum(me.polygons[int(i)].area for i in isl) / max(a2, 1e-12))
         if not cloth:
             c = c @ upright(c, [loops[i] for i in isl], ids)
         c -= c.min(0)
@@ -490,8 +526,9 @@ def unwrap(name, me):
         me.uv_layers['L'].data.foreach_set('uv', uv_get(me, 'T').ravel())
         return chart_list(me, True)
     if name.startswith('Front'):  # seen square on, mouldings and all: slivers of their own would stay grainy
-        me.uv_layers['L'].data.foreach_set('uv', [c for l in me.loops for c in me.vertices[l.vertex_index].co.xz])
-        return chart_list(me, False)
+        side = [sum(abs(p.normal[k]) * p.area for p in me.polygons) for k in (0, 1)]
+        me.uv_layers['L'].data.foreach_set('uv', [c for l in me.loops for c in (me.vertices[l.vertex_index].co.yz if side[0] > side[1] else me.vertices[l.vertex_index].co.xz)])
+        return chart_list(me, False, True)
     o = link(name, me)
     me.uv_layers.active = me.uv_layers['L']
     edit([o], (bpy.ops.uv.smart_project, dict(angle_limit=math.radians(66), island_margin=0., area_weight=0.)))
@@ -518,7 +555,12 @@ for g, items in groups.items():
         o.data.vertices.foreach_get('co', co)
         co = co.reshape(-1, 3)[uv]
         if g == 'floor':
-            c = np.stack([(co[:, 0] - x0) / (x1 - x0), (co[:, 1] + KZ) / (2 * KZ)], 1)
+            south, north = (-plan['below']['hall']['zb'], -plan['below']['hall']['za']) if hallway else (-KZ, KZ)
+            if hallway:  # the ground floor's patch fits in where the stairs pass through
+                low = co[:, 2] < plan['below']['y0'] - 1
+                co[low, 0] += plan['below']['sw']['x0'] + .16 - plan['below']['hall']['xw'] - (co[low, 0].min() - x0)
+                co[low, 1] += .015 * (north - co[low, 1])
+            c = np.stack([(co[:, 0] - x0) / (x1 - x0), (co[:, 1] - south) / (north - south)], 1)
         else:
             c = (co[:, :2] - co[:, :2].min(0)) / np.ptp(co[:, :2], 0)
         o.data.uv_layers['L'].data.foreach_set('uv', (c * .99 + .005).astype('f4').ravel())
@@ -689,10 +731,13 @@ for g, o in joined.items():
             e['tint'] = put(u[:, 10:13].astype('f4'))
         meshes.append(e)
 (here / 'scene.bin').write_bytes(b''.join(blob))
-# What reflections meet besides the walls
+# What reflections meet besides the walls, as [x0, z0, x1, z1, top]
 boxes = [[min(x for x, _ in f['corners']), min(z for _, z in f['corners']), max(x for x, _ in f['corners']), max(z for _, z in f['corners']), f['h']] for f in plan['furniture'] if f['h'] > .3]
 if landing:
     boxes = [[b[0], b[2] + .06, b[1], b[3] - .02, 2.] for b in nooks]
+if hallway:  # the first flight of the stairs, two steps to a box
+    steps = [t for t in plan['stairs'][0]['treads'] if t['y'] < plan['below']['y0'] + 1.3]
+    boxes = [[min(x for x, _ in q), min(z for _, z in q), max(x for x, _ in q), max(z for _, z in q), a['y']] for a, b in zip(steps[::2], steps[1::2]) for q in [a['poly'] + b['poly']]]
 # `span` is what its walls enclose, west to east
 (here / 'scene.json').write_text(json.dumps(dict(meshes=meshes, materials=list(mats.values()), atlases=ATLAS, vertexCount=light_count, boxes=boxes, span=[x0, x1], door=json.loads(S.get('door', 'null')))))
 print('WROTE', len(meshes), 'meshes', sum(e['index'][1] for e in meshes) // 3, 'triangles', cursor // 1024, 'KB', flush=True)
