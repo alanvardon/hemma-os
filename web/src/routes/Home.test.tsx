@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 // Plan 157 — the hub renders fully in one language: sv has no English copy and
 // en has no Swedish copy (the page used to mix both).
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LanguageProvider } from '../components/LanguageProvider'
 import type { Lang } from '../lib/i18n/lang'
+import { pages } from '../lib/route-pages'
 import Home from './Home'
 
 vi.mock('../components/HeroCanvas', () => ({ default: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }))
@@ -123,5 +124,50 @@ describe('Month-end card settlement line', () => {
     seedSettled()
     renderHome('sv')
     expect(screen.getByText((_, el) => el?.classList.contains('stat-sub') === true && /^Senast uppgjort: Bo → Alva · /.test(el.textContent ?? ''))).toBeTruthy()
+  })
+})
+
+describe('fetching a tool before it is opened (plan 205)', () => {
+  const paths = Object.keys(pages)
+  const started = () => paths.filter((path) => vi.mocked(pages[path]).mock.calls.length > 0)
+  const cards = () => [...document.querySelectorAll<HTMLAnchorElement>('a.app-card')]
+  const card = (path: string) => cards().find((a) => a.getAttribute('href') === path)!
+
+  beforeEach(() => {
+    for (const path of paths) vi.spyOn(pages, path).mockResolvedValue({ default: () => null })
+  })
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it.each([
+    ['hovering', fireEvent.pointerEnter],
+    ['focusing', fireEvent.focus],
+    ['touching', fireEvent.touchStart],
+  ] as const)('%s a card starts that tool and no other', (_, intend) => {
+    renderHome('sv')
+    expect(started()).toEqual([])
+    intend(card('/konsultkalkyl'))
+    expect(started()).toEqual(['/konsultkalkyl'])
+    intend(card('/cv'))
+    expect(started()).toEqual(['/konsultkalkyl', '/cv/:id?'])
+  })
+
+  it('every card has a page to fetch', () => {
+    renderHome('sv')
+    for (const a of cards()) {
+      const before = started().length
+      fireEvent.pointerEnter(a)
+      expect(started().length, a.getAttribute('href')!).toBe(before + 1)
+    }
+  })
+
+  it('ignores a failed download; opening the tool tries again', async () => {
+    vi.mocked(pages['/loner']).mockRejectedValue(new TypeError('Failed to fetch'))
+    const unhandled = vi.fn()
+    process.on('unhandledRejection', unhandled)
+    renderHome('sv')
+    fireEvent.pointerEnter(card('/loner'))
+    await new Promise((resolve) => setImmediate(resolve))
+    process.off('unhandledRejection', unhandled)
+    expect(unhandled).not.toHaveBeenCalled()
   })
 })

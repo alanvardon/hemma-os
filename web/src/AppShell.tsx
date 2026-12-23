@@ -1,22 +1,11 @@
 // AppShell — the authenticated app: the router, AuthGate (and so Supabase),
-// every tool store and the update/persistence banners. Split out of App.tsx
-// (plan 132) so App.tsx can branch to the public `#/lon/<token>` page
-// (SalarySubmitPage) before any of this renders.
+// Home and the update/persistence banners. Split out of App.tsx (plan 132) so
+// App.tsx can branch to the public `#/lon/<token>` page (SalarySubmitPage)
+// before any of this renders. Each tool is its own file, see lib/route-pages.ts.
 import { createHashRouter,Navigate, Outlet, RouterProvider, ScrollRestoration } from 'react-router-dom'
-import { lazy, Suspense } from 'react'
+import { useEffect } from 'react'
 import AuthGate from './components/AuthGate'
 import Home from './routes/Home'
-import ScenariosDashboard from './routes/ScenariosDashboard'
-import Bostadskalkyl from './routes/Bostadskalkyl'
-import Konsultkalkyl from './routes/Konsultkalkyl'
-import Lonevaxling from './routes/Lonevaxling'
-import StudentLoan from './routes/StudentLoan'
-import Bolanekoll from './routes/Bolanekoll'
-import Manadsavslut from './routes/Manadsavslut'
-import Hushallsbudget from './routes/Hushallsbudget'
-import Huskalendern from './routes/Huskalendern'
-import Loner from './routes/Loner'
-import Husplanen from './routes/Husplanen'
 import PersistenceNotice from './components/PersistenceNotice'
 import UpdateNotice from './components/UpdateNotice'
 import ErrorBoundary from './components/ErrorBoundary'
@@ -24,13 +13,25 @@ import OfflineBanner from './components/OfflineBanner'
 import { ConfirmProvider } from './components/useConfirm'
 import BankCallbackHandler from './components/BankCallbackHandler'
 import { useMessages } from './components/LanguageProvider'
+import { lazyPage, pages, prefetchPages } from './lib/route-pages'
 import { m } from './AppShell.messages'
 
-const CvEditor = lazy(() => import('./routes/CvEditor'))
-
-function CvFallback() {
+/** A direct link to a tool, before its code is here. Moving between pages never
+ *  shows this: the router keeps the current page until the next one is ready. */
+function PageLoading() {
   const t = useMessages(m)
-  return <p role="status">{t.openingCv}</p>
+  return (
+    <main className="page-loading">
+      <p role="status">{t.opening}</p>
+    </main>
+  )
+}
+
+/** Inside AuthGate, so nothing is fetched before the user is signed in and has
+ *  a household. Outside the router, so an error page doesn't stop it. */
+function BackgroundDownload() {
+  useEffect(() => prefetchPages(), [])
+  return null
 }
 
 function Layout() {
@@ -50,22 +51,13 @@ const router = createHashRouter([
   {
     element: <Layout />,
     errorElement: <ErrorBoundary />,
+    HydrateFallback: PageLoading,
     children: [
       { path: '/', element: <Home /> },
-      { path: '/bostadskalkyl', element: <ScenariosDashboard /> },
-      { path: '/bostadskalkyl/new', element: <Bostadskalkyl /> },
-      { path: '/bostadskalkyl/:id', element: <Bostadskalkyl /> },
-      { path: '/konsultkalkyl', element: <Konsultkalkyl /> },
-      { path: '/lonevaxling', element: <Lonevaxling /> },
-      { path: '/student-loan', element: <StudentLoan /> },
-      { path: '/bolanekoll', element: <Bolanekoll /> },
-      { path: '/manadsavslut', element: <Manadsavslut /> },
-      { path: '/hushallsbudget', element: <Hushallsbudget /> },
-      { path: '/loner', element: <Loner /> },
-      { path: '/huskalendern', element: <Huskalendern /> },
-      { path: '/husplanen', element: <Husplanen /> },
+      // `lazy` on the route, not React.lazy: the router waits for the code
+      // before it changes page, so the whoosh lands on the real page.
+      ...Object.entries(pages).map(([path, load]) => ({ path, lazy: lazyPage(load) })),
       { path: '/vindsplanen', element: <Navigate to="/husplanen" replace /> },
-      { path: '/cv/:id?', element: <Suspense fallback={<CvFallback />}><CvEditor /></Suspense> },
       // Catch-all: unknown hashes (incl. the magic-link `#access_token…`
       // callback, which supabase-js consumes on load) fall back to the hub
       // instead of React Router's error page — plan 16a.
@@ -79,6 +71,7 @@ export default function AppShell() {
     <>
       <AuthGate>
         <ConfirmProvider>
+          <BackgroundDownload />
           <BankCallbackHandler />
           <RouterProvider router={router} />
           <PersistenceNotice />

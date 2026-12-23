@@ -13,6 +13,7 @@ import { useTheme } from '../App'
 import { markVtTransition } from '../lib/viewTransition'
 import { timeBucket, greetingFor } from '../lib/heroScene'
 import { useToolCardActive } from '../lib/toolTransition'
+import { loadPageFor } from '../lib/route-pages'
 import { useStore } from '../store/useStore'
 import * as mortgageStore from '../lib/mortgage-store'
 import * as monthEndStore from '../lib/manadsavslut-store'
@@ -206,6 +207,10 @@ interface HubStats {
   budget: BudgetStat | null
   house: HouseStat | null
 }
+
+// Someone reaching for a card is about to open it, so its code starts loading
+// now (plan 205). A failure is ignored: opening the tool tries again.
+const fetchTool = (path: string) => { loadPageFor(path).catch(() => {}) }
 
 // One dismissal of the scroll cue holds for the whole session.
 const CUE_KEY = 'hemma-hero-cue-dismissed'
@@ -576,6 +581,9 @@ export default function Home() {
         className={cls}
         to={tool.path}
         onClick={(e) => onToolCardClick(e, tool.path)}
+        onPointerEnter={() => fetchTool(tool.path)}
+        onFocus={() => fetchTool(tool.path)}
+        onTouchStart={() => fetchTool(tool.path)}
         onPointerMove={onCardMove}
         onPointerLeave={onCardLeave}
       >
