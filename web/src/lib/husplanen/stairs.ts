@@ -459,7 +459,8 @@ export type RailPart =
  * The guard round the opening (left open on the arrival edge and wherever a
  * wall, storage room, closet, knee wall or low roof closes it) and the
  * banister up the inner side of the flights. `ctx` is `railContext(geo, plan)`
- * from items.ts. Parts are in v41's draw order.
+ * from items.ts. Parts are in v41's draw order. Unlike v41, the attic floor
+ * beside the top flight has its own guard: the banister there starts below it.
  */
 export function railSegments(
   geo: Geometry,
@@ -497,6 +498,7 @@ export function railSegments(
       obstacles.some((b) => x > b[0] && x < b[1] && z > b[2] && z < b[3])
     )
   }
+  const posts: Pt[] = []
   const guard = (A: Pt, B: Pt) => {
     const len = Math.hypot(B[0] - A[0], B[1] - A[1])
     bar([A[0], y + RAIL_H - 0.03, A[1]], [B[0], y + RAIL_H - 0.03, B[1]], 0.07, 0.05)
@@ -505,15 +507,20 @@ export function railSegments(
       const q = i / k
       box(0.025, RAIL_H - 0.06, 0.025, A[0] + (B[0] - A[0]) * q, y + (RAIL_H - 0.06) / 2, A[1] + (B[1] - A[1]) * q)
     }
-    ;[A, B].forEach((e) => box(0.07, RAIL_H + 0.06, 0.07, e[0], y + (RAIL_H + 0.06) / 2, e[1]))
+    for (const e of [A, B]) {
+      if (posts.some((q) => Math.hypot(q[0] - e[0], q[1] - e[1]) < 0.01)) continue // two guards share a corner post
+      posts.push(e)
+      box(0.07, RAIL_H + 0.06, 0.07, e[0], y + (RAIL_H + 0.06) / 2, e[1])
+    }
   }
+  const atPost = (p: Pt) => P.turn && Math.hypot(p[0] - P.pivot[0], p[1] - P.pivot[1]) < 1e-6
+  let besideTop = false
   for (let i = 0; i < n; i++) {
     if (i === P.arrive) continue
     const A = op[i]
     const B = op[(i + 1) % n]
     const len = Math.hypot(B[0] - A[0], B[1] - A[1])
     if (len < 0.05) continue
-    if (P.turn && Math.abs(A[0] - P.pivot[0]) < 1e-6 && Math.abs(B[0] - P.pivot[0]) < 1e-6) continue // the top flight's banister guards this edge
     let nx = -(B[1] - A[1]) / len
     let nz = (B[0] - A[0]) / len
     const mx = (A[0] + B[0]) / 2
@@ -525,14 +532,21 @@ export function railSegments(
     }
     const at = (q: number): Pt => [A[0] + (B[0] - A[0]) * q + nx * 0.04, A[1] + (B[1] - A[1]) * q + nz * 0.04]
     const k = Math.max(2, Math.ceil(len / 0.02))
+    // The floor turns outwards round the post, so the guards there meet 4 cm short of it
+    const from = atPost(A) ? 0.04 / len : 0
+    const to = atPost(B) ? 1 - 0.04 / len : 1
+    const step = (j: number) => from + ((to - from) * j) / k
     let s0: number | null = null
     for (let j = 0; j <= k; j++) {
-      const q = j / k
+      const q = step(j)
       const ok = !blocked(...at(q))
       if (ok && s0 === null) s0 = q
       if ((!ok || j === k) && s0 !== null) {
-        const q1 = ok ? q : (j - 1) / k
-        if ((q1 - s0) * len > 0.15) guard(at(s0), at(q1))
+        const q1 = ok ? q : step(j - 1)
+        if ((q1 - s0) * len > 0.15) {
+          guard(at(s0), at(q1))
+          if ((atPost(A) || atPost(B)) && Math.abs(A[0] - B[0]) < 1e-6) besideTop = true
+        }
         s0 = null
       }
     }
@@ -570,6 +584,8 @@ export function railSegments(
         const z = R.p[2] + (R.q[2] - R.p[2]) * q
         const yt = R.p[1] + (R.q[1] - R.p[1]) * q - 0.03
         const yb = R.top(R === runs[0] && P.a > 0 ? x : z)
+        // Beside a guard they are needed only where the step lies below the attic floor's underside
+        if (besideTop && R === runs.at(-1) && yb > y - plan.options.below.slab - 1e-6) continue
         if (yt - yb > 0.2) box(0.025, yt - yb, 0.025, x, (yt + yb) / 2, z)
       }
     })
