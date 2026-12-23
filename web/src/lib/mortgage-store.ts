@@ -21,7 +21,7 @@ import { reportRead } from './read-status'
 import { makeImportOnce, materializeImport, sortedAsc, stamp } from './store-helpers'
 import type { MutationInput } from './sync-coordinator'
 import { syncCoordinator, type SyncScope } from './sync'
-import { cachedTombstoneIds, queueTableDelete, queueTableUpsert, registerTableSync, withoutTombstones } from './sync-table'
+import { cachedTombstoneIds, queueTableDelete, queueTableUpsert, registerTableSync, seedRows, withoutTombstones } from './sync-table'
 import { legacyImportAssignedToActive } from './legacy-data'
 import { parseFiniteJson, parseMortgageEnvelope, parseISODate, parseLoanPartId, salvageMortgageEnvelope, salvageMortgageRows, type MortgageRowKind } from './persistence-schema'
 import { PersistenceError, reportPersistenceWarning } from './persistence-error'
@@ -453,17 +453,13 @@ const _importLocalOnce = makeImportOnce(() => syncCoordinator.scopedStorageKey(I
   if (legacyRead.status === 'invalid') return false
   const legacy = legacyRead.value
   const operations: MutationInput[] = []
-  const add = <T extends { id?: string }>(resource: string, rows: T[], projected: Record<string, unknown>[], applyLocal: () => void) => {
-    const ids = rows.map((row) => row.id!)
-    if (rows.length) operations.push({
-      resource, operation: 'upsert', payload: { rows: projected, seed: true }, entityIds: ids,
-      expectedRevisions: Object.fromEntries(ids.map((id) => [revisionKey(resource, id), null])), applyLocal,
-    })
+  const add = (resource: string, rows: Record<string, unknown>[], applyLocal: () => void) => {
+    operations.push(...seedRows(resource, rows, applyLocal))
   }
-  add(T.parts, legacy.loan_parts, legacy.loan_parts.map(r => _row(r, 'parts')), () => _patchCache(e => { const ids = new Set(legacy.loan_parts.map(r => r.id)); e.loan_parts = [...legacy.loan_parts, ...e.loan_parts.filter(r => !ids.has(r.id))] }))
-  add(T.periods, legacy.rate_periods, legacy.rate_periods.map(r => _row(r, 'periods')), () => _patchCache(e => { const ids = new Set(legacy.rate_periods.map(r => r.id)); e.rate_periods = [...legacy.rate_periods, ...e.rate_periods.filter(r => !ids.has(r.id))] }))
-  add(T.payments, legacy.payments, legacy.payments.map(r => _paymentRow(r)), () => _patchCache(e => { const ids = new Set(legacy.payments.map(r => r.id)); e.payments = [...legacy.payments, ...e.payments.filter(r => !ids.has(r.id))] }))
-  add(T.valuations, legacy.valuations, legacy.valuations.map(r => _row(r, 'valuations')), () => _patchCache(e => { const ids = new Set(legacy.valuations.map(r => r.id)); e.valuations = [...legacy.valuations, ...e.valuations.filter(r => !ids.has(r.id))] }))
+  add(T.parts, legacy.loan_parts.map(r => _row(r, 'parts')), () => _patchCache(e => { const ids = new Set(legacy.loan_parts.map(r => r.id)); e.loan_parts = [...legacy.loan_parts, ...e.loan_parts.filter(r => !ids.has(r.id))] }))
+  add(T.periods, legacy.rate_periods.map(r => _row(r, 'periods')), () => _patchCache(e => { const ids = new Set(legacy.rate_periods.map(r => r.id)); e.rate_periods = [...legacy.rate_periods, ...e.rate_periods.filter(r => !ids.has(r.id))] }))
+  add(T.payments, legacy.payments.map(r => _paymentRow(r)), () => _patchCache(e => { const ids = new Set(legacy.payments.map(r => r.id)); e.payments = [...legacy.payments, ...e.payments.filter(r => !ids.has(r.id))] }))
+  add(T.valuations, legacy.valuations.map(r => _row(r, 'valuations')), () => _patchCache(e => { const ids = new Set(legacy.valuations.map(r => r.id)); e.valuations = [...legacy.valuations, ...e.valuations.filter(r => !ids.has(r.id))] }))
   operations.push({
     resource: SETTINGS_RESOURCE, operation: 'upsert', payload: { data: legacy.settings, seed: true }, entityIds: [SETTINGS_TOOL],
     expectedRevisions: { [SETTINGS_RESOURCE]: null }, applyLocal: () => _patchCache(e => { e.settings = legacy.settings }),
@@ -1328,19 +1324,15 @@ export async function importJSON(text: string): Promise<Record<string, number>> 
   const newVals = _mergeRows(vals, normalized.valuations)
   const newRates = _mergeRows(rates, normalized.rate_periods)
   const operations: MutationInput[] = []
-  const add = <T extends { id?: string }>(resource: string, rows: T[], projected: Record<string, unknown>[], applyLocal: () => void) => {
-    const ids = rows.map(r => r.id!)
-    if (rows.length) operations.push({
-      resource, operation: 'upsert', payload: { rows: projected, seed: true }, entityIds: ids,
-      expectedRevisions: Object.fromEntries(ids.map((id) => [revisionKey(resource, id), null])), applyLocal,
-    })
+  const add = (resource: string, rows: Record<string, unknown>[], applyLocal: () => void) => {
+    operations.push(...seedRows(resource, rows, applyLocal))
   }
-  add(T.banks, newBanks, newBanks.map(r => _row(r, 'banks')), () => _patchCache(e => { e.banks = [...newBanks, ...e.banks.filter(r => !new Set(newBanks.map(x => x.id)).has(r.id))] }))
-  add(T.mortgages, newMortgages, newMortgages.map(r => _row(r, 'mortgages')), () => _patchCache(e => { e.mortgages = [...newMortgages, ...e.mortgages.filter(r => !new Set(newMortgages.map(x => x.id)).has(r.id))] }))
-  add(T.parts, newParts, newParts.map(r => _row(r, 'parts')), () => _patchCache(e => { e.loan_parts = [...newParts, ...e.loan_parts.filter(r => !new Set(newParts.map(x => x.id)).has(r.id))] }))
-  add(T.payments, newPays, newPays.map(r => _paymentRow(r)), () => _patchCache(e => { e.payments = [...newPays, ...e.payments.filter(r => !new Set(newPays.map(x => x.id)).has(r.id))] }))
-  add(T.valuations, newVals, newVals.map(r => _row(r, 'valuations')), () => _patchCache(e => { e.valuations = [...newVals, ...e.valuations.filter(r => !new Set(newVals.map(x => x.id)).has(r.id))] }))
-  add(T.periods, newRates, newRates.map(r => _row(r, 'periods')), () => _patchCache(e => { e.rate_periods = [...newRates, ...e.rate_periods.filter(r => !new Set(newRates.map(x => x.id)).has(r.id))] }))
+  add(T.banks, newBanks.map(r => _row(r, 'banks')), () => _patchCache(e => { e.banks = [...newBanks, ...e.banks.filter(r => !new Set(newBanks.map(x => x.id)).has(r.id))] }))
+  add(T.mortgages, newMortgages.map(r => _row(r, 'mortgages')), () => _patchCache(e => { e.mortgages = [...newMortgages, ...e.mortgages.filter(r => !new Set(newMortgages.map(x => x.id)).has(r.id))] }))
+  add(T.parts, newParts.map(r => _row(r, 'parts')), () => _patchCache(e => { e.loan_parts = [...newParts, ...e.loan_parts.filter(r => !new Set(newParts.map(x => x.id)).has(r.id))] }))
+  add(T.payments, newPays.map(r => _paymentRow(r)), () => _patchCache(e => { e.payments = [...newPays, ...e.payments.filter(r => !new Set(newPays.map(x => x.id)).has(r.id))] }))
+  add(T.valuations, newVals.map(r => _row(r, 'valuations')), () => _patchCache(e => { e.valuations = [...newVals, ...e.valuations.filter(r => !new Set(newVals.map(x => x.id)).has(r.id))] }))
+  add(T.periods, newRates.map(r => _row(r, 'periods')), () => _patchCache(e => { e.rate_periods = [...newRates, ...e.rate_periods.filter(r => !new Set(newRates.map(x => x.id)).has(r.id))] }))
   if (parsed.settings && typeof parsed.settings === 'object') {
     // Use the PARSED settings, not the raw import object: parseMortgageEnvelope
     // has validated them and already migrated a legacy `i_am`/`my_ownership_pct`

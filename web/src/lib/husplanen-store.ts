@@ -341,12 +341,12 @@ export async function savePlan(row: AtticPlanRow): Promise<void> {
 export async function deletePlan(id: string): Promise<void> {
   if (typeof id !== 'string' || !id || invalidIds.has(id)) throw new PersistenceError('validation')
   const scope = syncCoordinator.captureScope()
-  let operationId: string | null = null
+  let queued: SyncOperation[] = []
   try {
-    await queueTableDelete(RESOURCE, [id], (operation) => { operationId = operation.id })
+    await queueTableDelete(RESOURCE, [id], (operations) => { queued = operations })
   } catch (error) {
-    if (operationId && scope.isActive()) syncCoordinator.discardOperation(operationId)
-    throw toPersistenceError(error)
+    if (scope.isActive()) for (const operation of queued) syncCoordinator.discardOperation(operation.id)
+    throw new PersistenceError(toPersistenceError(error).category)
   }
   if (!scope.isActive()) return
   deletedIds.add(id)

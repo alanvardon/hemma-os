@@ -52,6 +52,7 @@ beforeEach(async () => {
   Object.keys(mock().control.errors).forEach((key) => delete mock().control.errors[key])
   Object.keys(mock().control.rpcHandlers).forEach((key) => delete mock().control.rpcHandlers[key])
   mock().control.inTransit = null
+  mock().control.onRpc = null
 })
 
 function cache(): Record<string, unknown> {
@@ -1114,5 +1115,107 @@ describe('reading the lists from the cloud', () => {
       await sync.syncCoordinator.replay()
       expect(sync.syncCoordinator.getConflicts()[0].conflictRevisions).toEqual({ [`${PAYMENTS}:p1`]: null, ...revisionsOf(items) })
     })
+  })
+})
+
+describe('more rows than one call takes (plan 204)', () => {
+  const num = (n: number) => String(n).padStart(4, '0')
+  const items = (count: number) => Array.from({ length: count }, (_, n) => itemRow(`item-${num(n)}`, n < 1200 ? { paid: true, payment_id: `pay-${num(n)}` } : {}))
+  const payments = Array.from({ length: 1200 }, (_, n) => paymentRow(`pay-${num(n)}`, { item_ids: [`item-${num(n)}`], from_person: 'a', to_person: 'b', amount: 50 }))
+  const backup = JSON.stringify({ version: 1, items: items(2500), payments })
+  const allIds = items(2500).map((row) => row.id)
+  const cloudIds = (table: string) => (mock().tables[table] ?? []).map((row) => String(row.id))
+  let calls: Record<string, unknown>[]
+  const idsSent = (table: string) => calls.filter((args) => args.p_resource === table).flatMap((args) => (args.p_rows as { id: string }[]).map((row) => row.id))
+  const outbox = async () => (await import('./sync')).syncCoordinator.getOutbox()
+
+  beforeEach(() => {
+    mem.set(IMPORT_FLAG, '1')
+    calls = []
+    mock().control.onRpc = (_name, args) => { calls.push(args) }
+  })
+
+  it('a backup is sent in parts: every row once and in order, items before settlements', async () => {
+    await expect(store.importJSON(backup)).resolves.toEqual({ items: 2500, payments: 1200 })
+    expect([...new Set(calls.map((args) => args.p_resource))]).toEqual(['monthend_items', 'monthend_payments'])
+    expect(idsSent('monthend_items')).toEqual(allIds)
+    expect(idsSent('monthend_payments')).toEqual(payments.map((row) => row.id))
+    expect(cloudIds('monthend_items')).toEqual(allIds)
+    expect(await outbox()).toEqual([])
+
+    calls = []
+    await expect(store.importJSON(backup)).resolves.toEqual({ items: 0, payments: 0 })
+    expect(calls).toEqual([])
+  })
+
+  it('a connection lost after the first part: all rows are shown here, and only the rest are sent later', async () => {
+    mock().control.onRpc = (_name, args) => { if (calls.push(args) === 2) mock().control.fail = true }
+    await expect(store.importJSON(backup)).rejects.toMatchObject({ name: 'PersistenceError', queued: true })
+    const sent = cloudIds('monthend_items')
+    expect(sent.length).toBeGreaterThan(0)
+    expect(sent).toEqual(allIds.slice(0, sent.length))
+    expect((await store.listItems()).map((row) => row.id).sort()).toEqual(allIds)
+    expect(await store.listPayments()).toHaveLength(1200)
+    await expect(store.importJSON(backup)).resolves.toEqual({ items: 0, payments: 0 })
+
+    calls = []
+    mock().control.onRpc = (_name, args) => { calls.push(args) }
+    mock().control.fail = false
+    await (await import('./sync')).syncCoordinator.replay()
+    expect(idsSent('monthend_items')).toEqual(allIds.slice(sent.length))
+    expect(cloudIds('monthend_items')).toEqual(allIds)
+    expect(cloudIds('monthend_payments')).toHaveLength(1200)
+    await expect(store.importJSON(backup)).resolves.toEqual({ items: 0, payments: 0 })
+    expect(cloudIds('monthend_items')).toEqual(allIds)
+  })
+
+  it('a part that the server refuses for good: the others are saved, and after "discard" the same file adds only those rows', async () => {
+    mock().control.onRpc = (_name, args) => {
+      calls.push(args)
+      if (calls.length === 2) mock().control.errors.sync_apply_rows = { code: '23514', message: 'private row' }
+      else delete mock().control.errors.sync_apply_rows
+      if (calls.length === 2) mock().control.failing.add('sync_apply_rows')
+      else mock().control.failing.delete('sync_apply_rows')
+    }
+    await expect(store.importJSON(backup)).rejects.toMatchObject({ category: 'validation', queued: true })
+    const refused = (calls[1].p_rows as { id: string }[]).map((row) => row.id)
+    const others = allIds.filter((id) => !refused.includes(id))
+    expect(cloudIds('monthend_items')).toEqual(others)
+    expect(cloudIds('monthend_payments')).toHaveLength(1200)
+    expect(await store.listItems()).toHaveLength(2500)
+
+    const { syncCoordinator } = await import('./sync')
+    expect(syncCoordinator.discardFailed()).toBe(1)
+    expect((await store.listItems()).map((row) => row.id).sort()).toEqual(others)
+    await expect(store.importJSON(backup)).resolves.toEqual({ items: refused.length, payments: 0 })
+    expect(cloudIds('monthend_items').sort()).toEqual(allIds)
+  })
+
+  it('a statement of 1001 rows, and clearing them again', async () => {
+    const saved = await store.addItems(Array.from({ length: 1001 }, (_, n) => itemDraft({ description: `Rad ${n}` })) as Parameters<typeof store.addItems>[0])
+    expect(cloudIds('monthend_items')).toEqual(saved.map((row) => row.id))
+    expect(await store.listItems()).toHaveLength(1001)
+    await expect(store.removeItems(saved.map((row) => row.id))).resolves.toBe(1001)
+    expect(cloudIds('monthend_items')).toEqual([])
+    expect(await store.listItems()).toEqual([])
+  })
+
+  it('the data from before the cloud is uploaded in parts too', async () => {
+    mem.delete(IMPORT_FLAG)
+    mem.set(scoped('legacy-import-complete'), '1')
+    mem.set(scoped(store.STORAGE_KEY), backup)
+    expect(await store.listItems()).toHaveLength(2500)
+    expect(cloudIds('monthend_items')).toEqual(allIds)
+    expect(mem.get(IMPORT_FLAG)).toBe('1')
+  })
+
+  it('a device that is full before anything is queued: a save error, and nothing is imported', async () => {
+    vi.stubGlobal('localStorage', { ...localStorage, setItem: () => { throw new DOMException('exceeded the quota', 'QuotaExceededError') } })
+    await expect(store.importJSON(backup)).rejects.toMatchObject({ name: 'PersistenceError', category: 'unknown', queued: false })
+    expect(calls).toEqual([])
+    expect(await outbox()).toEqual([])
+    // The page reads everything again after that, and must be able to.
+    mock().tables.tool_state = [{ tool: 'manadsavslut-settings', revision: 3, data: { currency: 'NOK' } }]
+    await expect(store.getSettings()).resolves.toMatchObject({ currency: 'NOK' })
   })
 })

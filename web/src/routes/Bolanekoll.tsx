@@ -45,6 +45,7 @@ import {
 } from '../lib/riksbank'
 import { daysUntil } from '../lib/date'
 import * as Store from '../lib/mortgage-store'
+import { isQueued } from '../lib/persistence-error'
 import { loadBudget } from '../lib/hushallsbudget-store'
 import { computeBudget } from '../lib/hushallsbudget'
 import PartDialog from './bolanekoll/PartDialog'
@@ -796,15 +797,23 @@ export default function Bolanekoll() {
       }))) return
     }
     const predictedIds = [...new Set(matches.map(m => m.predicted.id))]
+    let adding = false
     try {
       const sig = headerSignature(importCfg.parsed.headers)
       await Store.saveSettings({ import_presets: { ...settings.import_presets, [sig]: mappingToNames(importCfg.parsed.headers, importCfg.mapping) } })
       if (predictedIds.length) await Store.removePayments(predictedIds)
+      adding = true
       const savedRows = await Store.addPayments(drafts)
       await refresh(); flashSaved()
       showToast(t.page.imported(savedRows.length, predictedIds.length, importCfg.file.name))
-    } catch (err) { saveErr(err); return }
-    // The save succeeded; a queued file that cannot be read must not be
+    } catch (err) {
+      saveErr(err)
+      void refresh()
+      // Payments that are queued on this device are shown, and the import goes on
+      // to the next file: adding them once more would save them twice.
+      if (!adding || !isQueued(err)) return
+    }
+    // The payments are kept; a queued file that cannot be read must not be
     // reported as a save error.
     if (importCfg.queue.length) {
       const seq = ++readSeq.current
@@ -938,7 +947,7 @@ export default function Bolanekoll() {
   async function handleImportJSON(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return
     try { const added = await Store.importJSON(await file.text()); await refresh(); flashSaved(); showToast(t.page.restored(Object.values(added).reduce((a, b) => a + b, 0))) }
-    catch (err) { saveErr(err) }
+    catch (err) { saveErr(err); await refresh() }
     e.target.value = ''
   }
 

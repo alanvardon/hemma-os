@@ -66,6 +66,7 @@ beforeEach(async () => {
   Object.keys(mock().control.errors).forEach((key) => delete mock().control.errors[key])
   Object.keys(mock().control.rpcHandlers).forEach((k) => delete mock().control.rpcHandlers[k])
   mock().control.inTransit = null
+  mock().control.onRpc = null
 })
 
 function cache(): Record<string, unknown> {
@@ -2081,5 +2082,110 @@ describe('reading the lists from the cloud (plan 204)', () => {
       expect(sync.syncCoordinator.getConflicts()).toEqual([])
       expect(sync.syncCoordinator.getOutbox()).toMatchObject([{ id: 'legacy', state: 'pending', attempts: 1 }])
     })
+  })
+})
+
+describe('importing a backup with more rows than one call takes (plan 204)', () => {
+  const PAYMENTS = 2500
+  const num = (n: number) => String(n).padStart(4, '0')
+  const backup = JSON.stringify({
+    version: 6,
+    banks: [bankRow('b1')],
+    mortgages: [mortgageRow('m1', { revision: undefined })],
+    loan_parts: [loanPart('p1', { mortgage_id: 'm1' }), loanPart('p2', { mortgage_id: 'm1' })],
+    payments: Array.from({ length: PAYMENTS }, (_, n) => mortgagePayment(`pay-${num(n)}`, n % 2 ? 'p1' : 'p2', { amount: n + 1 })),
+    valuations: [{ id: 'v1', created_at: CREATED, date: '2024-01-01', value: 4_000_000, note: '', is_purchase: true }],
+    rate_periods: Array.from({ length: 1001 }, (_, n) => ratePeriod(`rate-${num(n)}`, 'p1')),
+    settings: {},
+  })
+  let calls: { name: string; resource: string; ids: string[]; operation: unknown }[]
+  const idsSent = (resource: string) => calls.filter((call) => call.resource === resource).flatMap((call) => call.ids)
+  const cloudIds = (table: string) => (mock().tables[table] ?? []).map((row) => row.id)
+  const inBackup = (list: string) => (JSON.parse(backup)[list] as { id: string }[]).map((row) => row.id)
+  /** Connected for the first `count` saves, then offline. */
+  const offlineAfter = (count: number) => {
+    const record = mock().control.onRpc!
+    mock().control.onRpc = (name, args) => {
+      if (new Set([...calls.map((call) => call.operation), args.p_operation_id]).size > count) goOffline(true)
+      record(name, args)
+    }
+  }
+  const goOffline = (offline: boolean) => {
+    mock().control.fail = offline
+    for (const table of ['mortgage_banks', 'mortgages', 'mortgage_loan_parts', 'mortgage_payments', 'mortgage_rate_periods', 'mortgage_valuations', 'tool_state', 'sync_apply_tool_state']) {
+      if (offline) mock().control.errors[table] = { message: 'Failed to fetch', status: 0 }
+      else delete mock().control.errors[table]
+    }
+  }
+
+  beforeEach(() => {
+    mem.set(IMPORT_FLAG, '1')
+    calls = []
+    mock().control.onRpc = (name, args) => {
+      const rows = (args.p_rows ?? []) as { id: string }[]
+      calls.push({ name, resource: String(args.p_resource ?? args.p_tool), ids: rows.map((row) => row.id), operation: args.p_operation_id })
+    }
+  })
+
+  it('sends every row once and in order, and what a row refers to before the row itself', async () => {
+    await expect(store.importJSON(backup)).resolves.toMatchObject({ loan_parts: 2, payments: PAYMENTS, rate_periods: 1001 })
+    expect(calls.every((call) => call.ids.length <= 1000)).toBe(true)
+    expect([...new Set(calls.map((call) => call.resource))]).toEqual([
+      'mortgage_banks', 'mortgages', 'mortgage_loan_parts', 'mortgage_payments', 'mortgage_valuations', 'mortgage_rate_periods', 'bolanekoll-settings',
+    ])
+    for (const [list, table] of [['loan_parts', 'mortgage_loan_parts'], ['payments', 'mortgage_payments'], ['rate_periods', 'mortgage_rate_periods']]) {
+      expect(idsSent(table)).toEqual(inBackup(list))
+      expect(cloudIds(table)).toEqual(inBackup(list))
+    }
+    expect(sync.syncCoordinator.getOutbox()).toEqual([])
+    const { payments } = JSON.parse(await store.exportJSON())
+    expect((payments as { id: string }[]).map((row) => row.id).sort()).toEqual(inBackup('payments'))
+  })
+
+  it('offline half-way: this device shows every row, and the rest are sent when it starts again', async () => {
+    offlineAfter(4) // the bank, the agreement, the loan parts and the first part of the payments
+    await expect(store.importJSON(backup)).rejects.toMatchObject({ category: 'offline', queued: true })
+    const first = cloudIds('mortgage_payments')
+    expect(first.length).toBeGreaterThan(0)
+    expect(first.length).toBeLessThan(PAYMENTS)
+    expect(await store.listPayments()).toHaveLength(PAYMENTS)
+    expect(await store.listRatePeriods()).toHaveLength(1001)
+
+    // The same file again, while the rest are waiting: nothing new but the settings.
+    const waiting = sync.syncCoordinator.getOutbox().flatMap((operation) => operation.entityIds)
+    await expect(store.importJSON(backup)).rejects.toMatchObject({ category: 'offline' })
+    expect(sync.syncCoordinator.getOutbox().flatMap((operation) => operation.entityIds)).toEqual([...waiting, 'bolanekoll-settings'])
+    expect(await store.listPayments()).toHaveLength(PAYMENTS)
+
+    const sent = new Set(cloudIds('mortgage_payments'))
+    vi.resetModules()
+    store = await import('./mortgage-store')
+    sync = await import('./sync')
+    goOffline(false)
+    calls = []
+    mock().control.onRpc = (_name, args) => {
+      calls.push({ name: '', resource: String(args.p_resource ?? args.p_tool), ids: ((args.p_rows ?? []) as { id: string }[]).map((row) => row.id), operation: '' })
+    }
+    sync.activateSyncIdentity({ userId: 'test-user', householdId: 'test-house' })
+    await sync.syncCoordinator.waitForIdle()
+    expect(sync.syncCoordinator.getOutbox()).toEqual([])
+    expect(idsSent('mortgage_loan_parts')).toEqual([])
+    expect(idsSent('mortgage_payments')).toEqual(inBackup('payments').filter((id) => !sent.has(id)))
+    expect(cloudIds('mortgage_payments')).toEqual(inBackup('payments'))
+    expect(cloudIds('mortgage_rate_periods')).toEqual(inBackup('rate_periods'))
+
+    calls = []
+    await expect(store.importJSON(backup)).resolves.toEqual({ loan_parts: 0, payments: 0, valuations: 0, rate_periods: 0, contributions: 0 })
+    expect(calls.map((call) => call.resource)).toEqual(['bolanekoll-settings'])
+    expect(cloudIds('mortgage_payments')).toEqual(inBackup('payments'))
+  })
+
+  it('a reply lost half-way does not send or save a row twice', async () => {
+    mock().control.lostResponseOnce.add('sync_apply_rows')
+    const record = mock().control.onRpc!
+    mock().control.onRpc = (name, args) => { if (calls.length === 4) mock().control.lostResponseOnce.add('sync_apply_rows'); record(name, args) }
+    await store.importJSON(backup)
+    expect(cloudIds('mortgage_payments')).toEqual(inBackup('payments'))
+    expect(mock().tables.mortgage_payments.every((row) => row.revision === 1)).toBe(true)
   })
 })

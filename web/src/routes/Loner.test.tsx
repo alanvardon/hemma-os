@@ -615,3 +615,30 @@ describe('Löner when the salaries cannot be read (plan 204)', () => {
     expect(screen.queryByText(FAILED)).not.toBeInTheDocument()
   })
 })
+
+describe('importing a backup', () => {
+  const pick = (container: HTMLElement) => {
+    const file = new File(['{}'], 'backup.json', { type: 'application/json' })
+    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } })
+  }
+
+  it('that stops half-way: shows the rows that wait on this device and the save error', async () => {
+    const { container } = renderRoute()
+    await waitFor(() => expect(salaryStore.list).toHaveBeenCalled())
+    vi.mocked(salaryStore.importJSON).mockImplementation(async () => {
+      vi.mocked(salaryStore.list).mockResolvedValue([baseRow()])
+      throw new PersistenceError('offline', { queued: true })
+    })
+    pick(container)
+    expect(await screen.findByText('Ingen anslutning. Ändringen sparades inte i molnet.')).toBeInTheDocument()
+    expect((await screen.findAllByText(new RegExp(fmt(4250)))).length).toBeGreaterThan(0)
+  })
+
+  it('that can\'t be read keeps its own text', async () => {
+    vi.mocked(salaryStore.importJSON).mockRejectedValue(new Error('No submissions found in that file.'))
+    const { container } = renderRoute()
+    await waitFor(() => expect(salaryStore.list).toHaveBeenCalled())
+    pick(container)
+    expect(await screen.findByText('Importen misslyckades: No submissions found in that file.')).toBeInTheDocument()
+  })
+})

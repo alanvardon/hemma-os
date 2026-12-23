@@ -29,7 +29,7 @@ import { supabase } from './supabase'
 import { readTable } from './cloud-read'
 import { reportRead } from './read-status'
 import { syncCoordinator } from './sync'
-import { queueTableDelete, queueTableUpsert, registerTableSync } from './sync-table'
+import { queueTableDelete, queueTableUpsert, registerTableSync, seedRows } from './sync-table'
 import { receiptRpc, rejectLegacyToolOperation, rememberToolRevision, revisionKey, syncRpcResult } from './sync-rpc'
 import { makeImportOnce, materializeImport } from './store-helpers'
 import { legacyImportAssignedToActive } from './legacy-data'
@@ -171,12 +171,8 @@ const _importScopedScenarios = makeImportOnce(
     if (!scenarios.length) return true
     if (!scope.isActive()) return false
     try {
-      await syncCoordinator.mutate({
-        resource: SCEN_RESOURCE, operation: 'upsert', payload: { rows: scenarios.map(toRow), seed: true },
-        entityIds: scenarios.map((scenario) => scenario.id),
-        expectedRevisions: Object.fromEntries(scenarios.map((scenario) => [`${SCEN_RESOURCE}:${scenario.id}`, null])),
-        applyLocal: () => scope.write(SCEN_CACHE, JSON.stringify(scenarios)),
-      })
+      await syncCoordinator.mutateBatch(seedRows(SCEN_RESOURCE, scenarios.map(toRow),
+        () => scope.write(SCEN_CACHE, JSON.stringify(scenarios))))
       return true
     } catch { return false }
   },

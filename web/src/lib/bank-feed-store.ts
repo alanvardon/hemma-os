@@ -221,13 +221,19 @@ export async function listDismissedInbox(): Promise<DismissedRow[]> {
   return rows
 }
 
+/** The ids go in the address of the request. The server took 220 and refused 250 (414). */
+const IDS_PER_REQUEST = 100
+
+/** After an error, the rows from there on are still new. */
 export async function markInbox(ids: string[], state: 'imported' | 'dismissed'): Promise<void> {
-  if (!ids.length) return
   // The table CHECK ties decided_at to state, so a decision always stamps it.
-  const { error } = await supabase.from('bank_inbox')
-    .update({ state, decided_at: new Date().toISOString() })
-    .in('id', ids).eq('state', 'new')
-  if (error) throw dbError(error.message)
+  const decided_at = new Date().toISOString()
+  for (let start = 0; start < ids.length; start += IDS_PER_REQUEST) {
+    const { error } = await supabase.from('bank_inbox')
+      .update({ state, decided_at })
+      .in('id', ids.slice(start, start + IDS_PER_REQUEST)).eq('state', 'new')
+    if (error) throw dbError(error.message)
+  }
 }
 
 export async function updateBankAccount(id: string, patch: { display_name?: string; fronted_by?: BankPerson }): Promise<void> {

@@ -292,6 +292,29 @@ function refuseToStore(key: string): void {
   })
 }
 
+describe('more scenarios than one call takes (plan 204)', () => {
+  const many = Array.from({ length: 1001 }, (_, n) => ({
+    id: `s${String(n).padStart(4, '0')}`, name: `Scenario ${n}`, savedAt: '2026-01-01T00:00:00.000Z', inputs: DEFAULT_INPUTS,
+  }))
+  const ids = many.map((scenario) => scenario.id)
+
+  it('saves and deletes every one of them, each once', async () => {
+    await saveScenarios(many)
+    expect(cloud().map((row) => row.id)).toEqual(ids)
+    expect(cloud().every((row) => row.revision === 1)).toBe(true)
+    await deleteScenarios(ids)
+    expect(cloud()).toEqual([])
+    expect(await loadScenarios()).toEqual([])
+  })
+
+  it('uploads those from before the cloud', async () => {
+    syncCoordinator.writeScoped('legacy-import-complete', '1')
+    syncCoordinator.writeScoped('bostadskalkyl_scenarios_v1', JSON.stringify(many))
+    expect(await loadScenarios()).toHaveLength(1001)
+    expect(cloud().map((row) => row.id)).toEqual(ids)
+  })
+})
+
 describe('reading all scenarios (plan 204)', () => {
   it('returns and stores all 1 001, newest first', async () => {
     cloud().push(...Array.from({ length: 1001 }, (_, n) => row(id(n), minute(n))))
