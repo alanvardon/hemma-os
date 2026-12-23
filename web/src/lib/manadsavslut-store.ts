@@ -20,7 +20,8 @@ import { supabase } from './supabase'
 import { genId } from './id'
 import { makeImportOnce, materializeImport, stamp, sortedDesc } from './store-helpers'
 import { syncCoordinator, type SyncScope } from './sync'
-import { cachedTombstoneIds, queueTableDelete, queueTableUpsert, registerTableSync, withoutTombstones } from './sync-table'
+import type { MutationInput } from './sync-coordinator'
+import { cachedTombstoneIds, queueTableDelete, queueTableUpsert, registerTableSync, seedRows, withoutTombstones } from './sync-table'
 import { legacyImportAssignedToActive } from './legacy-data'
 import { normalizeMonthEndItemDate, parseFiniteJson, parseMonthEndEnvelope, salvageMonthEndEnvelope, salvageMonthEndRows } from './persistence-schema'
 import type { RejectedRecord } from './persistence-schema'
@@ -238,6 +239,20 @@ function _readLegacy(scope: ReturnType<typeof syncCoordinator.captureScope>): Le
   return { status: 'valid', value: { ...parsed.value, items: parsed.value.items.map(normalizeItem) } }
 }
 
+// The operations that import items and settlements, and show them on this device.
+function importRows(items: Item[], payments: Payment[]): MutationInput[] {
+  return [
+    ...seedRows(ITEMS_RESOURCE, items.map(_itemRow), () => _patchCache((e) => {
+      const ids = new Set(items.map((row) => row.id))
+      e.items = [...items, ...e.items.filter((row) => !ids.has(row.id))]
+    })),
+    ...seedRows(PAYMENTS_RESOURCE, payments.map(_paymentRow), () => _patchCache((e) => {
+      const ids = new Set(payments.map((row) => row.id))
+      e.payments = [...payments, ...e.payments.filter((row) => !ids.has(row.id))]
+    })),
+  ]
+}
+
 // On the first authenticated load after the household exists, upsert the legacy
 // localStorage envelope into the cloud (items + payments keyed on id — idempotent;
 // settings only if no cloud row exists yet, so a partner's already-saved settings
@@ -250,21 +265,9 @@ const _importLocalOnce = makeImportOnce(() => syncCoordinator.scopedStorageKey(I
   if (legacyRead.status === 'absent') return true
   if (legacyRead.status === 'invalid') return false
   const legacy = legacyRead.value
-  const operations = []
-  if (legacy.items.length) operations.push({
-    resource: ITEMS_RESOURCE, operation: 'upsert' as const, payload: { rows: legacy.items.map(_itemRow), seed: true },
-    entityIds: legacy.items.map((row) => row.id),
-    expectedRevisions: Object.fromEntries(legacy.items.map((row) => [revisionKey(ITEMS_RESOURCE, row.id), null])),
-    applyLocal: () => _patchCache((e) => { const ids = new Set(legacy.items.map((row) => row.id)); e.items = [...legacy.items, ...e.items.filter((row) => !ids.has(row.id))] }),
-  })
-  if (legacy.payments.length) operations.push({
-    resource: PAYMENTS_RESOURCE, operation: 'upsert' as const, payload: { rows: legacy.payments.map(_paymentRow), seed: true },
-    entityIds: legacy.payments.map((row) => row.id),
-    expectedRevisions: Object.fromEntries(legacy.payments.map((row) => [revisionKey(PAYMENTS_RESOURCE, row.id), null])),
-    applyLocal: () => _patchCache((e) => { const ids = new Set(legacy.payments.map((row) => row.id)); e.payments = [...legacy.payments, ...e.payments.filter((row) => !ids.has(row.id))] }),
-  })
+  const operations = importRows(legacy.items, legacy.payments)
   if (legacy.settings) operations.push({
-    resource: SETTINGS_RESOURCE, operation: 'upsert' as const, payload: { data: legacy.settings, seed: true }, entityIds: [SETTINGS_TOOL],
+    resource: SETTINGS_RESOURCE, operation: 'upsert', payload: { data: legacy.settings, seed: true }, entityIds: [SETTINGS_TOOL],
     expectedRevisions: { [SETTINGS_RESOURCE]: null },
     applyLocal: () => _patchCache((e) => { e.settings = legacy.settings! }),
   })
@@ -619,9 +622,11 @@ export async function getSettings(): Promise<MonthEndSettings> {
   const { data, error } = await supabase.from(STATE).select('data,revision').eq('tool', SETTINGS_TOOL).maybeSingle()
   if (!scope.isActive() || syncCoordinator.isDirty(SETTINGS_RESOURCE)) return { ...defaultSettings(), ..._readCacheFrom(scope).settings }
   if (error) return { ...defaultSettings(), ..._readCacheFrom(scope).settings }
-  rememberToolRevision(SETTINGS_TOOL, data)
   const settings = { ...defaultSettings(), ...((data?.data as Partial<MonthEndSettings>) || {}) }
-  _writeSlice(scope, { settings })
+  try {
+    _writeSlice(scope, { settings })
+    rememberToolRevision(SETTINGS_TOOL, data)
+  } catch { /* full storage or private mode: the settings are still good to show */ }
   return settings
 }
 
@@ -676,12 +681,10 @@ export async function importJSON(text: string): Promise<{ items: number; payment
     paySeen.add(row.id); newPays.push(row)
   })
 
-  const operations = []
-  if (newItems.length) operations.push({ resource: ITEMS_RESOURCE, operation: 'upsert' as const, payload: { rows: newItems.map(_itemRow), seed: true }, entityIds: newItems.map((row) => row.id), expectedRevisions: Object.fromEntries(newItems.map((row) => [revisionKey(ITEMS_RESOURCE, row.id), null])), applyLocal: () => _patchCache((e) => { const ids = new Set(newItems.map((row) => row.id)); e.items = [...newItems, ...e.items.filter((row) => !ids.has(row.id))] }) })
-  if (newPays.length) operations.push({ resource: PAYMENTS_RESOURCE, operation: 'upsert' as const, payload: { rows: newPays.map(_paymentRow), seed: true }, entityIds: newPays.map((row) => row.id), expectedRevisions: Object.fromEntries(newPays.map((row) => [revisionKey(PAYMENTS_RESOURCE, row.id), null])), applyLocal: () => _patchCache((e) => { const ids = new Set(newPays.map((row) => row.id)); e.payments = [...newPays, ...e.payments.filter((row) => !ids.has(row.id))] }) })
+  const operations = importRows(newItems, newPays)
   if (parsed.settings && typeof parsed.settings === 'object') {
     const merged = { ...defaultSettings(), ...existingSettings, ...(parsed.settings as Partial<MonthEndSettings>) }
-    operations.push({ resource: SETTINGS_RESOURCE, operation: 'upsert' as const, payload: { data: merged, seed: true }, entityIds: [SETTINGS_TOOL], expectedRevisions: { [SETTINGS_RESOURCE]: syncCoordinator.getRevision(SETTINGS_RESOURCE) }, applyLocal: () => _patchCache((e) => { e.settings = merged }) })
+    operations.push({ resource: SETTINGS_RESOURCE, operation: 'upsert', payload: { data: merged, seed: true }, entityIds: [SETTINGS_TOOL], expectedRevisions: { [SETTINGS_RESOURCE]: syncCoordinator.getRevision(SETTINGS_RESOURCE) }, applyLocal: () => _patchCache((e) => { e.settings = merged }) })
   }
   if (!scope.isActive()) throw new Error('Sync identity changed during month-end import')
   await syncCoordinator.mutateBatch(operations)

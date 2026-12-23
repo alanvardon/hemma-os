@@ -193,6 +193,18 @@ describe('Månadsavslut bank feed', () => {
     expect(Bank.startLink).toHaveBeenCalledWith({ aspsp_name: 'Fiktiv Bank', country: 'SE', fronted_by: 'b' })
   })
 
+  it('shows the user that a new link was refused for too many attempts, with the dialog still open', async () => {
+    vi.mocked(Bank.listBanks).mockResolvedValue([{ name: 'Fiktiv Bank', country: 'SE', max_validity_days: 180 }])
+    vi.mocked(Bank.listBankAccounts).mockResolvedValue([account('acc1', 'Kort 1', 'a', { consent_valid_until: inDays(2) })])
+    vi.mocked(Bank.startLink).mockRejectedValue(new Bank.BankFeedClientError('rate_limited'))
+    renderRoute()
+    await userEvent.click(await screen.findByRole('button', { name: 'Förnya kopplingen till Kort 1' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Fiktiv Bank' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Fortsätt till BankID' }))
+    expect(await screen.findByText('För många försök. Vänta en kvart och försök igen.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Fortsätt till BankID' })).toBeEnabled()
+  })
+
   describe('consent expiry notice', () => {
     it('shows a notice for the user’s account expiring in 10 days', async () => {
       vi.mocked(Bank.listBankAccounts).mockResolvedValue([
@@ -233,6 +245,18 @@ describe('Månadsavslut bank feed', () => {
       renderRoute()
       await userEvent.click(await screen.findByRole('button', { name: 'Förnya kopplingen till Kort 1' }))
       expect(await screen.findByText('Ingen anslutning. Försök igen.')).toBeInTheDocument()
+      expect(redirectTo).not.toHaveBeenCalled()
+      expect(screen.getByRole('button', { name: 'Förnya kopplingen till Kort 1' })).toBeEnabled()
+    })
+
+    it('shows the user that Förnya was refused for too many attempts', async () => {
+      vi.mocked(Bank.listBankAccounts).mockResolvedValue([
+        account('acc1', 'Kort 1', 'a', { aspsp_name: 'Fiktiv Bank', aspsp_country: 'SE', consent_valid_until: inDays(10) }),
+      ])
+      vi.mocked(Bank.startLink).mockRejectedValue(new Bank.BankFeedClientError('rate_limited'))
+      renderRoute()
+      await userEvent.click(await screen.findByRole('button', { name: 'Förnya kopplingen till Kort 1' }))
+      expect(await screen.findByText('För många försök. Vänta en kvart och försök igen.')).toBeInTheDocument()
       expect(redirectTo).not.toHaveBeenCalled()
       expect(screen.getByRole('button', { name: 'Förnya kopplingen till Kort 1' })).toBeEnabled()
     })

@@ -1,6 +1,7 @@
 // cloud-read.ts — reads a whole list from Supabase, or fails (plan 204).
-// `fetchAllRows` is the request; `readTable` is how a store uses it without ever
-// replacing its local copy with something older or incomplete.
+// `fetchAllRows` is the request; `readTable`, or `readTables` for lists that
+// belong together, is how a store uses it without ever replacing its local copy
+// with something older or incomplete.
 
 import type { RejectedRecord } from './persistence-schema'
 import { reportRead, type ReadSource } from './read-status'
@@ -72,19 +73,24 @@ export interface ParsedRows<T> {
   unreadable?: ReadonlySet<string>
 }
 
-export interface TableSpec<T> {
+interface ListSpec<T> {
   table: string
   resource: string
-  /** Resources whose changes on this device make its own copy the right one. */
-  dirty: string[]
-  scope: SyncScope
-  readCache: (scope: SyncScope) => T[]
-  /** Must throw when the rows could not be stored: `readTable` handles that. */
-  writeCache: (scope: SyncScope, rows: T[]) => void
   parse: (rows: Row[]) => ParsedRows<T>
   /** The order on screen. Rows arrive sorted by id. */
   sort: (rows: T[]) => T[]
 }
+
+interface CopySpec<Copy> {
+  /** Resources whose changes on this device make its own copy the right one. */
+  dirty: string[]
+  scope: SyncScope
+  readCache: (scope: SyncScope) => Copy
+  /** Must throw when the rows could not be stored: `readTables` handles that. */
+  writeCache: (scope: SyncScope, rows: Copy) => void
+}
+
+export type TableSpec<T> = ListSpec<T> & CopySpec<T[]>
 
 export interface TableRead<T> {
   rows: T[]
@@ -93,17 +99,56 @@ export interface TableRead<T> {
   rejected: RejectedRecord[]
 }
 
+/** The rows of each list, by the name of the list. */
+type Lists<Group> = { [Name in keyof Group]: Group[Name][] }
+
+export interface GroupSpec<Group> extends CopySpec<Lists<Group>> {
+  lists: { [Name in keyof Group]: ListSpec<Group[Name]> }
+}
+
+export interface GroupRead<Group> {
+  rows: Lists<Group>
+  source: ReadSource
+  /** What `parse` rejected, in any list. With source 'failed': every row of at least one. */
+  rejected: RejectedRecord[]
+}
+
 /**
  * A store's list: from the cloud when the answer is complete, readable and not
  * older than this device's own changes; otherwise its local copy, untouched.
  */
 export async function readTable<T extends { id?: string }>(spec: TableSpec<T>): Promise<TableRead<T>> {
-  const { resource, dirty, scope, sort } = spec
-  const finish = (rows: T[], source: ReadSource, rejected: RejectedRecord[] = []): TableRead<T> => {
-    reportRead(resource, source)
+  const { rows, source, rejected } = await readTables<{ list: T }>({
+    ...spec,
+    lists: { list: spec },
+    readCache: (scope) => ({ list: spec.readCache(scope) }),
+    writeCache: (scope, { list }) => spec.writeCache(scope, list),
+  })
+  return { rows: rows.list, source, rejected }
+}
+
+/**
+ * The same for lists whose rows refer to each other: all from the cloud or all
+ * from the local copy, and stored in one write. New payments shown with old loan
+ * parts would give a wrong debt.
+ */
+export async function readTables<Group extends { [Name in keyof Group]: { id?: string } }>(
+  spec: GroupSpec<Group>,
+): Promise<GroupRead<Group>> {
+  const { dirty, scope } = spec
+  const names = Object.keys(spec.lists) as (keyof Group)[]
+
+  const finish = (rows: Lists<Group>, source: ReadSource, rejected: RejectedRecord[] = []): GroupRead<Group> => {
+    for (const name of names) reportRead(spec.lists[name].resource, source)
     return { rows, source, rejected }
   }
-  const localCopy = () => sort(withoutTombstones(spec.readCache(scope), cachedTombstoneIds(scope, resource)))
+  const localCopy = () => {
+    const copy = spec.readCache(scope)
+    return Object.fromEntries(names.map((name) => {
+      const { resource, sort } = spec.lists[name]
+      return [name, sort(withoutTombstones(copy[name], cachedTombstoneIds(scope, resource)))]
+    })) as Lists<Group>
+  }
   // Also after signing out or changing household: 'pending' reports nothing about the current one.
   const preferLocal = () => !scope.isActive() || dirty.some((name) => syncCoordinator.isDirty(name))
   const changeCounts = () => dirty.map((name) => syncCoordinator.changeCount(name)).join()
@@ -111,24 +156,33 @@ export async function readTable<T extends { id?: string }>(spec: TableSpec<T>): 
   if (preferLocal()) return finish(localCopy(), 'pending')
   const before = changeCounts()
 
-  const [{ data }, deleted] = await Promise.all([fetchAllRows(spec.table), loadTombstoneIds(scope, resource)])
+  const answers = await Promise.all(names.map(async (name) => {
+    const { table, resource } = spec.lists[name]
+    const [{ data }, deleted] = await Promise.all([fetchAllRows(table), loadTombstoneIds(scope, resource)])
+    return { name, data, deleted }
+  }))
 
   // A change made meanwhile wins, even one that is saved by now: the rows, or
   // the first of their pages, can be older than the change.
   if (preferLocal() || changeCounts() !== before) return finish(localCopy(), 'pending')
-  if (!data) return finish(localCopy(), 'failed')
 
-  const { value, rejected, unreadable } = spec.parse(data)
-  if (!value.length && rejected.length) return finish(localCopy(), 'failed', rejected)
+  if (answers.some(({ data }) => !data)) return finish(localCopy(), 'failed')
 
-  const rows = sort(withoutTombstones(value, deleted))
+  const read = answers.map(({ name, data, deleted }) => ({ name, data: data!, deleted, ...spec.lists[name].parse(data!) }))
+  const rejected = read.flatMap((list) => list.rejected)
+  if (read.some((list) => !list.value.length && list.rejected.length)) return finish(localCopy(), 'failed', rejected)
+
+  const rows = Object.fromEntries(read.map(({ name, value, deleted }) =>
+    [name, spec.lists[name].sort(withoutTombstones(value, deleted))])) as Lists<Group>
   try {
     spec.writeCache(scope, rows)
     // Only after the rows are stored. An edit starts from the local copy and is
     // sent with the remembered revision. With new revisions on an old copy, the
     // server would accept old values over the partner's change; with old ones it
     // answers with a conflict.
-    rememberRowRevisions(resource, unreadable ? data.filter((row) => !unreadable.has(String(row.id))) : data)
+    for (const { name, data, unreadable } of read) {
+      rememberRowRevisions(spec.lists[name].resource, unreadable ? data.filter((row) => !unreadable.has(String(row.id))) : data)
+    }
   } catch { /* full storage or private mode: the rows are still good to show */ }
   return finish(rows, 'cloud', rejected)
 }

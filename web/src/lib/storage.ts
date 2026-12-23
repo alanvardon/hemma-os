@@ -26,9 +26,11 @@ import {
   type RejectedRecord,
 } from './persistence-schema'
 import { supabase } from './supabase'
+import { readTable } from './cloud-read'
+import { reportRead } from './read-status'
 import { syncCoordinator } from './sync'
-import { cachedTombstoneIds, loadTombstoneIds, queueTableDelete, queueTableUpsert, registerTableSync, withoutTombstones } from './sync-table'
-import { receiptRpc, rejectLegacyToolOperation, rememberRowRevisions, rememberToolRevision, revisionKey, syncRpcResult } from './sync-rpc'
+import { queueTableDelete, queueTableUpsert, registerTableSync, seedRows } from './sync-table'
+import { receiptRpc, rejectLegacyToolOperation, rememberToolRevision, revisionKey, syncRpcResult } from './sync-rpc'
 import { makeImportOnce, materializeImport } from './store-helpers'
 import { legacyImportAssignedToActive } from './legacy-data'
 import { PersistenceError, reportPersistenceWarning } from './persistence-error'
@@ -169,34 +171,40 @@ const _importScopedScenarios = makeImportOnce(
     if (!scenarios.length) return true
     if (!scope.isActive()) return false
     try {
-      await syncCoordinator.mutate({
-        resource: SCEN_RESOURCE, operation: 'upsert', payload: { rows: scenarios.map(toRow), seed: true },
-        entityIds: scenarios.map((scenario) => scenario.id),
-        expectedRevisions: Object.fromEntries(scenarios.map((scenario) => [`${SCEN_RESOURCE}:${scenario.id}`, null])),
-        applyLocal: () => scope.write(SCEN_CACHE, JSON.stringify(scenarios)),
-      })
+      await syncCoordinator.mutateBatch(seedRows(SCEN_RESOURCE, scenarios.map(toRow),
+        () => scope.write(SCEN_CACHE, JSON.stringify(scenarios))))
       return true
     } catch { return false }
   },
 )
 
-// Newest-first (by saved_at), matching the table order used on load.
+// `saved_at` is a text column: compare it as text, as the server's order did.
+function newestSavedFirst(scenarios: Scenario[]): Scenario[] {
+  return [...scenarios].sort((a, b) => {
+    if (a.savedAt !== b.savedAt) return a.savedAt < b.savedAt ? 1 : -1
+    return a.id < b.id ? 1 : a.id > b.id ? -1 : 0
+  })
+}
+
 export async function loadScenarios(): Promise<Scenario[]> {
   const scope = syncCoordinator.captureScope()
   await _importScopedScenarios()
-  const fallback = () => withoutTombstones(_readScenCacheFrom(scope), cachedTombstoneIds(scope, SCEN_RESOURCE))
-  if (!scope.isActive() || syncCoordinator.isDirty(SCEN_RESOURCE)) return fallback()
-  const [result, tombstones] = await Promise.all([
-    supabase.from(SCEN_TABLE).select('*').order('saved_at', { ascending: false }),
-    loadTombstoneIds(scope, SCEN_RESOURCE),
-  ])
-  if (!scope.isActive() || syncCoordinator.isDirty(SCEN_RESOURCE)) return fallback()
-  if (result.error || !result.data) return fallback()
-  const parsed = salvageBostadScenarios(result.data)
-  warning('scenarios', parsed.rejected)
-  rememberRowRevisions(SCEN_RESOURCE, result.data as Record<string, unknown>[])
-  const rows = withoutTombstones(parsed.value, tombstones)
-  if (scope.isActive()) scope.write(SCEN_CACHE, JSON.stringify(rows))
+  const read = () => readTable<Scenario>({
+    table: SCEN_TABLE,
+    resource: SCEN_RESOURCE,
+    dirty: [SCEN_RESOURCE],
+    scope,
+    readCache: _readScenCacheFrom,
+    writeCache: (target, scenarios) => target.write(SCEN_CACHE, JSON.stringify(scenarios)),
+    parse: salvageBostadScenarios,
+    sort: newestSavedFirst,
+  })
+  let result = await read()
+  // The store reads only once per page load. After a change saved during the
+  // fetch, the local copy may still lack the other scenarios, so ask again.
+  if (result.source === 'pending' && scope.isActive() && !syncCoordinator.isDirty(SCEN_RESOURCE)) result = await read()
+  const { rows, rejected } = result
+  warning('scenarios', rejected)
   return rows
 }
 
@@ -433,39 +441,48 @@ const _importScopedPrefs = makeImportOnce(
 
 const _prefsInFlight = new Map<string, Promise<Prefs>>()
 
-async function _loadPrefsSlice<K extends PrefsKey>(
-  scope: ReturnType<typeof syncCoordinator.captureScope>, key: K, fallback: Prefs[K],
-): Promise<Prefs[K]> {
-  const tool = PREFS_TOOLS[key]
+const PREFS_KEYS = Object.keys(PREFS_TOOLS) as PrefsKey[]
+
+/** Asks the cloud for one setting. Null when this device has changes of its own. */
+async function _fetchPrefsSlice(scope: ReturnType<typeof syncCoordinator.captureScope>, key: PrefsKey) {
   const resource = prefsResource(key)
-  if (!scope.isActive() || syncCoordinator.isDirty(resource)) return fallback
-  const { data, error } = await supabase.from(STATE).select('data,revision').eq('tool', tool).maybeSingle()
-  if (!scope.isActive() || syncCoordinator.isDirty(resource) || error || !data) return fallback
-  rememberToolRevision(tool, data)
-  const raw = data.data
-  const parsed = key === 'globalConstants'
-    ? salvageBostadPrefs({ globalConstants: raw, driftItems: [], savingsItems: [] })
-    : key === 'driftItems'
-      ? salvageBostadPrefs({ globalConstants: null, driftItems: raw, savingsItems: [] })
-      : salvageBostadPrefs({ globalConstants: null, driftItems: [], savingsItems: raw })
+  const preferLocal = () => !scope.isActive() || syncCoordinator.isDirty(resource)
+  if (preferLocal()) return null
+  const before = syncCoordinator.changeCount(resource)
+  const { data, error } = await supabase.from(STATE).select('data,revision').eq('tool', PREFS_TOOLS[key]).maybeSingle()
+  // A change made meanwhile wins, even one that is saved by now.
+  const outdated = () => preferLocal() || syncCoordinator.changeCount(resource) !== before
+  return { key, data, error, outdated }
+}
+
+function _parsePrefsSlice<K extends PrefsKey>(key: K, raw: unknown): Prefs[K] {
+  const parsed = salvageBostadPrefs({ globalConstants: null, driftItems: [], savingsItems: [], [key]: raw })
   warning('preferences', parsed.rejected)
   return parsed.value[key] as Prefs[K]
 }
 
 async function _loadPrefsFor(scope: ReturnType<typeof syncCoordinator.captureScope>): Promise<Prefs> {
   await _importScopedPrefs()
-  const cached = _readPrefsCacheFrom(scope)
-  const [globalConstants, driftItems, savingsItems] = await Promise.all([
-    _loadPrefsSlice(scope, 'globalConstants', cached.globalConstants),
-    _loadPrefsSlice(scope, 'driftItems', cached.driftItems),
-    _loadPrefsSlice(scope, 'savingsItems', cached.savingsItems),
-  ])
-  const prefs: Prefs = {
-    globalConstants,
-    driftItems,
-    savingsItems,
+  const answers = await Promise.all(PREFS_KEYS.map((key) => _fetchPrefsSlice(scope, key)))
+  // Read only now, and write below without waiting in between: the three settings
+  // share one local copy, and a save made during the fetch is in it.
+  const prefs = _readPrefsCacheFrom(scope)
+  const revisions: [tool: string, row: { revision?: unknown }][] = []
+  for (const answer of answers) {
+    if (!answer || answer.outdated()) continue
+    const { key, data, error } = answer
+    reportRead(prefsResource(key), error ? 'failed' : 'cloud')
+    if (error || !data) continue
+    Object.assign(prefs, { [key]: _parsePrefsSlice(key, data.data) })
+    revisions.push([PREFS_TOOLS[key], data])
   }
-  if (scope.isActive()) scope.write(PREFS_CACHE, JSON.stringify(prefs))
+  try {
+    if (scope.isActive()) {
+      scope.write(PREFS_CACHE, JSON.stringify(prefs))
+      // Only after the settings are stored: a save starts from the local copy.
+      for (const [tool, row] of revisions) rememberToolRevision(tool, row)
+    }
+  } catch { /* full storage or private mode: the settings are still good to show */ }
   return prefs
 }
 

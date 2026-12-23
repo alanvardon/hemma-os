@@ -9,6 +9,8 @@ import {
 class MemoryStorage implements KeyValueStorage {
   readonly values = new Map<string, string>()
   failSetKey: string | null = null
+  /** The most characters that fit, as in a browser. */
+  quota = Infinity
   get length(): number { return this.values.size }
   clear(): void { this.values.clear() }
   getItem(key: string): string | null { return this.values.get(key) ?? null }
@@ -16,6 +18,9 @@ class MemoryStorage implements KeyValueStorage {
   removeItem(key: string): void { this.values.delete(key) }
   setItem(key: string, value: string): void {
     if (key === this.failSetKey) throw new Error('storage write failed')
+    let used = key.length + value.length
+    for (const [name, stored] of this.values) if (name !== key) used += name.length + stored.length
+    if (used > this.quota) throw new Error('storage is full')
     this.values.set(key, value)
   }
 }
@@ -102,6 +107,26 @@ describe('sync coordinator', () => {
     expect(coordinator.changeCount('scenarios')).toBe(1)
     expect([...storage.values]).toEqual([[coordinator.outboxStorageKey(), '[]']])
     expect(make().changeCount('scenarios')).toBe(0)
+  })
+
+  it('says of every failed change whether it is kept in the queue', async () => {
+    const coordinator = make()
+    coordinator.activate(A)
+    coordinator.register('scenarios', async () => { throw new TypeError('Failed to fetch') })
+    const input = { resource: 'scenarios', operation: 'upsert' as const, payload: {}, entityIds: ['s1'] }
+
+    storage.failSetKey = coordinator.outboxStorageKey()
+    await expect(coordinator.mutate(input)).rejects.toMatchObject({ queued: false })
+    expect(coordinator.getOutbox()).toEqual([])
+    storage.failSetKey = null
+
+    // Queued, though the local copy could not be written.
+    const applyLocal = () => { throw new Error('storage write failed') }
+    await expect(coordinator.mutate({ ...input, applyLocal })).rejects.toMatchObject({ queued: true })
+    expect(coordinator.getOutbox()).toHaveLength(1)
+
+    await expect(coordinator.mutate(input)).rejects.toMatchObject({ category: 'offline', queued: true })
+    expect(coordinator.getOutbox()).toHaveLength(2)
   })
 
   it('keeps a failed write dirty across a coordinator reload, then retries and clears it', async () => {
@@ -249,6 +274,54 @@ describe('sync coordinator', () => {
 
     const known = ['mortgages:old', 'mortgages:new', 'parts:p1', 'parts:p2', 'parts:gone']
     expect(known.map(coordinator.getRevision)).toEqual([4, 1, 1, null, null])
+  })
+
+  describe('when the device is too full for the revisions of a save', () => {
+    const row = (id: string) => ({
+      resource: 'table:rows', operation: 'upsert' as const, payload: { rows: [{ id, note: 'x'.repeat(200) }] },
+      entityIds: [id], expectedRevisions: { [`table:rows:${id}`]: null },
+    })
+
+    it('takes the finished save out of the queue, which makes room for them', async () => {
+      const coordinator = make()
+      coordinator.activate(A)
+      const sent: string[] = []
+      coordinator.register('table:rows', async (operation) => {
+        sent.push(operation.entityIds[0])
+        // Full from the first answer on, to the last character.
+        if (sent.length === 1) {
+          storage.quota = [...storage.values].reduce((sum, [key, value]) => sum + key.length + value.length, 0)
+        }
+        return { revisions: { [`table:rows:${operation.entityIds[0]}`]: 1 } }
+      })
+
+      await coordinator.mutateBatch([row('one'), row('two'), row('three')])
+
+      expect(sent).toEqual(['one', 'two', 'three'])
+      expect(coordinator.getOutbox()).toEqual([])
+      for (const id of sent) expect(coordinator.getRevision(`table:rows:${id}`)).toBe(1)
+      expect(statuses.at(-1)).toEqual({ state: 'saved', pending: 0 })
+    })
+
+    it('sends the rest, and later saves, also when they never fit', async () => {
+      const coordinator = make()
+      coordinator.activate(A)
+      storage.failSetKey = coordinator.revisionsStorageKey()
+      const sent: SyncOperation[] = []
+      coordinator.register('table:rows', async (operation) => {
+        sent.push(operation)
+        const key = `table:rows:${operation.entityIds[0]}`
+        return { revisions: { [key]: (operation.expectedRevisions?.[key] ?? 0) + 1 } }
+      })
+
+      await coordinator.mutateBatch([row('one'), row('two'), row('one')])
+      await coordinator.mutate(row('three'))
+
+      expect(sent.map((operation) => operation.entityIds[0])).toEqual(['one', 'two', 'one', 'three'])
+      // The queued edit of the same row still follows on the first one.
+      expect(sent[2].expectedRevisions).toEqual({ 'table:rows:one': 1 })
+      expect(coordinator.getOutbox()).toEqual([])
+    })
   })
 
   it('retains a legacy revisionless operation as a visible conflict', async () => {

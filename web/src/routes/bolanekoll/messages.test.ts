@@ -108,3 +108,12 @@ describe('copy that used to be English in the Swedish page (plan 159)', () => {
     expect([en.next.filterAria, en.agreement.noReprice, en.agreement.groupParts(2)]).toEqual(['Filter expected charges', 'No reprice date set', '2 parts'])
   })
 })
+
+describe('stricter amortisation copy (plan 202)', () => {
+  it('keeps numbers with their unit or sign in Swedish', () => {
+    expect(sv.surcharge.text).toContain('1\u00a0procentenhet')
+    expect(sv.surcharge.text).toContain('4,5\u00a0×')
+    expect([sv.surcharge.ask, en.surcharge.ask]).toEqual(['Gäller tillägget?', 'Does the surcharge apply?'])
+    expect([sv.surcharge.action, en.surcharge.action]).toEqual(['Skärpt amorteringskrav', 'Stricter amortisation'])
+  })
+})

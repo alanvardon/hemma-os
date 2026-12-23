@@ -12,7 +12,8 @@ import Bolanekoll from './Bolanekoll'
 import { ConfirmProvider } from '../components/useConfirm'
 import * as Store from '../lib/mortgage-store'
 import { autoMapColumns, defaultSettings, headerSignature, parseCsv } from '../lib/mortgage'
-import type { Bank, LoanPart, Mortgage, RatePeriod } from '../lib/mortgage'
+import type { Bank, LoanPart, Mortgage, Payment, RatePeriod } from '../lib/mortgage'
+import { PersistenceError } from '../lib/persistence-error'
 import { readTabular } from '../lib/tabular'
 
 vi.mock('../lib/mortgage-store')
@@ -160,6 +161,73 @@ describe('Bolånekoll payment import — formats', () => {
   })
 })
 
+describe('Bolånekoll — an import that stops half-way', () => {
+  const OFFLINE = 'Ingen anslutning. Ändringen sparades inte i molnet.'
+  const queued = () => new PersistenceError('offline', { queued: true })
+  const waiting: Payment = {
+    id: 'pay1', created_at: '2026-01-31', loan_part_id: 'p1', date: '2026-01-31', kind: 'payment', description: '', amount: 4321,
+    balance_after: null, paid_by: 'joint', source: '', is_insats: false, paid_split: null, mortgage_id: null,
+  }
+  const button = () => screen.getByRole('button', { name: /^Lägg till \d+ rad/ })
+  const payments = (container: HTMLElement) => container.textContent!.match(/Betalning(?=ränta saknas)/g) ?? []
+  /** From now on this device has the payment, though the cloud doesn't. */
+  const keptOnDevice = () => vi.mocked(Store.listPayments).mockResolvedValue([waiting])
+  async function openStatement(container: HTMLElement) {
+    vi.mocked(Store.saveSettings).mockResolvedValue(defaultSettings())
+    await drop(container, [csvFile('lan.csv')])
+    await waitFor(() => expect(container.querySelector('.import-config')).toBeInTheDocument())
+  }
+
+  it('a backup: shows the rows that wait on this device and the save error', async () => {
+    const { container } = renderBolanekoll()
+    await screen.findByRole('heading', { name: /Importera betalningar/ })
+    expect(payments(container)).toHaveLength(0)
+    vi.mocked(Store.importJSON).mockImplementation(async () => { keptOnDevice(); throw queued() })
+    const backup = fileFromBytes(new TextEncoder().encode('{}'), 'backup.json', 'application/json')
+    fireEvent.change(container.querySelector('dialog input[type="file"]')!, { target: { files: [backup] } })
+    expect(await screen.findByText(OFFLINE)).toBeInTheDocument()
+    await waitFor(() => expect(payments(container)).toHaveLength(1))
+  })
+
+  it('a statement whose payments are queued: shows them, and goes on so they can\'t be added twice', async () => {
+    vi.mocked(Store.saveSettings).mockResolvedValue(defaultSettings())
+    const { container } = renderBolanekoll()
+    await drop(container, [csvFile('lan.csv'), csvFile('lan2.csv')])
+    await waitFor(() => expect(container.querySelector('.file-pill')?.textContent).toContain('lan.csv'))
+    vi.mocked(Store.addPayments).mockImplementation(async () => { keptOnDevice(); throw queued() })
+    fireEvent.click(button())
+    expect(await screen.findByText(OFFLINE)).toBeInTheDocument()
+    await waitFor(() => expect(container.querySelector('.file-pill')?.textContent).toContain('lan2.csv'))
+    await waitFor(() => expect(payments(container)).toHaveLength(1))
+    fireEvent.click(button())
+    await waitFor(() => expect(container.querySelector('.import-config')).not.toBeInTheDocument())
+    expect(Store.addPayments).toHaveBeenCalledTimes(2)
+  })
+
+  it('a statement whose payments are queued closes at once, though the page is slow to read them', async () => {
+    const { container } = renderBolanekoll()
+    await openStatement(container)
+    vi.mocked(Store.addPayments).mockRejectedValue(queued())
+    vi.mocked(Store.listBanks).mockReturnValue(new Promise(() => {}))
+    fireEvent.click(button())
+    await waitFor(() => expect(container.querySelector('.import-config')).not.toBeInTheDocument())
+  })
+
+  it.each([
+    ['the settings before them failed', () => vi.mocked(Store.saveSettings).mockRejectedValue(queued())],
+    ['the device could not queue them', () => vi.mocked(Store.addPayments).mockRejectedValue(new PersistenceError('unknown'))],
+  ])('a statement whose payments are not queued stays open: %s', async (_name, fail) => {
+    const { container } = renderBolanekoll()
+    await openStatement(container)
+    fail()
+    const reads = vi.mocked(Store.listPayments).mock.calls.length
+    fireEvent.click(button())
+    await waitFor(() => expect(vi.mocked(Store.listPayments).mock.calls.length).toBeGreaterThan(reads))
+    expect(screen.getByText(/^(Ingen anslutning|Kunde inte spara)/)).toBeInTheDocument()
+    expect(container.querySelector('.import-config')).toBeInTheDocument()
+  })
+})
+
 describe('Bolånekoll payment import — saved column presets', () => {
   const opts = {
     parseCsvText: (t: string) => parseCsv(t),
@@ -186,5 +254,105 @@ describe('Bolånekoll payment import — saved column presets', () => {
 
     await waitFor(() => expect(container.querySelector('.import-config')).toBeInTheDocument())
     expect(screen.getByLabelText('Typkolumn (Specifikation)')).toHaveDisplayValue('Belopp')
+  })
+})
+
+describe('Bolånekoll payment import — rows that are already imported', () => {
+  type Payment = Awaited<ReturnType<typeof Store.listPayments>>[number]
+  const statement = (name: string, rows: string[]) =>
+    fileFromBytes(new TextEncoder().encode(['Datum;Specifikation;Belopp;Saldo', ...rows].join('\r\n')), name, 'text/csv')
+  const JANUARY = ['2026-01-31;Ränta;2900;', '2026-01-31;Amortering;1500;998500']
+  const FEBRUARY = ['2026-02-28;Ränta;2700;', '2026-02-28;Amortering;1500;997000']
+  const saved = (id: string, date: string, kind: Payment['kind'], amount: number, over: Partial<Payment> = {}): Payment => ({
+    id, created_at: '2026-02-01', loan_part_id: 'p1', date, kind, description: '', amount, balance_after: null,
+    paid_by: 'joint', source: 'csv: januari.csv', is_insats: false, ...over,
+  })
+  const january = [saved('i1', '2026-01-31', 'interest', 2900), saved('a1', '2026-01-31', 'amortization', 1500, { balance_after: 998500 })]
+
+  function seedPayments(payments: Payment[]) {
+    vi.mocked(Store.listPayments).mockResolvedValue(payments)
+    vi.mocked(Store.cachedSnapshot).mockReturnValue({ ...vi.mocked(Store.cachedSnapshot)(), payments })
+  }
+  /** One text per row of the file: its kind, whether it is flagged, and what happens to it. */
+  const rows = (container: HTMLElement) => [...container.querySelectorAll('.import-config tbody tr')].map((tr) => {
+    const flagged = within(tr as HTMLElement).queryByText('möjlig dubblett') ? 'dubblett' : 'ny'
+    return `${tr.querySelector('.col-date')!.textContent} ${flagged} ${tr.querySelector('[aria-pressed="true"], [aria-checked="true"], .is-active')!.textContent}`
+  })
+  const opened = (container: HTMLElement, file: string) =>
+    waitFor(() => expect(container.querySelector('.file-pill')?.textContent).toContain(file))
+
+  it('leaves them out, and adds only the new ones', async () => {
+    seedPayments(january)
+    vi.mocked(Store.addPayments).mockResolvedValue([])
+    vi.mocked(Store.saveSettings).mockResolvedValue(defaultSettings())
+    const { container } = renderBolanekoll()
+    await drop(container, [statement('q1.csv', [...JANUARY, ...FEBRUARY])])
+    await opened(container, 'q1.csv')
+
+    expect(rows(container)).toEqual([
+      '2026-01-31 dubblett Hoppa över', '2026-01-31 dubblett Hoppa över', '2026-02-28 ny Inkludera', '2026-02-28 ny Inkludera',
+    ])
+    expect(screen.getByText(/2 möjliga dubbletter/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /^Lägg till 2/ }))
+    await waitFor(() => expect(Store.addPayments).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(Store.addPayments).mock.calls[0][0].map((row) => [row.date, row.kind, row.amount])).toEqual([
+      ['2026-02-28', 'interest', 2700], ['2026-02-28', 'amortization', 1500],
+    ])
+  })
+
+  it('has nothing to add from the same file, but lets the user include a row anyway', async () => {
+    seedPayments(january)
+    const { container } = renderBolanekoll()
+    await drop(container, [statement('januari.csv', JANUARY)])
+    await opened(container, 'januari.csv')
+
+    expect(container.querySelector<HTMLButtonElement>('.import-actions .btn-primary')).toBeDisabled()
+    fireEvent.click(within(container.querySelector<HTMLElement>('.import-config tbody tr')!).getByText('Inkludera'))
+    expect(screen.getByRole('button', { name: /^Lägg till 1/ })).toBeEnabled()
+  })
+
+  it('takes one saved row for one row of the file', async () => {
+    seedPayments([january[1]])
+    const { container } = renderBolanekoll()
+    await drop(container, [statement('tva.csv', [JANUARY[1], JANUARY[1]])])
+    await opened(container, 'tva.csv')
+
+    expect(rows(container)).toEqual(['2026-01-31 dubblett Hoppa över', '2026-01-31 ny Inkludera'])
+  })
+
+  it.each([
+    ['another date', { date: '2026-01-30' }], ['another amount', { amount: 1500.01 }],
+    ['another loan part', { loan_part_id: 'p2' }], ['another kind', { kind: 'fee' as const }],
+  ])('keeps a row that differs: %s', async (_name, over) => {
+    seedPayments([{ ...january[1], ...over }])
+    const { container } = renderBolanekoll()
+    await drop(container, [statement('en.csv', [JANUARY[1]])])
+    await opened(container, 'en.csv')
+
+    expect(rows(container)).toEqual(['2026-01-31 ny Inkludera'])
+  })
+
+  it('still replaces an approved forecast with the same date and amount', async () => {
+    seedPayments([saved('f1', '2026-01-31', 'interest', 2900, { source: 'predicted' })])
+    const { container } = renderBolanekoll()
+    await drop(container, [statement('en.csv', [JANUARY[0]])])
+    await opened(container, 'en.csv')
+
+    expect(rows(container)).toEqual(['2026-01-31 ny Inkludera'])
+    expect(screen.getByText('ersätter godkänd prognosrad')).toBeInTheDocument()
+  })
+
+  it('compares the next file in the queue with what the first one added', async () => {
+    seedPayments([])
+    vi.mocked(Store.saveSettings).mockResolvedValue(defaultSettings())
+    vi.mocked(Store.addPayments).mockImplementation(async () => { seedPayments(january); return january })
+    const { container } = renderBolanekoll()
+    await drop(container, [statement('januari.csv', JANUARY), statement('q1.csv', [...JANUARY, ...FEBRUARY])])
+    await opened(container, 'januari.csv')
+    fireEvent.click(screen.getByRole('button', { name: /^Lägg till 2/ }))
+    await opened(container, 'q1.csv')
+
+    expect(rows(container).map((row) => row.split(' ')[1])).toEqual(['dubblett', 'dubblett', 'ny', 'ny'])
   })
 })

@@ -5,7 +5,7 @@ import type { IncomeItem, SalarySubmission } from '../lib/hushallsbudget'
 import { loadBudget } from '../lib/hushallsbudget-store'
 import { buildMonthViews, countAwaitingTransfers, replaceHalf, transferStatus } from '../lib/loner'
 import type { HalfSource, HalfView, MonthView, SalaryTransferConfirmation, Slot, TransferStatus } from '../lib/loner'
-import { toPersistenceError } from '../lib/persistence-error'
+import { PersistenceError, persistenceErrorMessage, toPersistenceError } from '../lib/persistence-error'
 import * as salaryStore from '../lib/salary-store'
 import * as salaryDraftsStore from '../lib/salary-drafts-store'
 import { SalaryHalfConflict, SalaryHalfForbidden } from '../lib/salary-drafts-store'
@@ -534,7 +534,11 @@ export default function Loner() {
       salaryStore.importJSON(String(reader.result)).then((added) => {
         void reload(); flashSaved()
         showToast(added > 0 ? t.msg.imported(added) : t.msg.importNothing)
-      }).catch((err) => showToast(t.msg.importFailed(err && err.message ? err.message : t.msg.unknownError)))
+      }).catch((err) => {
+        // Any other error is about the file, and brings its own text.
+        if (err instanceof PersistenceError) { showToast(persistenceErrorMessage(err, lang)); void reload() }
+        else showToast(t.msg.importFailed(err && err.message ? err.message : t.msg.unknownError))
+      })
     }
     reader.readAsText(file)
   }

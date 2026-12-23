@@ -13,6 +13,7 @@ describe('bankCopy in both languages', () => {
       ['bank_unavailable', 'Banken svarar inte just nu — försök igen senare eller ladda upp en CSV', 'The bank is not responding right now — try again later or upload a CSV'],
       ['unauthorized', 'Din session har gått ut. Logga in igen.', 'Your session has expired. Sign in again.'],
       ['network', 'Ingen anslutning. Försök igen.', 'No connection. Try again.'],
+      ['rate_limited', 'För många försök. Vänta en kvart och försök igen.', 'Too many attempts. Wait 15 minutes and try again.'],
       ['invalid_state', 'Kopplingen kunde inte slutföras — försök igen', 'The connection could not be completed — try again'],
     ]
     for (const [code, sv, en] of codes) {

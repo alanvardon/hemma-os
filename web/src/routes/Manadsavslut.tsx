@@ -33,6 +33,7 @@ import { importSource } from '../lib/import-source'
 import { useLang, useMessages } from '../components/LanguageProvider'
 import { m as sharedM } from '../components/messages'
 import { saveErrorText } from './bolanekoll/messages'
+import { isQueued, PersistenceError } from '../lib/persistence-error'
 import { m, NO_DESCRIPTION, readErrorText } from './manadsavslut/messages'
 import ItemDialog from './manadsavslut/ItemDialog'
 import AutoHeight from './manadsavslut/AutoHeight'
@@ -298,15 +299,24 @@ export default function Manadsavslut() {
       const savedRows = await Store.addItems(drafts)
       cancelImport(); await refresh(); flashSaved()
       showToast(t.imp.added(savedRows.length))
-    } catch (err) { saveErr(err) }
+    } catch (err) { await importFailed(err) }
+  }
+
+  // The rows can be queued on this device all the same: then they are shown, and
+  // the triage closes, because adding them once more would save them twice.
+  async function importFailed(err: unknown) {
+    saveErr(err)
+    if (isQueued(err)) cancelImport()
+    await refresh()
   }
 
   // Bank feed commit (plan 169). Order matters: the items are written FIRST and
   // the inbox rows are only marked decided once that succeeded. If addItems
-  // throws, nothing about the inbox changed and the triage stays open. If it
-  // succeeds but the inbox update fails, the items are saved and the rows stay
-  // 'new': the next fetch re-offers them, and flagDuplicates pre-excludes them
-  // against the items just saved, so this is not a double-charge path.
+  // throws, nothing about the inbox changed. If it succeeds but the inbox update
+  // fails, or stops half-way, the items are saved and the rest of the rows stay
+  // 'new'. In both cases the next fetch re-offers them, and flagDuplicates
+  // pre-excludes those that are saved or queued on this device, so this is not a
+  // double-charge path.
   async function confirmBankImport(cfg: BankImportCfg) {
     const drafts: Omit<Item, 'id' | 'created_at'>[] = []
     const includedIds: string[] = [], excludedIds: string[] = []
@@ -327,7 +337,7 @@ export default function Manadsavslut() {
     let n = 0
     try {
       if (drafts.length) n = (await Store.addItems(drafts)).length
-    } catch (err) { saveErr(err); return }
+    } catch (err) { await importFailed(err); return }
     let marked = true
     try {
       await Bank.markInbox(includedIds, 'imported')
@@ -473,7 +483,11 @@ export default function Manadsavslut() {
   async function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return
     try { const added = await Store.importJSON(await file.text()); await refresh(); flashSaved(); showToast(t.toast.imported(added.items, added.payments)) }
-    catch (err) { showToast((err as Error).message || t.toast.importFailed) }
+    catch (err) {
+      // Any other error is about the file, and brings its own text.
+      if (err instanceof PersistenceError) { saveErr(err); await refresh() }
+      else showToast((err as Error).message || t.toast.importFailed)
+    }
     e.target.value = ''
   }
 
