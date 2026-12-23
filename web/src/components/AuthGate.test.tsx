@@ -7,6 +7,8 @@ import AuthGate from './AuthGate'
 import { LanguageProvider } from './LanguageProvider'
 import { claimHousehold, signOut } from '../lib/household'
 import { supabase } from '../lib/supabase'
+import { syncCoordinator } from '../lib/sync'
+import { reloadApp } from '../lib/version'
 
 const session = { user: { id: 'user-1' } }
 
@@ -31,8 +33,11 @@ vi.mock('../lib/household', () => ({
   signOut: vi.fn(),
 }))
 
+vi.mock('../lib/version', () => ({ reloadApp: vi.fn() }))
+
 beforeEach(() => {
   localStorage.clear()
+  vi.mocked(reloadApp).mockReset()
   vi.mocked(claimHousehold).mockReset()
   vi.mocked(signOut).mockReset().mockResolvedValue()
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true })))
@@ -126,6 +131,89 @@ describe('AuthGate household provisioning', () => {
     await user.click(screen.getByRole('button', { name: 'Bekräfta: ta bort äldre data' }))
     expect(await screen.findByText('Skyddad route')).toBeInTheDocument()
     expect(localStorage.getItem('hemma-sync-v1:legacy-quarantine')).toBeNull()
+  })
+})
+
+// What the stores have read stays in memory for as long as the page is open.
+describe('AuthGate when someone else signs in on the same page', () => {
+  type AuthEvent = (event: string, session: { user: { id: string } } | null) => void
+  let emit: AuthEvent
+  const signedIn = (id: string) => act(async () => { emit('SIGNED_IN', { user: { id } }) })
+  const signedOut = () => act(async () => { emit('SIGNED_OUT', null) })
+
+  beforeEach(() => {
+    vi.mocked(supabase.auth.onAuthStateChange).mockImplementation(((listener: AuthEvent) => {
+      emit = listener
+      return { data: { subscription: { unsubscribe: vi.fn() } } }
+    }) as never)
+  })
+
+  async function openAsFirstUser() {
+    vi.mocked(claimHousehold).mockResolvedValueOnce('household-1')
+    render(<AuthGate><div>Skyddad route</div></AuthGate>)
+    expect(await screen.findByText('Skyddad route')).toBeInTheDocument()
+  }
+
+  it.each([
+    ['another user', 'user-2', 'household-2'],
+    ['the same user in another household', 'user-1', 'household-2'],
+    ['another user in the same household', 'user-2', 'household-1'],
+  ])('starts the page over for %s, without showing or activating anything', async (_who, userId, householdId) => {
+    await openAsFirstUser()
+    await signedOut()
+    vi.mocked(claimHousehold).mockResolvedValueOnce(householdId)
+    await signedIn(userId)
+
+    expect(reloadApp).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Skyddad route')).not.toBeInTheDocument()
+    expect(syncCoordinator.getActiveIdentity()).toBeNull()
+  })
+
+  it('opens without a reload when the same user comes back to the same household', async () => {
+    await openAsFirstUser()
+    await signedOut()
+    expect(reloadApp).not.toHaveBeenCalled() // removing the device's data may still be going on
+    vi.mocked(claimHousehold).mockResolvedValueOnce('household-1')
+    await signedIn('user-1')
+
+    expect(await screen.findByText('Skyddad route')).toBeInTheDocument()
+    expect(reloadApp).not.toHaveBeenCalled()
+    expect(syncCoordinator.getActiveIdentity()).toEqual({ userId: 'user-1', householdId: 'household-1' })
+  })
+
+  it('stops the first household at once when another user takes over without a sign-out', async () => {
+    await openAsFirstUser()
+    let claimed = (_householdId: string) => {}
+    vi.mocked(claimHousehold).mockReturnValueOnce(new Promise((resolve) => { claimed = resolve }))
+    await signedIn('user-2') // from another tab
+
+    // Requests now carry the second user's token.
+    expect(syncCoordinator.getActiveIdentity()).toBeNull()
+    expect(screen.queryByText('Skyddad route')).not.toBeInTheDocument()
+
+    await act(async () => { claimed('household-2') })
+    expect(reloadApp).toHaveBeenCalledTimes(1)
+    expect(syncCoordinator.getActiveIdentity()).toBeNull()
+  })
+
+  it('claims again for the first user if the second one could not be opened', async () => {
+    await openAsFirstUser()
+    vi.mocked(claimHousehold).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await signedIn('user-2')
+    vi.mocked(claimHousehold).mockResolvedValueOnce('household-1')
+    await signedIn('user-1')
+
+    expect(await screen.findByText('Skyddad route')).toBeInTheDocument()
+    expect(syncCoordinator.getActiveIdentity()).toEqual({ userId: 'user-1', householdId: 'household-1' })
+  })
+
+  it('leaves the page alone when the session is only renewed', async () => {
+    await openAsFirstUser()
+    await act(async () => { emit('TOKEN_REFRESHED', { user: { id: 'user-1' } }) })
+
+    expect(screen.getByText('Skyddad route')).toBeInTheDocument()
+    expect(claimHousehold).toHaveBeenCalledTimes(1)
+    expect(reloadApp).not.toHaveBeenCalled()
   })
 })
 
