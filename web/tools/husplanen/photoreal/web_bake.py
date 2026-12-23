@@ -346,7 +346,8 @@ for o in web.values():
     simplify(o)
 
 
-def bake(o, im=None):
+def bake(o, im=None, shape=False):
+    """Light into a picture, or to the corners without one; `shape`: which way the surface faces instead."""
     bpy.ops.object.select_all(action='DESELECT')
     o.select_set(True)
     bpy.context.view_layer.objects.active = o
@@ -357,7 +358,10 @@ def bake(o, im=None):
             n = N.get('BakeTarget') or N.new('ShaderNodeTexImage')
             n.name, n.image = 'BakeTarget', im
             N.active = n
-    bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, target='IMAGE_TEXTURES' if im else 'VERTEX_COLORS', margin=0, use_clear=True)
+    if shape:
+        bpy.ops.object.bake(type='NORMAL', normal_space='OBJECT', target='IMAGE_TEXTURES', margin=0, use_clear=True)
+    else:
+        bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, target='IMAGE_TEXTURES' if im else 'VERTEX_COLORS', margin=0, use_clear=True)
 
 
 if zone and preset == 'night':  # the parts come from a daytime scene
@@ -378,7 +382,7 @@ for g, (w, h) in atlases.items():
         a = np.load(kept)
     else:
         im = cycles_image(w, h, 'light_' + g)
-        C.samples = spp * {'room': 3, 'far': 3 if zone else 16}.get(g, 1)  # bare walls hide nothing; the landing beyond the door is small and dim
+        C.samples = spp * {'room': 3, 'fronts': 4, 'far': 3 if zone else 16}.get(g, 1)  # bare walls and doors hide nothing; the landing beyond the door is small and dim
         bake(web[g], im)
         a = get(im)
         if kept:
@@ -397,8 +401,15 @@ for g, (w, h) in atlases.items():
         mask = m[1:-1, 1:-1] & m[:-2, 1:-1] & m[2:, 1:-1] & m[1:-1, :-2] & m[1:-1, 2:]
     raw = a[..., :3]
     raw = np.where(mask[..., None], raw, surround(raw, mask))
-    # Told that a wall is flat and plain, the denoiser cannot take noise for texture
-    a = np.maximum(denoise(raw, np.broadcast_to(np.float32([0, 0, 1]), raw.shape) if g in ('room', 'far') else None), 0)
+    # Told that a wall is flat and plain, the denoiser cannot take noise for texture, nor a door's mouldings for noise
+    flat = np.broadcast_to(np.float32([0, 0, 1]), raw.shape) if g in ('room', 'far') else None
+    if g == 'fronts':
+        im = cycles_image(w, h, 'shape')
+        C.samples = 4
+        bake(web[g], im, True)
+        n = get(im)
+        flat = np.where(n[..., 3:] > .5, n[..., :3] * 2 - 1, np.float32([0, 0, 1]))
+    a = np.maximum(denoise(raw, flat), 0)
     (out / f'light-{g}.bin').write_bytes(rgb9e5(fill(*grow(a, mask, 8))).tobytes())
     info['atlases'][g] = [w, h]
     print(f'BAKED {g} {w}x{h} filled {mask.mean():.2f} mean {a[mask].mean():.3f} raw {raw[mask].mean():.3f} {time.time() - t:.0f} s', flush=True)

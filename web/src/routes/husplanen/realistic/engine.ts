@@ -77,12 +77,12 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
     plane(-1, 0, 0, -under.hall.xw), plane(1, 0, 0, area.end), plane(0, -1, 0, -under.y0), plane(0, 0, 1, under.hall.zb), plane(0, 0, -1, -under.hall.za),
     plane(0, 1, 0, -under.slab), plane(0, 1, 0, -under.slab),
   ] : attic(0, area.end)
-  const U = { lut: { value: null as THREE.Data3DTexture | null }, lutRange: { value: new THREE.Vector3() }, gain: { value: 1 }, glare: { value: 0 } }
+  const U = { lut: { value: null as THREE.Data3DTexture | null }, lutRange: { value: new THREE.Vector3() }, gain: { value: new THREE.Vector3(1, 1, 1) }, glare: { value: 0 } }
   const wall = layout.partitions.reduce((a, b) => (b.x < a.x ? b : a))
   const zones = parts.map(({ dir, desc, bin }) => {
     const low = dir === 'hallway/' ? under!.y0 : 0
     return {
-      dir, desc, bin, here: new THREE.Group(), lit: [] as { mat: THREE.MeshStandardMaterial; light: string }[], vertexLit: [] as { attr: THREE.BufferAttribute; vert: Uint32Array; leaf: number[]; frame: number[]; wood: boolean; base?: Float32Array }[], usual: [1, 1, 1], glass: [] as THREE.ShaderMaterial[],
+      dir, desc, bin, here: new THREE.Group(), mean: [0, 0, 0] as V3, lit: [] as { mat: THREE.MeshStandardMaterial; light: string }[], vertexLit: [] as { attr: THREE.BufferAttribute; at: Float32Array; vert: Uint32Array; leaf: number[]; frame: number[]; wood: boolean; base?: Float32Array }[], usual: [1, 1, 1], glass: [] as THREE.ShaderMaterial[],
       U: {
         ...U, probeAt: { value: new THREE.Vector3() }, planes: { value: low ? cellar : dir ? attic(...desc.span!) : attic(0, area.home) }, probeMean: { value: 1 },
         boxLo: { value: corner(desc.boxes, 0, 1, 0, low - 2) }, boxHi: { value: corner(desc.boxes, 2, 3, 4, low - 2) },
@@ -93,7 +93,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
   /** Which of them a point is in: 0 the bedroom, 1 the landing, 2 the hallway and all that lies below the attic floor. */
   const zoneAt = (p: { x: number; y: number }) => (stairs && p.y < -0.15 ? 2 : both && p.x > wall.x ? 1 : 0)
   const GRADE = `
-    uniform highp sampler3D lut; uniform vec3 lutRange; uniform float gain, glare;
+    uniform highp sampler3D lut; uniform vec3 lutRange, gain; uniform float glare;
     vec3 grade(vec3 c){
       if (glare < 0.) return c; // a mirror image: graded by the pane that shows it
       if (glare > 0.) return min(max(c * gain - 1.2, 0.), 24.); // what the lens scatters
@@ -381,7 +381,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
     if (m.vert) {
       const attr = new THREE.BufferAttribute(new Float32Array(m.position[1]), 3)
       g.setAttribute('light', attr)
-      zone.vertexLit.push({ attr, vert: new Uint32Array(bin, ...m.vert), leaf: [...new Set(index.leaf)], wood: m.material === 'Joinery', frame: ['Joinery', 'Brass'].includes(m.material) ? inFrame(new Set(index.rest), f32(m.position)) : [] })
+      zone.vertexLit.push({ attr, at: f32(m.position), vert: new Uint32Array(bin, ...m.vert), leaf: [...new Set(index.leaf)], wood: m.material === 'Joinery', frame: ['Joinery', 'Brass'].includes(m.material) ? inFrame(new Set(index.rest), f32(m.position)) : [] })
     }
     const key = [zone.dir, m.material, m.light, !!m.tint].join()
     if (!made.has(key)) made.set(key, m.light === 'glass' ? Promise.resolve(zone.glass[m.material === 'Pane' ? 0 : 1]) : material(zone, zone.desc.materials.find((x) => x.name === m.material)!, m.light, !!m.tint))
@@ -634,8 +634,18 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
   }
   const pmrem = new THREE.PMREMGenerator(renderer)
   let lutInfo: LightInfo['lut'] | null = null
-  const ADAPT = [0, 0.5, 0.5]
-  let evs = [0], adapted = 0
+  // How much of the difference between the bedroom's light and theirs the eye
+  // makes up for: brightness, and in the hallway, lit by sky and lawn, colour
+  const ADAPT = [[0, 0], [0.5, 0], [0.8, 0.6]]
+  let used = [new THREE.Vector3()] // per room, in stops of red, green and blue
+  const deep = new THREE.Vector3() // the same, on top of the hallway's, at the foot of the old stairs
+  const adapted = new THREE.Vector3(), eased = new THREE.Vector3()
+  const settle = (p: { x: number; y: number }, to: THREE.Vector3) => {
+    const at = zoneAt(p)
+    to.copy(used[at] ?? used[0])
+    return under && at === 2 ? to.addScaledVector(deep, THREE.MathUtils.clamp((under.y0 + 0.9 - p.y) / 1.9, 0, 1)) : to
+  }
+  const expose = (stops: THREE.Vector3) => U.gain.value.set(...stops.toArray().map((v) => 2 ** ((lutInfo?.exposure ?? 0) + v)) as V3)
   let perPreset: { dispose: () => void }[] = []
   let asked = 0
   let disposed = false
@@ -660,7 +670,6 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
     t3.needsUpdate = true
     U.lut.value = t3
     U.lutRange.value.set(d.lut.lo, d.lut.hi, n)
-    U.gain.value = 2 ** (d.lut.exposure + adapted)
     const om = outside.material as THREE.ShaderMaterial
     ;[s, s2].forEach((t, i) => {
       t.generateMipmaps = false
@@ -703,11 +712,11 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
         t.channel = 1
         return [k, t]
       }))
-      // Typical brightness of the room, for dimming reflections in shade
-      const p = new Uint32Array(probe)
-      let sum = 0
-      for (let i = 0; i < p.length; i += 37) sum += Math.log2(((p[i] >> 9) & 511) * 2 ** ((p[i] >>> 27) - 24) + 1e-5)
-      zone.U.probeMean.value = 2 ** (sum / Math.ceil(p.length / 37))
+      // Typical brightness and colour of the room, for dimming reflections in shade and for the eye
+      const p = new Uint32Array(probe), sum = [0, 0, 0]
+      for (let i = 0; i < p.length; i += 37) for (let k = 0; k < 3; k++) sum[k] += Math.log2(((p[i] >> (9 * k)) & 511) * 2 ** ((p[i] >>> 27) - 24) + 1e-5)
+      zone.mean = sum.map((v) => v / Math.ceil(p.length / 37)) as V3
+      zone.U.probeMean.value = 2 ** zone.mean[1]
       for (const { mat, light } of zone.lit) {
         mat.envMap = env.texture
         mat.lightMap = map[light] ?? null
@@ -718,7 +727,26 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
     lutInfo = d.lut
     turn(ajar)
     // Eyes adapt, though not all the way, to a room that is darker or brighter
-    evs = zones.map((zone, i) => THREE.MathUtils.clamp(ADAPT[i] * Math.log2(zones[0].U.probeMean.value / zone.U.probeMean.value), -1, 1 + i / 2))
+    used = zones.map(({ mean }, i) => {
+      const less = mean.map((v, k) => zones[0].mean[k] - v), [bright, tint] = ADAPT[i]
+      const ev = THREE.MathUtils.clamp(bright * less[1], -1, i > 1 ? 3 : 1.5)
+      return new THREE.Vector3(...less.map((v) => ev + tint * (v - less[1])))
+    })
+    // Down the old stairs it is darker still, and what light there is comes from the sky
+    if (under) {
+      const near = (lo: number, hi: number) => {
+        const sum = [0, 0, 0, 0]
+        for (const { attr, at } of zones[2].vertexLit) {
+          const a = attr.array as Float32Array
+          for (let i = 0; i < a.length; i += 3) if (at[i + 1] > lo && at[i + 1] < hi && a[i + 1] > 1e-4) { sum[3]++; for (let k = 0; k < 3; k++) sum[k] += Math.log2(a[i + k] + 1e-5) }
+        }
+        return sum[3] ? sum.slice(0, 3).map((v) => v / sum[3]) : null
+      }
+      const up = near(under.y0, under.y0 + 2), down = near(-Infinity, under.y0 - 1.2)
+      const less = up && down ? up.map((v, k) => v - down[k]) : [0, 0, 0]
+      deep.set(...less.map((v) => THREE.MathUtils.clamp(0.6 * less[1], 0, 2) + 0.8 * (v - less[1])) as V3)
+    }
+    expose(adapted)
     old.forEach((t) => t.dispose())
   }
   await setLight(first)
@@ -750,8 +778,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
     if (!fixed) {
       swing(dt)
       me = stepWalk({ ...area, shut: ajar < 55 }, me, steps, dt)
-      adapted += (evs[zoneAt({ x: me.x, y: me.eye })] - adapted) * (1 - Math.exp(-dt * 1.5))
-      U.gain.value = 2 ** ((lutInfo?.exposure ?? 0) + adapted)
+      expose(adapted.lerp(settle({ x: me.x, y: me.eye }, eased), 1 - Math.exp(-dt * 1.5)))
       camera.position.set(me.x, me.eye, me.z)
       camera.rotation.set(me.pitch, me.yaw, 0)
     }
@@ -794,7 +821,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
       camera.updateProjectionMatrix()
       camera.projectionMatrix.elements[9] += 2 * (c.shift ?? 0) * camera.aspect
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
-      U.gain.value = 2 ** (lutInfo!.exposure + (c.ev ?? 0) + evs[zoneAt({ x: c.at[0], y: c.at[1] })])
+      expose(settle({ x: c.at[0], y: c.at[1] }, eased).addScalar(c.ev ?? 0))
       if (c.door !== undefined) turn(ajar = c.door)
     },
     stats: () => ({ triangles: renderer.info.render.triangles, calls: renderer.info.render.calls, frames, at: { x: me.x, z: me.z, feet: me.feet, yaw: me.yaw, eye: me.eye, door: ajar } }),
