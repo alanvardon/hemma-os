@@ -2112,7 +2112,7 @@ export function expectedCharge(part: LoanPart, periods: RatePeriod[], payments: 
     // to the 1st) leaves the all-history day-mode stale: it still points at the
     // old day, roughly a full month PAST the true next charge, so a monthly
     // cadence balloons to ~56 days. On a days/365 bank that inflates the ränta
-    // by exactly that ratio (the 7 565-vs-4 061 kr prod bug). A genuine monthly
+    // by exactly that ratio (e.g. a 56-day interval billed ×1,87). A genuine monthly
     // interval is 28–31 days; > 45 means the mode disagrees with where the bank
     // now bills, so anchor to the most recent bill's own day — one month out is
     // 28–31 days, so this always resolves in a single step.
@@ -2592,7 +2592,7 @@ export function paymentsToCsv(payments: Payment[], parts: LoanPart[]): string {
 // Rebuilt on the clean origination anchor (plan 103). The check must NOT fire
 // just because a loan is older than its imported ledger window: when the
 // origination PREDATES the ledger's earliest Saldo, the gap is expected
-// pre-import amortisation and no banner is warranted (the 192 000 false-alarm
+// pre-import amortisation and no banner is warranted (the 150 000 false-alarm
 // case). It fires only on genuine partial-import evidence:
 //   - the origination sits within/after the ledger window (origination date not
 //     before the earliest Saldo), and the anchor still can't be reconciled to
@@ -2633,7 +2633,7 @@ export function reconcileBalance(parts: LoanPart[], payments: Payment[]) {
       if (origDate && origDate < earliestDate && amortRows.length === 0) {
         // Origination strictly before the ledger opens and nothing logged in
         // between → the gap is expected pre-import amortisation we can't see, so
-        // never a banner (the 192 000 false-alarm case, silenced by construction).
+        // never a banner (the 150 000 false-alarm case, silenced by construction).
         drift = null
       } else {
         // Either the origination sits within/after the window (the two should

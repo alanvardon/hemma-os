@@ -146,10 +146,10 @@ describe('Submitting your own half', () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Skicka in din lön' }))
     // defaultState's first baseline income for Alex.
-    await waitFor(() => expect(dialog().getAllByLabelText('Belopp, kr')[0]).toHaveValue('46 000'))
+    await waitFor(() => expect(dialog().getAllByLabelText('Belopp, kr')[0]).toHaveValue('42 000'))
     await user.click(dialog().getByRole('button', { name: 'Spara' }))
     await waitFor(() => expect(draftsStore.saveHalf).toHaveBeenCalledWith(
-      THIS_MONTH, 'a', expect.arrayContaining([expect.objectContaining({ amount: 46000 })]), null, null,
+      THIS_MONTH, 'a', expect.arrayContaining([expect.objectContaining({ amount: 42000 })]), null, null,
     ))
     await waitFor(() => expect(dialogEl()).not.toHaveAttribute('open'))
   })

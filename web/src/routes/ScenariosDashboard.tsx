@@ -240,7 +240,7 @@ export default function ScenariosDashboard() {
                     countUp={!entranceInstant}
                     variants={variants}
                     onOpen={() => navigate(`/bostadskalkyl/${s.id}`)}
-                    onDuplicate={() => duplicateScenario(s.id)}
+                    onDuplicate={() => duplicateScenario(s.id, (s.name.trim() || untitled) + shared.scenarioCard.copySuffix)}
                     onRename={(name) => renameScenario(s.id, name)}
                     onDelete={() => handleDelete(s.id)}
                   />

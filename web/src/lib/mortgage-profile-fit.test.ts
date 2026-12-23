@@ -173,20 +173,20 @@ describe('fitBankProfile — no covering rate period', () => {
 })
 
 describe('fitBankProfile — a rate change inside an interval is skipped', () => {
-  // A faktisk/360 bank at 1 200 000 kr: 3,93 % (131 kr/dag) until 2026-03-31,
+  // A faktisk/360 bank at 1 200 000 kr: 3,90 % (130 kr/dag) until 2026-03-31,
   // then 4,80 % (160 kr/dag). The 03-31 → 04-30 accrual straddles the
   // villkorsändring, and the bank's blended 4 500 kr for it matches no single
   // rate — if the fitter replayed it, the residual would be 300 kr and nothing
   // would be proven.
   const B = 1_200_000
   const periods: RatePeriod[] = [
-    { id: 'w1', created_at: '', loan_part_id: 'p1', start_date: '2025-06-01', end_date: '2026-03-31', rate: 3.93, rate_type: 'bunden' },
+    { id: 'w1', created_at: '', loan_part_id: 'p1', start_date: '2025-06-01', end_date: '2026-03-31', rate: 3.90, rate_type: 'bunden' },
     { id: 'w2', created_at: '', loan_part_id: 'p1', start_date: '2026-04-01', end_date: '2027-12-31', rate: 4.80, rate_type: 'bunden' },
   ]
   const rows = [
-    row('2026-01-31', 4061, B), // opener
-    row('2026-02-28', 3668, B), // 28 d × 131   (w1)
-    row('2026-03-31', 4061, B), // 31 d × 131   (w1)
+    row('2026-01-31', 4030, B), // opener
+    row('2026-02-28', 3640, B), // 28 d × 130   (w1)
+    row('2026-03-31', 4030, B), // 31 d × 130   (w1)
     row('2026-04-30', 4500, B), // straddles w1/w2 — blended, replayable by neither
     row('2026-05-31', 4960, B), // 31 d × 160   (w2)
     row('2026-06-30', 4800, B), // 30 d × 160   (w2)

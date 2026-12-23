@@ -34,3 +34,7 @@ react-*.png
 
 # Private baked rooms (web/tools/husplanen/photoreal)
 *.hemroom
+
+# Private notes (never versioned)
+personal-ai-review.md
+claude-setup-review.md

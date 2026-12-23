@@ -122,3 +122,27 @@ describe('Bostadskalkyl route copy', () => {
     expect(await screen.findByText('Gäller detta utkast')).toBeTruthy()
   })
 })
+
+describe('Bostadskalkyl scenario names', () => {
+  it.each([
+    ['sv', 'Duplicera', 'Villa (kopia)'],
+    ['en', 'Duplicate', 'Villa (copy)'],
+  ] as const)('the header button opens a copy named in %s, with its own settings', async (lang, button, expected) => {
+    const constants = { ...DEFAULT_CONSTANTS, lagfartPct: 3 }
+    vi.mocked(storage.loadScenarios).mockResolvedValue([saved('Villa', { constants })])
+    renderRoute('/bostadskalkyl/Villa', lang)
+    await userEvent.click(await screen.findByRole('button', { name: button }))
+    expect(await screen.findByDisplayValue(expected)).toBeTruthy()
+    expect(useStore.getState().scenarios.map((s) => s.name)).toEqual(['Villa', expected])
+    expect(useStore.getState().activeScenarioId).not.toBe('Villa')
+    expect(useStore.getState().constants.lagfartPct).toBe(3)
+  })
+
+  it.each([['sv', 'Namnlöst'], ['en', 'Untitled']] as const)('saving without a name uses the %s wording', async (lang, expected) => {
+    vi.mocked(storage.loadScenarios).mockResolvedValue([])
+    renderRoute('/bostadskalkyl/new', lang)
+    await userEvent.click(await screen.findByRole('button', { name: lang === 'sv' ? /^Spara/ : /^Save/ }))
+    await userEvent.type(await screen.findByRole('textbox', { name: lang === 'sv' ? 'Scenarionamn' : 'Scenario name' }), '  {Enter}')
+    await waitFor(() => expect(useStore.getState().scenarios.map((s) => s.name)).toEqual([expected]))
+  })
+})

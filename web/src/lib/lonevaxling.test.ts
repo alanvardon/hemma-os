@@ -23,22 +23,22 @@ describe('computeLonevaxling: defaults (eligible, above pension ceiling)', () =>
   const r = computeLonevaxling()
 
   it('sacrifice and cash-after', () => {
-    expect(r.grossSalary).toBe(780_000)
-    expect(r.sacrifice).toBe(60_000)
-    expect(r.cashAfter).toBe(720_000)
+    expect(r.grossSalary).toBe(720_000)
+    expect(r.sacrifice).toBe(36_000)
+    expect(r.cashAfter).toBe(684_000)
   })
 
   it('tax saved now, marginal rate', () => {
-    expect(r.netGivenUp).toBeCloseTo(28_572, 2)
-    expect(r.taxSavedNow).toBeCloseTo(31_428, 2)
+    expect(r.netGivenUp).toBeCloseTo(17_143.2, 2)
+    expect(r.taxSavedNow).toBeCloseTo(18_856.8, 2)
     expect(r.marginalRateNow).toBeCloseTo(0.5238, 4)
   })
 
   it('pension side: uplift, withdrawal tax, leverage', () => {
-    expect(r.premiumToPension).toBeCloseTo(63_456, 2)
-    expect(r.upliftAmount).toBeCloseTo(3_456, 2)
-    expect(r.netPensionValue).toBeCloseTo(43_150.08, 2)
-    expect(r.netBenefit).toBeCloseTo(14_578.08, 2)
+    expect(r.premiumToPension).toBeCloseTo(38_073.6, 2)
+    expect(r.upliftAmount).toBeCloseTo(2_073.6, 2)
+    expect(r.netPensionValue).toBeCloseTo(25_890.048, 2)
+    expect(r.netBenefit).toBeCloseTo(8_746.848, 2)
     expect(r.leverage).toBeCloseTo(1.510222595548089, 8)
   })
 
@@ -46,7 +46,7 @@ describe('computeLonevaxling: defaults (eligible, above pension ceiling)', () =>
     expect(r.eligible).toBe(true)
     expect(r.ceilingMonthly).toBeCloseTo(56_086.5, 4)
     expect(r.sgiCeilingMonthly).toBeCloseTo(49_333.333333, 4)
-    expect(r.maxSafeSacrifice).toBeCloseTo(8_913.5, 4)
+    expect(r.maxSafeSacrifice).toBeCloseTo(3_913.5, 4)
     expect(r.flags).toEqual({
       notEligible: false,
       overSacrificed: false,

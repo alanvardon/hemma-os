@@ -50,8 +50,8 @@ export interface LonevaxlingResult {
 
 export function defaultInputs(): LonevaxlingInputs {
   return {
-    grossSalaryMonthly: 65000,
-    sacrificeMonthly: 5000,
+    grossSalaryMonthly: 60000,
+    sacrificeMonthly: 3000,
     upliftPct: 5.76,
     withdrawalTaxPct: 32,
     municipalTaxPct: 32.38,

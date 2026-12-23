@@ -252,7 +252,8 @@ export default function Bostadskalkyl() {
             <button
               className="btn btn-ghost"
               onClick={() => {
-                const copyId = duplicateScenario(active.id)
+                const copyName = (active.name.trim() || shared.scenarioCard.untitled) + shared.scenarioCard.copySuffix
+                const copyId = duplicateScenario(active.id, copyName)
                 if (copyId) navigate(`/bostadskalkyl/${copyId}`)
               }}
             >
@@ -316,7 +317,7 @@ export default function Bostadskalkyl() {
         activeName=""
         onOpenChange={setSavePromptOpen}
         onSaveNew={(name) => {
-          const newScenarioId = saveDraftAsScenario(name)
+          const newScenarioId = saveDraftAsScenario(name.trim() || shared.scenarioCard.untitled)
           navigate(`/bostadskalkyl/${newScenarioId}`)
         }}
         onUpdate={() => {}}
