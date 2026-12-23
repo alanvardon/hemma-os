@@ -11,6 +11,8 @@ const mock = () => holder.current
 const mem = new Map<string, string>()
 let store: typeof import('./huskalendern-store')
 let sync: typeof import('./sync')
+let status: typeof import('./read-status')
+let full: (key: string) => boolean
 
 const draft = {
   type: 'log' as const,
@@ -26,10 +28,14 @@ const draft = {
 
 beforeEach(async () => {
   mem.clear()
+  full = () => false
   vi.stubGlobal('localStorage', {
     get length() { return mem.size },
     getItem: (key: string) => mem.get(key) ?? null,
-    setItem: (key: string, value: string) => { mem.set(key, value) },
+    setItem: (key: string, value: string) => {
+      if (full(key)) throw new Error('QuotaExceededError')
+      mem.set(key, value)
+    },
     removeItem: (key: string) => { mem.delete(key) },
     key: (index: number) => [...mem.keys()][index] ?? null,
     clear: () => mem.clear(),
@@ -37,10 +43,12 @@ beforeEach(async () => {
   vi.resetModules()
   store = await import('./huskalendern-store')
   sync = await import('./sync')
+  status = await import('./read-status')
   sync.activateSyncIdentity({ userId: 'user-a', householdId: 'house-a' })
   Object.keys(mock().tables).forEach((key) => delete mock().tables[key])
   mock().control.fail = false
   mock().control.failing.clear()
+  mock().control.inTransit = null
 })
 
 describe('house items durable persistence', () => {
@@ -86,5 +94,85 @@ describe('house items durable persistence', () => {
     sync.activateSyncIdentity({ userId: 'user-b', householdId: 'house-b' })
     expect(store.cachedSnapshot().items).toEqual([])
     expect(sync.syncCoordinator.getOutbox()).toEqual([])
+  })
+})
+
+describe('reading house items from the cloud', () => {
+  const CACHE = 'bostadskalkyl_house_items_cache_v1'
+  const cloudRow = (n: number) => ({
+    ...draft, id: `item-${String(n).padStart(5, '0')}`, revision: 1,
+    created_at: '2026-01-01T00:00:00+00:00', title: `Post ${n}`,
+    date: new Date(Date.UTC(2020, 0, 1 + ((n * 7) % 2000))).toISOString().slice(0, 10),
+  })
+  const seed = (count: number) => { mock().tables.house_items = Array.from({ length: count }, (_, n) => cloudRow(n)) }
+  const localCopy = () => sync.syncCoordinator.readScoped(CACHE)
+  const ids = (rows: { id: string }[]) => rows.map((row) => row.id)
+
+  it('returns and saves all 1001 rows, though the server cuts a list at 1000', async () => {
+    seed(1001)
+    const items = await store.listItems()
+    expect(new Set(ids(items)).size).toBe(1001)
+    expect(JSON.parse(localCopy()!).items).toEqual(items)
+    expect(store.cachedSnapshot().items).toEqual(items)
+    expect(status.failedReads().size).toBe(0)
+  })
+
+  it.each([
+    ['the only page', 3, 1], ['the second page', 1001, 2],
+  ])('leaves the local copy as it was, and says so, when %s fails', async (_name, count, page) => {
+    seed(2)
+    const before = await store.listItems()
+    const copy = localCopy()
+    seed(count)
+    let pages = 0
+    const failOn = (next: number) => { if (next === page) mock().control.failing.add('house_items') }
+    mock().control.inTransit = (table) => { if (table === 'house_items') failOn(++pages + 1) }
+    failOn(1)
+    expect(await store.listItems()).toEqual(before)
+    expect(pages).toBe(page)
+    expect(localCopy()).toBe(copy)
+    expect([...status.failedReads()]).toEqual(['house_items'])
+  })
+
+  it('does not overwrite an edit that is made and saved while the rows are on their way', async () => {
+    seed(3)
+    await store.listItems()
+    let edited = false
+    mock().control.inTransit = async (table) => {
+      if (table !== 'house_items' || edited) return
+      edited = true
+      await store.updateItem('item-00001', { cost: 99_000 })
+    }
+    const items = await store.listItems()
+    expect(sync.syncCoordinator.isDirty('house_items')).toBe(false)
+    expect(items.find((item) => item.id === 'item-00001')).toMatchObject({ cost: 99_000 })
+    expect(store.cachedSnapshot().items).toEqual(items)
+    // The edit's revision is still the known one, so the next edit is no conflict.
+    await store.updateItem('item-00001', { notes: 'klart' })
+    expect(mock().tables.house_items[1]).toMatchObject({ cost: 99_000, notes: 'klart', revision: 3 })
+  })
+
+  it('keeps the order: undated first, then by date, then by when it was added', async () => {
+    const at = (id: string, date: string | null, created_at: string) => ({ ...cloudRow(1), id, date, created_at })
+    mock().tables.house_items = [
+      at('a', '2027-05-01', '2026-01-01T00:00:00+00:00'),
+      at('b', '2025-05-01', '2026-01-03T00:00:00+00:00'),
+      at('c', '2025-05-01', '2026-01-02T00:00:00+00:00'),
+      at('d', null, '2026-01-04T00:00:00+00:00'),
+    ]
+    expect(ids(await store.listItems())).toEqual(['d', 'c', 'b', 'a'])
+    expect(ids(store.cachedSnapshot().items)).toEqual(['d', 'c', 'b', 'a'])
+  })
+
+  it("never undoes the partner's change after a read that could not be saved on this device", async () => {
+    seed(1)
+    await store.listItems()
+    Object.assign(mock().tables.house_items[0], { cost: 250_000, revision: 2 }) // the partner's edit
+    full = (key) => key.endsWith(CACHE)
+    expect(await store.listItems()).toMatchObject([{ cost: 250_000 }])
+
+    // The next edit starts from the old local copy, which still says 125 000.
+    await expect(store.updateItem('item-00000', { notes: 'ring dem' })).rejects.toMatchObject({ category: 'conflict' })
+    expect(mock().tables.house_items).toMatchObject([{ cost: 250_000, revision: 2 }])
   })
 })

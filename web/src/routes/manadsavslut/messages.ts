@@ -240,6 +240,7 @@ export const m = defineMessages({
     history: {
       heading: 'Tidigare avslut',
       none: 'Inga uppgörelser än. När du gör upp en månads gemensamma utgifter arkiveras den här.',
+      readFailed: 'Kunde inte hämta tidigare avslut.',
       even: 'Jämnt — ingen överföring',
       meta: (n: number, money: string) => `${n} ${p(n, 'post', 'poster')} · ${money}`,
       paid: (name: string, money: string) => `${name} betalade ${money}`,
@@ -356,6 +357,7 @@ export const m = defineMessages({
       unauthorized: 'Din session har gått ut. Logga in igen.',
       network: 'Ingen anslutning. Försök igen.',
       invalid_state: 'Kopplingen kunde inte slutföras — försök igen',
+      rate_limited: 'För många försök. Vänta en kvart och försök igen.',
       unknown: 'Något gick fel. Försök igen.',
       consentExpired: 'Kopplingen har gått ut',
       expiresIn: (days: number | null) => (days === 1 ? 'Går ut om 1 dag' : 'Går ut om ' + days + ' dagar'),
@@ -578,6 +580,7 @@ export const m = defineMessages({
     history: {
       heading: 'History',
       none: 'No settlements yet. Once you settle a month’s shared spending, it’s archived here.',
+      readFailed: 'Could not fetch the history.',
       even: 'Even — no transfer',
       meta: (n: number, money: string) => `${n} item${n === 1 ? '' : 's'} · ${money}`,
       paid: (name: string, money: string) => `${name} paid ${money}`,
@@ -694,6 +697,7 @@ export const m = defineMessages({
       unauthorized: 'Your session has expired. Sign in again.',
       network: 'No connection. Try again.',
       invalid_state: 'The connection could not be completed — try again',
+      rate_limited: 'Too many attempts. Wait 15 minutes and try again.',
       unknown: 'Something went wrong. Try again.',
       consentExpired: 'The connection has expired',
       expiresIn: (days: number | null) => (days === 1 ? 'Expires in 1 day' : 'Expires in ' + days + ' days'),

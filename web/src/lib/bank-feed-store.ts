@@ -49,12 +49,14 @@ export interface SyncAccountResult { id: string; inserted: number; pending: numb
 export type BankFeedErrorCode =
   | 'bad_request' | 'invalid_state' | 'unauthorized' | 'not_found' | 'too_large'
   | 'bank_unavailable' | 'server_error'
+  | 'rate_limited' // too many link attempts still open; they expire after 15 minutes
   | 'network'   // the request never reached the function (offline, relay failure)
   | 'db_error'  // a direct table read/write failed
   | 'unknown'
 
 const FUNCTION_CODES: ReadonlySet<string> = new Set([
   'bad_request', 'invalid_state', 'unauthorized', 'not_found', 'too_large', 'bank_unavailable', 'server_error',
+  'rate_limited',
 ])
 
 export class BankFeedClientError extends Error {
@@ -154,8 +156,14 @@ function toAccount(r: Record<string, unknown>): BankAccount {
   }
 }
 
+/** The columns a client may read. The database grants exactly these (migration
+    20261223010000_bank_feed_hardening.sql); '*' or any other column is refused
+    with "permission denied". Adding one here needs a new grant as well. */
+export const BANK_ACCOUNT_COLUMNS =
+  'id, user_id, household_id, display_name, masked_identifier, currency, fronted_by, synced_through, last_sync_at, last_sync_error, aspsp_name, aspsp_country, consent_valid_until, created_at, updated_at'
+
 export async function listBankAccounts(): Promise<BankAccount[]> {
-  const { data, error } = await supabase.from('bank_accounts').select('*').order('created_at', { ascending: true })
+  const { data, error } = await supabase.from('bank_accounts').select(BANK_ACCOUNT_COLUMNS).order('created_at', { ascending: true })
   if (error) throw dbError(error.message)
   return ((data ?? []) as Record<string, unknown>[]).map(toAccount)
 }

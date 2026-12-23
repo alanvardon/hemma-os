@@ -110,6 +110,20 @@ function conflictRevisionMap(error: unknown): RevisionMap | undefined {
   return validRevisionMap(raw) ? raw : undefined
 }
 
+// The revisions this save can have produced itself: a save raises a row by exactly
+// one, and a seed only adds rows. An import or a bank change that was already done
+// is answered with today's revision, which may be the partner's. Taking that over
+// would let the next edit overwrite a change nobody here has seen. Left out, the
+// next edit becomes a conflict instead, and the user chooses.
+function ownRevisions(operation: SyncOperation, revisions: unknown): RevisionMap {
+  if (!validRevisionMap(revisions)) return {}
+  const seed = (operation.payload as { seed?: unknown } | null)?.seed === true
+  return Object.fromEntries(Object.entries(revisions).filter(([key, revision]) => {
+    const before = seed ? null : operation.expectedRevisions?.[key]
+    return revision === null || revision === (before ?? 0) + 1
+  }))
+}
+
 function permanent(category: PersistenceErrorCategory): boolean {
   return category === 'validation' || category === 'conflict'
 }
@@ -118,6 +132,7 @@ export function createSyncCoordinator(adapters: CoordinatorAdapters) {
   const { storage } = adapters
   const handlers = new Map<string, ReplayHandler>()
   const validators = new Map<string, ReplayValidator>()
+  const changeCounts = new Map<string, number>()
   let identity: SyncIdentity | null = null
   let fallbackSequence = 0
   let replayInFlight: Promise<void> | null = null
@@ -268,6 +283,17 @@ export function createSyncCoordinator(adapters: CoordinatorAdapters) {
     return getOutbox().some((operation) => operation.resource === resource)
   }
 
+  /**
+   * How many local changes of `resource` have been accepted since the page
+   * loaded, saved or not. A read compares it before and after its request:
+   * `isDirty` is false again once a change is saved, but the answer to a request
+   * sent earlier can still lack that change. Only for comparing; never stored,
+   * so changes in another tab are not counted.
+   */
+  function changeCount(resource: string): number {
+    return changeCounts.get(resource) ?? 0
+  }
+
   function getRevisions(): RevisionMap {
     if (!validIdentity(identity)) return {}
     try {
@@ -316,7 +342,7 @@ export function createSyncCoordinator(adapters: CoordinatorAdapters) {
         emit('waiting')
         return false
       }
-      const acknowledged = result?.revisions && validRevisionMap(result.revisions) ? result.revisions : {}
+      const acknowledged = ownRevisions(operation, result?.revisions)
       if (Object.keys(acknowledged).length) recordRevisions(acknowledged)
       // Rewrite later operations before removing this one. If the response was
       // lost, the durable server receipt returns the same revisions and this
@@ -379,6 +405,7 @@ export function createSyncCoordinator(adapters: CoordinatorAdapters) {
     try {
       // Journal the complete logical batch before the first cloud request.
       writeOutbox([...entries, ...operations])
+      for (const { resource } of operations) changeCounts.set(resource, changeCount(resource) + 1)
       inputs.forEach((input, index) => input.applyLocal?.(operations[index]))
     } catch (error) {
       emit('failed')
@@ -604,6 +631,7 @@ export function createSyncCoordinator(adapters: CoordinatorAdapters) {
     keepConflict,
     getConflicts,
     isDirty,
+    changeCount,
     getRevision,
     recordRevisions,
     getOutbox,

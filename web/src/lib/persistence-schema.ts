@@ -527,9 +527,14 @@ function parseMortgage(raw: unknown): ParseResult<Mortgage> {
   const start_date = nullable(raw.start_date, (v) => dateOrBlank(v, 'start_date'))
   // Plan 109a — agreement end state. '' is the preserved unknown-legacy marker.
   const end_date = nullable(raw.end_date, (v) => dateOrBlank(v, 'end_date'))
-  const all = [...fields, bank_id, start_date, end_date]
+  // Plan 202 — null = not answered. An absent key stays absent instead of
+  // becoming null: a cache from an older client holds the row's current
+  // revision without this key, and a null here would then be written back over
+  // the stored answer (see ABSENT_IS_UNKNOWN in mortgage-store.ts).
+  const income_surcharge = nullable(raw.income_surcharge, (v) => boolean(v, 'income_surcharge'))
+  const all = [...fields, bank_id, start_date, end_date, income_surcharge]
   if (issueList(all).length) return { ok: false, issues: issueList(all) }
-  return success({ id: fieldValue(fields[0]) as string, created_at: fieldValue(fields[1]) as string, label: fieldValue(fields[2]) as string, archived: fieldValue(fields[3]) as boolean, bank_id: valueOf(bank_id), start_date: valueOf(start_date), end_date: valueOf(end_date) })
+  return success({ id: fieldValue(fields[0]) as string, created_at: fieldValue(fields[1]) as string, label: fieldValue(fields[2]) as string, archived: fieldValue(fields[3]) as boolean, bank_id: valueOf(bank_id), start_date: valueOf(start_date), end_date: valueOf(end_date), ...(raw.income_surcharge === undefined ? {} : { income_surcharge: valueOf(income_surcharge) }) })
 }
 
 function parseMortgagePayment(raw: unknown): ParseResult<PersistedMortgagePayment> {

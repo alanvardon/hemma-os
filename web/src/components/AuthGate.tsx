@@ -21,6 +21,7 @@ import {
   shouldOfferLegacyImport,
 } from '../lib/legacy-data'
 import { persistenceErrorMessage } from '../lib/persistence-error'
+import { reloadApp } from '../lib/version'
 import {
   OTP_LENGTH,
   OTP_RESEND_COOLDOWN_MS,
@@ -51,6 +52,9 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const [retryCount, setRetryCount] = useState(0)
   const [legacyPrompt, setLegacyPrompt] = useState(false)
   const claimedFor = useRef<string | null>(null)
+  // Whose data this page has loaded. Unlike claimedFor it survives a sign-out,
+  // because so does everything the stores keep in memory.
+  const openedFor = useRef<string | null>(null)
   const t = useMessages(m).authGate
   const { lang } = useLang()
 
@@ -84,12 +88,28 @@ export default function AuthGate({ children }: { children: ReactNode }) {
       setProvisioning('ready')
       return
     }
+    // Another user took over without a sign-out here, for example from another
+    // tab. Requests carry the new user's token from now on, so nothing that
+    // waits for the first household may be sent.
+    if (claimedFor.current) {
+      quarantineSyncIdentity()
+      claimedFor.current = null
+    }
     let alive = true
     setProvisioning('loading')
     setProvisioningError('')
     claimHousehold()
       .then((householdId) => {
         if (!alive) return
+        // Start the page over for another user or household: otherwise the
+        // stores would show, and could save, the first one's data. Not already
+        // at sign-out, where removing this device's data may still be going on.
+        const opened = JSON.stringify([uid, householdId])
+        if (openedFor.current && openedFor.current !== opened) {
+          reloadApp()
+          return
+        }
+        openedFor.current = opened
         // Both claims are required. A user id alone must never select a cache
         // namespace or make queued household writes eligible for replay.
         activateSyncIdentity({ userId: uid, householdId })

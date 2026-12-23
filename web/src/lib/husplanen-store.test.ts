@@ -12,6 +12,7 @@ const mock = () => holder.current
 const mem = new Map<string, string>()
 let store: typeof import('./husplanen-store')
 let sync: typeof import('./sync')
+let full: (key: string) => boolean
 
 const TABLE = 'attic_plans'
 const ID = '63000000-0000-4000-8000-00000000000a'
@@ -38,10 +39,14 @@ const rpcCalls = () => mock().receipts.size
 
 beforeEach(async () => {
   mem.clear()
+  full = () => false
   vi.stubGlobal('localStorage', {
     get length() { return mem.size },
     getItem: (key: string) => mem.get(key) ?? null,
-    setItem: (key: string, value: string) => { mem.set(key, value) },
+    setItem: (key: string, value: string) => {
+      if (full(key)) throw new Error('QuotaExceededError')
+      mem.set(key, value)
+    },
     removeItem: (key: string) => { mem.delete(key) },
     key: (index: number) => [...mem.keys()][index] ?? null,
     clear: () => mem.clear(),
@@ -55,6 +60,8 @@ beforeEach(async () => {
   mock().control.failing.clear()
   Object.keys(mock().control.errors).forEach((key) => delete mock().control.errors[key])
   mock().receipts.clear()
+  mock().control.inTransit = null
+  mock().control.maxRows = 1000
 })
 
 describe('attic plan load', () => {
@@ -681,5 +688,97 @@ describe('attic plan variants: conflicts are per row', () => {
     vi.unstubAllGlobals()
     expect(seenA.every((value) => value === null)).toBe(true)
     expect(seenB).toContainEqual([ID_B])
+  })
+})
+
+describe('reading plans from the cloud through the shared reader', () => {
+  const CACHE = 'vindsplanen_attic_plans_cache_v1'
+  const planId = (n: number) => `plan-${String(n).padStart(5, '0')}`
+  const row = (id: string, over: Record<string, unknown> = {}) => ({ ...cloudRow(examplePlan()), id, ...over })
+  // Added in the opposite order to their ids, which is how the reader gets them.
+  const seed = (count: number) => {
+    mock().tables[TABLE] = Array.from({ length: count }, (_, n) =>
+      row(planId(n), { created_at: new Date(Date.UTC(2026, 0, 1) - n * 60_000).toISOString() }))
+  }
+  const ids = (rows: { id: string }[]) => rows.map((r) => r.id)
+  const failed = async () => [...(await import('./read-status')).failedReads()]
+  const localCopy = () => sync.syncCoordinator.readScoped(CACHE)
+
+  it('returns and saves every plan of a list longer than a page', async () => {
+    mock().control.maxRows = 100
+    seed(501)
+    const result = await store.loadPlans()
+    expect(result.fromCache).toBe(false)
+    expect(ids(result.rows)).toEqual(Array.from({ length: 501 }, (_, n) => planId(500 - n)))
+    expect(ids(store.cachedSnapshot())).toEqual(ids(result.rows))
+    expect(await failed()).toEqual([])
+  })
+
+  it.each([
+    ['the only page', 3, 1], ['the second page', 501, 2],
+  ])('leaves the local copy as it was, and says so, when %s fails', async (_name, count, page) => {
+    seed(2)
+    const before = await store.loadPlans()
+    const copy = localCopy()
+    seed(count)
+    let pages = 0
+    const failOn = (next: number) => { if (next === page) mock().control.failing.add(TABLE) }
+    mock().control.inTransit = (table) => { if (table === TABLE) failOn(++pages + 1) }
+    failOn(1)
+    expect(await store.loadPlans()).toEqual({ ...before, fromCache: true })
+    expect(pages).toBe(page)
+    expect(localCopy()).toBe(copy)
+    expect(await failed()).toEqual([TABLE])
+  })
+
+  it('shows every plan as unreadable, with its raw value, and counts that as a read from the cloud', async () => {
+    seed(1)
+    await store.loadPlans()
+    mock().tables[TABLE] = [row('b', { plan: { v: 9 }, revision: 7 }), row('a', { plan: 'garbage', revision: 7 })]
+    const result = await store.loadPlans()
+    expect(result).toEqual({ rows: [], fromCache: false, invalid: [{ id: 'a', raw: 'garbage' }, { id: 'b', raw: { v: 9 } }] })
+    expect(await failed()).toEqual([])
+    expect(JSON.parse(localCopy()!).rows).toEqual([])
+    expect(sync.syncCoordinator.getRevision(`${TABLE}:a`)).toBeNull()
+    await expect(store.deletePlan('b')).rejects.toMatchObject({ category: 'validation' })
+  })
+
+  it('does not overwrite a change that is made and saved while the rows are on their way', async () => {
+    mock().tables[TABLE] = [cloudRow(planWithBedAt(2), 1)]
+    await store.loadPlans()
+    let saved = false
+    mock().control.inTransit = async (table) => {
+      if (table !== TABLE || saved) return
+      saved = true
+      await store.savePlan({ ...store.cachedSnapshot()[0], plan: planWithBedAt(3) })
+    }
+    const result = await store.loadPlans()
+    expect(sync.syncCoordinator.isDirty(TABLE)).toBe(false)
+    expect(bedX(result.rows[0].plan)).toBe(3)
+    expect(bedX(store.cachedSnapshot()[0].plan)).toBe(3)
+    expect(sync.syncCoordinator.getRevision(KEY)).toBe(2)
+  })
+
+  it('keeps the order: oldest first, then by id', async () => {
+    mock().tables[TABLE] = [
+      row('z', { created_at: '2026-01-01T10:00:00+00:00' }),
+      row('b', { created_at: '2025-01-01T10:00:00+00:00' }),
+      row('a', { created_at: '2026-01-01T10:00:00+00:00' }),
+    ]
+    expect(ids((await store.loadPlans()).rows)).toEqual(['b', 'a', 'z'])
+    mock().control.failing.add(TABLE)
+    expect(ids((await store.loadPlans()).rows)).toEqual(['b', 'a', 'z'])
+  })
+
+  it("shows the plans when they cannot be saved here, and never undoes the partner's change", async () => {
+    mock().tables[TABLE] = [cloudRow(planWithBedAt(2), 1)]
+    const before = (await store.loadPlans()).rows[0]
+    mock().tables[TABLE] = [cloudRow(planWithBedAt(3), 2)] // the partner's edit
+    full = (key) => key.endsWith(CACHE)
+    const result = await store.loadPlans()
+    expect(result.fromCache).toBe(false)
+    expect(bedX(result.rows[0].plan)).toBe(3)
+    await expect(store.savePlan({ ...before, name: 'Nytt namn' })).rejects.toMatchObject({ category: 'conflict' })
+    expect(bedX(mock().tables[TABLE][0].plan)).toBe(3)
   })
 })

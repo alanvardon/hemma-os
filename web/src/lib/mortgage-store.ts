@@ -73,7 +73,7 @@ const AGREEMENT_RESOURCES = [BANK_CHANGE_RESOURCE, BANK_REVERT_RESOURCE]
 // names already match column names 1:1 (both snake_case), so a plain pick works.
 const COLS = {
   banks: ['label', 'year_basis', 'year_basis_source', 'billing', 'billing_source', 'catalog_id', 'charge_basis', 'charge_basis_source'],
-  mortgages: ['bank_id', 'label', 'start_date', 'archived', 'end_date'],
+  mortgages: ['bank_id', 'label', 'start_date', 'archived', 'end_date', 'income_surcharge'],
   parts: ['label', 'loan_number', 'start_balance', 'start_date', 'archived', 'mortgage_id', 'original_balance', 'original_date', 'planned_amortization', 'planned_amortization_start', 'planned_amortization_end'],
   periods: ['loan_part_id', 'start_date', 'end_date', 'rate', 'rate_type'],
   payments: ['loan_part_id', 'date', 'kind', 'description', 'amount', 'balance_after', 'paid_by', 'source', 'is_insats', 'paid_split', 'mortgage_id'],
@@ -196,7 +196,8 @@ const NULLABLE_EXPLICIT: Partial<Record<keyof typeof COLS, ReadonlySet<string>>>
   banks: new Set(['year_basis', 'year_basis_source', 'billing', 'billing_source', 'catalog_id', 'charge_basis', 'charge_basis_source']),
   // Un-archiving an agreement must clear end_date in the same write, or the
   // database consistency CHECK ((end_date is null) = (not archived)) rejects it.
-  mortgages: new Set(['end_date']),
+  // income_surcharge (plan 202): an answer can be set back to "not answered".
+  mortgages: new Set(['end_date', 'income_surcharge']),
   periods: new Set(['loan_part_id']),
   // A payment can be reclassified as a kontantinsats. These values must then
   // be cleared in the cloud row rather than omitted from the UPDATE payload.
@@ -205,21 +206,33 @@ const NULLABLE_EXPLICIT: Partial<Record<keyof typeof COLS, ReadonlySet<string>>>
   payments: new Set(['loan_part_id', 'balance_after', 'paid_split', 'mortgage_id']),
 }
 
+// Plan 202 — NULLABLE_EXPLICIT columns where only a null that is really there
+// is sent. An absent key means this device never read the column: a client from
+// before the column cached the row, and its current revision, without it. The
+// revision check would pass, so an invented null would erase the partner's
+// answer. end_date needs no entry: the database CHECK rejects such a write.
+const ABSENT_IS_UNKNOWN: Partial<Record<keyof typeof COLS, ReadonlySet<string>>> = {
+  mortgages: new Set(['income_surcharge']),
+}
+
 // A full insert row: id + created_at (client-stamped) + the data columns. A
 // null/undefined value is replaced by its NOT_NULL_DEFAULTS fallback if the
-// column is NOT NULL, sent as an explicit null if it opts into NULLABLE_EXPLICIT,
-// else dropped (nullable → left untouched on update). This means a legacy row
+// column is NOT NULL, sent as an explicit null if it opts into NULLABLE_EXPLICIT
+// (unless it is absent and in ABSENT_IS_UNKNOWN), else dropped (nullable → left
+// untouched on update). This means a legacy row
 // with, e.g., paid_by null inserts 'joint' rather than an explicit null, so it
 // works regardless of whether the DB column carries the default.
 function _row(obj: { id?: string; created_at?: string }, table: keyof typeof COLS): Record<string, unknown> {
   const rec = obj as unknown as Record<string, unknown>
   const explicit = NULLABLE_EXPLICIT[table]
+  const absentIsUnknown = ABSENT_IS_UNKNOWN[table]
   const out: Record<string, unknown> = {}
   if (rec.id != null) out.id = rec.id
   if (rec.created_at != null) out.created_at = rec.created_at
   for (const c of COLS[table]) {
     if (rec[c] != null) out[c] = rec[c]
     else if (c in NOT_NULL_DEFAULTS) out[c] = NOT_NULL_DEFAULTS[c]
+    else if (rec[c] === undefined && absentIsUnknown?.has(c)) continue
     else if (explicit?.has(c)) out[c] = null
   }
   return out

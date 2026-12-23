@@ -194,6 +194,21 @@ describe('createToolStateStore', () => {
     expect(syncCoordinator.getOutbox()).toEqual([])
   })
 
+  it('does not overwrite settings the partner saved before this device’s import arrived', async () => {
+    syncCoordinator.writeScoped('legacy-import-complete', '1')
+    syncCoordinator.writeScoped('legacy', JSON.stringify({ a: 3, b: 4 }))
+    const store = makeStore()
+    state.fail = true
+    await store.load() // the import waits in the queue
+    await expect(store.save({ a: 9, b: 9 })).rejects.toBeTruthy()
+    state.row = { tool: 't', data: { a: 2, b: 2 }, revision: 4 }
+    state.fail = false
+
+    await syncCoordinator.replay()
+    expect(state.row).toEqual({ tool: 't', data: { a: 2, b: 2 }, revision: 4 })
+    expect(syncCoordinator.getConflicts()[0]?.conflictRevisions).toEqual({ 'tool_state:t': 4 })
+  })
+
   it('does not let an in-flight cloud read overwrite a new dirty mutation', async () => {
     state.row = { tool: 't', data: { a: 1, b: 1 }, revision: 1 }
     let release!: () => void

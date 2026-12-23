@@ -19,12 +19,17 @@ const TABLE = 'salary_submissions'
 
 const mem = new Map<string, string>()
 let store: typeof import('./salary-store')
+let full: (key: string) => boolean
 beforeEach(async () => {
   mem.clear()
+  full = () => false
   vi.stubGlobal('localStorage', {
     get length() { return mem.size },
     getItem: (k: string) => (mem.has(k) ? mem.get(k)! : null),
-    setItem: (k: string, v: string) => { mem.set(k, v) },
+    setItem: (k: string, v: string) => {
+      if (full(k)) throw new Error('QuotaExceededError')
+      mem.set(k, v)
+    },
     removeItem: (k: string) => { mem.delete(k) },
     clear: () => mem.clear(),
     key: (index: number) => [...mem.keys()][index] ?? null,
@@ -37,6 +42,7 @@ beforeEach(async () => {
   mock().control.fail = false
   mock().control.failing.clear()
   mock().control.lostResponseOnce.clear()
+  mock().control.inTransit = null
 })
 
 function cache(): { submissions?: unknown[] } {
@@ -283,5 +289,96 @@ describe('import validation boundary', () => {
   it('rejects a malformed backup before mutating Supabase', async () => {
     await expect(store.importJSON(JSON.stringify([{ ...sub(), id: '', created_at: 'not-a-timestamp' }]))).rejects.toThrow()
     expect(mock().tables[TABLE] || []).toHaveLength(0)
+  })
+})
+
+describe('reading salary submissions from the cloud', () => {
+  const cloudRow = (n: number, over: Record<string, unknown> = {}) => ({
+    ...sub(), id: `sub-${String(n).padStart(5, '0')}`, revision: 1,
+    created_at: new Date(Date.UTC(2020, 0, 1) + ((n * 7) % 2000) * 86_400_000).toISOString(), ...over,
+  })
+  const seed = (count: number) => { mock().tables[TABLE] = Array.from({ length: count }, (_, n) => cloudRow(n)) }
+  const ids = (rows: { id?: string }[]) => rows.map((row) => row.id)
+  const failed = async () => [...(await import('./read-status')).failedReads()]
+  const sync = () => import('./sync')
+
+  beforeEach(() => { mem.set(IMPORT_FLAG, '1') })
+
+  it('returns, saves and backs up all 1001 rows, though the server cuts a list at 1000', async () => {
+    seed(1001)
+    const rows = await store.list()
+    expect(new Set(ids(rows)).size).toBe(1001)
+    expect(cache().submissions).toEqual(rows)
+    expect(JSON.parse(await store.exportJSON()).submissions).toHaveLength(1001)
+    expect(await failed()).toEqual([])
+  })
+
+  it.each([
+    ['the only page', 3, 1], ['the second page', 1001, 2],
+  ])('leaves the local copy as it was, and says so, when %s fails', async (_name, count, page) => {
+    seed(2)
+    const before = await store.list()
+    const copy = mem.get(CACHE_KEY)
+    seed(count)
+    let pages = 0
+    const failOn = (next: number) => { if (next === page) mock().control.failing.add(TABLE) }
+    mock().control.inTransit = (table) => { if (table === TABLE) failOn(++pages + 1) }
+    failOn(1)
+    expect(await store.list()).toEqual(before)
+    expect(pages).toBe(page)
+    expect(mem.get(CACHE_KEY)).toBe(copy)
+    expect(await failed()).toEqual([TABLE])
+  })
+
+  it('keeps the local copy when every row in the cloud is unreadable', async () => {
+    seed(2)
+    const before = await store.list()
+    const copy = mem.get(CACHE_KEY)
+    mock().tables[TABLE] = [cloudRow(0, { month: 'x' }), cloudRow(1, { month: 'y' })]
+    expect(await store.list()).toEqual(before)
+    expect(mem.get(CACHE_KEY)).toBe(copy)
+    expect(await failed()).toEqual([TABLE])
+  })
+
+  it('does not overwrite a change that is made and saved while the rows are on their way', async () => {
+    seed(3)
+    await store.list()
+    let added = false
+    mock().control.inTransit = async (table) => {
+      if (table !== TABLE || added) return
+      added = true
+      await store.add(sub({ id: 'mid', created_at: '2030-01-01T00:00:00.000Z' }) as never)
+    }
+    const rows = await store.list()
+    expect((await sync()).syncCoordinator.isDirty(TABLE)).toBe(false)
+    expect(rows[0].id).toBe('mid')
+    expect(ids(cache().submissions as { id: string }[])).toEqual(ids(rows))
+  })
+
+  it('keeps the order: newest first by the time itself, however it is written, then by id', async () => {
+    const at = (id: string, created_at: string) => ({ ...cloudRow(1), id, created_at })
+    mock().tables[TABLE] = [
+      at('a', '2026-01-01T10:00:00+00:00'),
+      at('b', '2026-01-01T10:00:00.5+00:00'),
+      at('c', '2026-01-01T10:00:00.000001Z'),
+      at('d', '2026-01-01T11:00:00+02:00'),
+      at('e', '2026-02-01T10:00:00+00:00'),
+      at('f', '2026-02-01T10:00:00+00:00'),
+    ]
+    const order = ['f', 'e', 'b', 'c', 'a', 'd']
+    expect(ids(await store.list())).toEqual(order)
+    mock().control.failing.add(TABLE)
+    expect(ids(await store.list())).toEqual(order)
+  })
+
+  it("shows the rows when they cannot be saved here, and never undoes the partner's change", async () => {
+    seed(1)
+    const [old] = await store.list()
+    Object.assign(mock().tables[TABLE][0], { income_a: 99_000, revision: 2 }) // the partner's edit
+    full = (key) => key.endsWith('bostadskalkyl_salary_cache_v1')
+    expect(await store.list()).toMatchObject([{ income_a: 99_000 }])
+    // The next edit starts from the old local copy, with its old amount.
+    await expect(store.update({ ...old, note: 'ny' })).rejects.toMatchObject({ category: 'conflict' })
+    expect(mock().tables[TABLE]).toMatchObject([{ income_a: 99_000, revision: 2 }])
   })
 })

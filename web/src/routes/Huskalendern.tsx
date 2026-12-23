@@ -10,6 +10,8 @@ import {
 import { todayISO } from '../lib/date'
 import Icon from '../components/Icon'
 import PageHeader from '../components/PageHeader'
+import ReadFailed from '../components/ReadFailed'
+import { useReadFailed } from '../components/useReadFailed'
 import ThemeToggle from '../components/ThemeToggle'
 import { useToast } from '../components/useToast'
 import { useConfirm } from '../components/useConfirm'
@@ -74,6 +76,9 @@ export default function Huskalendern() {
   useLayoutEffect(() => { document.documentElement.classList.remove('calc-layout') }, [])
 
   const [items, setItems] = useState<HouseItem[]>([])
+  const [loaded, setLoaded] = useState(false)
+  // With nothing saved here either, we don't know that the calendar is empty.
+  const unknown = useReadFailed('house_items') && !items.length
   const [dlg, setDlg] = useState<{ open: boolean; item: HouseItem | null }>({ open: false, item: null })
   const { toast, showToast } = useToast()
   const confirm = useConfirm()
@@ -83,7 +88,7 @@ export default function Huskalendern() {
   const buckets = useMemo(() => timelineEntries(items, today), [items, today])
   const attention = useMemo(() => needsAttention(items, today), [items, today])
 
-  const refresh = useCallback(async () => { setItems(await Store.listItems()) }, [])
+  const refresh = useCallback(async () => { setItems(await Store.listItems()); setLoaded(true) }, [])
   useEffect(() => { refresh() }, [refresh])
   useEffect(() => { document.title = t.docTitle }, [t])
 
@@ -155,7 +160,13 @@ export default function Huskalendern() {
           </section>
         )}
 
-        {items.length === 0 ? (
+        {!loaded ? (
+          // Not the start screen: one tap on an example there saves it, and a
+          // read that fails takes several seconds to do so.
+          <p className="hk-empty-lead" role="status">{t.loading}</p>
+        ) : unknown ? (
+          <ReadFailed className="card hk-empty" text={t.readFailed} />
+        ) : items.length === 0 ? (
           // ── Empty state (plan 62) ──
           <section className="card hk-empty">
             <h2>{t.empty.title}</h2>

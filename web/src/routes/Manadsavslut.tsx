@@ -18,6 +18,8 @@ import FileDropzone from '../components/FileDropzone'
 import GroceryTrendChart from '../components/charts/GroceryTrendChart'
 import Icon from '../components/Icon'
 import PageHeader from '../components/PageHeader'
+import ReadFailed from '../components/ReadFailed'
+import { useReadFailed } from '../components/useReadFailed'
 import ThemeToggle from '../components/ThemeToggle'
 import { usePersonNames } from '../components/usePersonNames'
 import { usePersonIdentity } from '../components/usePersonIdentity'
@@ -373,6 +375,8 @@ export default function Manadsavslut() {
   // balance and the settle scope, and only surfaced as an "awaiting a decision" count.
   const open = useMemo(() => items.filter(it => !it.paid && !it.pending), [items])
   const pendingCount = useMemo(() => items.filter(it => !it.paid && it.pending).length, [items])
+  // With nothing saved here either, we don't know that nothing has been settled.
+  const historyUnknown = useReadFailed('monthend_payments') && !payments.length
   const bal = useMemo(() => netBalance(open), [open])
 
   const filteredItems = useMemo(() => items.filter(it => {
@@ -851,9 +855,12 @@ export default function Manadsavslut() {
         <section className="card">
           <div className="card-head">
             <h2>{t.history.heading}</h2>
-            <span className="count-pill">{payments.length}</span>
+            {!historyUnknown && <span className="count-pill">{payments.length}</span>}
           </div>
-          {!payments.length && <p className="empty">{t.history.none}</p>}
+          {historyUnknown
+            // Nothing until this page's own read is in: saved ones may still come.
+            ? itemRead && <ReadFailed className="empty" text={t.history.readFailed} />
+            : !payments.length && <p className="empty">{t.history.none}</p>}
           {/* Settling and reopening add/remove whole entries — animate the row
               in/out so the section doesn't jump when the list changes. */}
           <AnimatePresence initial={false}>

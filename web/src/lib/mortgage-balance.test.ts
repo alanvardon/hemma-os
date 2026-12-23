@@ -11,11 +11,13 @@ import {
   partBalance,
   projectMilestones,
   resolvePartBalance,
+  surchargeState,
+  SURCHARGE_ABOLISHED_ON,
   totalAmortized,
   totalBalance,
 } from './mortgage'
 import { mortgageStat } from './hub-stats'
-import type { LoanPart, Payment, Valuation } from './mortgage'
+import type { LoanPart, Mortgage, Payment, Valuation } from './mortgage'
 
 function part(over: Partial<LoanPart> = {}): LoanPart {
   return {
@@ -298,5 +300,102 @@ describe('shared balance dependency contract', () => {
     const hub = mortgageStat([loan], rows, valuations)
     expect(hub).toMatchObject({ debt: 990_000, ownedPct: 50.5 })
     expect(hub?.spark.at(-1)).toBe(990_000)
+  })
+})
+
+// Plan 202 — the extra percentage point for debt above 4.5x gross income was
+// abolished for loans from 1 April 2026. An older agreement keeps it until the
+// bank agrees to a change, so the household's stored answer decides.
+describe('amorteringskrav: the income surcharge follows the agreement (plan 202)', () => {
+  const agreement = (over: Partial<Mortgage> = {}): Mortgage => ({
+    id: 'agreement-a', created_at: '2024-01-01', bank_id: 'bank-a', label: 'Bolån',
+    start_date: '2024-05-01', archived: false, end_date: null, ...over,
+  })
+  // Fictional household: debt 5 000 000 kr, home 6 500 000 kr, income
+  // 1 000 000 kr/year. LTV 5 000 000 / 6 500 000 = 76.9 % -> base 2 %.
+  // Debt / income = 5.0, above 4.5.
+  const status = (
+    mortgage: Mortgage | null | undefined,
+    { debt = 5_000_000, home = 6_500_000, income = 1_000_000 as number | null } = {},
+  ) => amorteringskravStatus(
+    [part({ start_balance: debt, original_balance: debt })], [],
+    [{ id: 'value', created_at: '', date: '2024-05-01', value: home, note: '' }],
+    { household_income_yearly: income }, mortgage,
+  )
+
+  it('started 2024, unanswered: keeps the surcharge and asks', () => {
+    // 2 % + 1 % = 3 %; 5 000 000 x 3 % = 150 000
+    expect(status(agreement())).toMatchObject({ required_pct: 3, required_annual: 150_000, surcharge: 'unanswered', exempt: false })
+    expect(status(agreement({ income_surcharge: null }))).toMatchObject({ required_pct: 3, required_annual: 150_000, surcharge: 'unanswered' })
+  })
+
+  it('started 2024, answered false: no surcharge even at 5.0x income', () => {
+    // 2 %; 5 000 000 x 2 % = 100 000
+    expect(status(agreement({ income_surcharge: false }))).toMatchObject({ dti: 5, required_pct: 2, required_annual: 100_000, surcharge: 'removed' })
+  })
+
+  it('started 2024, answered true: the surcharge stays although debt is now 4.0x income', () => {
+    // 5 000 000 / 1 250 000 = 4.0, below 4.5; 2 % + 1 % = 3 %; 150 000
+    expect(status(agreement({ income_surcharge: true }), { income: 1_250_000 })).toMatchObject({ dti: 4, required_pct: 3, required_annual: 150_000, surcharge: 'applies' })
+  })
+
+  it('started the day before the abolition, unanswered: old rules', () => {
+    // 2 % + 1 % = 3 %; 150 000
+    expect(status(agreement({ start_date: '2026-03-31' }))).toMatchObject({ required_pct: 3, required_annual: 150_000, surcharge: 'unanswered' })
+  })
+
+  it('started on the abolition date, unanswered: no surcharge', () => {
+    // 2 %; 5 000 000 x 2 % = 100 000
+    expect(SURCHARGE_ABOLISHED_ON).toBe('2026-04-01')
+    expect(status(agreement({ start_date: '2026-04-01' }))).toMatchObject({ required_pct: 2, required_annual: 100_000, surcharge: 'none' })
+  })
+
+  it.each([
+    ['null', null], ['empty', ''], ['text that sorts after the date', 'okänt'], ['year only', '2027'],
+    ['month 13', '2026-13-01'], ['31 April', '2026-04-31'], ['unpadded', '2026-4-1'],
+  ])('start date unknown or malformed (%s), unanswered: counts as old', (_name, start_date) => {
+    // 2 % + 1 % = 3 %; 150 000
+    expect(status(agreement({ start_date }))).toMatchObject({ required_pct: 3, required_annual: 150_000, surcharge: 'unanswered' })
+  })
+
+  it('started 2024, unanswered, no income set: nothing to compare with, so no surcharge', () => {
+    // 2 %; 5 000 000 x 2 % = 100 000
+    for (const income of [null, 0]) {
+      expect(status(agreement(), { income })).toMatchObject({ dti: 0, has_income: false, required_pct: 2, required_annual: 100_000, surcharge: 'none' })
+    }
+  })
+
+  it('answered true, no income set: the agreement decides', () => {
+    // 2 % + 1 % = 3 %; 150 000
+    expect(status(agreement({ income_surcharge: true }), { income: null })).toMatchObject({ dti: 0, has_income: false, required_pct: 3, required_annual: 150_000, surcharge: 'applies' })
+  })
+
+  it('answered true at 45 % LTV: 1 %, not exempt', () => {
+    // 2 925 000 / 6 500 000 = 45 % -> base 0 %; 0 % + 1 % = 1 %; 29 250
+    expect(status(agreement({ income_surcharge: true }), { debt: 2_925_000 })).toMatchObject({ ltv: 45, required_pct: 1, required_annual: 29_250, exempt: false, surcharge: 'applies' })
+    // Without the surcharge the same debt has no requirement.
+    expect(status(agreement({ income_surcharge: false }), { debt: 2_925_000 })).toMatchObject({ ltv: 45, required_pct: 0, required_annual: 0, exempt: true, surcharge: 'removed' })
+  })
+
+  it('unanswered: exactly 4.5x income adds nothing, just above does', () => {
+    // 4 500 000 / 6 000 000 = 75 % -> 2 %; 4 500 000 / 1 000 000 = 4.5; 90 000
+    expect(status(agreement(), { debt: 4_500_000, home: 6_000_000 })).toMatchObject({ dti: 4.5, required_pct: 2, required_annual: 90_000, surcharge: 'none' })
+    // 4 510 000 / 1 000 000 = 4.51; 2 % + 1 % = 3 %; 4 510 000 x 3 % = 135 300
+    expect(status(agreement(), { debt: 4_510_000, home: 6_000_000 })).toMatchObject({ dti: 4.51, required_pct: 3, required_annual: 135_300, surcharge: 'unanswered' })
+  })
+
+  it('no agreement: same as an unanswered old one', () => {
+    // 2 % + 1 % = 3 %; 150 000
+    expect(status(undefined)).toMatchObject({ required_pct: 3, required_annual: 150_000, surcharge: 'unanswered' })
+    expect(status(null)).toMatchObject({ required_pct: 3, required_annual: 150_000, surcharge: 'unanswered' })
+  })
+
+  it('surchargeState: a stored answer comes before the start date and the ratio', () => {
+    expect(surchargeState(agreement({ income_surcharge: true, start_date: '2026-04-01' }), 0)).toBe('applies')
+    expect(surchargeState(agreement({ income_surcharge: false }), 9)).toBe('removed')
+    expect(surchargeState(agreement({ start_date: '2026-04-01' }), 9)).toBe('none')
+    expect(surchargeState(agreement(), 4.5)).toBe('none')
+    expect(surchargeState(agreement(), 4.51)).toBe('unanswered')
+    expect(surchargeState(null, 4.51)).toBe('unanswered')
   })
 })
