@@ -181,6 +181,8 @@ describe('Husplanen route', () => {
     renderRoute()
     expect(await screen.findByText('The plan could not be fetched')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Start with the example' })).toBeNull()
+    expect(screen.queryByText('No plan yet')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
     hide()
     expect(savePlan).not.toHaveBeenCalled()
   })

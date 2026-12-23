@@ -17,6 +17,8 @@ import * as salaryTransferStore from '../lib/salary-transfer-store'
 import { SYNC_STATUS_EVENT } from '../lib/sync'
 import DialogShell from '../components/DialogShell'
 import PageHeader from '../components/PageHeader'
+import ReadFailed from '../components/ReadFailed'
+import { useReadFailed } from '../components/useReadFailed'
 import ThemeToggle from '../components/ThemeToggle'
 import { PersonLabel } from '../components/PersonBadge'
 import { useSaveFlash } from '../components/useSaveFlash'
@@ -438,6 +440,8 @@ export default function Loner() {
   const thisMonth = currentMonth()
   const views = useMemo(() => buildMonthViews(subs, drafts, thisMonth), [subs, drafts, thisMonth])
   const currentView = views.find((v) => v.month === thisMonth)
+  // With nothing saved here either, we don't know that no month is logged.
+  const unknown = useReadFailed('salary_submissions') && !subs.length
 
   // ── Opening the editor ─────────────────────────────────────────────────────
   async function baselineItems(slot: Slot): Promise<IncomeItem[]> {
@@ -631,7 +635,8 @@ export default function Loner() {
   const missingSlots = currentView ? (['a', 'b'] as const).filter((slot) => !currentView.halves[slot]) : []
   const hasNoSlotHint = identityReady && mySlot === null && missingSlots.length > 0 && missingSlots.every((slot) => !canCreate(slot))
 
-  const monthCard = currentView && (
+  // A half sent in shows the month is under way; without one, say nothing about it.
+  const monthCard = currentView && !(unknown && currentView.status === 'empty') && (
     <section className="section ln-card" aria-labelledby="lonerCardTitle">
       <div className="section-label">
         <span className="section-title" id="lonerCardTitle">{t.page.monthCard(monthLabel(thisMonth, lang))}</span>
@@ -838,10 +843,11 @@ export default function Loner() {
             </div>
           )}
           <div className="history-list">
+            {loaded && unknown && <ReadFailed className="history-empty" text={t.page.readFailed} />}
             {!loaded
               ? <p className="history-empty" role="status">{t.page.loading}</p>
               : entries.length === 0
-                ? <p className="history-empty">{t.page.empty}</p>
+                ? !unknown && <p className="history-empty">{t.page.empty}</p>
                 : entries.map(({ key, view, row, duplicate }) => {
                   const open = !!expanded[key]
                   return (

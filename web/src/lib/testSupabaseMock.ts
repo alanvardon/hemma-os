@@ -5,9 +5,10 @@
 // `vi.mock('./supabase', () => ({ supabase: mock.supabase }))`.
 //
 // Deliberately coarse: no column projection, no real SQL semantics — just
-// enough fidelity (per-table rows, eq/in filters, order, upsert conflict
-// keys, scriptable failures) to exercise each store's read-fallback /
-// write-throws / cache-patch-ordering logic.
+// enough fidelity (per-table rows, eq/in/gt filters, order, limit, count, the
+// server's silent row limit, upsert conflict keys, scriptable failures) to
+// exercise each store's read-fallback / write-throws / cache-patch-ordering
+// logic.
 
 export interface SupabaseMockControl {
   /** Fail every operation on every table/rpc. */
@@ -22,14 +23,23 @@ export interface SupabaseMockControl {
   lostResponseOnce: Set<string>
   /** The signed-in user returned by `auth.getUser()`; null when signed out. */
   user: { id?: string; email?: string } | null
+  /** The server's `max_rows`: a longer list is cut here, WITHOUT an error. */
+  maxRows: number
+  /**
+   * Runs after a select's answer is fixed and before it arrives, so the answer
+   * is older than whatever happens here. The answer waits for a promise.
+   */
+  inTransit: ((table: string) => void | Promise<void>) | null
 }
 
 type Row = Record<string, unknown>
-type Filter = { type: 'eq' | 'in' | 'ilike'; col: string; val: unknown }
+type Filter = { type: 'eq' | 'in' | 'ilike' | 'gt'; col: string; val: unknown }
 
 function matchRow(row: Row, filters: Filter[]): boolean {
   return filters.every((f) => {
     if (f.type === 'in') return Array.isArray(f.val) && (f.val as unknown[]).includes(row[f.col])
+    // Null is never greater than anything in SQL.
+    if (f.type === 'gt') return row[f.col] != null && (row[f.col] as string | number) > (f.val as string | number)
     if (f.type === 'ilike') {
       // No-wildcard ilike is case-insensitive equality (all we use it for).
       return String(row[f.col]).toLowerCase() === String(f.val).toLowerCase()
@@ -42,6 +52,7 @@ export function createSupabaseMock() {
   const tables: Record<string, Row[]> = {}
   const control: SupabaseMockControl = {
     fail: false, failing: new Set(), errors: {}, rpcHandlers: {}, lostResponseOnce: new Set(), user: null,
+    maxRows: 1000, inTransit: null,
   }
   const receipts = new Map<string, unknown>()
 
@@ -60,12 +71,13 @@ export function createSupabaseMock() {
     let onConflict = 'id'
     let ignoreDuplicates = false
     const filters: Filter[] = []
-    let orderCol: string | null = null
-    let orderAsc = true
+    const orders: { col: string; asc: boolean }[] = []
+    let limitTo = Infinity
+    let counted = false
     let single = false
     let selectAfterWrite = false
 
-    const exec = (): { data: unknown; error: { message: string } | null } => {
+    const exec = (): { data: unknown; error: { message: string } | null; count?: number | null } => {
       if (shouldFail(table)) return { data: null, error: control.errors[table] ?? { message: `mock: ${table} ${op} failed` } }
       const rows = rowsOf(table)
 
@@ -102,21 +114,29 @@ export function createSupabaseMock() {
       }
       // select
       let result = rows.filter((r) => matchRow(r, filters))
-      if (orderCol) {
-        const col = orderCol
+      const count = counted ? result.length : null
+      if (orders.length) {
         result = result.slice().sort((a, b) => {
-          const av = a[col], bv = b[col]
-          const cmp = av === bv ? 0 : (av as string | number) < (bv as string | number) ? -1 : 1
-          return orderAsc ? cmp : -cmp
+          for (const { col, asc } of orders) {
+            const av = a[col], bv = b[col]
+            if (av !== bv) return (av as string | number) < (bv as string | number) === asc ? -1 : 1
+          }
+          return 0
         })
       }
-      if (single) return { data: result[0] ? { ...result[0] } : null, error: null }
-      return { data: result.map((r) => ({ ...r })), error: null }
+      if (single) return { data: result[0] ? { ...result[0] } : null, error: null, count }
+      return { data: result.slice(0, Math.min(limitTo, control.maxRows)).map((r) => ({ ...r })), error: null, count }
+    }
+    // Like supabase-js: `count` is null unless the select asked for it.
+    const respond = () => {
+      const answer = { count: null, ...exec() }
+      const transit = op === 'select' ? control.inTransit?.(table) : undefined
+      return transit ? transit.then(() => answer) : Promise.resolve(answer)
     }
 
     const builder = {
-      select(_cols?: string) {
-        if (op === null) op = 'select'
+      select(_cols?: string, opts?: { count?: 'exact' }) {
+        if (op === null) { op = 'select'; counted = opts?.count === 'exact' }
         else selectAfterWrite = true
         return builder
       },
@@ -131,15 +151,17 @@ export function createSupabaseMock() {
       eq(col: string, val: unknown) { filters.push({ type: 'eq', col, val }); return builder },
       in(col: string, vals: unknown[]) { filters.push({ type: 'in', col, val: vals }); return builder },
       ilike(col: string, val: unknown) { filters.push({ type: 'ilike', col, val }); return builder },
+      gt(col: string, val: unknown) { filters.push({ type: 'gt', col, val }); return builder },
       order(col: string, opts?: { ascending?: boolean }) {
-        orderCol = col; orderAsc = opts?.ascending !== false; return builder
+        orders.push({ col, asc: opts?.ascending !== false }); return builder
       },
-      maybeSingle() { single = true; return Promise.resolve(exec()) },
+      limit(rows: number) { limitTo = rows; return builder },
+      maybeSingle() { single = true; return respond() },
       then<T1, T2>(
-        onFulfilled?: ((value: { data: unknown; error: { message: string } | null }) => T1) | null,
+        onFulfilled?: ((value: { data: unknown; error: { message: string } | null; count: number | null }) => T1) | null,
         onRejected?: ((reason: unknown) => T2) | null,
       ) {
-        return Promise.resolve(exec()).then(onFulfilled, onRejected)
+        return respond().then(onFulfilled, onRejected)
       },
     }
     return builder

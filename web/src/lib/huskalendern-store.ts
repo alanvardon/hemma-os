@@ -5,16 +5,15 @@
 // surface via throw so the route can toast them (plan 44). No legacy pre-cloud
 // key exists (new tool), so there is no first-login import step.
 //
-// supabase-js returns { data, error } (never throws) — reads fall back to the
-// cache, writes surface via throw (toPersistenceError).
+// Reads go through readTable (cloud-read.ts), which falls back to the cache;
+// writes surface via throw (toPersistenceError).
 
 import type { HouseItem } from './huskalendern'
-import { supabase } from './supabase'
+import { readTable } from './cloud-read'
 import { genId } from './id'
 import { stamp } from './store-helpers'
-import { syncCoordinator } from './sync'
-import { cachedTombstoneIds, loadTombstoneIds, queueTableDelete, queueTableUpsert, registerTableSync, withoutTombstones } from './sync-table'
-import { rememberRowRevisions } from './sync-rpc'
+import { syncCoordinator, type SyncScope } from './sync'
+import { cachedTombstoneIds, queueTableDelete, queueTableUpsert, registerTableSync, withoutTombstones } from './sync-table'
 
 const CACHE_KEY = 'bostadskalkyl_house_items_cache_v1'
 const TABLE = 'house_items'
@@ -88,7 +87,7 @@ function _readCache(): Envelope {
   return _readCacheFrom(syncCoordinator.captureScope())
 }
 
-function _readCacheFrom(scope: ReturnType<typeof syncCoordinator.captureScope>): Envelope {
+function _readCacheFrom(scope: SyncScope): Envelope {
   const empty: Envelope = { version: VERSION, items: [] }
   try {
     const raw = scope.read(CACHE_KEY)
@@ -120,19 +119,17 @@ registerTableSync(RESOURCE, TABLE)
 
 // ── Items ──────────────────────────────────────────────────────────────────
 export async function listItems(): Promise<HouseItem[]> {
-  const scope = syncCoordinator.captureScope()
-  const fallback = () => sortedByDate(withoutTombstones(_readCacheFrom(scope).items, cachedTombstoneIds(scope, RESOURCE)))
-  if (!scope.isActive() || syncCoordinator.isDirty(RESOURCE)) return fallback()
-  const [result, tombstones] = await Promise.all([
-    supabase.from(TABLE).select('*').order('date', { ascending: true }),
-    loadTombstoneIds(scope, RESOURCE),
-  ])
-  if (!scope.isActive() || syncCoordinator.isDirty(RESOURCE)) return fallback()
-  if (result.error || !result.data) return fallback()
-  rememberRowRevisions(RESOURCE, result.data as Record<string, unknown>[])
-  const rows = withoutTombstones((result.data as unknown[]).map(normalizeItem), tombstones)
-  scope.write(CACHE_KEY, JSON.stringify({ version: VERSION, items: rows }))
-  return sortedByDate(rows)
+  const read = await readTable<HouseItem>({
+    table: TABLE,
+    resource: RESOURCE,
+    dirty: [RESOURCE],
+    scope: syncCoordinator.captureScope(),
+    readCache: (scope) => _readCacheFrom(scope).items,
+    writeCache: (scope, items) => scope.write(CACHE_KEY, JSON.stringify({ version: VERSION, items })),
+    parse: (rows) => ({ value: rows.map(normalizeItem), rejected: [] }),
+    sort: sortedByDate,
+  })
+  return read.rows
 }
 
 export async function addItem(record: Omit<HouseItem, 'id' | 'created_at'>): Promise<HouseItem> {

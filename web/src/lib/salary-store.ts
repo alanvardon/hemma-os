@@ -4,8 +4,9 @@
    Supabase `salary_submissions` table, with a scoped durable cache/outbox so
    dirty local rows remain visible until cloud acknowledgement. Every
    exported signature is unchanged, so the call sites in Hushallsbudget.tsx don't
-   change. supabase-js never throws — it returns { data, error } — so we check
-   `error` and fall back to the cache on reads / surface it on writes.
+   change. Reads go through readTable (cloud-read.ts), which falls back to the
+   cache; supabase-js never throws — it returns { data, error } — and writes
+   surface the error.
 
    Two localStorage keys, deliberately separate (see below):
    - STORAGE_KEY  — the PRE-Supabase history. Now the one-time import SOURCE and a
@@ -15,13 +16,13 @@
    - CACHE_KEY    — the write-through offline cache of cloud rows. */
 
 import type { SalarySubmission } from './hushallsbudget'
-import { supabase } from './supabase'
 import { genId } from './id'
-import { makeImportOnce, materializeImport } from './store-helpers'
+import { readTable } from './cloud-read'
+import { makeImportOnce, materializeImport, sortedDesc } from './store-helpers'
 import { syncCoordinator } from './sync'
-import { cachedTombstoneIds, loadTombstoneIds, queueTableDelete, queueTableUpsert, registerTableSync, withoutTombstones } from './sync-table'
+import { queueTableDelete, queueTableUpsert, registerTableSync } from './sync-table'
 import { legacyImportAssignedToActive } from './legacy-data'
-import { rememberRowRevisions, revisionKey } from './sync-rpc'
+import { revisionKey } from './sync-rpc'
 import { isRecord, parseFiniteJson, parseISODateTime, parseYearMonth, salvageFiniteJsonRows, type ISODateTime, type PersistedSalarySubmission, type RejectedRecord } from './persistence-schema'
 import { reportPersistenceWarning } from './persistence-error'
 
@@ -147,12 +148,6 @@ function _readLegacy(scope: ReturnType<typeof syncCoordinator.captureScope>): Le
   return { status: 'valid', value }
 }
 
-// Newest first (by created_at). Used for the cache fallback path; the cloud
-// query orders server-side.
-function _sortedDesc(rows: SalarySubmission[]): SalarySubmission[] {
-  return rows.slice().sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
-}
-
 // Project a submission down to exactly the table's columns for insert/upsert.
 // Crucially this OMITS household_id + updated_at — the column default
 // (private.current_household()) and the moddatetime trigger fill those; the
@@ -199,7 +194,7 @@ const _importLocalOnce = makeImportOnce(() => syncCoordinator.scopedStorageKey(I
       expectedRevisions: Object.fromEntries(legacy.map((row) => [revisionKey(RESOURCE, row.id!), null])),
       applyLocal: () => {
         const ids = new Set(legacy.map((row) => row.id))
-        _writeCache(_sortedDesc([...legacy, ..._readCache().filter((row) => !ids.has(row.id))]))
+        _writeCache(sortedDesc([...legacy, ..._readCache().filter((row) => !ids.has(row.id))]))
       },
     }])
     return true
@@ -211,25 +206,26 @@ registerTableSync(RESOURCE, TABLE)
 // ── Public API (signatures unchanged) ───────────────────────────────────────
 
 // Every submission, newest first. Runs the one-time legacy import first (so
-// imported rows appear in this very call), then reads cloud; on any error
-// (offline / RLS / down) serves the last-known cache so the log still renders.
+// imported rows appear in this very call), then reads through readTable
+// (cloud-read.ts): every row from the cloud, or the local copy left as it was.
 export async function list(): Promise<SalarySubmission[]> {
   const scope = syncCoordinator.captureScope()
   await _importLocalOnce()
-  const fallback = () => _sortedDesc(withoutTombstones(_readCacheFrom(scope), cachedTombstoneIds(scope, RESOURCE)))
-  if (!scope.isActive() || syncCoordinator.isDirty(RESOURCE)) return fallback()
-  const [result, tombstones] = await Promise.all([
-    supabase.from(TABLE).select('*').order('created_at', { ascending: false }),
-    loadTombstoneIds(scope, RESOURCE),
-  ])
-  if (!scope.isActive() || syncCoordinator.isDirty(RESOURCE)) return fallback()
-  if (result.error || !result.data) return fallback()
-  rememberRowRevisions(RESOURCE, result.data as Record<string, unknown>[])
-  const parsed = salvageSubmissions(result.data)
-  warning(parsed.rejected)
-  const rows = withoutTombstones(parsed.value, tombstones)
-  if (scope.isActive()) scope.write(CACHE_KEY, JSON.stringify({ version: VERSION, submissions: rows }))
-  return rows
+  const read = await readTable<SalarySubmission>({
+    table: TABLE,
+    resource: RESOURCE,
+    dirty: [RESOURCE],
+    scope,
+    readCache: _readCacheFrom,
+    writeCache: (to, submissions) => to.write(CACHE_KEY, JSON.stringify({ version: VERSION, submissions })),
+    parse: (raw) => {
+      const parsed = salvageSubmissions(raw)
+      warning(parsed.rejected)
+      return parsed
+    },
+    sort: sortedDesc,
+  })
+  return read.rows
 }
 
 // Append one record. The stable id/timestamp and operation are durably queued
@@ -320,7 +316,7 @@ export async function importJSON(text: string): Promise<number> {
       entityIds: toAdd.map((row) => row.id!),
       expectedRevisions: Object.fromEntries(toAdd.map((row) => [revisionKey(RESOURCE, row.id!), null])),
       applyLocal: () => {
-        _writeCache(_sortedDesc([...toAdd, ..._readCache()]))
+        _writeCache(sortedDesc([...toAdd, ..._readCache()]))
       },
     })
   }

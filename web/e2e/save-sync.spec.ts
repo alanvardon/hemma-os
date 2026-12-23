@@ -102,6 +102,16 @@ interface BankState {
   syncCalls: number
 }
 
+// A list the way PostgREST sends it. The total in Content-Range is how the app
+// knows that a list is complete (plan 204); without it, the read has failed.
+function list(rows: unknown[]) {
+  const range = rows.length ? `0-${rows.length - 1}` : '*'
+  return {
+    json: rows,
+    headers: { 'content-range': `${range}/${rows.length}`, 'access-control-expose-headers': 'content-range' },
+  }
+}
+
 // Seed the auth session and mock the whole Supabase origin. Inserted loan
 // parts are recorded and served back on subsequent GETs, so a reload proves
 // the real save→read round trip (not just the localStorage write-through
@@ -250,7 +260,7 @@ async function mockBackend(page: Page): Promise<Backend> {
     if (path === '/rest/v1/bank_inbox') {
       if (req.method() === 'GET') {
         const wanted = new URL(req.url()).searchParams.get('state')
-        return route.fulfill({ json: bank.inbox.filter((r) => !wanted || wanted === `eq.${String(r.state)}`) })
+        return route.fulfill(list(bank.inbox.filter((r) => !wanted || wanted === `eq.${String(r.state)}`)))
       }
       if (req.method() === 'PATCH') {
         const raw = new URL(req.url()).searchParams.get('id') ?? ''
@@ -547,10 +557,10 @@ async function mockBackend(page: Page): Promise<Backend> {
       }] })
     }
     if (resources[path.slice('/rest/v1/'.length)] && req.method() === 'GET') {
-      return route.fulfill({ json: resources[path.slice('/rest/v1/'.length)] })
+      return route.fulfill(list(resources[path.slice('/rest/v1/'.length)]))
     }
     if (path.startsWith('/rest/')) {
-      if (req.method() === 'GET') return route.fulfill({ json: [] })
+      if (req.method() === 'GET') return route.fulfill(list([]))
       return route.fulfill({ status: 201, body: '' })
     }
     return route.fulfill({ status: 404, body: '' })
