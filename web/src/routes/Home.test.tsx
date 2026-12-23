@@ -8,6 +8,7 @@ import { LanguageProvider } from '../components/LanguageProvider'
 import RouteProgress from '../components/RouteProgress'
 import { LAST_OPENED_PREFIX } from '../lib/hub-stats'
 import type { Lang } from '../lib/i18n/lang'
+import { reportRead } from '../lib/read-status'
 import { isWaitingForCode, pageRoute, pages } from '../lib/route-pages'
 import { reloadApp } from '../lib/version'
 import { markVtTransition } from '../lib/viewTransition'
@@ -18,6 +19,10 @@ vi.mock('../components/HouseholdMenu', () => ({ default: () => null }))
 vi.mock('../components/FlipClock', () => ({ default: () => null }))
 vi.mock('../components/usePersonIdentity', () => ({
   usePersonIdentity: () => ({ personFor: () => null, isMe: () => false }),
+}))
+vi.mock('@number-flow/react', () => ({
+  default: ({ value, locales, format }: { value: number; locales?: string; format?: Intl.NumberFormatOptions }) =>
+    <span>{value.toLocaleString(locales, format)}</span>,
 }))
 vi.mock('../App', () => ({ useTheme: () => ({ theme: 'light', toggleTheme: () => {} }) }))
 vi.mock('../lib/toolTransition', () => ({ useToolCardActive: () => false }))
@@ -40,11 +45,13 @@ vi.mock('../store/useStore', () => {
   return { useStore }
 })
 vi.mock('../lib/hushallsbudget-store', () => ({ loadBudget: () => Promise.resolve(null) }))
+// Mutable so a test can seed a loan; reset in beforeEach.
+const mortgage = vi.hoisted(() => ({ saved: { loan_parts: [] as unknown[], payments: [] as unknown[], valuations: [] as unknown[] }, read: () => {} }))
 vi.mock('../lib/mortgage-store', () => ({
-  cachedSnapshot: () => ({ loan_parts: [], payments: [], valuations: [] }),
-  listLoanParts: () => Promise.resolve([]),
-  listPayments: () => Promise.resolve([]),
-  listValuations: () => Promise.resolve([]),
+  cachedSnapshot: () => mortgage.saved,
+  listLoanParts: async () => { mortgage.read(); return mortgage.saved.loan_parts },
+  listPayments: async () => mortgage.saved.payments,
+  listValuations: async () => mortgage.saved.valuations,
 }))
 // Mutable so a test can seed a settled month; reset in beforeEach.
 const monthEnd = vi.hoisted(() => ({ snapshot: { items: [] as unknown[], payments: [] as unknown[], settings: null as unknown } }))
@@ -66,6 +73,8 @@ beforeEach(() => {
   })) as unknown as typeof window.matchMedia
   sessionStorage.clear()
   monthEnd.snapshot = { items: [], payments: [], settings: null }
+  mortgage.saved = { loan_parts: [], payments: [], valuations: [] }
+  mortgage.read = () => {}
 })
 
 function renderHome(lang: Lang) {
@@ -136,6 +145,39 @@ describe('Month-end card settlement line', () => {
     seedSettled()
     renderHome('sv')
     expect(screen.getByText((_, el) => el?.classList.contains('stat-sub') === true && /^Senast uppgjort: Bo → Alva · /.test(el.textContent ?? ''))).toBeTruthy()
+  })
+})
+
+describe('Mortgage card when the loans cannot be read (plan 204)', () => {
+  const LOANS = ['mortgage_loan_parts', 'mortgage_payments']
+  const part = { id: 'p1', created_at: '', label: 'Del 1', loan_number: '', start_balance: 2_000_000, start_date: '2024-01-01', archived: false }
+  const payment = { id: 'pay1', created_at: '', loan_part_id: 'p1', date: '2026-01-31', kind: 'amortization', amount: 5_000, balance_after: 1_500_000 }
+  const debt = () => document.querySelector('a.app-card[href="/bolanekoll"] .stat-value')?.textContent?.replace(/\s/g, ' ') ?? null
+  const read = (source: 'cloud' | 'failed') => () => LOANS.forEach((resource) => reportRead(resource, source))
+  afterEach(read('cloud'))
+
+  it('shows no debt when the payments are missing', async () => {
+    mortgage.saved = { loan_parts: [part], payments: [], valuations: [] }
+    mortgage.read = read('failed')
+    renderHome('sv')
+    await act(async () => {})
+    expect(debt()).toBeNull()
+  })
+
+  it('shows the debt of a loan without payments when the read was good', async () => {
+    mortgage.saved = { loan_parts: [part], payments: [], valuations: [] }
+    mortgage.read = read('cloud')
+    renderHome('sv')
+    await act(async () => {})
+    expect(debt()).toContain('2 000 000')
+  })
+
+  it('shows the saved debt after a failed read', async () => {
+    mortgage.saved = { loan_parts: [part], payments: [payment], valuations: [] }
+    mortgage.read = read('failed')
+    renderHome('sv')
+    await act(async () => {})
+    expect(debt()).toContain('1 500 000')
   })
 })
 

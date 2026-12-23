@@ -20,9 +20,8 @@ import { genId } from './id'
 import { readTable } from './cloud-read'
 import { makeImportOnce, materializeImport, sortedDesc } from './store-helpers'
 import { syncCoordinator } from './sync'
-import { queueTableDelete, queueTableUpsert, registerTableSync } from './sync-table'
+import { queueTableDelete, queueTableUpsert, registerTableSync, seedRows } from './sync-table'
 import { legacyImportAssignedToActive } from './legacy-data'
-import { revisionKey } from './sync-rpc'
 import { isRecord, parseFiniteJson, parseISODateTime, parseYearMonth, salvageFiniteJsonRows, type ISODateTime, type PersistedSalarySubmission, type RejectedRecord } from './persistence-schema'
 import { reportPersistenceWarning } from './persistence-error'
 
@@ -186,17 +185,10 @@ const _importLocalOnce = makeImportOnce(() => syncCoordinator.scopedStorageKey(I
   if (!legacy.length) return true
   if (!scope.isActive()) return false
   try {
-    await syncCoordinator.mutateBatch([{
-      resource: RESOURCE,
-      operation: 'upsert',
-      payload: { rows: legacy.map(_row), seed: true },
-      entityIds: legacy.map((row) => row.id!),
-      expectedRevisions: Object.fromEntries(legacy.map((row) => [revisionKey(RESOURCE, row.id!), null])),
-      applyLocal: () => {
-        const ids = new Set(legacy.map((row) => row.id))
-        _writeCache(sortedDesc([...legacy, ..._readCache().filter((row) => !ids.has(row.id))]))
-      },
-    }])
+    await syncCoordinator.mutateBatch(seedRows(RESOURCE, legacy.map(_row), () => {
+      const ids = new Set(legacy.map((row) => row.id))
+      _writeCache(sortedDesc([...legacy, ..._readCache().filter((row) => !ids.has(row.id))]))
+    }))
     return true
   } catch { return false }
 })
@@ -310,16 +302,9 @@ export async function importJSON(text: string): Promise<number> {
     toAdd.push(row)
   })
 
-  if (toAdd.length) {
-    await syncCoordinator.mutate({
-      resource: RESOURCE, operation: 'upsert', payload: { rows: toAdd.map(_row), seed: true },
-      entityIds: toAdd.map((row) => row.id!),
-      expectedRevisions: Object.fromEntries(toAdd.map((row) => [revisionKey(RESOURCE, row.id!), null])),
-      applyLocal: () => {
-        _writeCache(sortedDesc([...toAdd, ..._readCache()]))
-      },
-    })
-  }
+  await syncCoordinator.mutateBatch(seedRows(RESOURCE, toAdd.map(_row), () => {
+    _writeCache(sortedDesc([...toAdd, ..._readCache()]))
+  }))
   return toAdd.length
 }
 

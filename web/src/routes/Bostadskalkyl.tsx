@@ -10,7 +10,10 @@ import InputsColumn, { type CurrentMortgageComparatorState, type CurrentSharedCo
 import SummaryColumn from '../components/SummaryColumn'
 import { useMessages } from '../components/LanguageProvider'
 import { m as sharedMessages } from '../components/messages'
-import { bostadMessages } from './Bostadskalkyl.messages'
+import { bostadMessages, dashboardMessages } from './Bostadskalkyl.messages'
+import ReadFailed from '../components/ReadFailed'
+import { useReadFailed } from '../components/useReadFailed'
+import { failedReads } from '../lib/read-status'
 import SavePrompt from '../components/SavePrompt'
 import DriftModal from '../components/DriftModal'
 import SavingsModal from '../components/SavingsModal'
@@ -29,6 +32,7 @@ export default function Bostadskalkyl() {
   const { theme, toggleTheme } = useTheme()
   const navigate = useNavigate()
   const t = useMessages(bostadMessages)
+  const listTitle = useMessages(dashboardMessages).title
   const shared = useMessages(sharedMessages)
   const { id } = useParams() // present on /bostadskalkyl/:id; absent on /new
   const isNew = !id
@@ -55,13 +59,18 @@ export default function Bostadskalkyl() {
   const duplicateScenario = useStore((s) => s.duplicateScenario)
   const savingsItems = useStore((s) => s.savingsItems)
   const savePending = useStore((s) => s.savePending)
+  const hydrated = useStore((s) => s.hydrated)
+  const readFailed = useReadFailed('scenarios')
+  // Not found after a failed read is not the same as deleted: the scenario may
+  // only be missing from the copy on this device.
+  const unfetched = !isNew && hydrated && readFailed && !scenarios.some((s) => s.id === id)
 
   // Bind the calculator to the route: the scratch draft (/new) or a saved
   // scenario (/:id). Hydrate is idempotent, so this is safe on every mount.
   useEffect(() => {
     void hydrate().then(() => {
       if (isNew) openDraft()
-      else if (id && !openScenario(id)) navigate('/bostadskalkyl', { replace: true })
+      else if (id && !openScenario(id) && !failedReads().has('scenarios')) navigate('/bostadskalkyl', { replace: true })
     })
   }, [id, isNew, hydrate, openScenario, openDraft, navigate])
 
@@ -243,6 +252,33 @@ export default function Bostadskalkyl() {
     pullReqRef.current++ // cancel any in-flight read
     setPullPreview(null)
     setPullStatus('idle')
+  }
+
+  if (unfetched) {
+    return (
+      <div className="bostad-root">
+        <header className="page-header">
+          <div className="header-brand">
+            <Link className="hub-link" to="/bostadskalkyl">‹<span className="hide-sm">{t.back}</span></Link>
+            <h1>{listTitle}</h1>
+          </div>
+          <div className="header-actions">
+            <button
+              className="btn btn-ghost theme-toggle-btn"
+              title={shared.themeToggle.label}
+              aria-label={shared.themeToggle.label}
+              onClick={toggleTheme}
+            >
+              <Icon icon={theme === 'dark' ? Moon : Sun} size={18} />
+            </button>
+            <LanguageToggle />
+          </div>
+        </header>
+        <div className="dashboard">
+          <ReadFailed className="empty-hero dashboard-empty" text={t.readFailed} />
+        </div>
+      </div>
+    )
   }
 
   return (

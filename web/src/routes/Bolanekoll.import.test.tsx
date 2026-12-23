@@ -12,7 +12,8 @@ import Bolanekoll from './Bolanekoll'
 import { ConfirmProvider } from '../components/useConfirm'
 import * as Store from '../lib/mortgage-store'
 import { autoMapColumns, defaultSettings, headerSignature, parseCsv } from '../lib/mortgage'
-import type { Bank, LoanPart, Mortgage, RatePeriod } from '../lib/mortgage'
+import type { Bank, LoanPart, Mortgage, Payment, RatePeriod } from '../lib/mortgage'
+import { PersistenceError } from '../lib/persistence-error'
 import { readTabular } from '../lib/tabular'
 
 vi.mock('../lib/mortgage-store')
@@ -157,6 +158,73 @@ describe('Bolånekoll payment import — formats', () => {
     await waitFor(() => expect(container.querySelector('.import-config')).toBeInTheDocument())
     expect(container.querySelector('.file-pill')!.textContent).toBe('lan.csv · 4 rader · “;”-avgränsad')
     expect(container.querySelector('.queue-info')!.textContent).toBe('+1 fil i kö')
+  })
+})
+
+describe('Bolånekoll — an import that stops half-way', () => {
+  const OFFLINE = 'Ingen anslutning. Ändringen sparades inte i molnet.'
+  const queued = () => new PersistenceError('offline', { queued: true })
+  const waiting: Payment = {
+    id: 'pay1', created_at: '2026-01-31', loan_part_id: 'p1', date: '2026-01-31', kind: 'payment', description: '', amount: 4321,
+    balance_after: null, paid_by: 'joint', source: '', is_insats: false, paid_split: null, mortgage_id: null,
+  }
+  const button = () => screen.getByRole('button', { name: /^Lägg till \d+ rad/ })
+  const payments = (container: HTMLElement) => container.textContent!.match(/Betalning(?=ränta saknas)/g) ?? []
+  /** From now on this device has the payment, though the cloud doesn't. */
+  const keptOnDevice = () => vi.mocked(Store.listPayments).mockResolvedValue([waiting])
+  async function openStatement(container: HTMLElement) {
+    vi.mocked(Store.saveSettings).mockResolvedValue(defaultSettings())
+    await drop(container, [csvFile('lan.csv')])
+    await waitFor(() => expect(container.querySelector('.import-config')).toBeInTheDocument())
+  }
+
+  it('a backup: shows the rows that wait on this device and the save error', async () => {
+    const { container } = renderBolanekoll()
+    await screen.findByRole('heading', { name: /Importera betalningar/ })
+    expect(payments(container)).toHaveLength(0)
+    vi.mocked(Store.importJSON).mockImplementation(async () => { keptOnDevice(); throw queued() })
+    const backup = fileFromBytes(new TextEncoder().encode('{}'), 'backup.json', 'application/json')
+    fireEvent.change(container.querySelector('dialog input[type="file"]')!, { target: { files: [backup] } })
+    expect(await screen.findByText(OFFLINE)).toBeInTheDocument()
+    await waitFor(() => expect(payments(container)).toHaveLength(1))
+  })
+
+  it('a statement whose payments are queued: shows them, and goes on so they can\'t be added twice', async () => {
+    vi.mocked(Store.saveSettings).mockResolvedValue(defaultSettings())
+    const { container } = renderBolanekoll()
+    await drop(container, [csvFile('lan.csv'), csvFile('lan2.csv')])
+    await waitFor(() => expect(container.querySelector('.file-pill')?.textContent).toContain('lan.csv'))
+    vi.mocked(Store.addPayments).mockImplementation(async () => { keptOnDevice(); throw queued() })
+    fireEvent.click(button())
+    expect(await screen.findByText(OFFLINE)).toBeInTheDocument()
+    await waitFor(() => expect(container.querySelector('.file-pill')?.textContent).toContain('lan2.csv'))
+    await waitFor(() => expect(payments(container)).toHaveLength(1))
+    fireEvent.click(button())
+    await waitFor(() => expect(container.querySelector('.import-config')).not.toBeInTheDocument())
+    expect(Store.addPayments).toHaveBeenCalledTimes(2)
+  })
+
+  it('a statement whose payments are queued closes at once, though the page is slow to read them', async () => {
+    const { container } = renderBolanekoll()
+    await openStatement(container)
+    vi.mocked(Store.addPayments).mockRejectedValue(queued())
+    vi.mocked(Store.listBanks).mockReturnValue(new Promise(() => {}))
+    fireEvent.click(button())
+    await waitFor(() => expect(container.querySelector('.import-config')).not.toBeInTheDocument())
+  })
+
+  it.each([
+    ['the settings before them failed', () => vi.mocked(Store.saveSettings).mockRejectedValue(queued())],
+    ['the device could not queue them', () => vi.mocked(Store.addPayments).mockRejectedValue(new PersistenceError('unknown'))],
+  ])('a statement whose payments are not queued stays open: %s', async (_name, fail) => {
+    const { container } = renderBolanekoll()
+    await openStatement(container)
+    fail()
+    const reads = vi.mocked(Store.listPayments).mock.calls.length
+    fireEvent.click(button())
+    await waitFor(() => expect(vi.mocked(Store.listPayments).mock.calls.length).toBeGreaterThan(reads))
+    expect(screen.getByText(/^(Ingen anslutning|Kunde inte spara)/)).toBeInTheDocument()
+    expect(container.querySelector('.import-config')).toBeInTheDocument()
   })
 })
 

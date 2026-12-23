@@ -74,3 +74,27 @@ describe('createSupabaseMock lists', () => {
     expect(seen).toEqual(['things', 'things'])
   })
 })
+
+describe('createSupabaseMock saves', () => {
+  const rows = (count: number) => numbered(count).map(({ id }) => ({ id: `r${id}` }))
+  const revisions = (count: number, revision: number | null) => Object.fromEntries(rows(count).map(({ id }) => [`things:${id}`, revision]))
+
+  it('refuses a call with no rows or more than 1000, like the server', async () => {
+    const { supabase, tables } = createSupabaseMock()
+    const save = (count: number) => supabase.rpc('sync_apply_rows', {
+      p_operation_id: `save-${count}`, p_resource: 'things', p_rows: rows(count), p_expected_revisions: revisions(count, null),
+    })
+    const remove = (count: number) => supabase.rpc('sync_delete_rows', {
+      p_operation_id: `delete-${count}`, p_resource: 'things', p_ids: rows(count).map(({ id }) => id), p_expected_revisions: revisions(count, 1),
+    })
+    expect(await save(1001)).toMatchObject({ data: null, error: { code: '22023' } })
+    expect(await save(0)).toMatchObject({ data: null, error: { code: '22023' } })
+    expect(tables.things ?? []).toEqual([])
+    expect(await save(1000)).toMatchObject({ data: { status: 'applied' }, error: null })
+
+    expect(await remove(1001)).toMatchObject({ data: null, error: { code: '22023' } })
+    expect(await remove(0)).toMatchObject({ data: null, error: { code: '22023' } })
+    expect(tables.things).toHaveLength(1000)
+    expect(await remove(1000)).toMatchObject({ data: { status: 'applied' }, error: null })
+  })
+})

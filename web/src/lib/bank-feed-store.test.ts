@@ -9,16 +9,25 @@ const state = vi.hoisted(() => ({
   mock: undefined as unknown as ReturnType<typeof createSupabaseMock>,
   invoke: undefined as unknown as ReturnType<typeof vi.fn>,
   selects: [] as [table: string, columns: string | undefined][],
+  marked: [] as unknown[][],
+  /** Which markInbox request fails, counted from 1. */
+  failMark: 0,
 }))
 vi.mock('./supabase', async () => {
   const { createSupabaseMock: createMock } = await import('./testSupabaseMock')
   state.mock = createMock()
   state.invoke = vi.fn()
-  // The shared mock ignores the column list, so record what each table is asked for.
+  // The shared mock ignores the column list, so record what each table is asked for,
+  // and which ids go in one request.
   const from = (table: string) => {
     const builder = state.mock.supabase.from(table)
     const select = builder.select.bind(builder)
-    builder.select = (cols?: string) => { state.selects.push([table, cols]); return select(cols) }
+    builder.select = (cols?: string, opts?: { count?: 'exact' }) => { state.selects.push([table, cols]); return select(cols, opts) }
+    const byIds = builder.in.bind(builder)
+    builder.in = (col: string, ids: unknown[]) => {
+      if (state.marked.push(ids) === state.failMark) state.mock.control.failing.add(table)
+      return byIds(col, ids)
+    }
     return builder
   }
   return { supabase: { ...state.mock.supabase, from, functions: { invoke: state.invoke } } }
@@ -52,6 +61,8 @@ beforeEach(() => {
   control.user = { id: ME }
   state.invoke.mockReset()
   state.selects.length = 0
+  state.marked.length = 0
+  state.failMark = 0
 })
 
 describe('bank feed function wrappers', () => {
@@ -223,6 +234,43 @@ describe('bank accounts and inbox', () => {
     await expect(markInbox(['1'], 'dismissed')).rejects.toMatchObject({ code: 'db_error' })
   })
 
+  describe('markInbox with a long list', () => {
+    const fill = (count: number) => {
+      const rows = Array.from({ length: count }, (_, n) => inbox(`r${n}`, ACC_A, '2026-11-28', 10, '2026-12-01T10:00:00Z'))
+      state.mock.tables.bank_inbox = [...rows, inbox('other', ACC_A, '2026-11-28', 10, '2026-12-01T10:00:00Z')]
+      return rows.map((row) => row.id)
+    }
+    const marked = () => state.mock.tables.bank_inbox.filter((row) => row.state !== 'new')
+
+    it.each([[1, [1]], [100, [100]], [101, [100, 1]], [250, [100, 100, 50]]])(
+      'sends %i ids, at most 100 in each request, with one time for all', async (count, sizes) => {
+        const ids = fill(count)
+        await markInbox(ids, 'dismissed')
+        expect(state.marked.map((part) => part.length)).toEqual(sizes)
+        expect(state.marked.flat()).toEqual(ids)
+        expect(marked().map((row) => row.id)).toEqual(ids)
+        expect(new Set(marked().map((row) => row.decided_at)).size).toBe(1)
+      })
+
+    it('never changes a row that is decided already', async () => {
+      const ids = fill(101)
+      Object.assign(state.mock.tables.bank_inbox[100], { state: 'imported', decided_at: '2026-12-02T00:00:00Z' })
+      await markInbox(ids, 'dismissed')
+      expect(state.mock.tables.bank_inbox[100]).toMatchObject({ state: 'imported', decided_at: '2026-12-02T00:00:00Z' })
+    })
+
+    it('stops at the first error: the first part is marked, the rest are still new', async () => {
+      const ids = fill(250)
+      state.failMark = 2
+      await expect(markInbox(ids, 'imported')).rejects.toMatchObject({ code: 'db_error' })
+      expect(state.marked).toHaveLength(2)
+      expect(marked().map((row) => row.id)).toEqual(ids.slice(0, 100))
+
+      state.mock.control.failing.clear()
+      expect((await listNewInbox()).map((row) => row.id).sort()).toEqual([...ids.slice(100), 'other'].sort())
+    })
+  })
+
   it('updateBankAccount writes the patch', async () => {
     await updateBankAccount(ACC_A, { display_name: 'Mitt kort', fronted_by: 'b' })
     expect(state.mock.tables.bank_accounts[0]).toMatchObject({ display_name: 'Mitt kort', fronted_by: 'b' })
@@ -232,5 +280,37 @@ describe('bank accounts and inbox', () => {
     await expect(updateBankAccount('00000000-0000-4000-8000-00000000dead', { display_name: 'x' })).rejects.toMatchObject({ code: 'not_found' })
     state.mock.control.failing.add('bank_accounts')
     await expect(updateBankAccount(ACC_A, { display_name: 'x' })).rejects.toMatchObject({ code: 'db_error' })
+  })
+})
+
+describe('long inbox lists (plan 204)', () => {
+  const many = (state: 'new' | 'dismissed') => Array.from({ length: 1001 }, (_, n) =>
+    inbox(`r${String(n).padStart(4, '0')}`, ACC_A, new Date(Date.UTC(2024, 0, 1 + n)).toISOString().slice(0, 10), 10, '2026-12-01T10:00:00+00:00', state))
+
+  it('listNewInbox returns all 1 001 rows, oldest purchase first', async () => {
+    state.mock.tables.bank_inbox = many('new').reverse()
+    const ids = (await listNewInbox()).map((r) => r.id)
+    expect(ids).toEqual(many('new').map((r) => r.id))
+  })
+
+  it('listDismissedInbox returns all 1 001 rows', async () => {
+    state.mock.tables.bank_inbox = many('dismissed')
+    expect(await listDismissedInbox()).toHaveLength(1001)
+  })
+
+  it('throws, without a part of the list, when a later page fails', async () => {
+    state.mock.tables.bank_inbox = many('new')
+    state.mock.control.inTransit = (table) => { if (table === 'bank_inbox') state.mock.control.failing.add('bank_inbox') }
+    await expect(listNewInbox()).rejects.toMatchObject({ code: 'db_error' })
+    state.mock.control.inTransit = null
+  })
+
+  it('never stores the inbox on the device', async () => {
+    const setItem = vi.fn()
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem, removeItem: () => {}, key: () => null, length: 0, clear: () => {} })
+    state.mock.tables.bank_inbox = many('new')
+    await listNewInbox()
+    expect(setItem).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
   })
 })

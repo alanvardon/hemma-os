@@ -1,7 +1,8 @@
 import { supabase } from './supabase'
 import { syncCoordinator, type SyncScope } from './sync'
-import type { SyncOperation } from './sync-coordinator'
-import { expectedRevisions, receiptRpc, rejectLegacyRowOperation, syncRpcResult } from './sync-rpc'
+import { PersistenceError } from './persistence-error'
+import type { MutationInput, SyncOperation } from './sync-coordinator'
+import { expectedRevisions, receiptRpc, rejectLegacyRowOperation, revisionKey, syncRpcResult } from './sync-rpc'
 
 interface TablePayload {
   rows?: Record<string, unknown>[]
@@ -117,6 +118,56 @@ export function registerTableSync(resource: string, table: string): void {
   })
 }
 
+/** The most rows or ids the server takes in one call. */
+const CALL_LIMIT = 1000
+/**
+ * A longer list is sent in parts of half that, so a row may average 10 kB before
+ * a part reaches the server's other limit, 5 MB.
+ */
+const PART_SIZE = 500
+
+/**
+ * The operations for a list of `count` rows: one, or several when it is too long
+ * for one call. `applyLocal` runs once, when all of them are queued. If sending
+ * stops half-way, the rest are still queued and this device shows every row.
+ */
+function inParts(
+  count: number,
+  part: (start: number, end: number) => Omit<MutationInput, 'applyLocal'>,
+  applyLocal: (operations: SyncOperation[]) => void,
+): MutationInput[] {
+  const size = count > CALL_LIMIT ? PART_SIZE : count
+  const parts: Omit<MutationInput, 'applyLocal'>[] = []
+  for (let start = 0; start < count; start += size) parts.push(part(start, Math.min(start + size, count)))
+  // The server refuses the same row twice in one call. In two parts it would save both.
+  if (parts.length > 1 && new Set(parts.flatMap(({ entityIds }) => entityIds)).size !== count) {
+    throw new PersistenceError('validation')
+  }
+  const queued: SyncOperation[] = []
+  return parts.map((input) => ({
+    ...input,
+    applyLocal: (operation) => { if (queued.push(operation) === parts.length) applyLocal(queued) },
+  }))
+}
+
+/**
+ * The operations that import `rows`, for one `mutateBatch` with the other lists
+ * of the import. The server leaves a row that it already has as it is.
+ */
+export function seedRows(resource: string, rows: Record<string, unknown>[], applyLocal: () => void): MutationInput[] {
+  return inParts(rows.length, (start, end) => {
+    const part = rows.slice(start, end)
+    const entityIds = part.map((row) => String(row.id))
+    return {
+      resource,
+      operation: 'upsert',
+      payload: { rows: part, seed: true },
+      entityIds,
+      expectedRevisions: Object.fromEntries(entityIds.map((id) => [revisionKey(resource, id), null])),
+    }
+  }, applyLocal)
+}
+
 export async function queueTableUpsert(
   resource: string,
   rows: Record<string, unknown>[],
@@ -124,29 +175,34 @@ export async function queueTableUpsert(
   applyLocal: () => void,
 ): Promise<void> {
   if (!rows.length) { applyLocal(); return }
-  await syncCoordinator.mutate({
-    resource,
-    operation: 'upsert',
-    payload: { rows },
-    entityIds,
-    expectedRevisions: expectedRevisions(resource, entityIds),
-    applyLocal,
-  })
+  await syncCoordinator.mutateBatch(inParts(rows.length, (start, end) => {
+    const ids = entityIds.slice(start, end)
+    return {
+      resource,
+      operation: 'upsert',
+      payload: { rows: rows.slice(start, end) },
+      entityIds: ids,
+      expectedRevisions: expectedRevisions(resource, ids),
+    }
+  }, applyLocal))
 }
 
+/** `applyLocal` gets the queued operations, for a caller that takes a failed delete back. */
 export async function queueTableDelete(
   resource: string,
   ids: string[],
-  applyLocal: (operation: SyncOperation) => void,
+  applyLocal: (operations: SyncOperation[]) => void,
 ): Promise<void> {
   const clean = ids.filter(Boolean)
   if (!clean.length) return
-  await syncCoordinator.mutate({
-    resource,
-    operation: 'delete',
-    payload: { ids: clean },
-    entityIds: clean,
-    expectedRevisions: expectedRevisions(resource, clean),
-    applyLocal,
-  })
+  await syncCoordinator.mutateBatch(inParts(clean.length, (start, end) => {
+    const part = clean.slice(start, end)
+    return {
+      resource,
+      operation: 'delete',
+      payload: { ids: part },
+      entityIds: part,
+      expectedRevisions: expectedRevisions(resource, part),
+    }
+  }, applyLocal))
 }

@@ -43,6 +43,7 @@ beforeEach(async () => {
   mock().control.failing.clear()
   mock().control.lostResponseOnce.clear()
   mock().control.inTransit = null
+  mock().control.onRpc = null
 })
 
 function cache(): { submissions?: unknown[] } {
@@ -380,5 +381,28 @@ describe('reading salary submissions from the cloud', () => {
     // The next edit starts from the old local copy, with its old amount.
     await expect(store.update({ ...old, note: 'ny' })).rejects.toMatchObject({ category: 'conflict' })
     expect(mock().tables[TABLE]).toMatchObject([{ income_a: 99_000, revision: 2 }])
+  })
+})
+
+describe('more submissions than one call takes (plan 204)', () => {
+  const rows = Array.from({ length: 1001 }, (_, n) => ({ id: `sub-${String(n).padStart(4, '0')}`, created_at: '2026-07-15T10:00:00.000Z', ...sub() }))
+  const cloudIds = () => (mock().tables[TABLE] ?? []).map((row) => row.id)
+
+  it('a backup is imported in parts, once', async () => {
+    mem.set(IMPORT_FLAG, '1')
+    const backup = JSON.stringify({ version: 1, submissions: rows })
+    await expect(store.importJSON(backup)).resolves.toBe(1001)
+    expect(cloudIds()).toEqual(rows.map((row) => row.id))
+    expect(await store.list()).toHaveLength(1001)
+    await expect(store.importJSON(backup)).resolves.toBe(0)
+    expect(cloudIds()).toHaveLength(1001)
+  })
+
+  it('so is the history from before the cloud', async () => {
+    mem.set(scoped('legacy-import-complete'), '1')
+    mem.set(scoped(store.STORAGE_KEY), JSON.stringify({ submissions: rows }))
+    expect(await store.list()).toHaveLength(1001)
+    expect(cloudIds()).toEqual(rows.map((row) => row.id))
+    expect(mem.get(IMPORT_FLAG)).toBe('1')
   })
 })

@@ -8,6 +8,8 @@ import Collapse from '../components/Collapse'
 import FileDropzone from '../components/FileDropzone'
 import Icon from '../components/Icon'
 import PageHeader from '../components/PageHeader'
+import ReadFailed from '../components/ReadFailed'
+import { useReadFailed } from '../components/useReadFailed'
 import ThemeToggle from '../components/ThemeToggle'
 import Segmented from '../components/Segmented'
 import { usePersonNames } from '../components/usePersonNames'
@@ -43,6 +45,7 @@ import {
 } from '../lib/riksbank'
 import { daysUntil } from '../lib/date'
 import * as Store from '../lib/mortgage-store'
+import { isQueued } from '../lib/persistence-error'
 import { loadBudget } from '../lib/hushallsbudget-store'
 import { computeBudget } from '../lib/hushallsbudget'
 import PartDialog from './bolanekoll/PartDialog'
@@ -151,6 +154,11 @@ export default function Bolanekoll() {
     actions: workspaceActions,
   } = useMortgageWorkspace()
   const { refresh, settings: settingsActions } = workspaceActions
+  // After a failed read these are the copies saved here, and an empty one says
+  // nothing. The loan lists fail together, but older versions of the app saved
+  // them one by one; without its payments or rates a loan would look unpaid or free.
+  const loansUnknown = useReadFailed('mortgage_loan_parts') && !(parts.length && payments.length && periods.length)
+  const valuesUnknown = useReadFailed('mortgage_valuations') && !valuations.length
   const confirm = useConfirm()
   const [bridgePeriod, setBridgePeriod] = useState<'ytd' | '12m' | 'all'>('ytd')
   const [extraAmort, setExtraAmort] = useState('')
@@ -789,15 +797,23 @@ export default function Bolanekoll() {
       }))) return
     }
     const predictedIds = [...new Set(matches.map(m => m.predicted.id))]
+    let adding = false
     try {
       const sig = headerSignature(importCfg.parsed.headers)
       await Store.saveSettings({ import_presets: { ...settings.import_presets, [sig]: mappingToNames(importCfg.parsed.headers, importCfg.mapping) } })
       if (predictedIds.length) await Store.removePayments(predictedIds)
+      adding = true
       const savedRows = await Store.addPayments(drafts)
       await refresh(); flashSaved()
       showToast(t.page.imported(savedRows.length, predictedIds.length, importCfg.file.name))
-    } catch (err) { saveErr(err); return }
-    // The save succeeded; a queued file that cannot be read must not be
+    } catch (err) {
+      saveErr(err)
+      void refresh()
+      // Payments that are queued on this device are shown, and the import goes on
+      // to the next file: adding them once more would save them twice.
+      if (!adding || !isQueued(err)) return
+    }
+    // The payments are kept; a queued file that cannot be read must not be
     // reported as a save error.
     if (importCfg.queue.length) {
       const seq = ++readSeq.current
@@ -931,7 +947,7 @@ export default function Bolanekoll() {
   async function handleImportJSON(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return
     try { const added = await Store.importJSON(await file.text()); await refresh(); flashSaved(); showToast(t.page.restored(Object.values(added).reduce((a, b) => a + b, 0))) }
-    catch (err) { saveErr(err) }
+    catch (err) { saveErr(err); await refresh() }
     e.target.value = ''
   }
 
@@ -956,6 +972,8 @@ export default function Bolanekoll() {
   // loan-only basis so the column still reads 100 %.
   const insattShareActive = price > 0 && costBasisEq > 0
   const shareBasis = insattShareActive ? price : partsTotal
+  const shareOf = (amount: number) =>
+    valuesUnknown ? '—' : fmtPct(shareBasis > 0 ? amount / shareBasis * 100 : 0)
 
   const chronVals = useMemo(() => valuations.slice().sort((a, b) => String(a.date).localeCompare(String(b.date))), [valuations])
   const maxVal = chronVals.reduce((mx, v) => Math.max(mx, Number(v.value) || 0), 0)
@@ -988,7 +1006,10 @@ export default function Bolanekoll() {
 
       <main className="wrap">
 
-        {!parts.length ? (
+        {loansUnknown ? (
+        // Nothing until this page's own read is in: saved rows may still come.
+        loaded && <ReadFailed className="card" text={t.cloud.loansFailed} />
+        ) : !parts.length ? (
         // Hold the empty-hero back until the cloud read has resolved: on a cold
         // cache with cloud data, showing it before `loaded` would flash the
         // first-run screen for a frame before the dashboard appears.
@@ -1030,6 +1051,8 @@ export default function Bolanekoll() {
                 <p className="dash-headline" data-market-equity={String(Math.round(eq))}>{M(eq, false, true)}</p>
                 <p className="dash-sub">{dashSub}</p>
               </>
+            ) : valuesUnknown ? (
+              loaded && <p className="dash-sub">{t.cloud.valuesFailed}</p>
             ) : (
               <div className="market-empty">
                 <p className="dash-sub">{t.dash.addValueLead}</p>
@@ -1084,7 +1107,7 @@ export default function Bolanekoll() {
           {/* Cost-basis equity — what you've actually paid in. A secondary row
               inside the same card (label + number + explainer), paired with the
               market-equity headline above rather than competing with it. */}
-          <div className="costbasis-row">
+          {!valuesUnknown && <div className="costbasis-row">
             {hasPurchase ? (
               <>
                 <div className="cb-line">
@@ -1110,7 +1133,7 @@ export default function Bolanekoll() {
             ) : (
               <p className="cb-sub"><span className="cb-label">{t.dash.costBasis}</span>{t.dash.cbNoPurchase}</p>
             )}
-          </div>
+          </div>}
 
           <div className="metric-row">
             <div className="metric-chip" data-current-debt={String(Math.round(balance))}><span className="metric-label">{t.dash.remainingDebt}</span><span className="metric-val">{M(balance, false, true)}</span></div>
@@ -1142,7 +1165,7 @@ export default function Bolanekoll() {
         </section>
 
         {/* ── Ownership vs bank over time ── */}
-        <section className="card">
+        {!valuesUnknown && <section className="card">
           <div className="card-head"><h2>{t.chart.title}</h2></div>
           {valuations.length === 0 ? (
             <div className="empty-stub">
@@ -1158,10 +1181,10 @@ export default function Bolanekoll() {
                 : <p className="chart-empty">{t.chart.needMore}</p>}
             </div>
           )}
-        </section>
+        </section>}
 
         {/* ── Insights ── */}
-        <section className="card">
+        {!valuesUnknown && <section className="card">
           <div className="card-head">
             <h2>{t.insights.title}</h2>
             <div className="card-actions">
@@ -1196,7 +1219,7 @@ export default function Bolanekoll() {
               </div>
             </>
           )}
-        </section>
+        </section>}
 
         {/* ── Styrränta (plan 70) — a small card, not a new hero: plan 64 owns
             hero hierarchy. Best-effort only — a failed fetch quietly drops the
@@ -1642,13 +1665,12 @@ export default function Bolanekoll() {
                             </button>
                           </td>
                           <td className="num ld-sum">{fmtMoney(g.total_balance)}</td>
-                          <td className="num ld-sum">{fmtPct(shareBasis > 0 ? g.total_balance / shareBasis * 100 : 0)}</td>
+                          <td className="num ld-sum">{shareOf(g.total_balance)}</td>
                           <td className="col-act"></td>
                         </tr>
                         <AnimatePresence initial={false}>
                           {isExp && g.parts.map(p => {
                             const bal = partBalance(p, payments)
-                            const share = shareBasis > 0 ? bal / shareBasis * 100 : 0
                             // Plan 126 §2 — the member badge shows the rate in
                             // force TODAY, not the newest one entered.
                             const per = effectiveRatePeriod(p, periods, today)
@@ -1664,7 +1686,7 @@ export default function Bolanekoll() {
                                   </CellReveal>
                                 </td>
                                 <td className="num"><CellReveal reduce={reduceMotion}>{fmtMoney(bal)}</CellReveal></td>
-                                <td className="num"><CellReveal reduce={reduceMotion}>{fmtPct(share)}</CellReveal></td>
+                                <td className="num"><CellReveal reduce={reduceMotion}>{shareOf(bal)}</CellReveal></td>
                                 <td className="col-act"><CellReveal reduce={reduceMotion}>{partActs(p, true)}</CellReveal></td>
                               </motion.tr>
                             )
@@ -1685,7 +1707,7 @@ export default function Bolanekoll() {
                         </span>
                       </td>
                       <td className="num ld-sum">{fmtMoney(costBasisEq)}</td>
-                      <td className="num ld-sum">{fmtPct(shareBasis > 0 ? costBasisEq / shareBasis * 100 : 0)}</td>
+                      <td className="num ld-sum">{shareOf(costBasisEq)}</td>
                       <td className="col-act"></td>
                     </tr>
                   )}
@@ -1726,10 +1748,14 @@ export default function Bolanekoll() {
         <section className="card">
           <div className="card-head">
             <h2>{t.val.title}</h2>
-            <span className="count-pill">{valuations.length}</span>
-            <div className="card-actions"><button type="button" className="btn btn-ghost" onClick={() => setValDlg({ open: true, id: null })}>{t.val.addValue}</button></div>
+            {!valuesUnknown && <>
+              <span className="count-pill">{valuations.length}</span>
+              <div className="card-actions"><button type="button" className="btn btn-ghost" onClick={() => setValDlg({ open: true, id: null })}>{t.val.addValue}</button></div>
+            </>}
           </div>
-          {!valuations.length ? <p className="empty">{t.val.empty}</p> : (
+          {valuesUnknown ? (
+            loaded && <ReadFailed className="empty" text={t.cloud.valuesFailed} />
+          ) : !valuations.length ? <p className="empty">{t.val.empty}</p> : (
             <>
               {chronVals.length > 1 && (
                 <div className="bars">

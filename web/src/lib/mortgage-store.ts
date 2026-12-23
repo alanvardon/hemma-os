@@ -16,17 +16,18 @@
 import { bankForPart, defaultSettings, fitBankProfile, legacyContributionPayment, makeRatePeriod, migrateOwnershipSettings } from './mortgage'
 import type { LoanPart, RatePeriod, Payment, Valuation, Contribution, MortgageSettings, ColNameMapping, Bank, Mortgage, CatalogBank, ProfileFit } from './mortgage'
 import { supabase } from './supabase'
-import { makeImportOnce, materializeImport, stamp } from './store-helpers'
+import { fetchAllRows, readTable, readTables, type GroupRead, type ParsedRows, type Row } from './cloud-read'
+import { reportRead } from './read-status'
+import { makeImportOnce, materializeImport, sortedAsc, stamp } from './store-helpers'
 import type { MutationInput } from './sync-coordinator'
-import { syncCoordinator } from './sync'
-import { cachedTombstoneIds, loadTombstoneIds, queueTableDelete, queueTableUpsert, registerTableSync, withoutTombstones } from './sync-table'
+import { syncCoordinator, type SyncScope } from './sync'
+import { cachedTombstoneIds, queueTableDelete, queueTableUpsert, registerTableSync, seedRows, withoutTombstones } from './sync-table'
 import { legacyImportAssignedToActive } from './legacy-data'
-import { parseFiniteJson, parseMortgageEnvelope, parseISODate, parseLoanPartId, salvageMortgageEnvelope, salvageMortgageRows } from './persistence-schema'
+import { parseFiniteJson, parseMortgageEnvelope, parseISODate, parseLoanPartId, salvageMortgageEnvelope, salvageMortgageRows, type MortgageRowKind } from './persistence-schema'
 import { PersistenceError, reportPersistenceWarning } from './persistence-error'
 import type { WarningSource } from './i18n/errors'
 import {
-  receiptRpc, rejectLegacyToolOperation, rememberRowRevisions,
-  rememberToolRevision, revisionKey, syncRpcResult,
+  receiptRpc, rejectLegacyToolOperation, rememberToolRevision, revisionKey, syncRpcResult,
 } from './sync-rpc'
 
 // Legacy pre-Supabase data — import source + backup. (Exported name kept for
@@ -44,6 +45,7 @@ const IMPORT_FLAG = 'bostadskalkyl_mortgage_supabase_imported'
 // an absent field as null; no destructive migration step exists or is needed).
 const VERSION = 6
 const STATE = 'tool_state'
+const CATALOG = 'mortgage_bank_catalog'
 const SETTINGS_TOOL = 'bolanekoll-settings'
 const SETTINGS_RESOURCE = `tool_state:${SETTINGS_TOOL}`
 const CASCADE_RESOURCE = 'mortgage-loan-part-cascade'
@@ -316,12 +318,36 @@ function _readCacheFrom(scope: ReturnType<typeof syncCoordinator.captureScope>):
   } catch { warning('cache'); return _emptyEnvelope() }
 }
 
+const SLICES = ['banks', 'mortgages', 'loan_parts', 'payments', 'valuations', 'rate_periods', 'contributions'] as const
+
+// The stored envelope without a read's checks: the base of every write. A read
+// leaves out a row whose reference is missing, and all that refers to that row.
+// Writing such a result back would make the loss permanent.
+function _readCacheRaw(scope: SyncScope): StoreEnvelope {
+  const env = _emptyEnvelope()
+  let stored: unknown
+  try { stored = JSON.parse(scope.read(CACHE_KEY) ?? 'null') } catch { /* nothing in it can be kept */ }
+  if (!stored || typeof stored !== 'object') return env
+  const raw = stored as Record<string, unknown>
+  for (const slice of SLICES) {
+    const rows = raw[slice]
+    if (Array.isArray(rows)) env[slice] = rows.filter((row) => row && typeof row === 'object')
+  }
+  if (raw.settings && typeof raw.settings === 'object') env.settings = raw.settings as MortgageSettings
+  return canonicalizeEnvelope(env).value
+}
+
+// Throws when it can't be stored: the caller must not remember the revisions then.
+function _writeSlices(scope: SyncScope, slices: Partial<StoreEnvelope>): void {
+  scope.write(CACHE_KEY, JSON.stringify({ ..._readCacheRaw(scope), ...slices }))
+}
+
 function _writeCache(env: StoreEnvelope): void {
   try { syncCoordinator.writeScoped(CACHE_KEY, JSON.stringify(env)) } catch { /* private mode / quota */ }
 }
 
 function _patchCache(fn: (e: StoreEnvelope) => void): void {
-  const env = _readCache(); fn(env); _writeCache(env)
+  const env = _readCacheRaw(syncCoordinator.captureScope()); fn(env); _writeCache(env)
 }
 
 // Synchronous snapshot of the write-through cache, sorted to MATCH what the
@@ -334,9 +360,9 @@ export function cachedSnapshot(): StoreEnvelope {
   const e = _readCacheFrom(scope)
   return {
     version: e.version,
-    banks: withoutTombstones(e.banks, cachedTombstoneIds(scope, RESOURCES.banks)),
-    mortgages: withoutTombstones(e.mortgages, cachedTombstoneIds(scope, RESOURCES.mortgages)),
-    loan_parts: withoutTombstones(e.loan_parts, cachedTombstoneIds(scope, RESOURCES.parts)),
+    banks: sortedAsc(withoutTombstones(e.banks, cachedTombstoneIds(scope, RESOURCES.banks))),
+    mortgages: sortedAsc(withoutTombstones(e.mortgages, cachedTombstoneIds(scope, RESOURCES.mortgages))),
+    loan_parts: sortedAsc(withoutTombstones(e.loan_parts, cachedTombstoneIds(scope, RESOURCES.parts))),
     payments: byDateDesc(withoutTombstones(e.payments, cachedTombstoneIds(scope, RESOURCES.payments))),
     valuations: byDateDesc(withoutTombstones(e.valuations, cachedTombstoneIds(scope, RESOURCES.valuations))),
     rate_periods: byStartDesc(withoutTombstones(e.rate_periods, cachedTombstoneIds(scope, RESOURCES.periods))),
@@ -373,7 +399,7 @@ function validLegacyRateFields(raw: Record<string, unknown>): boolean {
 }
 
 function validLegacyEnvelopeShape(raw: Record<string, unknown>): boolean {
-  for (const key of ['banks', 'mortgages', 'loan_parts', 'payments', 'valuations', 'rate_periods', 'contributions'] as const) {
+  for (const key of SLICES) {
     if (raw[key] !== undefined && (!Array.isArray(raw[key]) || raw[key].some((row) => !row || typeof row !== 'object' || Array.isArray(row)))) return false
   }
   return raw.settings === undefined || raw.settings === null || (typeof raw.settings === 'object' && !Array.isArray(raw.settings))
@@ -427,17 +453,13 @@ const _importLocalOnce = makeImportOnce(() => syncCoordinator.scopedStorageKey(I
   if (legacyRead.status === 'invalid') return false
   const legacy = legacyRead.value
   const operations: MutationInput[] = []
-  const add = <T extends { id?: string }>(resource: string, rows: T[], projected: Record<string, unknown>[], applyLocal: () => void) => {
-    const ids = rows.map((row) => row.id!)
-    if (rows.length) operations.push({
-      resource, operation: 'upsert', payload: { rows: projected, seed: true }, entityIds: ids,
-      expectedRevisions: Object.fromEntries(ids.map((id) => [revisionKey(resource, id), null])), applyLocal,
-    })
+  const add = (resource: string, rows: Record<string, unknown>[], applyLocal: () => void) => {
+    operations.push(...seedRows(resource, rows, applyLocal))
   }
-  add(T.parts, legacy.loan_parts, legacy.loan_parts.map(r => _row(r, 'parts')), () => _patchCache(e => { const ids = new Set(legacy.loan_parts.map(r => r.id)); e.loan_parts = [...legacy.loan_parts, ...e.loan_parts.filter(r => !ids.has(r.id))] }))
-  add(T.periods, legacy.rate_periods, legacy.rate_periods.map(r => _row(r, 'periods')), () => _patchCache(e => { const ids = new Set(legacy.rate_periods.map(r => r.id)); e.rate_periods = [...legacy.rate_periods, ...e.rate_periods.filter(r => !ids.has(r.id))] }))
-  add(T.payments, legacy.payments, legacy.payments.map(r => _paymentRow(r)), () => _patchCache(e => { const ids = new Set(legacy.payments.map(r => r.id)); e.payments = [...legacy.payments, ...e.payments.filter(r => !ids.has(r.id))] }))
-  add(T.valuations, legacy.valuations, legacy.valuations.map(r => _row(r, 'valuations')), () => _patchCache(e => { const ids = new Set(legacy.valuations.map(r => r.id)); e.valuations = [...legacy.valuations, ...e.valuations.filter(r => !ids.has(r.id))] }))
+  add(T.parts, legacy.loan_parts.map(r => _row(r, 'parts')), () => _patchCache(e => { const ids = new Set(legacy.loan_parts.map(r => r.id)); e.loan_parts = [...legacy.loan_parts, ...e.loan_parts.filter(r => !ids.has(r.id))] }))
+  add(T.periods, legacy.rate_periods.map(r => _row(r, 'periods')), () => _patchCache(e => { const ids = new Set(legacy.rate_periods.map(r => r.id)); e.rate_periods = [...legacy.rate_periods, ...e.rate_periods.filter(r => !ids.has(r.id))] }))
+  add(T.payments, legacy.payments.map(r => _paymentRow(r)), () => _patchCache(e => { const ids = new Set(legacy.payments.map(r => r.id)); e.payments = [...legacy.payments, ...e.payments.filter(r => !ids.has(r.id))] }))
+  add(T.valuations, legacy.valuations.map(r => _row(r, 'valuations')), () => _patchCache(e => { const ids = new Set(legacy.valuations.map(r => r.id)); e.valuations = [...legacy.valuations, ...e.valuations.filter(r => !ids.has(r.id))] }))
   operations.push({
     resource: SETTINGS_RESOURCE, operation: 'upsert', payload: { data: legacy.settings, seed: true }, entityIds: [SETTINGS_TOOL],
     expectedRevisions: { [SETTINGS_RESOURCE]: null }, applyLocal: () => _patchCache(e => { e.settings = legacy.settings }),
@@ -474,13 +496,13 @@ syncCoordinator.register(CASCADE_RESOURCE, async (operation) => {
   if (operation.expectedRevisions === undefined) {
     const [part, payments, periods] = await Promise.all([
       supabase.from(T.parts).select('id,revision').eq('id', id).maybeSingle(),
-      supabase.from(T.payments).select('id,revision').eq('loan_part_id', id),
-      supabase.from(T.periods).select('id,revision').eq('loan_part_id', id),
+      fetchAllRows(T.payments, { columns: 'id,revision', eq: ['loan_part_id', id] }),
+      fetchAllRows(T.periods, { columns: 'id,revision', eq: ['loan_part_id', id] }),
     ])
     if (part.error || payments.error || periods.error) throw part.error ?? payments.error ?? periods.error
     const current: Record<string, number | null> = { [revisionKey(T.parts, id)]: Number((part.data as { revision?: unknown } | null)?.revision) || null }
     for (const [resource, rows] of [[T.payments, payments.data], [T.periods, periods.data]] as const) {
-      for (const row of (rows ?? []) as Array<{ id?: unknown; revision?: unknown }>) {
+      for (const row of rows ?? []) {
         if (typeof row.id === 'string') current[revisionKey(resource, row.id)] = Number(row.revision) || null
       }
     }
@@ -594,178 +616,118 @@ syncCoordinator.register(BANK_REVERT_RESOURCE, async (operation) => {
     && operation.entityIds.length === 1 && operation.entityIds[0] === id
 })
 
-// ── Loan parts ───────────────────────────────────────────────────────────────
+// ── The lists about the loans ────────────────────────────────────────────────
+// A mortgage refers to its bank, a loan part to its mortgage, a payment and a
+// rate period to their loan part. In the local copy a row whose reference is
+// missing is left out, with a warning, so storing one of these lists before the
+// others would hide good rows. The five are therefore always read together,
+// whichever of them a caller wants. Valuations refer to nothing.
+interface LoanLists {
+  banks: Bank
+  mortgages: Mortgage
+  loan_parts: LoanPart
+  rate_periods: RatePeriod
+  payments: Payment
+}
+
+const LOAN_RESOURCES = [
+  RESOURCES.banks, RESOURCES.mortgages, RESOURCES.parts, RESOURCES.periods, RESOURCES.payments,
+  CASCADE_RESOURCE, ...AGREEMENT_RESOURCES,
+]
+
+const parseRows = <T>(kind: MortgageRowKind) => (rows: Row[]) => salvageMortgageRows(rows, kind) as ParsedRows<T>
+const MORTGAGES = {
+  table: T.mortgages, resource: RESOURCES.mortgages, parse: parseRows<Mortgage>('mortgages'), sort: sortedAsc<Mortgage>,
+}
+
+/**
+ * Reads in progress. A page asks for the five lists one by one, and those calls
+ * share one read; a call made after a change on this device starts its own.
+ */
+const loanReads = new Map<string, Promise<GroupRead<LoanLists>>>()
+
+async function readLoanLists(): Promise<GroupRead<LoanLists>> {
+  const scope = syncCoordinator.captureScope()
+  await _importLocalOnce()
+  const { userId, householdId } = scope.identity
+  const key = JSON.stringify([userId, householdId, LOAN_RESOURCES.map((name) => syncCoordinator.changeCount(name))])
+  const running = loanReads.get(key)
+  if (running) return running
+  const read = readTables<LoanLists>({
+    lists: {
+      banks: { table: T.banks, resource: RESOURCES.banks, parse: parseRows('banks'), sort: sortedAsc },
+      mortgages: MORTGAGES,
+      loan_parts: { table: T.parts, resource: RESOURCES.parts, parse: parseRows('loan_parts'), sort: sortedAsc },
+      rate_periods: { table: T.periods, resource: RESOURCES.periods, parse: parseRows('rate_periods'), sort: byStartDesc },
+      payments: {
+        table: T.payments, resource: RESOURCES.payments, sort: byDateDesc,
+        parse: (rows) => {
+          const { value, rejected } = parseRows<Payment>('payments')(rows)
+          return { value: value.map(canonicalPayment), rejected }
+        },
+      },
+    },
+    dirty: LOAN_RESOURCES,
+    scope,
+    readCache: _readCacheFrom,
+    writeCache: _writeSlices,
+  }).then((result) => {
+    if (result.rejected.length) warning('cloud')
+    return result
+  }).finally(() => { loanReads.delete(key) })
+  loanReads.set(key, read)
+  return read
+}
+
 export interface MortgageSyncSnapshot {
   parts: LoanPart[]
   periods: RatePeriod[]
   payments: Payment[]
 }
 
-// Unlike the ordinary list functions, this all-or-nothing read never falls
-// back to cache. Hushållsbudget must distinguish authoritative empty data
-// (remove synced rows) from an unavailable live source (preserve stale rows).
+// Unlike the list functions, the snapshots never show the saved copy after a
+// failed read. Hushållsbudget must distinguish authoritative empty data (remove
+// synced rows) from an unavailable live source (preserve stale rows).
 export async function loadMortgageSyncSnapshot(): Promise<MortgageSyncSnapshot | null> {
-  const scope = syncCoordinator.captureScope()
-  const fallback = (): MortgageSyncSnapshot => {
-    const cache = _readCacheFrom(scope)
-    return {
-      parts: withoutTombstones(cache.loan_parts, cachedTombstoneIds(scope, RESOURCES.parts)),
-      periods: withoutTombstones(cache.rate_periods, cachedTombstoneIds(scope, RESOURCES.periods)),
-      payments: withoutTombstones(cache.payments, cachedTombstoneIds(scope, RESOURCES.payments)),
-    }
-  }
-  await _importLocalOnce()
-  if (!scope.isActive() || [RESOURCES.parts, RESOURCES.periods, RESOURCES.payments, CASCADE_RESOURCE, ...AGREEMENT_RESOURCES].some((resource) => syncCoordinator.isDirty(resource))) {
-    return fallback()
-  }
-  const [partsResult, periodsResult, paymentsResult, partTombstones, periodTombstones, paymentTombstones] = await Promise.all([
-    supabase.from(T.parts).select('*').order('created_at', { ascending: true }),
-    supabase.from(T.periods).select('*'),
-    supabase.from(T.payments).select('*'),
-    loadTombstoneIds(scope, RESOURCES.parts),
-    loadTombstoneIds(scope, RESOURCES.periods),
-    loadTombstoneIds(scope, RESOURCES.payments),
-  ])
-  if (!scope.isActive() || [RESOURCES.parts, RESOURCES.periods, RESOURCES.payments, CASCADE_RESOURCE, ...AGREEMENT_RESOURCES].some((resource) => syncCoordinator.isDirty(resource))) {
-    return fallback()
-  }
-  if (partsResult.error || periodsResult.error || paymentsResult.error ||
-      !partsResult.data || !periodsResult.data || !paymentsResult.data) return null
-  rememberRowRevisions(RESOURCES.parts, partsResult.data as unknown as Record<string, unknown>[])
-  rememberRowRevisions(RESOURCES.periods, periodsResult.data as unknown as Record<string, unknown>[])
-  rememberRowRevisions(RESOURCES.payments, paymentsResult.data as unknown as Record<string, unknown>[])
-  const parsedParts = salvageMortgageRows(partsResult.data, 'loan_parts')
-  const parsedPeriods = salvageMortgageRows(periodsResult.data, 'rate_periods')
-  const parsedPayments = salvageMortgageRows(paymentsResult.data, 'payments')
-  if (parsedParts.rejected.length || parsedPeriods.rejected.length || parsedPayments.rejected.length) warning('cloud')
-  const snapshot: MortgageSyncSnapshot = {
-    parts: withoutTombstones(parsedParts.value as LoanPart[], partTombstones),
-    periods: withoutTombstones(parsedPeriods.value as RatePeriod[], periodTombstones),
-    payments: withoutTombstones(parsedPayments.value as Payment[], paymentTombstones).map(canonicalPayment),
-  }
-  const cache = _readCacheFrom(scope)
-  {
-    cache.loan_parts = snapshot.parts
-    cache.rate_periods = snapshot.periods
-    cache.payments = snapshot.payments
-  }
-  scope.write(CACHE_KEY, JSON.stringify(cache))
-  return snapshot
+  const { rows, source } = await readLoanLists()
+  if (source === 'failed') return null
+  return { parts: rows.loan_parts, periods: rows.rate_periods, payments: rows.payments }
 }
 
 // ── Active-agreement balance snapshot (plan 118) ─────────────────────────────
-// Purpose-built all-or-nothing read for Bostadskalkyl's "pull current balance"
-// action. Loads mortgages + loan parts + payments under one captured household
-// scope and returns RAW scoped rows only — the caller computes the balance via
-// activeAgreementBalance(). Periods are not needed for the balance.
+// For Bostadskalkyl's "pull current balance" action. Returns RAW rows only — the
+// caller computes the balance via activeAgreementBalance().
 //
-// Like loadMortgageSyncSnapshot, `null` is reserved for an unavailable live
-// source (query error / missing data); an inactive-or-dirty scope returns the
-// tombstone-filtered cache, which is authoritative-from-cache exactly as the
-// sibling list reads treat it. The pull must never mistake a failed cloud read
-// for an authoritative 0 kr balance.
+// `null` is reserved for an unavailable live source; an inactive or dirty scope
+// returns the local copy, which is then the right one. The pull must never
+// mistake a failed cloud read for an authoritative 0 kr balance.
 export interface ActiveMortgageBalanceSnapshot {
   mortgages: Mortgage[]
   parts: LoanPart[]
   payments: Payment[]
 }
 
-const BALANCE_RESOURCES = [RESOURCES.mortgages, RESOURCES.parts, RESOURCES.payments, CASCADE_RESOURCE, ...AGREEMENT_RESOURCES]
-const COST_RESOURCES = [RESOURCES.mortgages, RESOURCES.parts, RESOURCES.periods, RESOURCES.payments, CASCADE_RESOURCE, ...AGREEMENT_RESOURCES]
-
-interface ActiveMortgageResourceSnapshot extends ActiveMortgageBalanceSnapshot {
-  periods: RatePeriod[]
-}
-
-async function loadActiveMortgageResources(includePeriods: boolean): Promise<ActiveMortgageResourceSnapshot | null> {
-  const scope = syncCoordinator.captureScope()
-  const resources = includePeriods ? COST_RESOURCES : BALANCE_RESOURCES
-  const fallback = (): ActiveMortgageResourceSnapshot => {
-    const cache = _readCacheFrom(scope)
-    return {
-      mortgages: withoutTombstones(cache.mortgages, cachedTombstoneIds(scope, RESOURCES.mortgages)),
-      parts: withoutTombstones(cache.loan_parts, cachedTombstoneIds(scope, RESOURCES.parts)),
-      periods: includePeriods
-        ? withoutTombstones(cache.rate_periods, cachedTombstoneIds(scope, RESOURCES.periods))
-        : [],
-      payments: withoutTombstones(cache.payments, cachedTombstoneIds(scope, RESOURCES.payments)),
-    }
-  }
-  await _importLocalOnce()
-  if (!scope.isActive() || resources.some((resource) => syncCoordinator.isDirty(resource))) return fallback()
-
-  const [mortgagesResult, partsResult, periodsResult, paymentsResult, mortgageTombstones, partTombstones, periodTombstones, paymentTombstones] = await Promise.all([
-    supabase.from(T.mortgages).select('*').order('created_at', { ascending: true }),
-    supabase.from(T.parts).select('*').order('created_at', { ascending: true }),
-    includePeriods ? supabase.from(T.periods).select('*') : Promise.resolve({ data: [], error: null }),
-    supabase.from(T.payments).select('*'),
-    loadTombstoneIds(scope, RESOURCES.mortgages),
-    loadTombstoneIds(scope, RESOURCES.parts),
-    includePeriods ? loadTombstoneIds(scope, RESOURCES.periods) : Promise.resolve(new Set<string>()),
-    loadTombstoneIds(scope, RESOURCES.payments),
-  ])
-  if (!scope.isActive() || resources.some((resource) => syncCoordinator.isDirty(resource))) return fallback()
-  if (mortgagesResult.error || partsResult.error || periodsResult.error || paymentsResult.error ||
-      !mortgagesResult.data || !partsResult.data || !periodsResult.data || !paymentsResult.data) return null
-
-  rememberRowRevisions(RESOURCES.mortgages, mortgagesResult.data as unknown as Record<string, unknown>[])
-  rememberRowRevisions(RESOURCES.parts, partsResult.data as unknown as Record<string, unknown>[])
-  if (includePeriods) rememberRowRevisions(RESOURCES.periods, periodsResult.data as unknown as Record<string, unknown>[])
-  rememberRowRevisions(RESOURCES.payments, paymentsResult.data as unknown as Record<string, unknown>[])
-  const parsedMortgages = salvageMortgageRows(mortgagesResult.data, 'mortgages')
-  const parsedParts = salvageMortgageRows(partsResult.data, 'loan_parts')
-  const parsedPeriods = includePeriods
-    ? salvageMortgageRows(periodsResult.data, 'rate_periods')
-    : { value: [] as RatePeriod[], rejected: [] as unknown[] }
-  const parsedPayments = salvageMortgageRows(paymentsResult.data, 'payments')
-  if (parsedMortgages.rejected.length || parsedParts.rejected.length || parsedPeriods.rejected.length || parsedPayments.rejected.length) warning('cloud')
-  const snapshot: ActiveMortgageResourceSnapshot = {
-    mortgages: withoutTombstones(parsedMortgages.value as Mortgage[], mortgageTombstones),
-    parts: withoutTombstones(parsedParts.value as LoanPart[], partTombstones),
-    periods: withoutTombstones(parsedPeriods.value as RatePeriod[], periodTombstones),
-    payments: withoutTombstones(parsedPayments.value as Payment[], paymentTombstones).map(canonicalPayment),
-  }
-  const cache = _readCacheFrom(scope)
-  cache.mortgages = snapshot.mortgages
-  cache.loan_parts = snapshot.parts
-  if (includePeriods) cache.rate_periods = snapshot.periods
-  cache.payments = snapshot.payments
-  scope.write(CACHE_KEY, JSON.stringify(cache))
-  return snapshot
-}
-
 export async function loadMortgageBalanceSnapshot(): Promise<ActiveMortgageBalanceSnapshot | null> {
-  const snapshot = await loadActiveMortgageResources(false)
-  if (!snapshot) return null
-  return { mortgages: snapshot.mortgages, parts: snapshot.parts, payments: snapshot.payments }
+  const { rows, source } = await readLoanLists()
+  if (source === 'failed') return null
+  return { mortgages: rows.mortgages, parts: rows.loan_parts, payments: rows.payments }
 }
 
-// Four-resource, all-or-nothing snapshot for the live Bostadskalkyl current-
-// cost comparator. It shares the Plan 118 plumbing while adding rate periods;
-// dirty/inactive reads use one captured, tombstone-filtered cache envelope.
+// The same for the live Bostadskalkyl current-cost comparator, which also needs
+// the rate periods.
 export interface ActiveMortgageCostSnapshot extends ActiveMortgageBalanceSnapshot {
   periods: RatePeriod[]
 }
 
 export async function loadActiveMortgageCostSnapshot(): Promise<ActiveMortgageCostSnapshot | null> {
-  return loadActiveMortgageResources(true)
+  const { rows, source } = await readLoanLists()
+  if (source === 'failed') return null
+  return { mortgages: rows.mortgages, parts: rows.loan_parts, periods: rows.rate_periods, payments: rows.payments }
 }
 
+// ── Loan parts ───────────────────────────────────────────────────────────────
 export async function listLoanParts(): Promise<LoanPart[]> {
-  const scope = syncCoordinator.captureScope()
-  await _importLocalOnce()
-  const fallback = () => withoutTombstones(_readCacheFrom(scope).loan_parts, cachedTombstoneIds(scope, RESOURCES.parts))
-  if (!scope.isActive() || syncCoordinator.isDirty(RESOURCES.parts) || syncCoordinator.isDirty(CASCADE_RESOURCE) || AGREEMENT_RESOURCES.some((resource) => syncCoordinator.isDirty(resource))) return fallback()
-  const [result, tombstones] = await Promise.all([
-    supabase.from(T.parts).select('*').order('created_at', { ascending: true }), loadTombstoneIds(scope, RESOURCES.parts),
-  ])
-  if (!scope.isActive() || syncCoordinator.isDirty(RESOURCES.parts) || syncCoordinator.isDirty(CASCADE_RESOURCE) || AGREEMENT_RESOURCES.some((resource) => syncCoordinator.isDirty(resource))) return fallback()
-  if (result.error || !result.data) return fallback()
-  rememberRowRevisions(RESOURCES.parts, result.data as unknown as Record<string, unknown>[])
-  const parsed = salvageMortgageRows(result.data, 'loan_parts'); if (parsed.rejected.length) warning('cloud')
-  const rows = withoutTombstones(parsed.value as LoanPart[], tombstones)
-  const cache = _readCacheFrom(scope); cache.loan_parts = rows; scope.write(CACHE_KEY, JSON.stringify(cache))
-  return rows.slice()
+  return (await readLoanLists()).rows.loan_parts.slice()
 }
 
 export async function addLoanPart(record: Omit<LoanPart, 'id' | 'created_at'>): Promise<LoanPart> {
@@ -812,25 +774,9 @@ export async function removeLoanPart(id: string): Promise<number> {
 // ── Banks (plan 103) ─────────────────────────────────────────────────────────
 // Bank + mortgage rows sync through the same optimistic-concurrency outbox as
 // the other mortgage tables (auto-registered from T at load, see registerTableSync
-// loop above), so their CRUD mirrors the parts/valuations pattern exactly: reads
-// fall back to the tombstone-filtered cache when the scope is inactive/dirty or
-// the cloud errors; writes queue through queueTableUpsert/Delete with an optimistic
-// cache patch.
+// loop above), so their CRUD mirrors the parts/valuations pattern exactly.
 export async function listBanks(): Promise<Bank[]> {
-  const scope = syncCoordinator.captureScope()
-  await _importLocalOnce()
-  const fallback = () => withoutTombstones(_readCacheFrom(scope).banks, cachedTombstoneIds(scope, RESOURCES.banks))
-  if (!scope.isActive() || syncCoordinator.isDirty(RESOURCES.banks)) return fallback()
-  const [result, tombstones] = await Promise.all([
-    supabase.from(T.banks).select('*').order('created_at', { ascending: true }), loadTombstoneIds(scope, RESOURCES.banks),
-  ])
-  if (!scope.isActive() || syncCoordinator.isDirty(RESOURCES.banks)) return fallback()
-  if (result.error || !result.data) return fallback()
-  rememberRowRevisions(RESOURCES.banks, result.data as unknown as Record<string, unknown>[])
-  const parsed = salvageMortgageRows(result.data, 'banks'); if (parsed.rejected.length) warning('cloud')
-  const rows = withoutTombstones(parsed.value as Bank[], tombstones)
-  const cache = _readCacheFrom(scope); cache.banks = rows; scope.write(CACHE_KEY, JSON.stringify(cache))
-  return rows.slice()
+  return (await readLoanLists()).rows.banks.slice()
 }
 
 export async function addBank(record: Omit<Bank, 'id' | 'created_at'>): Promise<Bank> {
@@ -982,32 +928,20 @@ function _readCatalogCache(scope: ReturnType<typeof syncCoordinator.captureScope
 export async function listCatalogBanks(): Promise<CatalogBank[]> {
   const scope = syncCoordinator.captureScope()
   if (!scope.isActive()) return _readCatalogCache(scope)
-  const { data, error } = await supabase
-    .from('mortgage_bank_catalog')
-    .select('id,slug,label,year_basis,billing,charge_basis')
-    .order('label', { ascending: true })
-  if (!scope.isActive() || error || !data) return _readCatalogCache(scope)
-  const rows = (data as unknown[]).map(normalizeCatalogBank).filter((b): b is CatalogBank => b != null)
+  const { data } = await fetchAllRows(CATALOG, { columns: 'id,slug,label,year_basis,billing,charge_basis' })
+  if (!scope.isActive()) return _readCatalogCache(scope)
+  const rows = (data ?? []).map(normalizeCatalogBank).filter((b): b is CatalogBank => b != null)
+  const failed = !data || (data.length > 0 && !rows.length)
+  reportRead(CATALOG, failed ? 'failed' : 'cloud')
+  if (failed) return _readCatalogCache(scope)
+  rows.sort((a, b) => a.label.localeCompare(b.label, 'sv'))
   try { scope.write(CATALOG_CACHE_KEY, JSON.stringify(rows)) } catch { /* private mode / quota */ }
   return rows
 }
 
 // ── Mortgages (plan 103) ─────────────────────────────────────────────────────
 export async function listMortgages(): Promise<Mortgage[]> {
-  const scope = syncCoordinator.captureScope()
-  await _importLocalOnce()
-  const fallback = () => withoutTombstones(_readCacheFrom(scope).mortgages, cachedTombstoneIds(scope, RESOURCES.mortgages))
-  if (!scope.isActive() || syncCoordinator.isDirty(RESOURCES.mortgages) || AGREEMENT_RESOURCES.some((resource) => syncCoordinator.isDirty(resource))) return fallback()
-  const [result, tombstones] = await Promise.all([
-    supabase.from(T.mortgages).select('*').order('created_at', { ascending: true }), loadTombstoneIds(scope, RESOURCES.mortgages),
-  ])
-  if (!scope.isActive() || syncCoordinator.isDirty(RESOURCES.mortgages) || AGREEMENT_RESOURCES.some((resource) => syncCoordinator.isDirty(resource))) return fallback()
-  if (result.error || !result.data) return fallback()
-  rememberRowRevisions(RESOURCES.mortgages, result.data as unknown as Record<string, unknown>[])
-  const parsed = salvageMortgageRows(result.data, 'mortgages'); if (parsed.rejected.length) warning('cloud')
-  const rows = withoutTombstones(parsed.value as Mortgage[], tombstones)
-  const cache = _readCacheFrom(scope); cache.mortgages = rows; scope.write(CACHE_KEY, JSON.stringify(cache))
-  return rows.slice()
+  return (await readLoanLists()).rows.mortgages.slice()
 }
 
 export async function addMortgage(record: Omit<Mortgage, 'id' | 'created_at'>): Promise<Mortgage> {
@@ -1128,18 +1062,7 @@ export async function revertMortgageBankChange(newMortgageId: string): Promise<v
 
 // ── Payments ─────────────────────────────────────────────────────────────────
 export async function listPayments(): Promise<Payment[]> {
-  const scope = syncCoordinator.captureScope()
-  await _importLocalOnce()
-  const fallback = () => byDateDesc(withoutTombstones(_readCacheFrom(scope).payments, cachedTombstoneIds(scope, RESOURCES.payments)))
-  if (!scope.isActive() || syncCoordinator.isDirty(RESOURCES.payments) || syncCoordinator.isDirty(CASCADE_RESOURCE)) return fallback()
-  const [result, tombstones] = await Promise.all([supabase.from(T.payments).select('*'), loadTombstoneIds(scope, RESOURCES.payments)])
-  if (!scope.isActive() || syncCoordinator.isDirty(RESOURCES.payments) || syncCoordinator.isDirty(CASCADE_RESOURCE)) return fallback()
-  if (result.error || !result.data) return fallback()
-  rememberRowRevisions(RESOURCES.payments, result.data as unknown as Record<string, unknown>[])
-  const parsed = salvageMortgageRows(result.data, 'payments'); if (parsed.rejected.length) warning('cloud')
-  const rows = withoutTombstones(parsed.value as Payment[], tombstones).map(canonicalPayment)
-  const cache = _readCacheFrom(scope); cache.payments = rows; scope.write(CACHE_KEY, JSON.stringify(cache))
-  return byDateDesc(rows)
+  return (await readLoanLists()).rows.payments.slice()
 }
 
 // Plan 109a — a NEW partless down payment must carry its agreement id (the
@@ -1148,8 +1071,22 @@ export async function listPayments(): Promise<Payment[]> {
 // selector UI) may pass an explicit mortgage_id instead. Existing rows are
 // never re-assigned here — legacy null provenance stays until repaired in 109c.
 async function _activeMortgageId(): Promise<string> {
-  const active = (await listMortgages()).find((mortgage) => mortgage && !mortgage.archived)
+  const scope = syncCoordinator.captureScope()
+  await _importLocalOnce()
+  // The agreements alone, because the payment must be queued also when another
+  // of the loan lists can't be read. So they are not stored either.
+  const { rows, source, rejected } = await readTable<Mortgage>({
+    ...MORTGAGES,
+    dirty: [RESOURCES.mortgages, ...AGREEMENT_RESOURCES],
+    scope,
+    readCache: (from) => _readCacheFrom(from).mortgages,
+    writeCache: () => { throw new Error('Not stored') },
+  })
+  if (rejected.length) warning('cloud')
+  const active = rows.find((mortgage) => mortgage && !mortgage.archived)
   if (!active) {
+    // Whether the household has one is not known.
+    if (source === 'failed') throw new PersistenceError('unknown')
     // Surfaces through persistenceErrorMessage verbatim (toPersistenceError
     // returns an existing PersistenceError as-is), so the user sees why the
     // save was refused instead of the generic validation copy.
@@ -1205,16 +1142,18 @@ export async function removePayments(ids: string[]): Promise<number> {
 export async function listValuations(): Promise<Valuation[]> {
   const scope = syncCoordinator.captureScope()
   await _importLocalOnce()
-  const fallback = () => byDateDesc(withoutTombstones(_readCacheFrom(scope).valuations, cachedTombstoneIds(scope, RESOURCES.valuations)))
-  if (!scope.isActive() || syncCoordinator.isDirty(RESOURCES.valuations)) return fallback()
-  const [result, tombstones] = await Promise.all([supabase.from(T.valuations).select('*'), loadTombstoneIds(scope, RESOURCES.valuations)])
-  if (!scope.isActive() || syncCoordinator.isDirty(RESOURCES.valuations)) return fallback()
-  if (result.error || !result.data) return fallback()
-  rememberRowRevisions(RESOURCES.valuations, result.data as unknown as Record<string, unknown>[])
-  const parsed = salvageMortgageRows(result.data, 'valuations'); if (parsed.rejected.length) warning('cloud')
-  const rows = withoutTombstones(parsed.value as Valuation[], tombstones)
-  const cache = _readCacheFrom(scope); cache.valuations = rows; scope.write(CACHE_KEY, JSON.stringify(cache))
-  return byDateDesc(rows)
+  const { rows, rejected } = await readTable<Valuation>({
+    table: T.valuations,
+    resource: RESOURCES.valuations,
+    dirty: [RESOURCES.valuations],
+    scope,
+    readCache: (from) => _readCacheFrom(from).valuations,
+    writeCache: (to, valuations) => _writeSlices(to, { valuations }),
+    parse: parseRows('valuations'),
+    sort: byDateDesc,
+  })
+  if (rejected.length) warning('cloud')
+  return rows
 }
 
 export async function addValuation(record: Omit<Valuation, 'id' | 'created_at'>): Promise<Valuation> {
@@ -1239,18 +1178,7 @@ export async function removeValuation(id: string): Promise<number> {
 
 // ── Rate periods ─────────────────────────────────────────────────────────────
 export async function listRatePeriods(): Promise<RatePeriod[]> {
-  const scope = syncCoordinator.captureScope()
-  await _importLocalOnce()
-  const fallback = () => byStartDesc(withoutTombstones(_readCacheFrom(scope).rate_periods, cachedTombstoneIds(scope, RESOURCES.periods)))
-  if (!scope.isActive() || syncCoordinator.isDirty(RESOURCES.periods) || syncCoordinator.isDirty(CASCADE_RESOURCE)) return fallback()
-  const [result, tombstones] = await Promise.all([supabase.from(T.periods).select('*'), loadTombstoneIds(scope, RESOURCES.periods)])
-  if (!scope.isActive() || syncCoordinator.isDirty(RESOURCES.periods) || syncCoordinator.isDirty(CASCADE_RESOURCE)) return fallback()
-  if (result.error || !result.data) return fallback()
-  rememberRowRevisions(RESOURCES.periods, result.data as unknown as Record<string, unknown>[])
-  const parsed = salvageMortgageRows(result.data, 'rate_periods'); if (parsed.rejected.length) warning('cloud')
-  const rows = withoutTombstones(parsed.value as RatePeriod[], tombstones)
-  const cache = _readCacheFrom(scope); cache.rate_periods = rows; scope.write(CACHE_KEY, JSON.stringify(cache))
-  return byStartDesc(rows)
+  return (await readLoanLists()).rows.rate_periods.slice()
 }
 
 export async function addRatePeriod(record: Omit<RatePeriod, 'id' | 'created_at'>): Promise<RatePeriod> {
@@ -1302,16 +1230,23 @@ export async function removeContribution(id: string): Promise<number> {
 }
 
 // ── Settings (tool_state blob) ───────────────────────────────────────────────
+// One row, so not readTable, but the same steps in the same order.
 export async function getSettings(): Promise<MortgageSettings> {
   const scope = syncCoordinator.captureScope()
   await _importLocalOnce()
-  if (!scope.isActive() || syncCoordinator.isDirty(SETTINGS_RESOURCE)) return mergedSettings(_readCacheFrom(scope).settings)
+  const localCopy = () => mergedSettings(_readCacheFrom(scope).settings)
+  const preferLocal = () => !scope.isActive() || syncCoordinator.isDirty(SETTINGS_RESOURCE)
+  if (preferLocal()) return localCopy()
+  const before = syncCoordinator.changeCount(SETTINGS_RESOURCE)
   const { data, error } = await supabase.from(STATE).select('data,revision').eq('tool', SETTINGS_TOOL).maybeSingle()
-  if (!scope.isActive() || syncCoordinator.isDirty(SETTINGS_RESOURCE)) return mergedSettings(_readCacheFrom(scope).settings)
-  if (error) return mergedSettings(_readCacheFrom(scope).settings)
-  rememberToolRevision(SETTINGS_TOOL, data)
+  if (preferLocal() || syncCoordinator.changeCount(SETTINGS_RESOURCE) !== before) return localCopy()
+  reportRead(SETTINGS_RESOURCE, error ? 'failed' : 'cloud')
+  if (error) return localCopy()
   const settings = mergedSettings((data?.data as Partial<MortgageSettings>) || {})
-  const cache = _readCacheFrom(scope); cache.settings = settings; scope.write(CACHE_KEY, JSON.stringify(cache))
+  try {
+    _writeSlices(scope, { settings })
+    rememberToolRevision(SETTINGS_TOOL, data)
+  } catch { /* full storage or private mode: the settings are still good to show */ }
   return settings
 }
 
@@ -1389,19 +1324,15 @@ export async function importJSON(text: string): Promise<Record<string, number>> 
   const newVals = _mergeRows(vals, normalized.valuations)
   const newRates = _mergeRows(rates, normalized.rate_periods)
   const operations: MutationInput[] = []
-  const add = <T extends { id?: string }>(resource: string, rows: T[], projected: Record<string, unknown>[], applyLocal: () => void) => {
-    const ids = rows.map(r => r.id!)
-    if (rows.length) operations.push({
-      resource, operation: 'upsert', payload: { rows: projected, seed: true }, entityIds: ids,
-      expectedRevisions: Object.fromEntries(ids.map((id) => [revisionKey(resource, id), null])), applyLocal,
-    })
+  const add = (resource: string, rows: Record<string, unknown>[], applyLocal: () => void) => {
+    operations.push(...seedRows(resource, rows, applyLocal))
   }
-  add(T.banks, newBanks, newBanks.map(r => _row(r, 'banks')), () => _patchCache(e => { e.banks = [...newBanks, ...e.banks.filter(r => !new Set(newBanks.map(x => x.id)).has(r.id))] }))
-  add(T.mortgages, newMortgages, newMortgages.map(r => _row(r, 'mortgages')), () => _patchCache(e => { e.mortgages = [...newMortgages, ...e.mortgages.filter(r => !new Set(newMortgages.map(x => x.id)).has(r.id))] }))
-  add(T.parts, newParts, newParts.map(r => _row(r, 'parts')), () => _patchCache(e => { e.loan_parts = [...newParts, ...e.loan_parts.filter(r => !new Set(newParts.map(x => x.id)).has(r.id))] }))
-  add(T.payments, newPays, newPays.map(r => _paymentRow(r)), () => _patchCache(e => { e.payments = [...newPays, ...e.payments.filter(r => !new Set(newPays.map(x => x.id)).has(r.id))] }))
-  add(T.valuations, newVals, newVals.map(r => _row(r, 'valuations')), () => _patchCache(e => { e.valuations = [...newVals, ...e.valuations.filter(r => !new Set(newVals.map(x => x.id)).has(r.id))] }))
-  add(T.periods, newRates, newRates.map(r => _row(r, 'periods')), () => _patchCache(e => { e.rate_periods = [...newRates, ...e.rate_periods.filter(r => !new Set(newRates.map(x => x.id)).has(r.id))] }))
+  add(T.banks, newBanks.map(r => _row(r, 'banks')), () => _patchCache(e => { e.banks = [...newBanks, ...e.banks.filter(r => !new Set(newBanks.map(x => x.id)).has(r.id))] }))
+  add(T.mortgages, newMortgages.map(r => _row(r, 'mortgages')), () => _patchCache(e => { e.mortgages = [...newMortgages, ...e.mortgages.filter(r => !new Set(newMortgages.map(x => x.id)).has(r.id))] }))
+  add(T.parts, newParts.map(r => _row(r, 'parts')), () => _patchCache(e => { e.loan_parts = [...newParts, ...e.loan_parts.filter(r => !new Set(newParts.map(x => x.id)).has(r.id))] }))
+  add(T.payments, newPays.map(r => _paymentRow(r)), () => _patchCache(e => { e.payments = [...newPays, ...e.payments.filter(r => !new Set(newPays.map(x => x.id)).has(r.id))] }))
+  add(T.valuations, newVals.map(r => _row(r, 'valuations')), () => _patchCache(e => { e.valuations = [...newVals, ...e.valuations.filter(r => !new Set(newVals.map(x => x.id)).has(r.id))] }))
+  add(T.periods, newRates.map(r => _row(r, 'periods')), () => _patchCache(e => { e.rate_periods = [...newRates, ...e.rate_periods.filter(r => !new Set(newRates.map(x => x.id)).has(r.id))] }))
   if (parsed.settings && typeof parsed.settings === 'object') {
     // Use the PARSED settings, not the raw import object: parseMortgageEnvelope
     // has validated them and already migrated a legacy `i_am`/`my_ownership_pct`
