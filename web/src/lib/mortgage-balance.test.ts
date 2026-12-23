@@ -377,6 +377,18 @@ describe('amorteringskrav: the income surcharge follows the agreement (plan 202)
     expect(status(agreement({ income_surcharge: false }), { debt: 2_925_000 })).toMatchObject({ ltv: 45, required_pct: 0, required_annual: 0, exempt: true, surcharge: 'removed' })
   })
 
+  it('exactly 70 % and 50 % LTV stay in the lower band, just above does not', () => {
+    const at = (debt: number) => status(agreement({ income_surcharge: false }), { debt })
+    // 4 550 000 / 6 500 000 = 70 % -> 1 %; 45 500
+    expect(at(4_550_000)).toMatchObject({ ltv: 70, required_pct: 1, required_annual: 45_500 })
+    // 4 551 000 / 6 500 000 = 70.02 % -> 2 %; 91 020
+    expect(at(4_551_000)).toMatchObject({ ltv: 70.02, required_pct: 2, required_annual: 91_020 })
+    // 3 250 000 / 6 500 000 = 50 % -> no requirement
+    expect(at(3_250_000)).toMatchObject({ ltv: 50, required_pct: 0, required_annual: 0, exempt: true })
+    // 3 251 000 / 6 500 000 = 50.02 % -> 1 %; 32 510
+    expect(at(3_251_000)).toMatchObject({ ltv: 50.02, required_pct: 1, required_annual: 32_510, exempt: false })
+  })
+
   it('unanswered: exactly 4.5x income adds nothing, just above does', () => {
     // 4 500 000 / 6 000 000 = 75 % -> 2 %; 4 500 000 / 1 000 000 = 4.5; 90 000
     expect(status(agreement(), { debt: 4_500_000, home: 6_000_000 })).toMatchObject({ dti: 4.5, required_pct: 2, required_annual: 90_000, surcharge: 'none' })

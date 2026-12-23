@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { classifyToItemFields, makeItem, buildSettlement, computeOwed, netBalance, personalSums, triageMonthKeys, defaultTriageMonth, stockholmTodayISO, merchantKey, buildTreatmentHistory, suggestTreatment } from './manadsavslut'
+import { classifyToItemFields, makeItem, buildSettlement, computeOwed, netBalance, personalSums, triageMonthKeys, defaultTriageMonth, stockholmTodayISO, merchantKey, buildTreatmentHistory, suggestTreatment, inferSpendSign, flagDuplicates } from './manadsavslut'
 import { normalizeItem } from './manadsavslut-store'
 import type { Item } from './manadsavslut'
 
@@ -224,6 +224,37 @@ describe('import triage month filter helpers', () => {
   it('reads today on the Stockholm calendar regardless of the device zone', () => {
     expect(stockholmTodayISO(new Date('2026-11-30T23:30:00Z'))).toBe('2026-12-01')
     expect(stockholmTodayISO(new Date('2026-06-30T21:59:00Z'))).toBe('2026-06-30')
+  })
+})
+
+describe('inferSpendSign', () => {
+  it('takes the sign that most rows have as a purchase', () => {
+    expect(inferSpendSign([-120, -80, 300])).toBe(-1)
+    expect(inferSpendSign([120, 80, -300])).toBe(1)
+  })
+
+  it('takes plus as a purchase when there are as many of each, or none', () => {
+    expect(inferSpendSign([120, -80])).toBe(1)
+    expect(inferSpendSign([-80, 120, 0, NaN])).toBe(1)
+    expect(inferSpendSign([])).toBe(1)
+  })
+})
+
+describe('flagDuplicates', () => {
+  const coffee = { date_purchased: '2026-11-03', description: 'Kaffebaren', enter_amount: 45, fronted_by: 'a' as const }
+
+  it('flags as many identical purchases as are saved, and offers the rest', () => {
+    // Two coffees the same day are two purchases. One saved -> one is new.
+    expect(flagDuplicates([coffee], [coffee, coffee])).toEqual([true, false])
+    expect(flagDuplicates([coffee, coffee], [coffee, coffee, coffee])).toEqual([true, true, false])
+    expect(flagDuplicates([], [coffee, coffee])).toEqual([false, false])
+  })
+
+  it('compares date, text, amount and card, but not capitals or spacing', () => {
+    expect(flagDuplicates([coffee], [{ ...coffee, description: ' KAFFEBAREN ' }])).toEqual([true])
+    for (const other of [{ date_purchased: '2026-11-04' }, { description: 'Bageriet' }, { enter_amount: 46 }, { fronted_by: 'b' as const }]) {
+      expect(flagDuplicates([coffee], [{ ...coffee, ...other }])).toEqual([false])
+    }
   })
 })
 
