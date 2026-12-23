@@ -505,7 +505,8 @@ class Hallway(Joiner):
                 abox(name, (q['x'] - w / 2, x1), (q['y'] - h / 2, q['y'] + h / 2), (q['z'] - d / 2, q['z'] + d / 2), J, r)
                 continue
             trim = .034 if name == 'HallRail' else 0  # between the posts, not through them
-            box(name, (-w / 2 + trim, -d / 2, -h / 2), (w / 2 - trim, d / 2, h / 2), J, r, m, 3)
+            up = .004 if name == 'HallSlat' else 0  # ending level with the beam's underside, they would hide each other's light
+            box(name, (-w / 2 + trim, -d / 2, -h / 2 + up), (w / 2 - trim, d / 2, h / 2), J, r, m, 3)
         # An apron closes the edge of the floor along the stairwell
         x, z = self.floors_edge_west(), self.b['inner']
         abox('HallApron', (x - .002, self.edge - .036), (y - .22, y + .0002), (z - .011, self.wz - .001), J, .002)

@@ -341,7 +341,17 @@ def glimpsed(count=2500, rays=1000):
             bmesh.ops.delete(bm, geom=[f for f in bm.faces if (f.index in faces) != wanted], context='FACES')
             bm.to_mesh(m)
             bm.free()
-        back.append((name, piece))
+        whole = next((m for n, m in parts if n == name and len(m.polygons)), None) if name.startswith('Tread') else None
+        if whole:  # back where it was, to share the light picture of its step
+            bm = bmesh.new()
+            bm.from_mesh(whole)
+            bm.from_mesh(piece)
+            bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=2e-5)
+            bm.to_mesh(whole)
+            bm.free()
+            print('REJOINED', name, len(piece.polygons), flush=True)
+        else:
+            back.append((name, piece))
     print('GLIMPSED', sum(len(m.polygons) for _, m in back), 'faces of', len(back), 'parts', flush=True)
     return back
 
