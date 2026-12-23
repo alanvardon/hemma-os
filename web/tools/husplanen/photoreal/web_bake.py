@@ -187,8 +187,8 @@ def shades_shine(o):
     a = np.zeros((len(me.loops), 4), 'f4')
     a[pick[c.face], :3] = c.sample(-1, pick, 512)
     me.color_attributes.new('Glow', 'FLOAT_COLOR', 'CORNER').data.foreach_set('color', a.ravel())
-    for m in {m for m in me.materials if m and m.name.startswith('LampShade')}:
-        T = m.node_tree
+    for m in {m for m in me.materials if m and m.name.startswith('LampShade') and 'shines' not in m}:  # lamps may share one
+        m['shines'], T = True, m.node_tree
         t = next(n for n in T.nodes if n.bl_idname == 'ShaderNodeBsdfTranslucent')
         glow, tint, out, lamp = (T.nodes.new('ShaderNode' + k) for k in ('VertexColor', 'VectorMath', 'NewGeometry', 'Emission'))
         glow.layer_name, tint.operation = 'Glow', 'MULTIPLY'
