@@ -24,7 +24,7 @@
 //
 // Logging: token row id + household id + slot only; never the token, a hash,
 // an address, items, amounts or notes. DB errors return a generic 500.
-import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient, type SupabaseClient } from '../_shared/supabase.ts'
 import {
   adminKey,
   isTokenFormat,

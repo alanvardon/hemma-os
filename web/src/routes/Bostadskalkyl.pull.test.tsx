@@ -9,13 +9,15 @@
 // result and routes the applied value through the existing setField/persist
 // path — activeAgreementBalance itself stays REAL so the pulled number is the
 // genuine authoritative balance, not a hand-fed constant.
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import Bostadskalkyl from './Bostadskalkyl'
 import { flushScenarioSave, useStore } from '../store/useStore'
-import { DEFAULT_INPUTS, DEFAULT_CONSTANTS } from '../lib/calc'
+import { DEFAULT_INPUTS, DEFAULT_CONSTANTS, type Constants } from '../lib/calc'
+import PersistenceNotice from '../components/PersistenceNotice'
+import { errorMessages } from '../lib/i18n/errors'
 import * as MortgageStore from '../lib/mortgage-store'
 import * as BudgetStore from '../lib/hushallsbudget-store'
 import * as storage from '../lib/storage'
@@ -318,5 +320,167 @@ describe('Bostadskalkyl — Hämta från Bolånekoll (plan 118)', () => {
     await screen.findByText(/saknar aktuellt saldo/)
     expect(screen.queryByRole('button', { name: /^Använd/ })).toBeNull()
     expect(useStore.getState().scenarios[0].inputs.currentMortgage).toBe(1_000_000) // never overwritten with 0
+  })
+})
+
+// Plan 201 — "update to today's rules" writes settings, so it gets the
+// writes/failures gate: cloud write, visible failure, and an undo that can only
+// ever write back to the scenario or draft it came from.
+describe('Bostadskalkyl — update to today’s rules', () => {
+  const OLD: Constants = {
+    ...DEFAULT_CONSTANTS,
+    minDownPaymentPct: 15,
+    lagfartPct: 2.5,
+    amort: { ...DEFAULT_CONSTANTS.amort, incomeSurchargePct: 1 },
+  }
+  const UPDATED: Constants = { ...DEFAULT_CONSTANTS, lagfartPct: 2.5 }
+  const old = (id: string) => scenario({ id, name: id, constants: structuredClone(OLD), inputs: { ...DEFAULT_INPUTS, amortRate: 3 } })
+
+  function renderCalculator(path: string) {
+    const router = createMemoryRouter(
+      [{ path: '/bostadskalkyl/new', element: <Bostadskalkyl /> }, { path: '/bostadskalkyl/:id', element: <Bostadskalkyl /> }],
+      { initialEntries: [path] },
+    )
+    const view = render(<><RouterProvider router={router} /><PersistenceNotice /></>)
+    return { ...view, router }
+  }
+
+  const stored = (id: string) => useStore.getState().scenarios.find((s) => s.id === id)!
+  const update = () => screen.findByRole('button', { name: 'Uppdatera till dagens regler' })
+  // A closed toast is inert and hidden from assistive technology, so has no role.
+  const undoButton = () => screen.queryByRole('button', { name: 'Ångra' })
+
+  it('writes the new values to the store and the cloud, leaving every input alone', async () => {
+    vi.mocked(storage.loadScenarios).mockResolvedValue([old('A')])
+    const user = userEvent.setup()
+    renderCalculator('/bostadskalkyl/A')
+    const button = await update()
+    const inputs = useStore.getState().inputs
+    expect(undoButton()).toBeNull()
+
+    await user.click(button)
+
+    expect(useStore.getState().constants).toEqual(UPDATED)
+    expect(stored('A').constants).toEqual(UPDATED)
+    act(flushScenarioSave)
+    expect(vi.mocked(storage.saveScenarios).mock.calls.at(-1)![0][0].constants).toEqual(UPDATED)
+    expect(useStore.getState().inputs).toBe(inputs)
+    expect(stored('A').inputs.amortRate).toBe(3)
+    expect(screen.queryByRole('note')).toBeNull()
+    expect(screen.getByText('Reglerna är uppdaterade')).toBeInTheDocument()
+  })
+
+  it('undo restores exactly the previous settings and keeps later input edits', async () => {
+    vi.mocked(storage.loadScenarios).mockResolvedValue([old('A')])
+    const user = userEvent.setup()
+    renderCalculator('/bostadskalkyl/A')
+    const button = await update()
+    const previous = useStore.getState().constants
+
+    await user.click(button)
+    act(() => useStore.getState().setField('amortRate', 4))
+    await user.click(undoButton()!)
+
+    expect(useStore.getState().constants).toBe(previous)
+    expect(stored('A').constants).toEqual(OLD)
+    act(flushScenarioSave)
+    expect(vi.mocked(storage.saveScenarios).mock.calls.at(-1)![0][0].constants).toEqual(OLD)
+    expect(stored('A').inputs.amortRate).toBe(4)
+    expect(undoButton()).toBeNull()
+    expect(await update()).toBeInTheDocument()
+  })
+
+  it('updates and undoes the scratch draft without creating a scenario', async () => {
+    vi.mocked(storage.loadScenarios).mockResolvedValue([])
+    vi.mocked(storage.loadDraftConstants).mockResolvedValueOnce(structuredClone(OLD))
+    const user = userEvent.setup()
+    renderCalculator('/bostadskalkyl/new')
+
+    await user.click(await update())
+    expect(useStore.getState().draftConstants).toEqual(UPDATED)
+    expect(storage.saveDraftConstants).toHaveBeenLastCalledWith(UPDATED)
+
+    await user.click(undoButton()!)
+    expect(useStore.getState().draftConstants).toEqual(OLD)
+    expect(storage.saveDraftConstants).toHaveBeenLastCalledWith(OLD)
+    expect(useStore.getState().scenarios).toHaveLength(0)
+    expect(storage.saveScenarios).not.toHaveBeenCalled()
+  })
+
+  it('offers no undo after another scenario is opened, and leaves that one untouched', async () => {
+    vi.mocked(storage.loadScenarios).mockResolvedValue([old('A'), old('B')])
+    const user = userEvent.setup()
+    const { router } = renderCalculator('/bostadskalkyl/A')
+    await user.click(await update())
+    expect(undoButton()).not.toBeNull()
+
+    await act(() => router.navigate('/bostadskalkyl/B'))
+    await waitFor(() => expect(useStore.getState().activeScenarioId).toBe('B'))
+
+    expect(undoButton()).toBeNull()
+    expect(useStore.getState().constants).toEqual(OLD)
+    expect(stored('B').constants).toEqual(OLD)
+    expect(stored('A').constants).toEqual(UPDATED)
+
+    // Going back does not revive it.
+    await act(() => router.navigate('/bostadskalkyl/A'))
+    await waitFor(() => expect(useStore.getState().activeScenarioId).toBe('A'))
+    expect(undoButton()).toBeNull()
+  })
+
+  it('forgets the undo when the draft becomes a saved scenario', async () => {
+    vi.mocked(storage.loadScenarios).mockResolvedValue([])
+    vi.mocked(storage.loadDraftConstants).mockResolvedValueOnce(structuredClone(OLD))
+    const user = userEvent.setup()
+    renderCalculator('/bostadskalkyl/new')
+    await user.click(await update())
+
+    // The store keeps the same settings object here; only the target changes.
+    act(() => { useStore.getState().saveDraftAsScenario('Sparad') })
+
+    expect(undoButton()).toBeNull()
+    expect(useStore.getState().scenarios[0].constants).toEqual(UPDATED)
+  })
+
+  it('forgets the undo once the settings are edited another way', async () => {
+    vi.mocked(storage.loadScenarios).mockResolvedValue([old('A')])
+    const user = userEvent.setup()
+    renderCalculator('/bostadskalkyl/A')
+    await user.click(await update())
+
+    await user.click(screen.getByRole('button', { name: 'Beräkningsinställningar' }))
+    const lagfart = within(await screen.findByRole('dialog')).getByRole('spinbutton', { name: /Lagfart/ })
+    await user.type(lagfart, '{Backspace}9')
+
+    expect(screen.queryByRole('button', { name: 'Ångra', hidden: true })?.closest('.undo-toast')).not.toHaveClass('open')
+    expect(stored('A').constants?.minDownPaymentPct).toBe(10)
+  })
+
+  it('closes the undo after six seconds', async () => {
+    vi.mocked(storage.loadScenarios).mockResolvedValue([old('A')])
+    renderCalculator('/bostadskalkyl/A')
+    const button = await update()
+    vi.useFakeTimers()
+    try {
+      act(() => button.click())
+      act(() => { vi.advanceTimersByTime(5_999) })
+      expect(undoButton()).not.toBeNull()
+      act(() => { vi.advanceTimersByTime(1) })
+      expect(undoButton()).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('tells the user when the cloud write fails', async () => {
+    vi.mocked(storage.loadScenarios).mockResolvedValue([old('A')])
+    vi.mocked(storage.saveScenarios).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const user = userEvent.setup()
+    renderCalculator('/bostadskalkyl/A')
+
+    await user.click(await update())
+    act(flushScenarioSave)
+
+    expect(await screen.findByText(errorMessages.sv.persistence.offline)).toHaveAttribute('role', 'alert')
   })
 })
