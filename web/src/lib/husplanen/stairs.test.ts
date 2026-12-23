@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { ATTIC_DEF, deriveGeometry } from './attic'
+import { ATTIC_DEF, atticOf, deriveGeometry } from './attic'
 import { BELOW_DEF } from './below'
 import { railContext } from './items'
+import { examplePlan, type CurvedItem } from './plan'
 import { clipBox, curvedPlan, isUpStair, pip, planOf, railSegments, stairHoles, toWorld, type RailPart, type StairPlan } from './stairs'
 import { stairInfo } from './warnings'
 import { expectClose, FIXTURE_NAMES, goldPlan, type GoldMesh } from './testkit'
@@ -40,14 +41,56 @@ function railMeshes(parts: RailPart[]) {
 const goldBoxes = (ms: GoldMesh[]) => ms.map((m) => ({ params: [m.params.width, m.params.height, m.params.depth], pos: m.pos, dir: m.dir }))
 
 describe('railSegments — guard and banister, parity with v41 stairRails', () => {
-  it.each(FIXTURE_NAMES)('%s', (name) => {
+  // v41 left the edge beside the top flight open, where the banister dips below
+  // the attic floor. The guards of the two edges that meet at the post, and the
+  // top flight's balusters, are ours: see the next test.
+  it.each(FIXTURE_NAMES)('%s: all but the two edges at the post', (name) => {
     const { gold, plan, geo } = goldPlan(name)
     const ctx = railContext(geo, plan)
     for (const it of plan.items) {
       if (it.type !== 'curved') continue
-      const parts = railSegments(geo, plan, it, planOf(plan.options.below, it), ctx)
-      expectClose(railMeshes(parts), goldBoxes(gold.info[it.id].rails as GoldMesh[]), 1e-3, it.id)
+      const P = planOf(plan.options.below, it)
+      const [px, pz] = P.pivot, side = Math.sign(P.opening[P.arrive][1] - pz)
+      const ours = (m: { params: number[]; pos: number[] }) => {
+        const [x, y, z] = m.pos
+        const guard = y > P.F && Math.abs(z - (pz + side * 0.04)) < 0.02 && x < px + 0.02 // beside the lower flight
+        const beside = Math.abs(x - (px - 0.04)) < 0.02 && y > P.F // beside the top flight
+        const top = Math.abs(x - (px + 0.04)) < 0.002 && m.params[0] === 0.025 // balusters on the top flight
+        return guard || beside || top
+      }
+      const rest = <T extends { params: number[]; pos: number[] }>(ms: T[]) => ms.filter((m) => !ours(m))
+      const parts = railSegments(geo, plan, it, P, ctx)
+      expectClose(rest(railMeshes(parts)), rest(goldBoxes(gold.info[it.id].rails as GoldMesh[]) as { params: number[]; pos: number[] }[]), 1e-3, it.id)
     }
+  })
+
+  it.each(['L', 'R'] as const)('guards the attic floor along the top flight, turning %s', (turn) => {
+    const plan = examplePlan()
+    plan.options.board = [0, 1, 2, 3, 4, 5, 6]
+    // Placed so that the roof is high enough all along the edge
+    const it: CurvedItem = { id: 'c', type: 'curved', x: 4, z: turn === 'R' ? -0.5 : 0.5, rot: 0, turn, a: 4, w: 0.65, risers: 13 }
+    plan.items = [it]
+    const geo = deriveGeometry(atticOf(plan.options.attic)), P = planOf(plan.options.below, it)
+    const parts = railSegments(geo, plan, it, P, railContext(geo, plan))
+    const [px, pz] = P.pivot, last = P.opening[P.arrive][1]
+    const level = parts.filter((p) => p.kind === 'bar').find((p) => p.p[1] === p.q[1] && Math.abs(p.p[0] - p.q[0]) < 1e-9 && Math.abs(p.p[0] - px) < 0.1)!
+    // On the floor, 4 cm from the edge, 0.9 m high, from the corner post to the top step
+    expect(level.p[0]).toBeCloseTo(px - 0.04)
+    expect(level.p[1] + level.h / 2).toBeCloseTo(P.F + 0.895)
+    const corner = pz + 0.04 * Math.sign(last - pz)
+    expect([level.p[2], level.q[2]].sort((a, b) => a - b)).toEqual([corner, last].sort((a, b) => a - b).map((v) => expect.closeTo(v)))
+    // Nothing wider than 10 cm passes between its uprights
+    const up = parts.filter((p) => p.kind === 'box').filter((p) => Math.abs(p.x - (px - 0.04)) < 1e-6 && p.y > P.F).map((p) => [p.z - p.d / 2, p.z + p.d / 2]).sort((a, b) => a[0] - b[0])
+    up.slice(1).forEach((u, i) => expect(u[0] - up[i][1]).toBeLessThan(0.1))
+    // The two guards share one corner post
+    const posts = parts.filter((p) => p.kind === 'box').filter((p) => p.w === 0.07 && Math.hypot(p.x - px, p.z - pz) < 0.1)
+    expect(posts).toHaveLength(1)
+    // The banister stays, and has balusters only where one could fall through under the floor
+    const [step] = parts.filter((p) => p.kind === 'bar').filter((p) => Math.abs(p.p[0] - (px + 0.04)) < 1e-9)
+    expect(step.q[1]).toBeCloseTo(P.F + 0.9)
+    const low = parts.filter((p) => p.kind === 'box').filter((p) => Math.abs(p.x - (px + 0.04)) < 1e-9)
+    expect(low.length).toBeGreaterThan(3)
+    low.forEach((p) => expect(p.y - p.h / 2).toBeLessThan(P.F - plan.options.below.slab))
   })
 })
 
