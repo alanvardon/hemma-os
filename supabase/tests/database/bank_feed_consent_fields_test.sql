@@ -87,21 +87,23 @@ select is(
   'the unmatched account keeps its own session expiry');
 
 -- ---------------------------------------------------------------------------
--- Client access
+-- Client access. The rows are picked by bank name: clients cannot filter on
+-- identification_hash (plan 170 F4), and doing so here would refuse the
+-- updates below for the wrong reason.
 -- ---------------------------------------------------------------------------
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"69130000-0000-4000-8000-000000000001","role":"authenticated"}';
 select throws_ok(
-  $$update public.bank_accounts set consent_valid_until = '2099-01-01T00:00:00Z' where identification_hash = 'fict-consent-hash-1'$$,
+  $$update public.bank_accounts set consent_valid_until = '2099-01-01T00:00:00Z' where aspsp_name = 'Fiktiv Bank Norge'$$,
   '42501', null, 'the owner cannot extend consent_valid_until');
 select throws_ok(
-  $$update public.bank_accounts set aspsp_name = 'Annan bank', aspsp_country = 'SE' where identification_hash = 'fict-consent-hash-1'$$,
+  $$update public.bank_accounts set aspsp_name = 'Annan bank', aspsp_country = 'SE' where aspsp_name = 'Fiktiv Bank Norge'$$,
   '42501', null, 'the owner cannot change aspsp_name/aspsp_country');
 
 set local request.jwt.claims to '{"sub":"69130000-0000-4000-8000-000000000002","role":"authenticated"}';
 select is(
   (select row(aspsp_name, aspsp_country, consent_valid_until)::text from public.bank_accounts
-    where identification_hash = 'fict-consent-hash-1'),
+    where aspsp_name = 'Fiktiv Bank Norge'),
   row('Fiktiv Bank Norge', 'NO', '2027-06-01T10:00:00Z'::timestamptz)::text,
   'the partner can read the consent fields');
 reset role;

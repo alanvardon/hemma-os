@@ -9,6 +9,8 @@
 //     → {banks:[{name, country, max_validity_days}]}
 //   POST {action:'start', aspsp_name, country:'SE'|'NO', fronted_by:'a'|'b'}
 //     → {url}            (browser goes there for BankID; returns to APP_ORIGIN/)
+//        429 rate_limited when the caller already has five link attempts that
+//        were neither completed nor expired (15 minutes).
 //   POST {action:'complete', code, state}
 //     → {linked:n, renewed:n, skipped:[{name, currency, reason:'currency'|'unavailable'}]}
 //        Only SEK accounts are stored (D5). Zero SEK accounts → nothing stored
@@ -22,7 +24,9 @@
 //   POST {action:'sync', account_id?}
 //     → {accounts:[{id, inserted, pending, skipped, error?}]}
 //        One account's failure never stops the others. The cursor moves only
-//        after a fully paged fetch + insert.
+//        after a fully paged fetch + insert. An account fetched successfully
+//        less than 60 seconds ago is not fetched again: it is reported with
+//        zero counts and no error.
 //   POST {action:'disconnect', account_id}
 //     → {removed_accounts:n}
 //        Per SESSION (consent is per bank login): every account of that login
@@ -30,8 +34,8 @@
 //
 // Response errors (fixed set): 400 bad_request | invalid_state, 401
 // unauthorized, 404 not_found, 405 method_not_allowed, 413 too_large,
-// 502 bank_unavailable, 500 server_error. Per-account sync errors:
-// consent_expired | bank_unavailable | server_error.
+// 429 rate_limited, 502 bank_unavailable, 500 server_error. Per-account sync
+// errors: consent_expired | bank_unavailable | server_error.
 //
 // Logging: ONLY the action, row ids (account ids), counts and fixed error
 // codes/reasons (DB errors by SQLSTATE only). NEVER session ids, auth codes,
@@ -79,6 +83,8 @@ const MAX_BODY_BYTES = 16 * 1024
 const COUNTRIES = new Set(['SE', 'NO'])
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const STATE_RE = /^[0-9a-f]{64}$/
+/** Raised by bank_feed_create_auth_state only for its cap on open attempts. */
+const RATE_LIMITED_SQLSTATE = 'P0001'
 const ACTIONS = new Set(['list_banks', 'start', 'complete', 'sync', 'disconnect'])
 
 class HttpError extends Error {
@@ -208,6 +214,10 @@ async function start(ctx: Ctx, p: Record<string, unknown>) {
     p_aspsp_country: bank.country,
     p_fronted_by: frontedBy,
   })
+  if (error?.code === RATE_LIMITED_SQLSTATE) {
+    console.error('bank-feed: start refused: rate_limited')
+    throw new HttpError(429, { error: 'rate_limited' })
+  }
   if (error) dbFail('start', 'create_auth_state', error)
 
   const { url } = await ctx.eb
@@ -304,7 +314,12 @@ function parseCreateSession(v: unknown): CreateSessionResult | null {
   return { linked_new: o.linked_new as number, renewed: o.renewed as number, stale_eb_session_ids: ids as string[] }
 }
 
-interface SyncRow extends SyncableAccount { eb_session_id: string }
+interface SyncRow extends SyncableAccount {
+  eb_session_id: string
+  /** Successfully fetched in the last 60 seconds. Absent before migration
+      20261223010000, which means false. */
+  synced_recently?: boolean
+}
 
 async function sync(ctx: Ctx, p: Record<string, unknown>) {
   let accountId: string | null = null
@@ -325,6 +340,13 @@ async function sync(ctx: Ctx, p: Record<string, unknown>) {
   const results: AccountSyncResult[] = []
   // Sequential: two people's handful of cards; keeps load on the bank low.
   for (const acc of accounts) {
+    // Banks limit how often a consent may be used, so a repeated sync does not
+    // reach the bank again. A failed fetch never sets this flag.
+    if (acc.synced_recently === true) {
+      console.log(`bank-feed: sync account ${acc.id} not fetched: synced recently`)
+      results.push({ id: acc.id, inserted: 0, pending: 0, skipped: 0 })
+      continue
+    }
     const result = await syncAccount(acc, {
       fetchTransactions: (uid, dateFrom) => ctx.eb.fetchTransactionsAllPages(uid, dateFrom),
       insertInbox: async (id, drafts) => {
