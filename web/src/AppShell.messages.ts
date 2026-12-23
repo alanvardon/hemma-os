@@ -1,8 +1,8 @@
-// Copy for the app shell's Suspense fallbacks (plan 157).
+// Copy for the app shell: what a direct link shows while its page loads, and the
+// name of the line at the top that moving between pages shows (plan 205).
 import { defineMessages } from './lib/i18n/lang'
-import { toolNames } from './lib/i18n/terms'
 
 export const m = defineMessages({
-  sv: { openingCv: 'Öppnar CV-redigeraren…' },
-  en: { openingCv: `Opening the ${toolNames['CV-redigerare']}…` },
+  sv: { opening: 'Öppnar…' },
+  en: { opening: 'Opening…' },
 })

@@ -22,17 +22,66 @@ export interface Constants {
   }
 }
 
-// 2026 values, verified 2026-06-27. Fastighetsavgift småhus cap = 10 425 kr for
-// income year 2026 (10 074 kr for 2025); lagfart 1.5%, pantbrev 2%; ränteavdrag
-// 30% up to 100 000 kr then 21%; amorteringskrav 2% >70% LTV, 1% 50–70%, +1% if
-// the loan exceeds 4.5× gross household income.
+// Values for 2026. Fastighetsavgift småhus cap = 10 425 kr for income year 2026
+// (10 074 kr for 2025); lagfart 1.5%, pantbrev 2%; ränteavdrag 30% up to
+// 100 000 kr then 21%. (verified 2026-06-27)
+// Loan cap and amortisation: lag (2026:226) om begränsning av bostadskrediter, in
+// force 1 April 2026. 4 §: at most 90% LTV when a home loan is granted, so a
+// deposit of at least 10%. 7 §: at least 2% a year above 70% LTV, at least 1%
+// above 50% up to and including 70%. The +1% above 4.5× gross income was abolished
+// for new loans the same day (fi.se 2026-03-19), so the surcharge defaults to 0;
+// the fields stay because saved scenarios carry them. (riksdagen.se, SFS 2026:226,
+// consolidated up to SFS 2026:1028, checked 2026-12-22)
 export const DEFAULT_CONSTANTS: Constants = {
   fastighetsavgiftCap: 10_425,
-  minDownPaymentPct: 15,
+  minDownPaymentPct: 10,
   lagfartPct: 1.5,
   pantbrevPct: 2,
   ranteavdrag: { thresholdKr: 100_000, lowPct: 30, highPct: 21 },
-  amort: { highLtvPct: 70, midLtvPct: 50, highLtvRatePct: 2, midLtvRatePct: 1, incomeMultiple: 4.5, incomeSurchargePct: 1 },
+  amort: { highLtvPct: 70, midLtvPct: 50, highLtvRatePct: 2, midLtvRatePct: 1, incomeMultiple: 4.5, incomeSurchargePct: 0 },
+}
+
+/** Statutory values that lag (2026:226) replaced on 1 April 2026. */
+const BEFORE_APRIL_2026 = { minDownPaymentPct: 15, incomeMultiple: 4.5, incomeSurchargePct: 1 } as const
+
+export type OutdatedRule = 'minDownPayment' | 'incomeSurcharge'
+
+/**
+ * Which settings still hold exactly the old statutory value. Detection is by
+ * value, so someone who deliberately wants a 15% deposit is told it is outdated
+ * until they pick another number. Accepted: remembering a dismissal would change
+ * the persisted shape for a rare case.
+ */
+export function outdatedRules(c: Constants): OutdatedRule[] {
+  const out: OutdatedRule[] = []
+  if (c.minDownPaymentPct === BEFORE_APRIL_2026.minDownPaymentPct) out.push('minDownPayment')
+  if (
+    c.amort.incomeSurchargePct === BEFORE_APRIL_2026.incomeSurchargePct &&
+    c.amort.incomeMultiple === BEFORE_APRIL_2026.incomeMultiple
+  ) out.push('incomeSurcharge')
+  return out
+}
+
+/** Replace only the outdated values, in a new object. Everything the user changed stays. */
+export function withCurrentRules(c: Constants): Constants {
+  const old = outdatedRules(c)
+  return {
+    ...c,
+    minDownPaymentPct: old.includes('minDownPayment') ? DEFAULT_CONSTANTS.minDownPaymentPct : c.minDownPaymentPct,
+    ranteavdrag: { ...c.ranteavdrag },
+    amort: {
+      ...c.amort,
+      incomeSurchargePct: old.includes('incomeSurcharge') ? DEFAULT_CONSTANTS.amort.incomeSurchargePct : c.amort.incomeSurchargePct,
+    },
+  }
+}
+
+/**
+ * The LTV limits these settings imply: above `high` the higher amortisation
+ * requirement applies, above `max` the loan is over the cap.
+ */
+export function ltvLimits(c: Constants): { high: number; max: number } {
+  return { high: c.amort.highLtvPct, max: 100 - c.minDownPaymentPct }
 }
 
 // ── Standalone pure functions (also used by charts / previews) ──────
@@ -133,7 +182,11 @@ export function fastighetsavgiftCap(
   return Math.min(propertyTax, cap)
 }
 
-/** Statutory minimum amortisation rate (%) from LTV + the 4.5×-income surcharge. */
+/**
+ * Statutory minimum amortisation rate (%) from LTV, plus the income surcharge if
+ * the constants carry one. The surcharge was abolished for new loans on 1 April
+ * 2026 (default 0); scenarios saved before then may still have it.
+ */
 export function requiredAmortRate(
   ltvPct: number,
   loanAmount: number,
@@ -207,7 +260,7 @@ export interface Inputs {
   // Toggles
   ranteavdrag: boolean // include tax relief in the affordability figure
   affordThreshold: number // monthly cost as % of gross salary
-  grossAnnualIncome: number // household gross income — drives the amort 4.5× rule
+  grossAnnualIncome: number // household gross income — only used by the amort income surcharge (0 by default since 1 April 2026)
 }
 
 export interface BankFigures {

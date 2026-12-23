@@ -52,6 +52,7 @@ function resetStore() {
     draftInputs: null,
     draftConstants: null,
     hydrated: false,
+    savePending: false,
     driftItems: [],
     savingsItems: [],
     driftYearly: false,
