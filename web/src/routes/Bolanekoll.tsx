@@ -687,8 +687,11 @@ export default function Bolanekoll() {
       const a = assigns[i]
       return { specText, date, kind: classifyKind(specText), amount, balance_after, hasAmount, loan_part_id: a?.loan_part_id ?? null, partMatched: a?.matched ?? false }
     })
-    const dupInput = candidates.map(c => ({ date: '', loan_part_id: c.loan_part_id, kind: c.kind, amount: c.amount }))
-    const dups = flagDuplicates(payments, dupInput)
+    // Also the rows on this device: `payments` is from before the save when the
+    // next file of a queue is read. A forecast is replaced by the real row, so it
+    // doesn't make that row a duplicate.
+    const known = new Map([...Store.cachedSnapshot().payments, ...payments].map(p => [p.id, p]))
+    const dups = flagDuplicates([...known.values()].filter(p => p.source !== 'predicted'), candidates.map(c => c.hasAmount ? c : null))
     // Reconcile incoming interest rows against the forecast (plan 23): a row
     // that pairs with a logged predicted row gets the supersede badge; without
     // one, an interest row landing in the expected month still gets a
@@ -828,8 +831,9 @@ export default function Bolanekoll() {
     let add = 0, skip = 0, invalid = 0, dup = 0, ints = 0, matched = 0, drifted = 0
     importCfg.triage.forEach(t => {
       if (!t.hasAmount) { invalid++; return }
+      if (t.duplicate) dup++
       if (t.classification === 'skip') { skip++; return }
-      add++; if (t.kind === 'interest') ints++; if (t.duplicate) dup++
+      add++; if (t.kind === 'interest') ints++
       if (t.recon) { if (t.recon.ok) matched++; else drifted++ }
     })
     const tr = t.page.triage

@@ -28,6 +28,8 @@ LAMP_LUMENS = 470
 HALL_LUMENS = 900  # the hallway's ceiling lamp, on at night
 W_PER_LUMEN = 1 / 683 * 4.2  # radiant watts per lumen of a warm white LED, in Cycles' RGB watts
 
+WARM = 1.935, .804, .192  # what a black body of 2700 K looks like, at a luminance of 1
+
 
 def hall_glow(r=.2):
     """Radiance of a disc of radius r that gives the hallway lamp's light."""

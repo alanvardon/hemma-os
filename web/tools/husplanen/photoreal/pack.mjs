@@ -13,12 +13,13 @@ for (const [name, path] of Object.entries(files)) {
   if (name.startsWith('tex/') && !used.has(name)) continue
   let b = readFileSync(path)
   if (name.endsWith('room.json')) { // only what walking and the layout check need
-    const { geo, ceiling, partitions, furniture, windows, materials, storage, closets, stairHoles } = JSON.parse(b)
-    const beyond = name.startsWith('landing/')
+    const { geo, ceiling, partitions, furniture, windows, materials, storage, closets, stairHoles, lower, below } = JSON.parse(b)
+    const hallway = name.startsWith('hallway/'), beyond = hallway || name.startsWith('landing/')
     b = Buffer.from(JSON.stringify({
       geo: keep(beyond ? ['KZ', 'L'] : ['KZ'])(geo), ceiling, partitions: partitions.map(keep(beyond ? ['x', 't', 'doorZ', 'doorW', 'hinge', 'swingTo'] : ['x', 't'])),
       furniture: furniture.map(keep(['type', 'corners'])), windows: windows.map(keep(['slope', 'x0', 'x1', 's0', 's1'])), materials,
       ...(beyond && { storage: storage.map(keep(['x0', 'xe', 'zf', 'zb', 'sg', 'door'])), closets: closets.map(keep(['x0', 'x1', 'zd', 'zb', 'sg', 'E'])), stairHoles }),
+      ...(hallway && { lower, below: { ...keep(['y0', 'slab', 'px', 'inner', 'hall', 'window'])(below), parts: below.parts.filter((p) => p.kind === 'door') } }),
     }))
   }
   const gzip = !name.endsWith('.jpg')

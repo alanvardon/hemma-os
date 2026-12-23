@@ -447,7 +447,7 @@ export type ObstacleBox = [number, number, number, number]
  */
 export interface RailContext {
   obstacles: ObstacleBox[]
-  hall: { za: number; zb: number }
+  hall: { xw: number; za: number; zb: number }
 }
 
 /** A rail part in the stair's own coordinates (attic floor at y = P.F). */
@@ -589,6 +589,111 @@ export function railSegments(
         if (yt - yb > 0.2) box(0.025, yt - yb, 0.025, x, (yt + yb) / 2, z)
       }
     })
+  }
+  return parts
+}
+
+/** Closer to a wall than this, the stairs' own string closes the outer side. */
+const OPEN_FROM = 0.2
+/** The outer banister stands this far in from the edge of the steps. */
+const OUTER_IN = 0.0175
+/** The rail along the edge of the floor opening that the balusters reach. */
+const HEAD_H = 0.035
+
+/**
+ * A banister on the outer side of the flights, wherever that side is open to
+ * the stairwell below instead of running along a hallway wall. Not in v41.
+ *
+ * The handrail follows the first flight, its top `RAIL_H` above the line
+ * through the tread fronts. The attic floor stops it, usually before the turn;
+ * from there the balusters go up to a rail on the edge of the opening, until
+ * the steps themselves close the gap. Same coordinates as `railSegments`.
+ */
+export function openSideRail(geo: Geometry, it: UpStair, P: StairPlan, B: Below, ctx: RailContext): RailPart[] {
+  if (it.type !== 'curved' || !P.turn) return []
+  const m = it.turn === 'R' ? -1 : 1
+  const zo = (it.w / 2) * m
+  const c = P.pivot[0] + it.w // the corner, and the length of the outer edge before it
+  const last = c + Math.max(...P.opening.map(([, z]) => Math.abs(z - zo)))
+
+  // The front of every step where it meets the outer edge, by the distance along that edge
+  const along = ([x, z]: Pt) => (Math.abs(z - zo) < 1e-9 ? x : Math.abs(x - c) < 1e-9 ? c + Math.abs(z - zo) : Infinity)
+  const fronts = P.treads.map((t) => ({ s: Math.min(...t.poly.map(along)), y: t.t })).concat({ s: last, y: P.F })
+  const stepAt = (s: number) => fronts.reduce((y, f) => (f.s <= s + 1e-9 ? f.y : y), fronts[0].y)
+  const line = (s: number) => {
+    const i = clamp(fronts.findIndex((f) => f.s > s) - 1, 0, fronts.length - 2)
+    const [p, q] = [fronts[i], fronts[i + 1]]
+    return p.y + ((q.y - p.y) * (s - p.s)) / (q.s - p.s)
+  }
+
+  const { xw, za, zb } = ctx.hall
+  const walled = (p: Pt) => {
+    const [x, z] = toWorld(it, p[0], p[1])
+    return Math.min(x - xw, geo.L - x, z - za, zb - z) < OPEN_FROM // or outside the hallway altogether
+  }
+  const corner: Pt = [c, zo]
+  const lower = !(walled([0, zo]) && walled(corner))
+  const upper = !(walled(corner) && walled([c, zo - m * (last - c)]))
+  if (!lower && !upper) return []
+
+  const parts: RailPart[] = []
+  const at = (s: number): Pt => (s < c ? [Math.min(s, c - OUTER_IN), zo - m * OUTER_IN] : [c - OUTER_IN, zo - m * Math.max(s - c, OUTER_IN)])
+  const upright = (s: number, w: number, y0: number, y1: number) => {
+    const [x, z] = at(s)
+    parts.push({ kind: 'box', w, h: y1 - y0, d: w, x, y: (y0 + y1) / 2, z, mat: 'trim' })
+  }
+  const ceil = P.F - B.slab
+  const under = ceil - HEAD_H
+  const RAIL_HALF = 0.03
+  const centre = RAIL_H - RAIL_HALF // of the handrail, above the line through the fronts
+
+  // The handrail as [distance, height]: straight up each flight, no lower than `centre` anywhere
+  const foot = P.g * 0.5
+  const pitch = (fronts[1].y - fronts[0].y) / (fronts[1].s - fronts[0].s)
+  const [before, after] = [c - OUTER_IN, c + OUTER_IN]
+  const meet = foot + (under - line(foot) - centre) / pitch
+  const turnY = Math.max(line(after) + centre, lower ? line(foot) + centre + (before - foot) * pitch : 0)
+  const runs: [number, number][][] = []
+  if (lower) runs.push([[foot, line(foot) + centre], meet < before ? [meet, under] : [before, Math.min(turnY, under)]])
+  if (upper && !(lower && meet < before) && turnY < under) {
+    const i = fronts.findIndex((f) => f.y + centre > under)
+    const [p, q] = [fronts[i - 1], fronts[i]]
+    runs.push([[after, turnY], [Math.max(p.s + ((under - centre - p.y) * (q.s - p.s)) / (q.y - p.y), after + 0.01), under]])
+  }
+  for (const [p, q] of runs) {
+    const [a, b] = [at(p[0]), at(q[0])]
+    parts.push({ kind: 'bar', p: [a[0], p[1], a[1]], q: [b[0], q[1], b[1]], w: 0.05, h: 2 * RAIL_HALF, mat: 'oak' })
+  }
+  const railAt = (s: number) => {
+    const run = runs.find(([p, q]) => s >= p[0] - 1e-9 && s <= q[0] + 1e-9)
+    if (!run) return under
+    const [p, q] = run
+    return Math.min(under, p[1] + ((q[1] - p[1]) * (s - p[0])) / (q[0] - p[0]) - RAIL_HALF)
+  }
+
+  // The rail on the edge of the opening, from where the handrail ends
+  const end = Math.min(last, fronts.find((f) => f.y > under - 0.05)?.s ?? last)
+  const from = runs.length ? runs[runs.length - 1][1] : [after, under]
+  const head = (s0: number, s1: number) => {
+    if (s1 - s0 < 0.01) return
+    const [a, b] = [at(s0), at(s1)]
+    const t = 2 * OUTER_IN
+    parts.push({ kind: 'box', w: Math.abs(b[0] - a[0]) + t, h: HEAD_H, d: Math.abs(b[1] - a[1]) + t, x: (a[0] + b[0]) / 2, y: ceil - HEAD_H / 2, z: (a[1] + b[1]) / 2, mat: 'trim' })
+  }
+  if (from[1] >= under - 1e-9) {
+    if (from[0] < c) head(from[0] - 0.06, before)
+    if (upper) head(Math.max(after, from[0] - (from[0] > c ? 0.06 : 0)), end)
+  }
+
+  // Newels at the foot and at the corner, and between them a baluster at least every BAL_CC
+  if (lower) upright(foot, 0.07, 0, line(foot) + centre + 0.06)
+  upright(before, 0.07, stepAt(before) - P.r, Math.min(ceil, turnY + 0.06))
+  for (const [s0, s1] of [...(lower ? [[foot, before]] : []), ...(upper ? [[after, end]] : [])]) {
+    const k = Math.max(1, Math.ceil((s1 - s0) / BAL_CC))
+    for (let i = 1; i < k; i++) {
+      const s = s0 + ((s1 - s0) * i) / k
+      if (railAt(s) - stepAt(s) > 0.05) upright(s, 0.025, stepAt(s), railAt(s))
+    }
   }
   return parts
 }

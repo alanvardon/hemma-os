@@ -297,7 +297,7 @@ export function railContext(geo: Geometry, plan: Pick<PlanV2, 'items' | 'options
     .map((i) => closetGeom(geo, plan, i))
     .map((C) => [C.x0 - 0.1, C.x1 + 0.1, Math.min(C.zd, C.zb) - 0.1, Math.max(C.zd, C.zb) + 0.1])
   const h = hallRect(geo, plan.options.below)
-  return { obstacles: stores.concat(closets), hall: { za: h.za, zb: h.zb } }
+  return { obstacles: stores.concat(closets), hall: { xw: h.xw, za: h.za, zb: h.zb } }
 }
 
 // ---------- New items

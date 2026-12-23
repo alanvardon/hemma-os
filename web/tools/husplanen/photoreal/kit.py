@@ -185,3 +185,34 @@ def grid(name, w, h, nx, ny, mat, matrix=None, fn=None):
             for l in f.loops:
                 l[uv].uv = (l.vert.co.x + w / 2, l.vert.co.y + h / 2)
     return add(name, bm, mat, matrix, smooth=True)
+
+
+SOUTH = 2.6  # of the outside wall round the lower floors
+
+
+def portal(name, w, h, m):
+    """A sampling hint for the sky before a window, not a light source."""
+    p = bpy.data.lights.new(name, 'AREA')
+    p.shape, p.size, p.size_y = 'RECTANGLE', w, h
+    p.cycles.is_portal = True
+    o = bpy.data.objects.new(name, p)
+    bpy.context.scene.collection.objects.link(o)
+    o.matrix_world = m
+    return o
+
+
+def ground_window(plan):
+    """A window for the ground floor, x0, x1, y0, y1: the plan has none, but the
+    room at the foot of the old stairs is lit by day. No place to stand shows it."""
+    x = min(q['x'] - q['w'] / 2 for q in plan['below']['parts'] if q['kind'] == 'plane' and q['mat'] == 'floor' and q['y'] < plan['below']['y0'] - 1)
+    foot = plan['oldStairs']['foot']
+    return x + .45, x + 2.05, foot + .85, foot + 2.10
+
+
+def hall_portal(plan):
+    """Those before the hallway's window, and the ground floor's."""
+    w, L = plan['below']['window'], plan['geo']['L']
+    at = (L + .19, plan['below']['y0'] + w['sill'] + w['h'] / 2, w['z0'] + w['w'] / 2)
+    x0, x1, y0, y1 = ground_window(plan)
+    portal('GroundPortal', x1 - x0 + .04, y1 - y0 + .04, basis(((x0 + x1) / 2, (y0 + y1) / 2, SOUTH + .07), (1, 0, 0), (0, 1, 0), (0, 0, 1)))
+    return portal('HallPortal', w['w'] + .04, w['h'] + .04, basis(at, (0, 0, -1), (0, 1, 0), (1, 0, 0)))

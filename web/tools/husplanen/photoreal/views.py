@@ -60,15 +60,21 @@ def project(m, p):
     return W / 2 + LENS * q[:, 0] / z, H / 2 - LENS * q[:, 1] / z, -q[:, 2]
 
 
-def choose(points, normals, room, count):
-    """Pick viewpoints greedily: each adds the most surface not yet seen well."""
-    rnd, scene, dg = random.Random(7), bpy.context.scene, bpy.context.evaluated_depsgraph_get()
-    start, end, low, kz, ridge, knee = room
-    eyes = []
+def under(start, end, low, kz, ridge, knee):
+    """App-space points between two walls and below the sloping ceiling."""
+    rnd = random.Random(7)
     for _ in range(4000):
         x, y, z = rnd.uniform(start + .1, end - .08), rnd.uniform(low + .07, 2.1), rnd.uniform(-kz + .07, kz - .07)
-        if y > ridge - (ridge - knee) * abs(z) / kz - .07:
-            continue
+        if y <= ridge - (ridge - knee) * abs(z) / kz - .07:
+            yield x, y, z
+
+
+def choose(points, normals, spots, count, stands=lambda y: y > .9):
+    """Pick viewpoints from app-space `spots`, greedily: each adds the most
+    surface not yet seen well. `stands` tells the heights of a person's eyes."""
+    scene, dg = bpy.context.scene, bpy.context.evaluated_depsgraph_get()
+    eyes = []
+    for x, y, z in spots:
         e = Vector((x, -z, y))
         if all(not (r := scene.ray_cast(dg, e, d))[0] or (r[1] - e).length > .09 for d in map(Vector, ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)))):
             eyes.append(e)
@@ -92,7 +98,7 @@ def choose(points, normals, room, count):
         see.append(np.where((z > 0) & (u > 4) & (u < W - 4) & (v > 4) & (v < H - 4), q[i], 0))
     see, best, out = np.array(see), np.zeros(len(points)), []
     # Undersides matter less than what a person walking about has before them
-    matter = np.where((q[[e.z > .9 for e in eyes]] > 0).any(0), 1, .12)
+    matter = np.where((q[[stands(e.z) for e in eyes]] > 0).any(0), 1, .12)
     for turn in range(count):
         gain = (np.maximum(see - best, 0) * matter).sum(1)
         k = int(gain.argmax())
