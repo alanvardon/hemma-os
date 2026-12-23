@@ -93,6 +93,11 @@
     display: flex; flex-direction: column; gap: 3px; min-width: 0;
   }
   .metric-chip.is-accent { background: var(--accent-faint); border-color: var(--accent-light); }
+  .metric-chip .krav-ask {
+    align-self: flex-start; min-height: 32px; font-size: 13px; line-height: 1.3; text-align: left;
+  }
+  .metric-chip .krav-ask:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 3px; border-radius: 2px; }
+  @media (pointer: coarse) { .metric-chip .krav-ask { min-height: 44px; } }
   .metric-label {
     font-size: 11px; font-weight: 600; letter-spacing: 0.03em;
     text-transform: uppercase; color: var(--ink-soft); line-height: 1.3;
