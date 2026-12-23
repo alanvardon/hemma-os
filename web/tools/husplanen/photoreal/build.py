@@ -21,6 +21,8 @@ root, preset, out, *flags = sys.argv[sys.argv.index('--') + 1:]
 root = Path(root).expanduser()
 name = next((f[5:] for f in flags if f.startswith('plan=')), 'attic.json')
 plan = json.loads((root / 'build' / name).read_text())
+extra = root / 'fittings.json'  # what hangs in the hallway that no plan can hold
+plan['fittings'] = json.loads(extra.read_text()) if extra.exists() else {}
 bpy.ops.wm.read_factory_settings(use_empty=True)
 lib = materials.Library(root)
 night = preset == 'night'

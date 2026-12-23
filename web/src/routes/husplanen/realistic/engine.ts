@@ -77,7 +77,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
     plane(-1, 0, 0, -under.hall.xw), plane(1, 0, 0, area.end), plane(0, -1, 0, -under.y0), plane(0, 0, 1, under.hall.zb), plane(0, 0, -1, -under.hall.za),
     plane(0, 1, 0, -under.slab), plane(0, 1, 0, -under.slab),
   ] : attic(0, area.end)
-  const U = { lut: { value: null as THREE.Data3DTexture | null }, lutRange: { value: new THREE.Vector3() }, gain: { value: new THREE.Vector3(1, 1, 1) }, glare: { value: 0 } }
+  const U = { lut: { value: null as THREE.Data3DTexture | null }, lutRange: { value: new THREE.Vector3() }, gain: { value: new THREE.Vector3(1, 1, 1) }, glare: { value: 0 }, other: { value: [0, 1, 2].map(() => new THREE.Vector3()) } }
   const wall = layout.partitions.reduce((a, b) => (b.x < a.x ? b : a))
   const zones = parts.map(({ dir, desc, bin }) => {
     const low = dir === 'hallway/' ? under!.y0 : 0
@@ -101,6 +101,12 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
       vec3 o = texture(lut, clamp(l, 0., 1.) * (lutRange.z - 1.) / lutRange.z + .5 / lutRange.z).rgb;
       float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
       return o + (n - .5) / 255.;
+    }
+    // The eye also judges each part of what it sees by that part's own light:
+    // stops for the attic, the hallway and the ground floor, by height
+    uniform vec3 other[3];
+    vec3 local(float y){
+      ${under ? `return exp2(mix(mix(other[0], other[1], smoothstep(.02, .3, -y)), other[2], smoothstep(0., 1.4, ${(under.y0 - 0.1).toFixed(3)} - y)));` : 'return vec3(1.);'}
     }`
   /** The way along a ray to the first of a room's planes. Whoever stands below its floor, on the stairs, sees past that. */
   const trace = (name: string, planes: string) => `
@@ -241,7 +247,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
           vec3 mirrored = getIBLRadiance(geometryViewDir, geometryNormal, material.roughness) * clamp(luminance(E) / probeMean * 1.6, 0., 1.);
           // Matte paint and cloth reflect whatever is around, not a picture of it
           radiance += mix(mirrored, E, smoothstep(.3, .6, material.roughness));`)
-        .replace('#include <tonemapping_fragment>', (DEBUG[debug] ?? '') + 'gl_FragColor.rgb = grade(gl_FragColor.rgb);')
+        .replace('#include <tonemapping_fragment>', (DEBUG[debug] ?? '') + 'gl_FragColor.rgb = grade(gl_FragColor.rgb * local(vAt.y));')
         .replace('#include <colorspace_fragment>', '')
     }
     if (pile) {
@@ -278,10 +284,10 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
   // The view outside is a picture on a sphere at the distance of the nearest
   // trees. The hallway's window has its own, taken from there.
   const RADIUS = 16
-  const sky = () => ({ centre: { value: new THREE.Vector3(2.4, 1.6, 0) }, map: { value: null as THREE.Texture | null }, top: { value: 1 } })
+  const sky = () => ({ centre: { value: new THREE.Vector3(2.4, 1.6, 0) }, map: { value: null as THREE.Texture | null }, top: { value: new THREE.Vector3(1, 1, 1) } })
   const views = [sky(), sky()]
   const OUTSIDE = `
-    vec3 outside(sampler2D map, float top, vec3 centre, vec3 v){
+    vec3 outside(sampler2D map, vec3 top, vec3 centre, vec3 v){
       vec3 o = cameraPosition - centre;
       float b = dot(o, v);
       vec3 q = normalize(o + v * (sqrt(max(b * b - dot(o, o) + ${(RADIUS ** 2).toFixed(1)}, 0.)) - b));
@@ -296,7 +302,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
     // What it mirrors comes on top of what lies behind, but white cannot get whiter
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcColorFactor,
     vertexShader: 'varying vec3 w, n; varying vec4 on; void main(){ w = position; n = normal; gl_Position = on = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: `varying vec3 w, n; varying vec4 on; uniform sampler2D envMap; ${solid ? '' : 'uniform sampler2D mirrorS, mirrorN, map; uniform float top; uniform vec3 centre; uniform bool mirrors;' + OUTSIDE} ${GRADE}${ROOM}
+    fragmentShader: `varying vec3 w, n; varying vec4 on; uniform sampler2D envMap; ${solid ? '' : 'uniform sampler2D mirrorS, mirrorN, map; uniform vec3 centre, top; uniform bool mirrors;' + OUTSIDE} ${GRADE}${ROOM}
       void main(){
         vec3 v = normalize(w - cameraPosition), m = normalize(n) * -sign(dot(v, n));
         float f = .043 + .957 * pow(1. - abs(dot(v, m)), 5.); f = 2. * f / (1. + f);
@@ -426,7 +432,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
       well: { value: well }, holes: { value: [...layout.windows.slice(0, 8), ...Array(8).fill(null)].slice(0, 8).map((w) => w ? new THREE.Vector3(w.x0, w.x1, w.slope === 'S' ? 1 : -1) : new THREE.Vector3()) },
     },
     vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: `varying vec3 d; uniform sampler2D envMap, beyond, under, map, map2; uniform float top, top2; uniform vec3 centre, centre2, beyondAt, underAt, holes[8]; uniform vec4 well, pane, cellar[7]; uniform float split, end; uniform vec2 door; uniform bool stairs; ${OUTSIDE} ${GRADE}${ROOM}
+    fragmentShader: `varying vec3 d; uniform sampler2D envMap, beyond, under, map, map2; uniform vec3 top, top2, centre, centre2, beyondAt, underAt, holes[8]; uniform vec4 well, pane, cellar[7]; uniform float split, end; uniform vec2 door; uniform bool stairs; ${OUTSIDE} ${GRADE}${ROOM}
       ${trace('toLow', 'cellar')}
       bool inWell(vec3 p){ return p.x > well.x && p.x < well.y && p.z > well.z && p.z < well.w; }
       vec3 picture(sampler2D env, vec3 q){
@@ -446,7 +452,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
           vec3 at = from + r * toLow(from, r);
           if (r.y > 0. && at.y > cellar[5].w - .01 && inWell(at)) { below = false; from = at + r * .3 / max(r.y, .3); }
           else if (at.x > end - .02 && at.z > pane.x && at.z < pane.y && at.y > pane.z && at.y < pane.w) open = true;
-          else c = picture(under, at - underAt) * (at.y < -cellar[2].w ? .2 : 1.);
+          else c = picture(under, at - underAt) * (at.y < -cellar[2].w ? .2 : 1.) * local(at.y);
         }
         if (!open && !below) {
           vec3 at = from + r * toWall(from, r);
@@ -457,7 +463,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
             vec3 between = from + r * k;
             if (k > 0. && past != (from.x > split) && abs(between.z - door.x) > door.y) { at = between; past = !past; }
             c = past ? picture(beyond, at - beyondAt) : picture(envMap, at - probeAt);
-            if (at.y < .02) c *= .12; // between floorboards
+            c *= at.y < .02 ? local(0.) * .12 : local(at.y); // dark between floorboards
           }
         }
         if (open) c = below ? outside(map2, top2, centre2, r) : outside(map, top, centre, r);
@@ -636,16 +642,28 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
   let lutInfo: LightInfo['lut'] | null = null
   // How much of the difference between the bedroom's light and theirs the eye
   // makes up for: brightness, and in the hallway, lit by sky and lawn, colour
-  const ADAPT = [[0, 0], [0.5, 0], [0.8, 0.6]]
+  const ADAPT = [[0, 0], [0.5, 0], [0.8, 0.85]]
   let used = [new THREE.Vector3()] // per room, in stops of red, green and blue
   const deep = new THREE.Vector3() // the same, on top of the hallway's, at the foot of the old stairs
-  const adapted = new THREE.Vector3(), eased = new THREE.Vector3()
+  const adapted = new THREE.Vector3(), eased = new THREE.Vector3(), attics = new THREE.Vector3() // the last: to the attic's rooms alone
+  const LOCAL = [0.65, 1] // how far it does so part by part: brightness, colour
   const settle = (p: { x: number; y: number }, to: THREE.Vector3) => {
     const at = zoneAt(p)
     to.copy(used[at] ?? used[0])
     return under && at === 2 ? to.addScaledVector(deep, THREE.MathUtils.clamp((under.y0 + 0.9 - p.y) / 1.9, 0, 1)) : to
   }
-  const expose = (stops: THREE.Vector3) => U.gain.value.set(...stops.toArray().map((v) => 2 ** ((lutInfo?.exposure ?? 0) + v)) as V3)
+  const expose = (stops: THREE.Vector3) => {
+    U.gain.value.set(...stops.toArray().map((v) => 2 ** ((lutInfo?.exposure ?? 0) + v)) as V3)
+    if (!under) return
+    const [up, hall, foot] = U.other.value
+    up.copy(attics)
+    hall.copy(used[2])
+    foot.copy(used[2]).add(deep)
+    for (const part of [up, hall, foot]) {
+      const { y } = part.sub(stops)
+      part.multiplyScalar(LOCAL[1]).addScalar((LOCAL[0] - LOCAL[1]) * y)
+    }
+  }
   let perPreset: { dispose: () => void }[] = []
   let asked = 0
   let disposed = false
@@ -676,7 +694,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
       t.minFilter = THREE.LinearFilter
       const { top, at } = i && own ? lights[2].info.outside! : d.outside
       views[i].map.value = t
-      views[i].top.value = top
+      views[i].top.value.setScalar(top)
       if (at) views[i].centre.value.set(...at)
     })
     const old = perPreset
@@ -732,6 +750,8 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
       const ev = THREE.MathUtils.clamp(bright * less[1], -1, i > 1 ? 3 : 1.5)
       return new THREE.Vector3(...less.map((v) => ev + tint * (v - less[1])))
     })
+    // Out of the hallway's window the garden is as bright as ever: the eye that has got used to the hallway sees it so
+    if (own) views[1].top.value.multiply(new THREE.Vector3(...used[2].toArray().map((v) => 2 ** (Math.min(used[2].y, 0.7) - v)) as V3))
     // Down the old stairs it is darker still, and what light there is comes from the sky
     if (under) {
       const near = (lo: number, hi: number) => {
@@ -778,7 +798,9 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
     if (!fixed) {
       swing(dt)
       me = stepWalk({ ...area, shut: ajar < 55 }, me, steps, dt)
-      expose(adapted.lerp(settle({ x: me.x, y: me.eye }, eased), 1 - Math.exp(-dt * 1.5)))
+      const at = { x: me.x, y: me.eye }, pace = 1 - Math.exp(-dt * 1.5)
+      attics.lerp(used[Math.min(zoneAt(at), 1)] ?? used[0], pace)
+      expose(adapted.lerp(settle(at, eased), pace))
       camera.position.set(me.x, me.eye, me.z)
       camera.rotation.set(me.pitch, me.yaw, 0)
     }
@@ -821,7 +843,9 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
       camera.updateProjectionMatrix()
       camera.projectionMatrix.elements[9] += 2 * (c.shift ?? 0) * camera.aspect
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert()
-      expose(settle({ x: c.at[0], y: c.at[1] }, eased).addScalar(c.ev ?? 0))
+      const at = { x: c.at[0], y: c.at[1] }
+      attics.copy(used[Math.min(zoneAt(at), 1)] ?? used[0]).addScalar(c.ev ?? 0)
+      expose(settle(at, eased).addScalar(c.ev ?? 0))
       if (c.door !== undefined) turn(ajar = c.door)
     },
     stats: () => ({ triangles: renderer.info.render.triangles, calls: renderer.info.render.calls, frames, at: { x: me.x, z: me.z, feet: me.feet, yaw: me.yaw, eye: me.eye, door: ajar } }),

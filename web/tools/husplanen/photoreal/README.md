@@ -11,6 +11,7 @@ repository** (`~/Hemma-Photoreal/` below): the plan, the bedroom pack, scans,
 | Path in the private folder | What |
 |---|---|
 | `ref/plan-snapshot.json`, `moves.json` | saved plan, and approved furniture moves by item id |
+| `fittings.json` | optional: `heater` and its `control` unit, `split` (each x0, x1, bottom, top above the hallway floor), and how far `beyond` the plan the ground floor runs |
 | `export/studio.glb`, `export/attic-processed.glb` | bedroom pack; the scene as the app shows it (chests) |
 | `assets/` | CC0 scans and models, with `asset-log.json` |
 | `build/`, `renders/` | generated |
@@ -64,11 +65,12 @@ done
 
 `landing.py` and `hallway.py` build only what the plan holds, plus what such
 things cannot do without: strings, risers, linings, newels, hinges and handles,
-sockets beside doors. `joiner.py` holds the joinery they share. What the plan
-does not know, the rooms behind the hallway's doors and the ground floor, stays
-behind shut doors; the one at the foot of the old stairs stands in for whatever
-is there. `places.py` says where on the lower floors people can stand, for the
-export and the bake. The browser joins the rooms at the door and the stair
+sockets beside doors. `joiner.py` holds the joinery they share. The hallway's
+electric radiator and air conditioner are not in the plan format: it gets them
+only if `fittings.json` says where they hang. What the plan does not know stays shut away or bare: the rooms behind the hallway's
+doors are closed, and at the foot of the old stairs the floor runs on into an
+empty room, with a window nobody can see to light it. `places.py` says where on
+the lower floors people can stand, for the export and the bake. The browser joins the rooms at the door and the stair
 opening, draws only those in view, swings the bedroom's door for someone
 walking up to it, and offers a time of day once every room has it.
 `cpu=6 scale=.25 spp=4` makes a draft on the processor beside other work, given

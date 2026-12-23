@@ -32,7 +32,7 @@ def hallway(plan, seed=1):
                 continue
             yield x, y, z
         elif kind < .70:  # at the foot of the old stairs, under the floor
-            x = rnd.uniform(west - 1.45, west)
+            x = rnd.uniform(west - 1.49, west)
             yield x, rnd.uniform(old['foot'], y0 - .25), rnd.uniform(sw['z0'], sw['z1'])
         elif kind < .92:  # on a step
             t, high, low = rnd.choices(steps, [size(s[0]['poly']) for s in steps])[0]

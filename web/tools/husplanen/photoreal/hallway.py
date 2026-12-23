@@ -9,7 +9,8 @@ import bpy
 from mathutils import Matrix, Vector
 
 from joiner import Joiner, zone
-from kit import B, abox, add, basis, bevel, box, hall_portal, ring, sweep, tube
+from kit import SOUTH, B, abox, add, basis, bevel, box, ground_window, hall_portal, ring, sweep, tube
+from shell import sawn
 
 FRAME = .010   # of a door's frame shows between leaf and casing
 CASE = .060    # width of the casing
@@ -36,9 +37,9 @@ class Hallway(Joiner):
         self.edge, self.nose = min(q[0] for q in self.old['nosing']), self.old['nosing'][0][1]
         self.low = self.y - .25  # ceiling over the foot of the stairs
         self.doors = [self.door_at(q) for q in b['parts'] if q['kind'] == 'door']
-        # The plan ends at the foot of the stairs: a shut door says so better than a blank wall
-        x, _, z0, z1 = self.ground
-        self.way = self.door_at(dict(door=dict(wall='G', w=.76, kind='door', flip=True, swing='room'), dh=2.04, x=x, y=self.foot, z=(z0 + z1) / 2, rotY=math.pi / 2))
+        # The plan ends near the foot of the stairs, and nothing shuts them off: the floor runs on into a bare room
+        self.fit = plan.get('fittings', {})
+        self.far, self.south, self.end = self.ground[0] - self.fit.get('beyond', 1.), -self.za, self.wz + .10  # `end`: the back of the wall beside the stairs
 
     # --- Doors
     def door_at(self, q):
@@ -47,8 +48,8 @@ class Hallway(Joiner):
         d = q['door']
         m = basis((q['x'], q['y'], q['z']), (c, 0, -s), (0, 1, 0), (s, 0, c))
         # Room for the casing on either side before the next wall
-        a, b = (sorted((self.za, self.zb)) if d['wall'] in 'WG' else (self.xw, self.L)) if d['wall'] != 'G' else self.ground[2:]
-        at, way = (q['z'], -s) if d['wall'] in 'WG' else (q['x'], c)
+        a, b = sorted((self.za, self.zb)) if d['wall'] == 'W' else (self.xw, self.L)
+        at, way = (q['z'], -s) if d['wall'] == 'W' else (q['x'], c)
         right, left = (b - at, at - a) if way > 0 else (at - a, b - at)
         half = d['w'] / 2 + (FRAME if d['kind'] == 'door' else .0025)
         case = {1: right - half, -1: left - half}
@@ -177,9 +178,9 @@ class Hallway(Joiner):
             a, b = d['at'] - d['way'] * d['half'], d['at'] + d['way'] * d['half']
             lo, hi = min(a, b), max(a, b)
             pad = .012 if d['kind'] == 'door' else 0  # behind the casing
-            lo, hi = max(lo - pad, min(za, x0) + .004), hi + pad
-            if d['wall'] in 'WG':
-                hi = min(hi, (zb if d['wall'] == 'W' else wz) - .004)
+            lo, hi = max(lo - pad, za + .004), hi + pad
+            if d['wall'] == 'W':
+                hi = min(hi, zb - .004)
             e, head = (base, base + d['h'] + FRAME + pad) if d['kind'] == 'door' else (base + .0755, base + d['h'] + .0025)
             return [(lo, e), (hi, e), (hi, head), (lo, head)]
 
@@ -201,7 +202,7 @@ class Hallway(Joiner):
         wall(lambda a, h: (a, h, zb), outline, holes, (0, 0, -1))
         outline, holes = cut([(za, y), (zb, y), (zb, top), (za, top)], on('W'))
         wall(lambda a, h: (self.xw, h, a), outline, holes, (1, 0, 0))
-        outline, holes = cut([(self.xw, y), (x0, y), (x0, foot), (L, foot), (L, top), (self.xw, top)], [])
+        outline, holes = [(self.xw, y), (x0, y), (x0, self.low), (self.far, self.low), (self.far, foot), (L, foot), (L, top), (self.xw, top)], []
         for d in on('N'):  # these stand over the foot of the stairs, where the outline has no edge to run into
             holes.append(d)
         wall(lambda a, h: (a, h, za), outline, [[(p[0], max(p[1], y + .0005)) for p in h] for h in holes], (0, 0, 1))
@@ -218,12 +219,41 @@ class Hallway(Joiner):
             if f.normal.dot(B(0, (s0 + s1) / 2 - (h + k) / 2, (w0 + w1) / 2 - (a + c) / 2)) < 0:
                 f.normal_flip()
         # Beside and before the old stairs
-        wall(lambda a, h: (a, h, wz), [(x0, foot), (L, foot), (L, under), (self.edge, under), (self.edge, y), (x0, y)], [], (0, 0, -1))
-        outline, _ = cut([(za, foot), (wz, foot), (wz, self.low), (za, self.low)], [[(p[0], foot if p[1] < self.foot + .01 else p[1]) for p in door(self.way, self.foot)]])
-        wall(lambda a, h: (x0, h, a), outline, [], (1, 0, 0))
+        wall(lambda a, h: (a, h, wz), [(x0, foot), (L, foot), (L, under), (self.edge, under), (self.edge, y), (x0, y), (x0, self.low)], [], (0, 0, -1))
+        wall(lambda a, h: (x0, h, a), [(wz, foot), (self.end, foot), (self.end, self.low), (wz, self.low)], [], (-1, 0, 0))  # where that wall ends
+        wall(lambda a, h: (a, h, self.end), [(x0, foot), (x0 + .4, foot), (x0 + .4, self.low), (x0, self.low)], [], (0, 0, 1))
         x = self.floors_edge_west()
         wall(lambda a, z: (a, self.low, z), [(x0, za), (x, za), (x, wz), (x0, wz)], [], (0, -1, 0))
         bevel(add('Hallway', bm, self.M['paint']), .002, 2)
+
+    def beyond(self):
+        """The room at the foot of the old stairs, in pieces so that those out of sight can go."""
+        bm = bmesh.new()
+        x0, x1, x2, z0, z1, z2, y0, y1 = self.far, self.ground[0], self.L, self.za, self.end, self.south, self.foot - .02, self.low
+        w0, w1, h0, h1 = ground_window(self.P)
+
+        def sheet(at, rect, inward, holes=()):
+            for a, b, c, d in sawn(rect, holes):
+                m, n = max(1, round((b - a) / .4)), max(1, round((d - c) / .4))
+                g = [[bm.verts.new(B(*at(a + (b - a) * i / m, c + (d - c) * k / n))) for k in range(n + 1)] for i in range(m + 1)]
+                for i in range(m):
+                    for k in range(n):
+                        f = bm.faces.new((g[i][k], g[i + 1][k], g[i + 1][k + 1], g[i][k + 1]))
+                        f.normal_update()
+                        if f.normal.dot(B(*inward)) < 0:
+                            f.normal_flip()
+        sheet(lambda z, y: (x0, y, z), (z0, z2, y0, y1), (1, 0, 0))
+        sheet(lambda x, y: (x, y, z2), (x0, x2, y0, y1), (0, 0, -1), [(w0, w1, h0, h1)])
+        sheet(lambda z, y: (x2, y, z), (z1, z2, y0, y1), (-1, 0, 0))
+        sheet(lambda x, y: (x, y, z1), (x1 + .4, x2, y0, y1), (0, 0, 1))
+        sheet(lambda x, z: (x, y1, z), (x0, x1, z0, z2), (0, -1, 0))
+        sheet(lambda x, z: (x, y1, z), (x1, x2, z1, z2), (0, -1, 0))
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
+        add('Beyond', bm, self.M['paint'])
+        # Lit in the evening, like the hallway above it, by a lamp out of sight
+        o = bpy.data.objects.new('GroundLamp', self.sh.disc_mesh(.2, .06, self.M['halllamp']))
+        bpy.context.scene.collection.objects.link(o)
+        o.location = B((w0 + w1) / 2, y1 - .04, (z1 + z2) / 2)
 
     def floors_edge_west(self):
         """Where the floor stops at the west end of the stairwell."""
@@ -313,10 +343,8 @@ class Hallway(Joiner):
                 lines.append([p, q])
         for pts in lines:
             sweep('HallSkirting', self.sh.SKIRT, [(x, self.y + f, z) for x, z in pts], (0, 1, 0), J)
-        x0, x1, a = self.ground[0], self.old['treads'][0]['front'][0][0] - .014, self.span(self.way)
-        for pts in ([(x1, self.wz), (x0, self.wz), (x0, a[1])], [(x0, a[0]), (x0, self.za), (x1, self.za)]):
-            if abs(pts[1][1] - pts[-1][1] if pts[0][0] == x1 else pts[0][1] - pts[1][1]) < .012:
-                pts = pts[:2] if pts[0][0] == x1 else pts[1:]
+        x0, x1 = self.ground[0], self.old['treads'][0]['front'][0][0] - .014
+        for pts in ([(x1, self.wz), (x0, self.wz), (x0, self.end), (x0 + .4, self.end)], [(x0 + .4, self.south), (self.far, self.south), (self.far, self.za), (x1, self.za)]):
             sweep('HallSkirting', self.sh.SKIRT, [(x, self.foot + f, z) for x, z in pts], (0, 1, 0), J)
 
     # --- Window
@@ -372,6 +400,80 @@ class Hallway(Joiner):
             self.sh.switch(((self.xw + north) / 2, self.y + 1.0, self.za), (0, 0, 1))
         self.sh.switch((south[0][0] - .55, self.y + 1.0, self.zb), (0, 0, -1))
         self.sh.socket(((south[0][1] + south[1][0]) / 2, self.y + .20, self.zb), (0, 0, -1), 1)
+
+    def heater(self):
+        """An electric panel radiator on the south wall: pressed ribs between two rails, with its control unit and lead."""
+        x0, x1, lo, hi = under = self.fit['heater']
+        W, H, white, cap = x1 - x0, hi - lo, self.M['radiator'], self.M['cap']
+        m = basis(((x0 + x1) / 2, self.y + lo, self.zb), (-1, 0, 0), (0, 1, 0), (0, 0, -1))  # x to the west, z off the wall
+        ribs, n, rows = round(W / .034), 12, 22
+        a, b, y0, y1 = -W / 2 + .007, W / 2 - .007, .024, H - .029
+        bm = bmesh.new()
+        g = []
+        for i in range(ribs * n + 1):
+            t = i / n % 1
+            z = .050 + .013 * math.sin(math.pi * t) ** .7
+            g.append([bm.verts.new((a + (b - a) * i / (ribs * n), y0 + (y1 - y0) * k / rows, z)) for k in range(rows + 1)])
+        for p, q in zip(g, g[1:]):
+            for k in range(rows):
+                bm.faces.new((p[k], q[k], q[k + 1], p[k + 1]))
+        add('HeaterRibs', bm, white, m, True)
+        box('HeaterBack', (-W / 2, .002, .030), (W / 2, H - .002, .0495), white, .003, m, 3)
+        for y in ((0, .028), (H - .033, H)):
+            box('HeaterRail', (-W / 2 - .0005, y[0], .029), (W / 2 + .0005, y[1], .071), white, .004, m, 4)
+        for s in (-1, 1):
+            box('HeaterSide', (s * W / 2 - .0065, .02, .032), (s * W / 2 + .0002, H - .02, .064), white, .0015, m)
+            box('HeaterBracket', (s * W / 4 - .014, -.007, 0), (s * W / 4 + .014, H + .007, .0295), white, .002, m)
+            box('HeaterClip', (s * W / 4 - .016, H - .002, .012), (s * W / 4 + .016, H + .009, .036), white, .003, m, 3)
+        # Its control unit: a dial with a grip across it and a mark above, a switch, and a deeper base
+        x0, x1, lo, hi = self.fit['control']
+        w, h, black, disc = x1 - x0, hi - lo, self.M['black'], self.sh.disc
+        m = basis(((x0 + x1) / 2, self.y + lo, self.zb), (-1, 0, 0), (0, 1, 0), (0, 0, -1))
+        T, dial, key, front = Matrix.Translation, h - .043, h - .093, .045
+        box('ControlBody', (-w / 2, 0, 0), (w / 2, h, front), cap, .004, m, 4)
+        disc('ControlGap', (0, dial, front - .001), .0166, .0013, black).matrix_world = m
+        disc('ControlDial', (0, dial, front - .001), .0156, .0042, cap).matrix_world = m
+        box('ControlGrip', (-.0140, -.0031, 0), (.0140, .0031, .0095), cap, .0014, m @ T((0, dial, front)) @ Matrix.Rotation(math.radians(-42), 4, 'Z'), 3)
+        box('ControlMark', (-.0008, dial + .0185, front - .001), (.0008, dial + .0225, front + .0002), black, 0, m)
+        box('ControlGap', (-.0092, key - .0062, front - .001), (.0092, key + .0062, front + .0003), black, 0, m)
+        o = box('ControlSwitch', (-.0085, -.0055, -.002), (.0085, .0055, .0028), cap, .0010, None, 3)
+        o.matrix_world = m @ T((0, key, front)) @ Matrix.Rotation(math.radians(5), 4, 'Y')
+        disc('ControlOn', (.0045, key, front + .0026), .0013, .0005, black).matrix_world = m
+        box('ControlBase', (-w / 2, -.044, .001), (w / 2, -.002, .066), cap, .004, m, 4)
+        p = lambda x, y, d: (x, self.y + y, self.zb - d)  # noqa: E731
+        x, y = x0 + .013, lo - .044
+        tube('HeaterLead', [p(x, y + .006, .046), p(x, y - .012, .046), p(x + .002, y - .045, .044), p(x + .045, y - .062, .040), p(x + .095, y - .035, .040), p(x + .130, y + .006, .042), p(x + .140, under[2] + .004, .044)], .0026, cap)
+
+    def split(self):
+        """The indoor unit of an air conditioner on the north wall, switched off: its flap is shut."""
+        x0, x1, lo, hi = self.fit['split']
+        W, H, cap = x1 - x0, hi - lo, self.M['cap']
+        m = basis((x0, self.y + hi, self.za), (1, 0, 0), (0, 1, 0), (0, 0, 1))  # x to the east, y up from its top, z off the wall
+
+        def hull(name, pts, a, b, mat, r, seg=4):
+            """An outline (z, y) drawn from x = a to b."""
+            bm = bmesh.new()
+            p, q = ([bm.verts.new((x, y, z)) for z, y in pts] for x in (a, b))
+            bm.faces.new(p)
+            bm.faces.new(q)
+            for i in range(len(pts)):
+                k = (i + 1) % len(pts)
+                bm.faces.new((p[i], p[k], q[k], q[i]))
+            bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+            return bevel(add(name, bm, mat, m), r, seg, 25)
+        lip, foot, back = (.206, -.232), (.118, -H + .002), (.100, -H)  # the slope under the front holds the flap
+        hull('SplitBody', [(0, 0), (.178, 0), (.204, -.022), lip, foot, back, (0, -H)], 0, W, cap, .006)
+        hull('SplitFront', [(.196, -.010), (.2085, -.024), (.2145, -.190), (.2120, -.1945), (.196, -.1945)], .004, W - .004, cap, .003)
+        box('SplitSeam', (.003, -.1985, .150), (W - .003, -.1935, .2064), self.M['dark'], 0, m)
+        # On the slope: along it from the lip down, and square to it
+        d = Vector((0, foot[1] - lip[1], foot[0] - lip[0]))
+        n = Vector((0, d.z, -d.y)).normalized()
+        n = n if n.z > 0 else -n
+        s = m @ Matrix.Translation((0, lip[1], lip[0])) @ Matrix((Vector((1, 0, 0)), d.normalized(), n)).transposed().to_4x4()
+        L = d.length
+        a, b = .080 * W, .835 * W
+        box('SplitGap', (a - .0025, .010, -.004), (b + .0025, L - .012, .0004), self.M['dark'], 0, s)
+        box('SplitFlap', (a, .0125, -.002), (b, L - .0145, .0030), cap, .0014, s, 3)
 
     def screen(self):
         """The slatted screen, its post and the banisters, exactly as drawn."""
@@ -457,14 +559,14 @@ class Hallway(Joiner):
 
     def outer(self):
         """Closed outside walls round the lower floors, open at the window."""
-        from shell import sawn
         z0, z1, y0, y1 = self.window
         base, top, D = -5.5, -.30, self.M['dark']
-        x, N, S, W = self.L + DEEP + .01, self.za - .25, 2.6, self.xw - 3
+        x, N, S, W = self.L + DEEP + .01, self.za - .25, SOUTH, self.xw - 3
         for a, b, c, d in sawn((base, top, N, S), [(y0, y1, z0, z1)]):
             abox('OuterE', (x, x + .05), (a, b), (c, d), D, 0)
         abox('OuterN', (W, x + .05), (base, top), (N - .05, N), D, 0)
-        abox('OuterS', (W, x + .05), (base, top), (S, S + .05), D, 0)
+        for a, b, c, d in sawn((W, x + .05, base, top), [ground_window(self.P)]):
+            abox('OuterS', (a, b), (c, d), (S, S + .05), D, 0)
         abox('OuterW', (W - .05, W), (base, top), (N, S), D, 0)
         abox('OuterFloor', (W, x + .05), (base - .05, base), (N, S), D, 0)
         # The floor between, seen by nobody, closed for light
@@ -477,12 +579,18 @@ class Hallway(Joiner):
             self.shell()
             self.ceiling()
             self.parquet('FloorHallway', self.floors, self.y)
-            self.parquet('GroundFloor', [self.ground], self.foot)
+            x0, x1, z0, z1 = self.ground
+            self.parquet('GroundFloor', [self.ground, (self.far, x0, z0, self.south), (x0, x1, z1, self.south)], self.foot)
+            self.beyond()
             self.skirting()
-            for d in (*self.doors, self.way):
+            for d in self.doors:
                 self.door(d)
             self.casement()
             self.fittings()
+            if 'heater' in self.fit:
+                self.heater()
+            if 'split' in self.fit:
+                self.split()
             self.screen()
             self.stairs()
         self.outer()

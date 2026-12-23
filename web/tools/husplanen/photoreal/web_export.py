@@ -47,7 +47,7 @@ ATLAS = {'floor': (2048, 1216), 'room': (2048, 2048), 'soft': (2048, 2048), 'far
 if landing:
     ATLAS = {'floor': (1536, 1216), 'room': (2048, 2048), 'steps': (1024, 1024), 'fronts': (1024, 1024), 'far': (1024, 1024)}
 if hallway:
-    ATLAS = {'floor': (2048, 1096), 'room': (2048, 2048), 'steps': (1536, 1024), 'fronts': (2048, 1536)}
+    ATLAS = {'floor': (2048, 1096), 'room': (2048, 2048), 'steps': (1536, 1024), 'fronts': (2048, 1536), 'far': (1024, 1024)}
 DOOR = ('DoorLeaf', 'Rose', 'Key', 'Neck', 'Handle')  # swings open in the browser
 PAD = 8  # texels of its own light round every chart
 MESH = .026  # longest edge, in metres, where light is kept per vertex
@@ -190,6 +190,8 @@ def target(name, me):
             return 'floor'
         if b in ('Hallway', 'HallCeiling'):
             return 'room'
+        if b == 'Beyond':
+            return 'far'
         return 'steps' if b.startswith('StepTop') else 'fronts' if b.startswith(('Front', 'Side')) else 'verts'
     if landing:
         if b == 'FloorLanding':
@@ -556,10 +558,12 @@ for g, items in groups.items():
         co = co.reshape(-1, 3)[uv]
         if g == 'floor':
             south, north = (-plan['below']['hall']['zb'], -plan['below']['hall']['za']) if hallway else (-KZ, KZ)
-            if hallway:  # the ground floor's patch fits in where the stairs pass through
-                low = co[:, 2] < plan['below']['y0'] - 1
-                co[low, 0] += plan['below']['sw']['x0'] + .16 - plan['below']['hall']['xw'] - (co[low, 0].min() - x0)
-                co[low, 1] += .015 * (north - co[low, 1])
+            if hallway:  # the ground floor, smaller and on its side, fits in where the stairs pass through
+                low, sw = co[:, 2] < plan['below']['y0'] - 1, plan['below']['sw']
+                a, b = (co[low, k].max() - co[low, k] for k in (1, 0))  # southwards and westwards
+                s = min((x1 - sw['x0'] - .5) / a.max(), (sw['z1'] - sw['z0'] - .05) / b.max())
+                print(f'GROUND floor at {s:.2f} of the scale', flush=True)
+                co[low, 0], co[low, 1] = sw['x0'] + .16 + a * s, north - .02 - b * s
             c = np.stack([(co[:, 0] - x0) / (x1 - x0), (co[:, 1] - south) / (north - south)], 1)
         else:
             c = (co[:, :2] - co[:, :2].min(0)) / np.ptp(co[:, :2], 0)
