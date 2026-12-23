@@ -393,10 +393,11 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
   const outside = new THREE.Mesh(new THREE.SphereGeometry(VIEW.radius, 64, 32), new THREE.ShaderMaterial({
     side: THREE.BackSide, uniforms: {
       ...zones[0].U, room: { value: new THREE.Vector4(area.end, KZ, ridge * slope.y, 0) }, map: VIEW.map, top: VIEW.top, envMap: { value: null },
+      beyond: { value: null }, beyondAt: (zones[1] ?? zones[0]).U.probeAt, split: { value: both ? wall.x : 1e3 }, door: { value: new THREE.Vector2(wall.doorZ ?? 0, (wall.doorW ?? 0) / 2) },
       well: { value: well }, holes: { value: [...layout.windows.slice(0, 8), ...Array(8).fill(null)].slice(0, 8).map((w) => w ? new THREE.Vector3(w.x0, w.x1, w.slope === 'S' ? 1 : -1) : new THREE.Vector3()) },
     },
     vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: `varying vec3 d; uniform sampler2D envMap; uniform vec3 holes[8]; uniform vec4 well; ${OUTSIDE} ${GRADE}${ROOM}
+    fragmentShader: `varying vec3 d; uniform sampler2D envMap, beyond; uniform vec3 beyondAt, holes[8]; uniform vec4 well; uniform float split; uniform vec2 door; ${OUTSIDE} ${GRADE}${ROOM}
       void main(){
         vec3 c = outside(d);
         // Seen anywhere but through a window, this is a hairline crack between two parts: show the wall there
@@ -406,8 +407,14 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
         vec3 low = cameraPosition - r * cameraPosition.y / min(r.y, -1e-4); // down the stairs and out of a window there
         if (r.y < 0. && low.x > well.x && low.x < well.y && low.z > well.z && low.z < well.w) open = true;
         if (!open) {
-          r = seen(cameraPosition, r, toWall(cameraPosition, r));
-          c = textureLod(envMap, vec2(.5 + atan(r.z, r.x) / 6.28318530718, .5 + asin(clamp(r.y, -1., 1.)) / 3.14159265359), 0.).rgb;
+          bool past = at.x > split; // in the landing: it has light of its own
+          float k = (split - cameraPosition.x) / r.x;
+          vec3 between = cameraPosition + r * k;
+          if (k > 0. && past != (cameraPosition.x > split) && abs(between.z - door.x) > door.y) { at = between; past = !past; }
+          vec3 q = at - (past ? beyondAt : probeAt);
+          r = normalize(vec3(-q.x, q.y, -q.z));
+          vec2 uv = vec2(.5 + atan(r.z, r.x) / 6.28318530718, .5 + asin(clamp(r.y, -1., 1.)) / 3.14159265359);
+          c = past ? textureLod(beyond, uv, 0.).rgb : textureLod(envMap, uv, 0.).rgb;
           if (at.y < .02) c *= .12; // between floorboards
         }
         gl_FragColor = vec4(grade(c), 1.); }`,
@@ -618,7 +625,7 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
       zone.U.probeAt.value.set(...info.probe.at)
       const env = pmrem.fromEquirectangular(eq)
       for (const g of zone.glass) g.uniforms.envMap.value = eq
-      if (!z) om.uniforms.envMap.value = eq
+      om.uniforms[z ? 'beyond' : 'envMap'].value = eq
       const v = new Uint16Array(verts)
       for (const { attr, vert } of zone.vertexLit) {
         const a = attr.array as Float32Array
