@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchAllRows, PAGE_SIZE, readTable, type TableSpec } from './cloud-read'
+import { fetchAllRows, PAGE_SIZE, readTable, readTables, type GroupSpec, type TableSpec } from './cloud-read'
 import { failedReads } from './read-status'
 import { activateSyncIdentity, quarantineSyncIdentity, syncCoordinator, type SyncScope } from './sync'
 import { createSyncCoordinator } from './sync-coordinator'
@@ -518,6 +518,112 @@ describe('readTable', () => {
       expect(result.source).toBe('cloud')
       expect(localCopy()).toEqual(result.rows)
       expect(stored('revisions')).toBe('{"things:old":2}')
+    })
+  })
+
+  describe('several lists that belong together (readTables)', () => {
+    interface Mark { id: string; thing: string }
+    interface Group { things: Thing; marks: Mark }
+    const BOTH = 'both-cache'
+    const both = () => scope.read(BOTH)
+    const onDisk = () => [both(), scope.read('revisions'), scope.read('outbox')]
+    const savedBoth = JSON.stringify({ things: saved, marks: [{ id: 'm-old', thing: 'old' }] })
+    const shownBoth = { things: savedOnScreen, marks: [{ id: 'm-old', thing: 'old' }] }
+    const mark = (id: string) => syncCoordinator.getRevision(`marks:${id}`)
+    let writes: number
+
+    const readBoth = (overrides: Partial<GroupSpec<Group>> = {}) => readTables<Group>({
+      lists: {
+        things: {
+          table: 'things', resource: 'things', sort: newestFirst,
+          parse: (raw) => ({
+            value: raw.filter((r) => r.name).map((r) => ({ id: r.id, name: r.name, at: r.at }) as Thing),
+            rejected: raw.filter((r) => !r.name).map((r) => ({ record: String(r.id), reason: 'must have a name' })),
+          }),
+        },
+        marks: {
+          table: 'marks', resource: 'marks', sort: (list) => list,
+          parse: (raw) => ({ value: raw.map((r) => ({ id: r.id, thing: r.thing }) as Mark), rejected: [] }),
+        },
+      },
+      dirty: ['things', 'marks', 'things-in-bulk'],
+      scope,
+      readCache: (from) => JSON.parse(from.read(BOTH) ?? '{"things":[],"marks":[]}') as { things: Thing[]; marks: Mark[] },
+      writeCache: (to, lists) => { writes += 1; to.write(BOTH, JSON.stringify(lists)) },
+      ...overrides,
+    })
+    registerTableSync('marks', 'marks')
+
+    beforeEach(() => {
+      writes = 0
+      mock.tables.marks = [{ id: 'm1', thing: 'a', revision: 8 }, { id: 'm2', thing: 'old', revision: 9 }]
+      scope.write(BOTH, savedBoth)
+    })
+
+    it('asks for the deletion list once, writes the lists together, and then remembers their revisions', async () => {
+      const result = await readBoth()
+      expect(asked.slice().sort()).toEqual(['marks', 'things', 'tool_state'])
+      expect(result.source).toBe('cloud')
+      expect(result.rows.things.map((r) => r.id)).toEqual(['a', 'old', 'b'])
+      expect(result.rows.marks.map((r) => r.id)).toEqual(['m1', 'm2'])
+      expect(writes).toBe(1)
+      expect(JSON.parse(both()!)).toEqual(result.rows)
+      expect([revision('a'), mark('m1'), mark('m2')]).toEqual([4, 8, 9])
+    })
+
+    it.each([['things', 'marks'], ['marks', 'things']])('stores nothing while %s have arrived and %s have not', async (_first, last) => {
+      let arrive!: () => void
+      const held = new Promise<void>((resolve) => { arrive = resolve })
+      mock.control.inTransit = (table) => (table === last ? held : undefined)
+      const before = onDisk()
+      const reading = readBoth()
+      await new Promise((resolve) => { setTimeout(resolve) })
+      expect(onDisk()).toEqual(before)
+      arrive()
+      expect((await reading).source).toBe('cloud')
+      expect(writes).toBe(1)
+    })
+
+    it.each(['things', 'marks'])('when only %s fail, every list is the local copy, untouched and reported', async (table) => {
+      mock.control.failing.add(table)
+      const before = onDisk()
+      expect(await readBoth()).toEqual({ rows: shownBoth, source: 'failed', rejected: [] })
+      expect(onDisk()).toEqual(before)
+      expect([...failedReads()].sort()).toEqual(['marks', 'things'])
+
+      mock.control.failing.clear()
+      expect((await readBoth()).source).toBe('cloud')
+      expect(failedReads().size).toBe(0)
+    })
+
+    it('when every row of one list is rejected, neither list is used', async () => {
+      for (const thing of mock.tables.things) thing.name = ''
+      const before = onDisk()
+      expect(await readBoth()).toMatchObject({ rows: shownBoth, source: 'failed', rejected: [{}, {}, {}] })
+      expect(onDisk()).toEqual(before)
+      expect([...failedReads()].sort()).toEqual(['marks', 'things'])
+    })
+
+    it('a change of one list during the fetch, saved again by then, keeps the local copy of both', async () => {
+      let after: unknown
+      mock.control.inTransit = async (table) => {
+        if (table !== 'marks') return
+        mock.control.inTransit = null
+        await queueTableUpsert('things', [{ id: 'new', name: 'added here', at: '2026-12-01' }], ['new'], () =>
+          scope.write(BOTH, JSON.stringify({ things: [{ id: 'new', name: 'added here', at: '2026-12-01' }], marks: [] })))
+        after = onDisk()
+      }
+      expect(await readBoth()).toEqual({
+        rows: { things: [{ id: 'new', name: 'added here', at: '2026-12-01' }], marks: [] }, source: 'pending', rejected: [],
+      })
+      expect(onDisk()).toEqual(after)
+    })
+
+    it('keeps the old revisions of every list when the device is full', async () => {
+      const before = onDisk()
+      full = (key) => key.endsWith(BOTH)
+      expect(await readBoth()).toMatchObject({ source: 'cloud', rows: { marks: [{ id: 'm1' }, { id: 'm2' }] } })
+      expect(onDisk()).toEqual(before)
     })
   })
 })

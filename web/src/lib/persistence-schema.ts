@@ -527,9 +527,14 @@ function parseMortgage(raw: unknown): ParseResult<Mortgage> {
   const start_date = nullable(raw.start_date, (v) => dateOrBlank(v, 'start_date'))
   // Plan 109a — agreement end state. '' is the preserved unknown-legacy marker.
   const end_date = nullable(raw.end_date, (v) => dateOrBlank(v, 'end_date'))
-  const all = [...fields, bank_id, start_date, end_date]
+  // Plan 202 — null = not answered. An absent key stays absent instead of
+  // becoming null: a cache from an older client holds the row's current
+  // revision without this key, and a null here would then be written back over
+  // the stored answer (see ABSENT_IS_UNKNOWN in mortgage-store.ts).
+  const income_surcharge = nullable(raw.income_surcharge, (v) => boolean(v, 'income_surcharge'))
+  const all = [...fields, bank_id, start_date, end_date, income_surcharge]
   if (issueList(all).length) return { ok: false, issues: issueList(all) }
-  return success({ id: fieldValue(fields[0]) as string, created_at: fieldValue(fields[1]) as string, label: fieldValue(fields[2]) as string, archived: fieldValue(fields[3]) as boolean, bank_id: valueOf(bank_id), start_date: valueOf(start_date), end_date: valueOf(end_date) })
+  return success({ id: fieldValue(fields[0]) as string, created_at: fieldValue(fields[1]) as string, label: fieldValue(fields[2]) as string, archived: fieldValue(fields[3]) as boolean, bank_id: valueOf(bank_id), start_date: valueOf(start_date), end_date: valueOf(end_date), ...(raw.income_surcharge === undefined ? {} : { income_surcharge: valueOf(income_surcharge) }) })
 }
 
 function parseMortgagePayment(raw: unknown): ParseResult<PersistedMortgagePayment> {
@@ -635,11 +640,11 @@ export function salvageMortgageEnvelope(raw: unknown): { value: MortgageEnvelope
   const mortgageIds = new Set(mortgages.map((row) => row.id))
   const loan_parts = salvage(raw.loan_parts ?? [], 'loan part', parseLoanPart).filter((row) => { if (!row.mortgage_id || mortgageIds.has(row.mortgage_id)) return true; rejected.push({ record: `loan part ${row.id}`, reason: 'references an unknown mortgage' }); return false })
   const partIds = new Set(loan_parts.map((row) => row.id))
-  // Deliberately no payment.mortgage_id → mortgages filter here: partial cache
-  // refreshes (loadMortgageSyncSnapshot) rewrite payments without touching the
-  // mortgages slice, so an agreement created on another device would make its
-  // payment history vanish from cached reads. Provenance pointing at an
-  // agreement missing from a passive read never invalidates the ledger row.
+  // Deliberately no payment.mortgage_id → mortgages filter here: a new down
+  // payment can carry an agreement that was just looked up in the cloud
+  // (_activeMortgageId in mortgage-store.ts) and is not in the cache yet, and it
+  // must not vanish from cached reads. Provenance pointing at an agreement
+  // missing from a passive read never invalidates the ledger row.
   const payments = salvage(raw.payments ?? [], 'payment', parseMortgagePayment).filter((row) => { if (!row.loan_part_id || partIds.has(row.loan_part_id)) return true; rejected.push({ record: `payment ${row.id}`, reason: 'references an unknown loan part' }); return false })
   const rate_periods = salvage(raw.rate_periods ?? [], 'rate period', parseRatePeriod).filter((row) => { if (!row.loan_part_id || partIds.has(row.loan_part_id)) return true; rejected.push({ record: `rate period ${row.id}`, reason: 'references an unknown loan part' }); return false })
   const valuations = salvage(raw.valuations ?? [], 'valuation', parseValuation); const contributions = salvage(raw.contributions ?? [], 'contribution', parseContribution)

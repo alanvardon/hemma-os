@@ -12,7 +12,7 @@ export type PersistenceErrorCategory =
   | 'unknown'
 
 interface BackendErrorLike {
-  code?: string
+  code?: string | number
   message?: string
   status?: number
 }
@@ -23,11 +23,14 @@ const USER_MESSAGES: Record<PersistenceErrorCategory, string> = errorMessages.sv
 
 export class PersistenceError extends Error {
   readonly category: PersistenceErrorCategory
+  /** The change is kept on this device, in the queue. Making it again would save it twice. */
+  readonly queued: boolean
 
-  constructor(category: PersistenceErrorCategory) {
+  constructor(category: PersistenceErrorCategory, { queued = false } = {}) {
     super(USER_MESSAGES[category])
     this.name = 'PersistenceError'
     this.category = category
+    this.queued = queued
   }
 }
 
@@ -36,7 +39,8 @@ function classify(error: unknown): PersistenceErrorCategory {
   if (error instanceof TypeError) return 'offline'
 
   const backend = (error && typeof error === 'object' ? error : {}) as BackendErrorLike
-  const code = backend.code?.toUpperCase() ?? ''
+  // A DOMException's code is a number: 22 when the browser's storage is full.
+  const code = typeof backend.code === 'string' ? backend.code.toUpperCase() : ''
   const message = backend.message?.toLowerCase() ?? ''
 
   if (code === 'P0003') return 'invite_ambiguous'
@@ -46,6 +50,11 @@ function classify(error: unknown): PersistenceErrorCategory {
   if (backend.status === 0 || message.includes('fetch') || message.includes('network') || message.includes('offline')) return 'offline'
   if (backend.status === 400 || code.startsWith('22') || code.startsWith('23')) return 'validation'
   return 'unknown'
+}
+
+/** Whether a failed change is kept in this device's queue, to be sent later. */
+export function isQueued(error: unknown): boolean {
+  return error instanceof PersistenceError && error.queued
 }
 
 export function toPersistenceError(error: unknown): PersistenceError {

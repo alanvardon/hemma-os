@@ -83,6 +83,33 @@ if verts('Tread01'):  # built with its landing
         near(name + ' corner', B(free, -.022, front), verts(name))
         for k in (-1, 1):
             near(name + ' door', B(q['dc'] + k * q['dw'] / 2, -.022, front), verts(name))
+if verts('Hallway'):  # built with the hallway below
+    b, o, L = plan['below'], plan['oldStairs'], g['L']
+    y0, h, skin = b['y0'], b['hall'], verts('Hallway')
+    for x in (h['xw'], L):
+        for y in (y0, -b['slab'] + .003):
+            near('hallway corner', B(x, y, h['zb']), skin)
+    w = b['window']
+    for z in (w['z0'], w['z0'] + w['w']):
+        for y in (w['sill'], w['sill'] + w['h']):
+            near('hallway window', B(L, y0 + y, z), skin)
+    leaves = [[o.matrix_world @ v.co for v in o.data.vertices] for o in bpy.data.objects if o.name.split('.')[0] == 'HallLeaf']
+    for q in [q for q in b['parts'] if q['kind'] == 'door']:
+        k = 1 if q['door']['wall'] == 'W' else 0  # the axis its wall runs along
+        at, half = B(q['x'], q['y'], q['z']), q['door']['w'] / 2
+        l = min(leaves, key=lambda vs: (sum(vs, Vector()) / len(vs) - at - Vector((0, 0, q['dh'] / 2))).length)
+        for side, end in ((-1, min), (1, max)):  # a leaf that closes against a stop is 14 mm narrower than its opening, others 2 mm
+            gap = side * (at[k] + side * half - end(v[k] for v in l))
+            near(f"door {q['door']['wall']} {q['door']['w']}", Vector(), [Vector((min((abs(gap - g), g) for g in (.0015, .0135))[0], 0, 0))])
+    x1, z0 = L - .010, h['za'] + .010
+    for i, t in enumerate(o['treads']):
+        for q in t['front']:
+            near(f'old tread {i + 1}', B(min(q[0], x1), t['y'], max(q[1], z0)), verts(f'TreadOld{i + 1:02}'))
+    for q in b['parts']:
+        if q['kind'] == 'box' and q['mat'] == 'trim' and q['h'] > .3 and q['w'] < .05:
+            near('screen', B(q['x'], q['y'], q['z']), [Vector(middle(s)) for s in bpy.data.objects if s.name.split('.')[0] in ('HallSlat', 'HallBaluster')])
+    q = next(q for q in b['parts'] if q['kind'] == 'lampDisc')
+    near('ceiling lamp', B(q['x'], 0, q['z']), [Vector((*middle(s)[:2], 0)) for s in bpy.data.objects if s.name == 'HallLamp'])
 print(f'CHECK {n} points, worst {worst * 1000:.1f} mm, {len(bad)} outside 5 mm')
 for b in bad:
     print('CHECK FAIL', b)

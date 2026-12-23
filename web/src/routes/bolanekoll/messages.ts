@@ -119,6 +119,10 @@ export const m = defineMessages({
       dashSub: (ltv: string, owed: string) => ltv + ' belåningsgrad · ' + owed + ' kvar att betala till banken.',
       bridge: { ytd: 'i år', '12m': 'senaste 12 mån', all: 'sedan start' },
     },
+    cloud: {
+      loansFailed: 'Kunde inte hämta bolånet.',
+      valuesFailed: 'Kunde inte hämta bostadens värde.',
+    },
     empty: {
       title: 'Se hur mycket av bostaden du äger',
       agreementCreated: 'Bolåneavtalet är skapat. Lägg till din första lånedel — en per lånekonto — för att börja; du kan importera kontoutdrag som CSV när den finns.',
@@ -592,6 +596,16 @@ export const m = defineMessages({
       editTransaction: 'Redigera transaktion',
       note: 'Ändringar i historiken stannar på det avslutade avtalet och påverkar inte det aktiva avtalets prognos.',
     },
+    /** Plan 202 — the stricter amortisation requirement (skärpt amorteringskrav). */
+    surcharge: {
+      ask: 'Gäller tillägget?',
+      action: 'Skärpt amorteringskrav',
+      title: 'Skärpt amorteringskrav',
+      text: 'Tillägget på 1\u00a0procentenhet för lån över 4,5\u00a0× inkomsten avskaffades för nya lån den 1 april 2026. Äldre lån har kvar det tills banken godkänt en ändring.',
+      applies: 'Gäller',
+      removed: 'Borttaget',
+      unsure: 'Vet inte',
+    },
     toast: {
       partUpdated: 'Lånedel uppdaterad.',
       partAdded: 'Lånedel tillagd.',
@@ -718,6 +732,10 @@ export const m = defineMessages({
         'Add a property value to see equity · ' + owed + ' owed across ' + parts + ' part' + (parts === 1 ? '' : 's') + '.',
       dashSub: (ltv: string, owed: string) => ltv + ' loan-to-value · ' + owed + ' still owed to the bank.',
       bridge: { ytd: 'this year', '12m': 'last 12 months', all: 'since start' },
+    },
+    cloud: {
+      loansFailed: 'Could not fetch the mortgage.',
+      valuesFailed: 'Could not fetch the property value.',
     },
     empty: {
       title: 'See how much of your home you own',
@@ -1191,6 +1209,15 @@ export const m = defineMessages({
       noTransactions: 'No transactions.',
       editTransaction: 'Edit transaction',
       note: 'Changes to the history stay on the closed agreement and don’t affect the active agreement’s forecast.',
+    },
+    surcharge: {
+      ask: 'Does the surcharge apply?',
+      action: 'Stricter amortisation',
+      title: 'Stricter amortisation requirement',
+      text: 'The extra 1 percentage point for loans above 4.5× income was abolished for new loans on 1 April 2026. Older loans keep it until the bank approves a change.',
+      applies: 'Applies',
+      removed: 'Removed',
+      unsure: 'Not sure',
     },
     toast: {
       partUpdated: 'Loan part updated.',

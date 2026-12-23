@@ -4,13 +4,14 @@
 -- partial unique index + date ordering), the payment-provenance backfill and
 -- trigger, the sync allowlist additions (plan-84 guard), and the atomic
 -- bank-change / revert RPC pair including idempotent replay and refusal rules.
+-- Plan 202 Stage 1 adds the per-agreement income_surcharge answer.
 -- All data is fictional. Runs inside one rolled-back transaction.
 
 begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(65);
+select plan(91);
 
 -- ── Fixtures: two fictional households ───────────────────────────────────────
 insert into auth.users(id, email) values
@@ -487,6 +488,184 @@ select ok(
   and not has_function_privilege('anon', 'public.sync_revert_mortgage_bank_change(text,text,jsonb)', 'execute')
   and not has_function_privilege('public', 'public.sync_revert_mortgage_bank_change(text,text,jsonb)', 'execute'),
   'only authenticated clients may execute the bank-change RPC pair'
+);
+
+-- ── 10. Income surcharge setting (plan 202) ──────────────────────────────────
+-- true = applies, false = removed, null = not answered. m-old is the active
+-- agreement of household A again (revision 3 after the change/revert above).
+select ok(
+  (select data_type = 'boolean' and is_nullable = 'YES' and column_default is null
+    from information_schema.columns
+    where table_schema = 'public' and table_name = 'mortgages' and column_name = 'income_surcharge'),
+  'income_surcharge is a nullable boolean without a default'
+);
+select is(
+  private.sync_allowed_row_keys('mortgages'),
+  array['id','created_at','bank_id','label','start_date','archived','end_date','income_surcharge'],
+  'the mortgages allowlist gains exactly income_surcharge'
+);
+-- Plan-84 landmine guard: literal lists, so a redeclaration that starts from an
+-- old function body fails here.
+select results_eq(
+  $$select resource, private.sync_allowed_row_keys(resource)
+    from unnest(array[
+      'scenarios','salary_submissions','monthend_items','monthend_payments',
+      'mortgage_loan_parts','mortgage_rate_periods','mortgage_payments',
+      'mortgage_valuations','mortgage_contributions','mortgage_banks',
+      'house_items','attic_plans'
+    ]) with ordinality as listed(resource, position) order by position$$,
+  $$values
+    ('scenarios', array['id','created_at','name','saved_at','inputs','constants']),
+    ('salary_submissions', array['id','created_at','month','person_a_name','income_a','person_b_name','income_b','transfer_from','transfer_to','transfer_amount','equal_share','note','income_items']),
+    ('monthend_items', array['id','created_at','date_purchased','description','enter_amount','split','amount','fronted_by','owed_by','paid','pending','payment_id','note','personal_items','personal_a','personal_b']),
+    ('monthend_payments', array['id','created_at','item_ids','from_person','to_person','amount','period_label','note']),
+    ('mortgage_loan_parts', array['id','created_at','label','loan_number','start_balance','start_date','archived','mortgage_id','original_balance','original_date','planned_amortization','planned_amortization_start','planned_amortization_end']),
+    ('mortgage_rate_periods', array['id','created_at','loan_part_id','start_date','end_date','rate','rate_type']),
+    ('mortgage_payments', array['id','created_at','loan_part_id','date','kind','description','amount','balance_after','paid_by','source','is_insats','paid_split','mortgage_id']),
+    ('mortgage_valuations', array['id','created_at','date','value','note','is_purchase']),
+    ('mortgage_contributions', array['id','created_at','owner','date','amount','note']),
+    ('mortgage_banks', array['id','created_at','label','year_basis','year_basis_source','billing','billing_source','catalog_id','charge_basis','charge_basis_source']),
+    ('house_items', array['id','created_at','type','title','category','date','cost','vendor','interval_years','remind_days','notes']),
+    ('attic_plans', array['id','created_at','name','schema_version','plan'])$$,
+  'every other resource keeps exactly its previous key list'
+);
+
+set local role authenticated;
+select set_config('request.jwt.claims',
+  '{"sub":"71000000-0000-0000-0000-000000000001","role":"authenticated","email":"agreement-a@example.invalid"}', true);
+select ok(
+  (select count(*) = 3 and bool_and(income_surcharge is null)
+    from public.mortgages where id in ('m-old', 'm-old-prev', 'm-scratch')),
+  'agreements written without the key are unanswered'
+);
+select is((public.sync_apply_rows(
+  'op-surcharge-true', 'mortgages',
+  '[{"id":"m-old","income_surcharge":true}]',
+  '{"mortgages:m-old":3}', false
+)->>'status'), 'applied', 'the mortgages allowlist accepts income_surcharge');
+select is(
+  (select income_surcharge from public.mortgages where id = 'm-old'),
+  true, 'true (the surcharge applies) is stored'
+);
+select is((public.sync_apply_rows(
+  'op-surcharge-absent', 'mortgages',
+  '[{"id":"m-old","label":"Bolån omdöpt"}]',
+  '{"mortgages:m-old":4}', false
+)->>'status'), 'applied', 'a client that never sends the key can still edit the agreement');
+select ok(
+  (select label = 'Bolån omdöpt' and income_surcharge is true and revision = 5
+    from public.mortgages where id = 'm-old'),
+  'a payload without the key leaves the stored answer unchanged'
+);
+select throws_ok(
+  $$select public.sync_apply_rows(
+    'op-surcharge-text', 'mortgages',
+    '[{"id":"m-old","label":"Ogiltig","income_surcharge":"kanske"}]',
+    '{"mortgages:m-old":5}', false
+  )$$,
+  '22P02', 'invalid input syntax for type boolean: "kanske"',
+  'text that is not a boolean is rejected'
+);
+select throws_ok(
+  $$select public.sync_apply_rows(
+    'op-surcharge-number', 'mortgages',
+    '[{"id":"m-old","label":"Ogiltig","income_surcharge":4.5}]',
+    '{"mortgages:m-old":5}', false
+  )$$,
+  '22P02', 'invalid input syntax for type boolean: "4.5"',
+  'a number that is not a boolean is rejected'
+);
+select ok(
+  (select label = 'Bolån omdöpt' and income_surcharge is true and revision = 5
+    from public.mortgages where id = 'm-old'),
+  'a rejected value changes neither the answer nor the rest of the row'
+);
+select is((public.sync_apply_rows(
+  'op-surcharge-false', 'mortgages',
+  '[{"id":"m-old","income_surcharge":false}]',
+  '{"mortgages:m-old":5}', false
+)->>'status'), 'applied', 'the answer can be changed to removed');
+select is(
+  (select income_surcharge from public.mortgages where id = 'm-old'),
+  false, 'false (the bank removed the surcharge) is stored, distinct from null'
+);
+select is((public.sync_apply_rows(
+  'op-surcharge-null', 'mortgages',
+  '[{"id":"m-old","income_surcharge":null}]',
+  '{"mortgages:m-old":6}', false
+)->>'status'), 'applied', 'an explicit null is accepted');
+select ok(
+  (select income_surcharge is null and revision = 7 from public.mortgages where id = 'm-old'),
+  'an explicit null sets the answer back to not answered'
+);
+select is((public.sync_apply_rows(
+  'op-surcharge-insert', 'mortgages',
+  '[{"id":"m-answered","label":"Besvarat","start_date":"2019-01-01","archived":true,"end_date":"2019-12-31","income_surcharge":false}]',
+  '{"mortgages:m-answered":null}', false
+)->>'status'), 'applied', 'a new agreement may carry the key');
+select is(
+  (select income_surcharge from public.mortgages where id = 'm-answered'),
+  false, 'the answer is stored on insert'
+);
+
+-- A bank change starts a new contract: the answer must not follow along.
+select is((public.sync_apply_rows(
+  'op-surcharge-before-change', 'mortgages',
+  '[{"id":"m-old","income_surcharge":true}]',
+  '{"mortgages:m-old":7}', false
+)->>'status'), 'applied', 'the active agreement is answered before the bank change');
+select ok(
+  (select response->>'status' = 'applied'
+      and response->'mortgage'->'income_surcharge' = 'null'::jsonb
+      and response->'old_mortgage'->'income_surcharge' = 'true'::jsonb
+    from (select public.sync_change_mortgage_bank(
+      'op-surcharge-change', 'm-old', 8,
+      '{"id":"m-next","label":"Bolån Nya","bank_id":"bank-nya"}',
+      '[{"id":"part-next","label":"Del 1","balance":1500000}]',
+      '2026-09-01'
+    ) as response) changed),
+  'the bank change reports the new agreement as unanswered and the old answer as is'
+);
+select ok(
+  (select income_surcharge is null and not archived from public.mortgages where id = 'm-next')
+  and (select income_surcharge is true and archived from public.mortgages where id = 'm-old'),
+  'a new agreement created by the bank change has null; the old one keeps its answer'
+);
+select is((public.sync_revert_mortgage_bank_change(
+  'op-surcharge-revert', 'm-next',
+  '{"mortgages:m-next":1,"mortgages:m-old":9,"mortgage_loan_parts:part-next":1}'
+)->>'status'), 'applied', 'the bank change is reverted');
+select ok(
+  (select income_surcharge is true and not archived and revision = 10
+    from public.mortgages where id = 'm-old'),
+  'the reactivated agreement still has its answer'
+);
+
+-- Another household.
+select set_config('request.jwt.claims',
+  '{"sub":"71000000-0000-0000-0000-000000000002","role":"authenticated","email":"agreement-b@example.invalid"}', true);
+select is(
+  (select count(income_surcharge) from public.mortgages),
+  0::bigint, 'another household sees none of the stored answers'
+);
+select is(
+  public.sync_apply_rows(
+    'op-surcharge-foreign', 'mortgages',
+    '[{"id":"m-old","income_surcharge":false}]',
+    '{"mortgages:m-old":10}', false
+  ),
+  '{"status":"conflict","revisions":{"mortgages:m-old":null}}'::jsonb,
+  'another household cannot write the answer, and the refusal reveals nothing'
+);
+select throws_ok(
+  $$update public.mortgages set income_surcharge = false where id = 'm-old'$$,
+  '42501', 'permission denied for table mortgages',
+  'the new column has no direct client write path'
+);
+reset role;
+select ok(
+  (select income_surcharge is true and revision = 10 from public.mortgages where id = 'm-old'),
+  'the foreign attempts change nothing'
 );
 
 select * from finish();

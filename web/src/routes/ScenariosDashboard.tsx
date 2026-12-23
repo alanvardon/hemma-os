@@ -15,6 +15,8 @@ import ScenarioCard from '../components/ScenarioCard'
 import UndoToast from '../components/UndoToast'
 import ConstantsModal from '../components/ConstantsModal'
 import RulesNotice from '../components/RulesNotice'
+import ReadFailed from '../components/ReadFailed'
+import { useReadFailed } from '../components/useReadFailed'
 import { markVtTransition } from '../lib/viewTransition'
 import { useToolPageActive } from '../lib/toolTransition'
 
@@ -51,6 +53,8 @@ export default function ScenariosDashboard() {
   const globalConstants = useStore((s) => s.globalConstants)
   const setGlobalConstants = useStore((s) => s.setGlobalConstants)
   const hydrate = useStore((s) => s.hydrate)
+  const hydrated = useStore((s) => s.hydrated)
+  const readFailed = useReadFailed('scenarios')
   const duplicateScenario = useStore((s) => s.duplicateScenario)
   const renameScenario = useStore((s) => s.renameScenario)
   const deleteScenario = useStore((s) => s.deleteScenario)
@@ -103,6 +107,10 @@ export default function ScenariosDashboard() {
   const draftFigures = draftInputs ? derive(draftInputs, draftRules) : null
   const noMatches = scenarios.length > 0 && visible.length === 0
   const isEmpty = scenarios.length === 0 && !draftFigures
+  // Until this page's read is done, and after a failed one with nothing saved on
+  // this device, we don't know that there are no scenarios.
+  const loading = !hydrated && scenarios.length === 0
+  const unknown = hydrated && readFailed && scenarios.length === 0
   // Searching/sorting a handful of scenarios is furniture — only surface the
   // toolbar once the list is long enough to warrant it (plan 62).
   const showToolbar = scenarios.length >= 3
@@ -154,7 +162,7 @@ export default function ScenariosDashboard() {
               <Icon icon={theme === 'dark' ? Moon : Sun} size={18} />
             </button>
             <LanguageToggle />
-            {!isEmpty && (
+            {(!isEmpty || unknown) && (
               <button className="btn btn-primary" onClick={() => navigate('/bostadskalkyl/new')}>
                 {t.newPrefix}<span className="hide-sm">{t.newSuffix}</span>
               </button>
@@ -191,8 +199,12 @@ export default function ScenariosDashboard() {
           </div>
           )}
 
-          {isEmpty ? (
-            <div className="empty-hero dashboard-empty">
+          {unknown && <ReadFailed className="empty-hero dashboard-empty" text={t.readFailed} />}
+
+          {loading ? (
+            <p className="dashboard-hint" role="status">{t.loading}</p>
+          ) : isEmpty ? (
+            !unknown && <div className="empty-hero dashboard-empty">
               <h2 className="empty-hero-title">{t.emptyTitle}</h2>
               <p className="empty-hero-text">{t.emptyText}</p>
               <div className="empty-hero-actions">

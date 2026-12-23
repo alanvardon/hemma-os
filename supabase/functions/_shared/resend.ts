@@ -1,5 +1,7 @@
 // Shared Resend sender for Edge Functions (plan 131). Fail loud: every
 // misconfiguration and non-2xx throws; callers decide per-recipient handling.
+// A non-2xx throws the status only: Resend's reply can repeat the recipient's
+// address, and callers log the message (plan 147).
 //
 // No imports, so both Deno (edge functions) and Vitest (web/) can load this
 // file directly — same rule plan 132's shared logic modules follow.
@@ -37,8 +39,5 @@ export async function sendEmail(
   }
   const { url, init } = buildResendRequest(env, to, email)
   const res = await fetchImpl(url, init)
-  if (!res.ok) {
-    const body = await res.text().catch(() => '<unreadable body>')
-    throw new Error(`Resend send failed: ${res.status} ${body}`)
-  }
+  if (!res.ok) throw new Error(`Resend send failed: ${res.status}`)
 }

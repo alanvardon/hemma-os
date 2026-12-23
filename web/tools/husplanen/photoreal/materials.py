@@ -129,21 +129,21 @@ class Library:
         brush = n('Bump', Strength=1., Distance=.00005, Height=n.noise(co, 260, 2))
         return n.p(Base_Color=colour, Roughness=n.ramp(n.noise(co, 9, 3), .3, .7, rough - .06, rough + .08), Normal=brush)
 
-    def floor(self):
-        """White-oiled oak. Each board carries its own tone and scan offset."""
-        n = Nodes('OakFloor')
+    def floor(self, name='OakFloor', tones=((.56, .475, .365), (.68, .59, .47)), rough=.42):
+        """White-oiled oak, or another finish between two `tones`. Each board carries its own tone and scan offset."""
+        n = Nodes(name)
         tex = 'oak_veneer_01'
-        n.web(tex=tex, scale=1., rot=0., contrast=.62, normal=.55, rough=.42, boards=[(.56, .475, .365), (.68, .59, .47)])
+        n.web(tex=tex, scale=1., rot=0., contrast=.62, normal=.55, rough=rough, boards=tones)
         tone = n('Attribute', props={'attribute_name': 'board'}, out=2)
         co = self.coords(n, tex)
         img = n('TexImage', co, props={'image': self.image(tex, 'diffuse')})
         grain = self.detail(n, tex, co, .62)
-        hue = n.mix(n.ramp(tone, 0, 1), (.56, .475, .365), (.68, .59, .47))
+        hue = n.mix(n.ramp(tone, 0, 1), *tones)
         knots = n.mix(.08, hue, img)
         col = n('VectorMath', knots, props={'operation': 'SCALE'}, Scale=grain)
         world = n('NewGeometry')
         wear = n.noise(world, 3.2, 4, .6)
-        rough = n.math('ADD', n.ramp(grain, .6, 1.3, .10, -.07), n.ramp(wear, .3, .7, .37, .52))
+        rough = n.math('ADD', n.ramp(grain, .6, 1.3, .10, -.07), n.ramp(wear, .3, .7, rough - .05, rough + .10))
         nor = self.normal(n, tex, co, .55)
         nor = n('Bump', Strength=1., Distance=.0005, Height=n.noise(world, 14, 1), Normal=nor)
         return n.p(Base_Color=col, Roughness=rough, Normal=nor)

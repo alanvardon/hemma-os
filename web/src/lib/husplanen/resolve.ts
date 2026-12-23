@@ -2,11 +2,12 @@
 // the app's own geometry functions. Nothing here re-implements that maths.
 import { ceilAt, deriveGeometry, slopePoint, type Geometry } from './attic'
 import { PARTITION_DOOR_W, PARTITION_T } from './doors'
-import { belowLayout } from './below'
+import { belowLayout, FF, oldStairs, oldStairsDetail } from './below'
 import { closetGeom, furnitureChecks, railContext, skyHolesOk, skyRect, storageGeom } from './items'
 import { bedsideScale, BEDROOM_LAMP } from './lamps'
+import { floorsBelow } from './roomWalk'
 import { sanitizePlan, type Item, type PlanV2 } from './plan'
-import { isUpStair, planOf, railSegments, stairHoles, toWorld, type UpStair } from './stairs'
+import { isUpStair, planOf, railSegments, stairHoles, toWorld, type Pt, type UpStair } from './stairs'
 import { solarPosition, stockholmWallTimeToUtc, sunVector } from './sun'
 import { furnWarnings, wallInfo } from './warnings'
 
@@ -50,9 +51,12 @@ function upStair(geo: Geometry, plan: PlanV2, it: UpStair) {
     const [x, z] = toWorld(it, lx, lz)
     return [x, y - P.F, z] as [number, number, number]
   }
+  const last = P.treads.filter((t) => !t.landing).at(-1)!, k = last.poly.length
+  const back = last.straight ? (last.dir ? [2, 3] : [1, 2]) : [k - 1, 0]
   return {
     id: it.id, type: it.type, drop: P.F, rise: P.r, going: P.g, post: toWorld(it, ...P.pivot),
     opening: P.opening.map(([x, z]) => toWorld(it, x, z)), arrive: P.arrive,
+    top: back.map((i) => toWorld(it, ...last.poly[i])), // where the last step meets the attic floor
     treads: P.treads.filter((t) => !t.landing).map((t) => {
       const poly = t.poly.map(([x, z]) => toWorld(it, x, z))
       // The edge you meet first on the way up: across the flight, or the winder's leading line
@@ -61,6 +65,26 @@ function upStair(geo: Geometry, plan: PlanV2, it: UpStair) {
     rails: railSegments(geo, plan, it, P, railContext(geo, plan)).map((p) => (p.kind === 'bar'
       ? { kind: p.kind, from: at(...p.p), to: at(...p.q), w: p.w, h: p.h }
       : { kind: p.kind, at: at(p.x, p.y, p.z), w: p.w, h: p.h })),
+  }
+}
+
+/** The old stairs, from the hallway down to the ground floor, in the attic's coordinates. */
+function oldStair(geo: Geometry, plan: PlanV2) {
+  const B = plan.options.below
+  const { it, P } = oldStairs(geo, B)
+  const D = oldStairsDetail(it, P)
+  const foot = -FF(B) - P.F
+  const at = (p: Pt) => toWorld(it, ...p)
+  const point = ([x, z]: Pt, y: number) => [x, foot + y, z] as [number, number, number]
+  return {
+    foot, rise: P.r, going: P.g, width: it.w,
+    treads: P.treads.filter((t) => !t.landing).map((t, i) => ({ y: foot + t.t, poly: t.poly.map(at), front: [at(D.risers[i].a), at(D.risers[i].b)] })),
+    nosing: D.nosing.map(at),
+    string: D.string.map((s) => ({ tread: at(s.tread), well: at(s.well), top: foot + s.top, bottom: foot + s.bottom })),
+    rail: {
+      points: D.rail.pts.map((q) => point(at(q.p), q.y)),
+      brackets: [...D.rail.brackets, ...D.rail.returns].map((q, i) => ({ wall: point(at(q.wall), q.y), rail: point(at(q.rail), q.y), end: i >= D.rail.brackets.length })),
+    },
   }
 }
 
@@ -96,6 +120,10 @@ export function resolvePlan(raw: unknown, moves: Moves = {}, moments: Moments = 
     const clear = Math.min(...[-1, 1].map((s) => ceilAt(geo, board, it.x, zc + (s * PARTITION_DOOR_W) / 2)))
     return [{ id: it.id, x: it.x, t: PARTITION_T, door: it.door, doorW: PARTITION_DOOR_W, doorZ: zc, doorH: dh, ceilingAtCorner: clear, hinge: it.hinge, swingTo: it.swingTo }]
   })
+  const stairs = plan.items.filter(isUpStair).map((it) => upStair(geo, plan, it))
+  const holes = stairHoles(geo, plan, geo.KZ).holes
+  const below = { ceil: plan.options.below.ceil, slab: plan.options.below.slab, ...belowLayout(geo, plan) }
+  const down = oldStair(geo, plan)
   const { lat, lon, ridgeBearing } = plan.options.site
   const suns = Object.fromEntries(Object.entries(moments).map(([name, when]) => {
     const m = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d)$/.exec(when)
@@ -119,8 +147,7 @@ export function resolvePlan(raw: unknown, moves: Moves = {}, moments: Moments = 
       const c = closetGeom(geo, plan, it)
       return [{ ...c, clear: ceilAt(geo, board, c.dc, c.zd) }]
     }),
-    stairHoles: stairHoles(geo, plan, geo.KZ).holes,
-    stairs: plan.items.filter(isUpStair).map((it) => upStair(geo, plan, it)),
-    below: { ceil: plan.options.below.ceil, slab: plan.options.below.slab, ...belowLayout(geo, plan) },
+    stairHoles: holes, stairs, below, oldStairs: down,
+    lower: floorsBelow(below, stairs, down, holes),
   }
 }

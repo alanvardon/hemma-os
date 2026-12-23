@@ -418,8 +418,8 @@ verify_jwt = false
 # salary-reminder-send is called by pg_cron with a secret key (`sb_secret_…`) in
 # the apikey header, which the gateway's JWT check would reject. The function
 # authenticates the caller itself (isTrustedServerCaller: project secret keys or
-# the legacy service_role key; anon/publishable get 403). Every other function
-# keeps the default verify_jwt = true.
+# the legacy service_role key; anon/publishable get 403). A function without a
+# block in this file keeps the default verify_jwt = true.
 [functions.salary-reminder-send]
 verify_jwt = false
 
@@ -427,6 +427,12 @@ verify_jwt = false
 # way: a secret key in the apikey header, checked by isTrustedServerCaller
 # inside the function; anon/publishable get 403.
 [functions.salary-email-send]
+verify_jwt = false
+
+# policy-rate-notify (plan 72, plan 147) is called by pg_cron every day the same
+# way: a secret key (apikey header or Bearer), checked by isTrustedServerCaller
+# inside the function; anon/publishable get 403.
+[functions.policy-rate-notify]
 verify_jwt = false
 
 # bank-feed (plan 169) acts for a signed-in user (link a bank, fetch their

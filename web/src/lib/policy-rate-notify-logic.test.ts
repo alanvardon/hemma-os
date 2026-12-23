@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildNotificationEmail,
   currentRate,
+  errorText,
   parseObservations,
   parsePoint,
   serializePoint,
@@ -76,6 +77,40 @@ describe('parseObservations', () => {
   ])('throws on %s', (_label, body) => {
     expect(() => parseObservations(body)).toThrow()
   })
+
+  // The message ends up in the function's log (plan 147).
+  it.each([
+    ['not an array', { error: 'reply text' }, 'riksbank SWEA observations: expected an array, got object'],
+    ['null', null, 'riksbank SWEA observations: expected an array, got null'],
+    ['a bad item', [{ date: '2026-11-11', value: 2 }, { date: 'reply text', value: 2 }], 'riksbank SWEA observations: unexpected item at 1'],
+  ])('says what is wrong without quoting the reply: %s', (_label, body, message) => {
+    expect(() => parseObservations(body)).toThrow(new Error(message))
+  })
+})
+
+describe('errorText', () => {
+  it('keeps the message of an ordinary error', () => {
+    expect(errorText(new Error('Resend send failed: 422'))).toBe('Resend send failed: 422')
+  })
+
+  it('drops the piece of the reply that a JSON parse error quotes', () => {
+    const parse = () => JSON.parse('{"email":oops-a@example.com}')
+    let error: unknown
+    try {
+      parse()
+    } catch (err) {
+      error = err
+    }
+    expect((error as Error).message).toContain('a@ex') // why the message can't be logged
+    expect(errorText(error)).toBe('a reply was not valid JSON')
+  })
+
+  it.each([['a string', 'fictional-person@example.com'], ['an object', { email: 'fictional-person@example.com' }], ['undefined', undefined]])(
+    'never prints a thrown value that is not an Error: %s',
+    (_label, thrown) => {
+      expect(errorText(thrown)).toBe('unknown')
+    },
+  )
 })
 
 describe('shouldNotify', () => {

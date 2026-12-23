@@ -36,7 +36,8 @@ describe('openPack', () => {
     ['a path that climbs', make(files, (d) => { d['../x.bin'] = [0, 1, 0] })],
     ['a web address', make(files, (d) => { d['https://example.com/x.jpg'] = [0, 1, 0] })],
   ])('refuses %s', (_, pack) => expect(openPack(pack)).toBeNull())
-  it('takes a landing beside the bedroom, but no other folders', () => {
+  it('takes a landing and a hallway beside the bedroom, but no other folders', () => {
+    expect(openPack(make({ ...files, 'hallway/room.json': { body: '{}' }, 'hallway/golden/light-steps.bin': { body: 'x' } }))?.names).toContain('hallway/golden/light-steps.bin')
     expect(openPack(make({ ...files, 'landing/room.json': { body: '{}' }, 'landing/night/probe.bin': { body: 'x' } }))?.names).toContain('landing/night/probe.bin')
     expect(openPack(make({ ...files, 'attic/room.json': { body: '{}' } }))).toBeNull()
   })

@@ -39,8 +39,8 @@ select ok(
   not has_column_privilege('authenticated', 'public.bank_accounts', 'identification_hash', 'update'),
   'clients cannot update identification_hash');
 select ok(
-  has_column_privilege('authenticated', 'public.bank_accounts', 'identification_hash', 'select'),
-  'clients can read identification_hash as part of the row');
+  not has_column_privilege('authenticated', 'public.bank_accounts', 'identification_hash', 'select'),
+  'clients cannot read identification_hash (plan 170 F4)');
 select ok(
   not has_function_privilege('anon', 'public.bank_feed_create_session(uuid, text, text, text, timestamptz, text, jsonb)', 'execute')
   and not has_function_privilege('authenticated', 'public.bank_feed_create_session(uuid, text, text, text, timestamptz, text, jsonb)', 'execute')

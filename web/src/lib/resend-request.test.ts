@@ -91,6 +91,28 @@ describe('sendEmail', () => {
     ).rejects.toThrow(/422/)
   })
 
+  // Plan 147: Resend's reply can repeat the recipient's address, and callers log
+  // the message. The salary functions match on `^Resend send failed: (\d+)`.
+  it('throws only the status, never the reply Resend sent', async () => {
+    const reply = JSON.stringify({ name: 'validation_error', message: 'Invalid `to` field: fictional-person@example.com' })
+    const fetchImpl = vi.fn().mockResolvedValue(new Response(reply, { status: 422 }))
+
+    const error: unknown = await sendEmail(
+      { apiKey: 're_123', from: 'Hemma OS <notiser@mail.vardon-family.se>' },
+      ['fictional-person@example.com'],
+      email,
+      fetchImpl,
+    ).catch((err: unknown) => err)
+
+    expect(error).toBeInstanceOf(Error)
+    const { message } = error as Error
+    expect(message).toContain('422')
+    expect(message).not.toContain('fictional-person@example.com')
+    expect(message).not.toContain('validation_error')
+    expect(message).not.toContain('Invalid')
+    expect(message).toBe('Resend send failed: 422')
+  })
+
   it('resolves when fetchImpl returns 2xx', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({ ok: true, status: 200, text: () => Promise.resolve('{}') })
 

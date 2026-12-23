@@ -6,7 +6,7 @@
 //
 // Deliberately coarse: no column projection, no real SQL semantics — just
 // enough fidelity (per-table rows, eq/in/gt filters, order, limit, count, the
-// server's silent row limit, upsert conflict keys, scriptable failures) to
+// server's row limits, upsert conflict keys, scriptable failures) to
 // exercise each store's read-fallback / write-throws / cache-patch-ordering
 // logic.
 
@@ -30,6 +30,8 @@ export interface SupabaseMockControl {
    * is older than whatever happens here. The answer waits for a promise.
    */
   inTransit: ((table: string) => void | Promise<void>) | null
+  /** Runs before every rpc is answered, and may change this object: a connection lost half-way. */
+  onRpc: ((name: string, args: Record<string, unknown>) => void) | null
 }
 
 type Row = Record<string, unknown>
@@ -48,11 +50,15 @@ function matchRow(row: Row, filters: Filter[]): boolean {
   })
 }
 
+// Nullable columns the client may leave out of an insert: the database stores
+// null, so a later read has the key (plan 202).
+const INSERT_NULLS: Record<string, Row> = { mortgages: { income_surcharge: null } }
+
 export function createSupabaseMock() {
   const tables: Record<string, Row[]> = {}
   const control: SupabaseMockControl = {
     fail: false, failing: new Set(), errors: {}, rpcHandlers: {}, lostResponseOnce: new Set(), user: null,
-    maxRows: 1000, inTransit: null,
+    maxRows: 1000, inTransit: null, onRpc: null,
   }
   const receipts = new Map<string, unknown>()
 
@@ -168,6 +174,7 @@ export function createSupabaseMock() {
   }
 
   function rpc(name: string, args?: unknown) {
+    control.onRpc?.(name, (args ?? {}) as Record<string, unknown>)
     const deleteArgs = name === 'delete_household_rows' || name === 'sync_delete_rows'
       ? args as { p_resource?: string; p_ids?: string[] } | undefined
       : undefined
@@ -181,6 +188,12 @@ export function createSupabaseMock() {
     const handler = control.rpcHandlers[name]
     if (handler) return Promise.resolve({ data: handler(args), error: null })
     const operationId = (args as { p_operation_id?: unknown } | undefined)?.p_operation_id
+    const batch = args as { p_rows?: unknown[]; p_ids?: unknown[] } | undefined
+    const sent = name === 'sync_apply_rows' ? batch?.p_rows?.length : name === 'sync_delete_rows' ? batch?.p_ids?.length : 1
+    if (!sent || sent > 1000) return Promise.resolve({
+      data: null,
+      error: { message: name === 'sync_apply_rows' ? 'invalid row payload' : 'invalid delete ids', code: '22023' },
+    })
     const receiptKey = typeof operationId === 'string' ? `${name}:${operationId}` : null
     if (receiptKey && receipts.has(receiptKey)) return Promise.resolve({ data: receipts.get(receiptKey), error: null })
 
@@ -232,7 +245,7 @@ export function createSupabaseMock() {
             rowsOf(input.p_resource)[existing] = { ...rowsOf(input.p_resource)[existing], ...incoming, revision }
             revisions[key] = revision
           } else {
-            rowsOf(input.p_resource).push({ ...incoming, revision: 1 })
+            rowsOf(input.p_resource).push({ ...INSERT_NULLS[input.p_resource], ...incoming, revision: 1 })
             revisions[key] = 1
           }
         }
@@ -384,7 +397,7 @@ export function createSupabaseMock() {
         old.revision = Number(old.revision ?? 1) + 1
         const created: Row = {
           id: newM.id, created_at: new Date().toISOString(), bank_id: newM.bank_id, label: newM.label,
-          start_date: input.p_effective_date, archived: false, end_date: null, revision: 1,
+          start_date: input.p_effective_date, archived: false, end_date: null, income_surcharge: null, revision: 1,
         }
         mortgages.push(created)
         for (const part of partsPayload) {
