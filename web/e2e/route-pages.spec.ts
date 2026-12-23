@@ -105,7 +105,12 @@ async function mockBackend(page: Page) {
 
 function trackPageErrors(page: Page): Error[] {
   const errors: Error[] = []
-  page.on('pageerror', (e) => errors.push(e))
+  page.on('pageerror', (e) => {
+    // The browser's note that a page was left before its transition had started.
+    // The router skips it on purpose. Only a slow computer gets back that fast.
+    if (e.name === 'AbortError' && e.message.startsWith('Transition was skipped')) return
+    errors.push(e)
+  })
   return errors
 }
 
