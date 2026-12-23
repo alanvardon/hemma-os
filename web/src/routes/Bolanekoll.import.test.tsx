@@ -256,3 +256,103 @@ describe('Bolånekoll payment import — saved column presets', () => {
     expect(screen.getByLabelText('Typkolumn (Specifikation)')).toHaveDisplayValue('Belopp')
   })
 })
+
+describe('Bolånekoll payment import — rows that are already imported', () => {
+  type Payment = Awaited<ReturnType<typeof Store.listPayments>>[number]
+  const statement = (name: string, rows: string[]) =>
+    fileFromBytes(new TextEncoder().encode(['Datum;Specifikation;Belopp;Saldo', ...rows].join('\r\n')), name, 'text/csv')
+  const JANUARY = ['2026-01-31;Ränta;2900;', '2026-01-31;Amortering;1500;998500']
+  const FEBRUARY = ['2026-02-28;Ränta;2700;', '2026-02-28;Amortering;1500;997000']
+  const saved = (id: string, date: string, kind: Payment['kind'], amount: number, over: Partial<Payment> = {}): Payment => ({
+    id, created_at: '2026-02-01', loan_part_id: 'p1', date, kind, description: '', amount, balance_after: null,
+    paid_by: 'joint', source: 'csv: januari.csv', is_insats: false, ...over,
+  })
+  const january = [saved('i1', '2026-01-31', 'interest', 2900), saved('a1', '2026-01-31', 'amortization', 1500, { balance_after: 998500 })]
+
+  function seedPayments(payments: Payment[]) {
+    vi.mocked(Store.listPayments).mockResolvedValue(payments)
+    vi.mocked(Store.cachedSnapshot).mockReturnValue({ ...vi.mocked(Store.cachedSnapshot)(), payments })
+  }
+  /** One text per row of the file: its kind, whether it is flagged, and what happens to it. */
+  const rows = (container: HTMLElement) => [...container.querySelectorAll('.import-config tbody tr')].map((tr) => {
+    const flagged = within(tr as HTMLElement).queryByText('möjlig dubblett') ? 'dubblett' : 'ny'
+    return `${tr.querySelector('.col-date')!.textContent} ${flagged} ${tr.querySelector('[aria-pressed="true"], [aria-checked="true"], .is-active')!.textContent}`
+  })
+  const opened = (container: HTMLElement, file: string) =>
+    waitFor(() => expect(container.querySelector('.file-pill')?.textContent).toContain(file))
+
+  it('leaves them out, and adds only the new ones', async () => {
+    seedPayments(january)
+    vi.mocked(Store.addPayments).mockResolvedValue([])
+    vi.mocked(Store.saveSettings).mockResolvedValue(defaultSettings())
+    const { container } = renderBolanekoll()
+    await drop(container, [statement('q1.csv', [...JANUARY, ...FEBRUARY])])
+    await opened(container, 'q1.csv')
+
+    expect(rows(container)).toEqual([
+      '2026-01-31 dubblett Hoppa över', '2026-01-31 dubblett Hoppa över', '2026-02-28 ny Inkludera', '2026-02-28 ny Inkludera',
+    ])
+    expect(screen.getByText(/2 möjliga dubbletter/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /^Lägg till 2/ }))
+    await waitFor(() => expect(Store.addPayments).toHaveBeenCalledTimes(1))
+    expect(vi.mocked(Store.addPayments).mock.calls[0][0].map((row) => [row.date, row.kind, row.amount])).toEqual([
+      ['2026-02-28', 'interest', 2700], ['2026-02-28', 'amortization', 1500],
+    ])
+  })
+
+  it('has nothing to add from the same file, but lets the user include a row anyway', async () => {
+    seedPayments(january)
+    const { container } = renderBolanekoll()
+    await drop(container, [statement('januari.csv', JANUARY)])
+    await opened(container, 'januari.csv')
+
+    expect(container.querySelector<HTMLButtonElement>('.import-actions .btn-primary')).toBeDisabled()
+    fireEvent.click(within(container.querySelector<HTMLElement>('.import-config tbody tr')!).getByText('Inkludera'))
+    expect(screen.getByRole('button', { name: /^Lägg till 1/ })).toBeEnabled()
+  })
+
+  it('takes one saved row for one row of the file', async () => {
+    seedPayments([january[1]])
+    const { container } = renderBolanekoll()
+    await drop(container, [statement('tva.csv', [JANUARY[1], JANUARY[1]])])
+    await opened(container, 'tva.csv')
+
+    expect(rows(container)).toEqual(['2026-01-31 dubblett Hoppa över', '2026-01-31 ny Inkludera'])
+  })
+
+  it.each([
+    ['another date', { date: '2026-01-30' }], ['another amount', { amount: 1500.01 }],
+    ['another loan part', { loan_part_id: 'p2' }], ['another kind', { kind: 'fee' as const }],
+  ])('keeps a row that differs: %s', async (_name, over) => {
+    seedPayments([{ ...january[1], ...over }])
+    const { container } = renderBolanekoll()
+    await drop(container, [statement('en.csv', [JANUARY[1]])])
+    await opened(container, 'en.csv')
+
+    expect(rows(container)).toEqual(['2026-01-31 ny Inkludera'])
+  })
+
+  it('still replaces an approved forecast with the same date and amount', async () => {
+    seedPayments([saved('f1', '2026-01-31', 'interest', 2900, { source: 'predicted' })])
+    const { container } = renderBolanekoll()
+    await drop(container, [statement('en.csv', [JANUARY[0]])])
+    await opened(container, 'en.csv')
+
+    expect(rows(container)).toEqual(['2026-01-31 ny Inkludera'])
+    expect(screen.getByText('ersätter godkänd prognosrad')).toBeInTheDocument()
+  })
+
+  it('compares the next file in the queue with what the first one added', async () => {
+    seedPayments([])
+    vi.mocked(Store.saveSettings).mockResolvedValue(defaultSettings())
+    vi.mocked(Store.addPayments).mockImplementation(async () => { seedPayments(january); return january })
+    const { container } = renderBolanekoll()
+    await drop(container, [statement('januari.csv', JANUARY), statement('q1.csv', [...JANUARY, ...FEBRUARY])])
+    await opened(container, 'januari.csv')
+    fireEvent.click(screen.getByRole('button', { name: /^Lägg till 2/ }))
+    await opened(container, 'q1.csv')
+
+    expect(rows(container).map((row) => row.split(' ')[1])).toEqual(['dubblett', 'dubblett', 'ny', 'ny'])
+  })
+})
