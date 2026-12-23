@@ -4,7 +4,7 @@
 // localStorage write-through CACHE for offline. Every exported signature is
 // unchanged, so the call sites in Manadsavslut.tsx / Home.tsx don't change.
 // supabase-js returns { data, error } (never throws) — reads fall back to the
-// cache, writes surface via throw.
+// cache (the two lists through readTable, cloud-read.ts), writes surface via throw.
 //
 // Two localStorage keys, deliberately separate (mirrors salary-store 16b):
 // - STORAGE_KEY — the PRE-Supabase envelope. Now the one-time import SOURCE +
@@ -15,18 +15,19 @@
 
 import { defaultSettings, normalizePersonalEntries, personalSums } from './manadsavslut'
 import type { Item, Payment, MonthEndSettings, PersonalEntry } from './manadsavslut'
+import { fetchAllRows, readTable } from './cloud-read'
 import { supabase } from './supabase'
 import { genId } from './id'
 import { makeImportOnce, materializeImport, stamp } from './store-helpers'
-import { syncCoordinator } from './sync'
-import { cachedTombstoneIds, loadTombstoneIds, queueTableDelete, queueTableUpsert, registerTableSync, withoutTombstones } from './sync-table'
+import { syncCoordinator, type SyncScope } from './sync'
+import { cachedTombstoneIds, queueTableDelete, queueTableUpsert, registerTableSync, withoutTombstones } from './sync-table'
 import { legacyImportAssignedToActive } from './legacy-data'
 import { normalizeMonthEndItemDate, parseFiniteJson, parseMonthEndEnvelope, salvageMonthEndEnvelope, salvageMonthEndRows } from './persistence-schema'
 import type { RejectedRecord } from './persistence-schema'
 import { reportPersistenceWarning } from './persistence-error'
 import type { WarningSource } from './i18n/errors'
 import {
-  receiptRpc, rejectLegacyToolOperation, rememberRowRevisions, rememberToolRevision,
+  receiptRpc, rejectLegacyToolOperation, rememberToolRevision,
   revisionKey, syncRpcResult,
 } from './sync-rpc'
 
@@ -72,8 +73,23 @@ export function normalizeItem(it: Item): Item {
   return { ...it, personal_items: entries, personal_a: sums.a, personal_b: sums.b }
 }
 
-function sortedDesc<T extends { created_at?: string }>(rows: T[]): T[] {
-  return rows.slice().sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+// The time as text that sorts like the time itself. As written it doesn't: the
+// device writes `…00.000Z` and the server `…00+00:00`, with 0 to 6 decimals.
+// Date alone would drop the last three of them.
+function sortableTime(raw: unknown): string {
+  const text = String(raw ?? '')
+  const seconds = Date.parse(text.replace(/\.\d+/, ''))
+  if (Number.isNaN(seconds)) return text
+  return new Date(seconds).toISOString().slice(0, 19) + (/\.(\d+)/.exec(text)?.[1] ?? '').padEnd(9, '0')
+}
+
+// Newest first. Items imported together can share a time; those go by id, so that
+// the list never changes order between two reads.
+function sortedDesc<T extends { id?: unknown; created_at?: unknown }>(rows: T[]): T[] {
+  return rows
+    .map((row) => ({ row, key: `${sortableTime(row.created_at)} ${String(row.id)}` }))
+    .sort((a, b) => (a.key === b.key ? 0 : a.key < b.key ? 1 : -1))
+    .map(({ row }) => row)
 }
 
 // ── Column projectors — send exactly the table columns; OMIT household_id +
@@ -179,6 +195,12 @@ function _writeCache(env: Envelope): void {
 // cross-slice inconsistency (see _readCacheRaw).
 function _patchCache(fn: (env: Envelope) => void): void {
   const env = _readCacheRaw(syncCoordinator.captureScope()); fn(env); _writeCache(env)
+}
+
+// Replace one slice with what the cloud holds. Raw base, for the same reason.
+// Throws when it can't be stored: readTable must know.
+function _writeSlice(scope: SyncScope, slice: Partial<Envelope>): void {
+  scope.write(CACHE_KEY, JSON.stringify({ ..._readCacheRaw(scope), ...slice }))
 }
 
 // Synchronous snapshot of the write-through cache, sorted to MATCH the async
@@ -297,6 +319,8 @@ syncCoordinator.register(SETTLEMENT_RESOURCE, async (operation) => {
       if (typeof payment.id !== 'string' || !Array.isArray(payment.item_ids)) throw { status: 400, message: 'Malformed settlement operation' }
       const ids = payment.item_ids.filter((id): id is string => typeof id === 'string')
       current[revisionKey(PAYMENTS_RESOURCE, payment.id)] = null
+      // Not cut by the server's row limit (1 000): sync_settle_items refuses a
+      // settlement of more items than that.
       const { data, error } = await supabase.from(ITEMS).select('id,revision').in('id', ids)
       if (error) throw error
       for (const id of ids) current[revisionKey(ITEMS_RESOURCE, id)] = null
@@ -306,11 +330,11 @@ syncCoordinator.register(SETTLEMENT_RESOURCE, async (operation) => {
     } else if (payload.kind === 'unsettle' && typeof payload.id === 'string') {
       const [payment, items] = await Promise.all([
         supabase.from(PAYMENTS).select('id,revision').eq('id', payload.id).maybeSingle(),
-        supabase.from(ITEMS).select('id,revision').eq('payment_id', payload.id),
+        fetchAllRows(ITEMS, { columns: 'id,revision', eq: ['payment_id', payload.id] }),
       ])
       if (payment.error || items.error) throw payment.error ?? items.error
       current[revisionKey(PAYMENTS_RESOURCE, payload.id)] = Number((payment.data as { revision?: unknown } | null)?.revision) || null
-      for (const row of (items.data ?? []) as Array<{ id?: unknown; revision?: unknown }>) {
+      for (const row of items.data ?? []) {
         if (typeof row.id === 'string') current[revisionKey(ITEMS_RESOURCE, row.id)] = Number(row.revision) || null
       }
     } else throw { status: 400, message: 'Malformed settlement operation' }
@@ -406,10 +430,12 @@ function itemReadDiagnostics(rejected: RejectedRecord[]): MonthEndItemReadDiagno
   })
 }
 
-function inspectItemCache(scope: ReturnType<typeof syncCoordinator.captureScope>): {
+interface ItemCacheState {
   source: Extract<MonthEndItemReadSource, 'cache' | 'unavailable'>
   rejected: RejectedRecord[]
-} {
+}
+
+function inspectItemCache(scope: SyncScope): ItemCacheState {
   try {
     const raw = scope.read(CACHE_KEY)
     if (!raw) return { source: 'unavailable', rejected: [] }
@@ -439,45 +465,33 @@ function inspectItemCache(scope: ReturnType<typeof syncCoordinator.captureScope>
 export async function listItemsDetailed(): Promise<MonthEndItemReadResult> {
   const scope = syncCoordinator.captureScope()
   await _importLocalOnce()
-  const fallback = (
-    rejected: RejectedRecord[] = [],
-    allCloudRowsRejected = false,
-  ): MonthEndItemReadResult => {
-    const cache = inspectItemCache(scope)
-    const diagnostics = rejected.length ? rejected : cache.rejected
-    const rows = sortedDesc(withoutTombstones(_readCacheFrom(scope).items, cachedTombstoneIds(scope, ITEMS_RESOURCE)))
-    return {
-      rows,
-      source: cache.source,
-      degraded: true,
-      rejectedRowCount: diagnostics.length,
-      diagnostics: itemReadDiagnostics(diagnostics),
-      allCloudRowsRejected,
-    }
-  }
-  if (!scope.isActive() || syncCoordinator.isDirty(ITEMS_RESOURCE) || syncCoordinator.isDirty(SETTLEMENT_RESOURCE)) return fallback()
-  const [result, tombstones] = await Promise.all([
-    supabase.from(ITEMS).select('*').order('created_at', { ascending: false }),
-    loadTombstoneIds(scope, ITEMS_RESOURCE),
-  ])
-  if (!scope.isActive() || syncCoordinator.isDirty(ITEMS_RESOURCE) || syncCoordinator.isDirty(SETTLEMENT_RESOURCE)) return fallback()
-  if (result.error || !result.data) return fallback()
-  rememberRowRevisions(ITEMS_RESOURCE, result.data as unknown as Record<string, unknown>[])
-  const parsed = salvageMonthEndRows(result.data, 'items')
-  if (parsed.rejected.length) warning('cloud')
-  const rows = withoutTombstones((parsed.value as unknown as Item[]).map(normalizeItem), tombstones)
-  const allCloudRowsRejected = result.data.length > 0 && parsed.value.length === 0 && parsed.rejected.length > 0
-  if (allCloudRowsRejected) return fallback(parsed.rejected, true)
-  if (scope.isActive()) {
-    const cache = _readCacheRaw(scope); cache.items = rows; scope.write(CACHE_KEY, JSON.stringify(cache))
-  }
+  // Set when readTable shows the local copy, in the same step: the payments can
+  // arrive right after it and change which of the saved items are valid.
+  let cache: ItemCacheState = { source: 'unavailable', rejected: [] }
+  const { rows, source, rejected } = await readTable<Item>({
+    table: ITEMS,
+    resource: ITEMS_RESOURCE,
+    dirty: [ITEMS_RESOURCE, SETTLEMENT_RESOURCE],
+    scope,
+    readCache: (from) => { cache = inspectItemCache(from); return _readCacheFrom(from).items },
+    writeCache: (to, items) => _writeSlice(to, { items }),
+    parse: (raw) => {
+      // Sorted first, so that a diagnostic's row number is its place in the list.
+      const parsed = salvageMonthEndRows(sortedDesc(raw), 'items')
+      if (parsed.rejected.length) warning('cloud')
+      return { value: (parsed.value as Item[]).map(normalizeItem), rejected: parsed.rejected }
+    },
+    sort: sortedDesc,
+  })
+  const fromCloud = source === 'cloud'
+  const reported = fromCloud || rejected.length ? rejected : cache.rejected
   return {
     rows,
-    source: 'cloud',
-    degraded: parsed.rejected.length > 0,
-    rejectedRowCount: parsed.rejected.length,
-    diagnostics: itemReadDiagnostics(parsed.rejected),
-    allCloudRowsRejected: false,
+    source: fromCloud ? 'cloud' : cache.source,
+    degraded: !fromCloud || rejected.length > 0,
+    rejectedRowCount: reported.length,
+    diagnostics: itemReadDiagnostics(reported),
+    allCloudRowsRejected: !fromCloud && rejected.length > 0,
   }
 }
 
@@ -555,20 +569,21 @@ export async function removeItems(ids: string[]): Promise<number> {
 export async function listPayments(): Promise<Payment[]> {
   const scope = syncCoordinator.captureScope()
   await _importLocalOnce()
-  const fallback = () => sortedDesc(withoutTombstones(_readCacheFrom(scope).payments, cachedTombstoneIds(scope, PAYMENTS_RESOURCE)))
-  if (!scope.isActive() || syncCoordinator.isDirty(PAYMENTS_RESOURCE) || syncCoordinator.isDirty(SETTLEMENT_RESOURCE)) return fallback()
-  const [result, tombstones] = await Promise.all([
-    supabase.from(PAYMENTS).select('*').order('created_at', { ascending: false }),
-    loadTombstoneIds(scope, PAYMENTS_RESOURCE),
-  ])
-  if (!scope.isActive() || syncCoordinator.isDirty(PAYMENTS_RESOURCE) || syncCoordinator.isDirty(SETTLEMENT_RESOURCE)) return fallback()
-  if (result.error || !result.data) return fallback()
-  rememberRowRevisions(PAYMENTS_RESOURCE, result.data as unknown as Record<string, unknown>[])
-  const parsed = salvageMonthEndRows(result.data, 'payments')
-  if (parsed.rejected.length) warning('cloud')
-  const rows = withoutTombstones(parsed.value as unknown as Payment[], tombstones)
-  const cache = _readCacheRaw(scope); cache.payments = rows; scope.write(CACHE_KEY, JSON.stringify(cache))
-  return rows
+  const read = await readTable<Payment>({
+    table: PAYMENTS,
+    resource: PAYMENTS_RESOURCE,
+    dirty: [PAYMENTS_RESOURCE, SETTLEMENT_RESOURCE],
+    scope,
+    readCache: (from) => _readCacheFrom(from).payments,
+    writeCache: (to, payments) => _writeSlice(to, { payments }),
+    parse: (raw) => {
+      const parsed = salvageMonthEndRows(raw, 'payments')
+      if (parsed.rejected.length) warning('cloud')
+      return { value: parsed.value as Payment[], rejected: parsed.rejected }
+    },
+    sort: sortedDesc,
+  })
+  return read.rows
 }
 
 // Insert the payment AND flip its items to paid in ONE transaction, via the
@@ -625,7 +640,7 @@ export async function getSettings(): Promise<MonthEndSettings> {
   if (error) return { ...defaultSettings(), ..._readCacheFrom(scope).settings }
   rememberToolRevision(SETTINGS_TOOL, data)
   const settings = { ...defaultSettings(), ...((data?.data as Partial<MonthEndSettings>) || {}) }
-  const cache = _readCacheRaw(scope); cache.settings = settings; scope.write(CACHE_KEY, JSON.stringify(cache))
+  _writeSlice(scope, { settings })
   return settings
 }
 
