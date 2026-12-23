@@ -425,12 +425,15 @@ class Hallway(Joiner):
             box('HeaterSide', (s * W / 2 - .0065, .02, .032), (s * W / 2 + .0002, H - .02, .064), white, .0015, m)
             box('HeaterBracket', (s * W / 4 - .014, -.007, 0), (s * W / 4 + .014, H + .007, .0295), white, .002, m)
             box('HeaterClip', (s * W / 4 - .016, H - .002, .012), (s * W / 4 + .016, H + .009, .036), white, .003, m, 3)
-        # Its control unit: a dial with a grip across it and a mark above, a switch, and a deeper base
+        # Its control unit, one with it: a neck from the panel's end, then a dial with a grip
+        # across it and a mark above, a switch, and a deeper base
+        end = x0
         x0, x1, lo, hi = self.fit['control']
         w, h, black, disc = x1 - x0, hi - lo, self.M['black'], self.sh.disc
         m = basis(((x0 + x1) / 2, self.y + lo, self.zb), (-1, 0, 0), (0, 1, 0), (0, 0, -1))
-        T, dial, key, front = Matrix.Translation, h - .043, h - .093, .045
-        box('ControlBody', (-w / 2, 0, 0), (w / 2, h, front), cap, .004, m, 4)
+        T, dial, key, front = Matrix.Translation, h - .043, h - .093, .068
+        box('ControlNeck', (-w / 2 - (end - x1) - .003, -.040, .014), (-w / 2 + .006, h - .004, .046), white, .003, m, 3)
+        box('ControlBody', (-w / 2, 0, .010), (w / 2, h, front), cap, .004, m, 4)
         disc('ControlGap', (0, dial, front - .001), .0166, .0013, black).matrix_world = m
         disc('ControlDial', (0, dial, front - .001), .0156, .0042, cap).matrix_world = m
         box('ControlGrip', (-.0140, -.0031, 0), (.0140, .0031, .0095), cap, .0014, m @ T((0, dial, front)) @ Matrix.Rotation(math.radians(-42), 4, 'Z'), 3)
@@ -439,7 +442,7 @@ class Hallway(Joiner):
         o = box('ControlSwitch', (-.0085, -.0055, -.002), (.0085, .0055, .0028), cap, .0010, None, 3)
         o.matrix_world = m @ T((0, key, front)) @ Matrix.Rotation(math.radians(5), 4, 'Y')
         disc('ControlOn', (.0045, key, front + .0026), .0013, .0005, black).matrix_world = m
-        box('ControlBase', (-w / 2, -.044, .001), (w / 2, -.002, .066), cap, .004, m, 4)
+        box('ControlBase', (-w / 2, -.044, .010), (w / 2, -.0005, .084), cap, .004, m, 4)
         p = lambda x, y, d: (x, self.y + y, self.zb - d)  # noqa: E731
         x, y = x0 + .013, lo - .044
         tube('HeaterLead', [p(x, y + .006, .046), p(x, y - .012, .046), p(x + .002, y - .045, .044), p(x + .045, y - .062, .040), p(x + .095, y - .035, .040), p(x + .130, y + .006, .042), p(x + .140, under[2] + .004, .044)], .0026, cap)
