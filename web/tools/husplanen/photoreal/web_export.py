@@ -43,7 +43,7 @@ CLOTH = ('Duvet', 'PillowBackL', 'PillowBackR', 'PillowRuffleL', 'PillowRuffleR'
 WALLS = ('Bedroom', 'Partition', 'Storage')
 ATLAS = {'floor': (2048, 1216), 'room': (2048, 2048), 'soft': (2048, 2048), 'far': (512, 512)}
 if landing:
-    ATLAS = {'floor': (1536, 1216), 'room': (2048, 2048), 'steps': (1024, 1024), 'far': (1024, 1024)}
+    ATLAS = {'floor': (1536, 1216), 'room': (2048, 2048), 'steps': (1024, 1024), 'fronts': (1024, 1024), 'far': (1024, 1024)}
 DOOR = ('DoorLeaf', 'Rose', 'Key', 'Neck', 'Handle')  # swings open in the browser
 PAD = 8  # texels of its own light round every chart
 MESH = .026  # longest edge, in metres, where light is kept per vertex
@@ -183,6 +183,8 @@ def target(name, me):
             return 'room'
         if b.startswith('StepTop'):
             return 'steps'
+        if b.startswith(('Front', 'Side')):
+            return 'fronts'
         return 'far' if b.startswith('Hall') or b == 'FloorLandingSub' else 'verts'
     if b in ('Floor', 'Rug'):
         return b.lower()
@@ -268,16 +270,22 @@ for k, (name, me) in enumerate(parts):
 if landing:  # the bedroom draws its own
     parts = [(n, m) for n, m in parts if len(m.polygons) and max(v.co.x for v in m.vertices) >= x0 - .02]
 parts = [(n, m) for n, m in parts if len(m.polygons)]
-for name, me in [p for p in parts if p[0].startswith('Tread')]:  # sun falls across the steps: its edges need finer light than corners hold
-    top = me.copy()
-    for m, flat in ((me, False), (top, True)):
-        bm = bmesh.new()
-        bm.from_mesh(m)
-        bmesh.ops.delete(bm, geom=[f for f in bm.faces if (f.normal.z > .999 and f.calc_area() > .0004) != flat], context='FACES')
-        bm.to_mesh(m)
-        bm.free()
-    if len(top.polygons):
-        parts.append((name.replace('Tread', 'StepTop'), top))
+# Sun falls across these: its edges need finer light than corners hold
+big = lambda f: f.calc_area() > .0004  # noqa: E731
+SUNLIT = {'Tread': ('StepTop', lambda f: f.normal.z > .999 and big(f)),
+          'StorageDoor': ('Front', lambda f: f.normal.y * f.calc_center_median().y < 0 and abs(f.normal.y) > .2),  # facing the ridge
+          'Newel': ('Side', lambda f: max(map(abs, f.normal)) > .999 and big(f))}
+for start, (new, lit) in SUNLIT.items():
+    for name, me in [p for p in parts if p[0].startswith(start) and p[1].materials[0].name.split('.')[0] != 'Brass']:
+        top = me.copy()
+        for m, flat in ((me, False), (top, True)):
+            bm = bmesh.new()
+            bm.from_mesh(m)
+            bmesh.ops.delete(bm, geom=[f for f in bm.faces if lit(f) != flat], context='FACES')
+            bm.to_mesh(m)
+            bm.free()
+        if len(top.polygons):
+            parts.append((name.replace(start, new), top))
 parts = [(n, m) for n, m in parts if len(m.polygons)]
 print('CULLED', len(parts), sum(len(m.polygons) for _, m in parts), 'kept', sum(len(m.polygons) for _, m in rest), 'hidden', flush=True)
 
@@ -481,6 +489,9 @@ def unwrap(name, me):
     if name.split('.')[0] in CLOTH:  # the cut pattern is already flat
         me.uv_layers['L'].data.foreach_set('uv', uv_get(me, 'T').ravel())
         return chart_list(me, True)
+    if name.startswith('Front'):  # seen square on, mouldings and all: slivers of their own would stay grainy
+        me.uv_layers['L'].data.foreach_set('uv', [c for l in me.loops for c in me.vertices[l.vertex_index].co.xz])
+        return chart_list(me, False)
     o = link(name, me)
     me.uv_layers.active = me.uv_layers['L']
     edit([o], (bpy.ops.uv.smart_project, dict(angle_limit=math.radians(66), island_margin=0., area_weight=0.)))
