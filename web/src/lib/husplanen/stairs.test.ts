@@ -3,7 +3,7 @@ import { ATTIC_DEF, atticOf, deriveGeometry } from './attic'
 import { BELOW_DEF } from './below'
 import { railContext } from './items'
 import { examplePlan, type CurvedItem } from './plan'
-import { clipBox, curvedPlan, isUpStair, pip, planOf, railSegments, stairHoles, toWorld, type RailPart, type StairPlan } from './stairs'
+import { clipBox, curvedPlan, isUpStair, openSideRail, pip, planOf, railSegments, stairHoles, toWorld, type RailPart, type StairPlan } from './stairs'
 import { stairInfo } from './warnings'
 import { expectClose, FIXTURE_NAMES, goldPlan, type GoldMesh } from './testkit'
 
@@ -91,6 +91,90 @@ describe('railSegments — guard and banister, parity with v41 stairRails', () =
     const low = parts.filter((p) => p.kind === 'box').filter((p) => Math.abs(p.x - (px + 0.04)) < 1e-9)
     expect(low.length).toBeGreaterThan(3)
     low.forEach((p) => expect(p.y - p.h / 2).toBeLessThan(P.F - plan.options.below.slab))
+  })
+})
+
+describe('openSideRail — a banister where no wall closes the outer side', () => {
+  // The hallway below spans z −2.1 … 0.2 and ends at x = 8.5
+  const build = (over: Partial<CurvedItem> = {}) => {
+    const plan = examplePlan()
+    const it: CurvedItem = { id: 'c', type: 'curved', x: 5.7, z: -0.8, rot: 0, turn: 'R', a: 5, w: 0.7, risers: 13, ...over }
+    plan.items = [it]
+    const geo = deriveGeometry(atticOf(plan.options.attic)), B = plan.options.below, P = planOf(B, it)
+    const parts = openSideRail(geo, it, P, B, railContext(geo, plan))
+    const m = it.turn === 'R' ? -1 : 1, x1 = P.pivot[0] + it.w, z1 = (it.w / 2) * m
+    // Distance along the outer edge: up the first flight, round the corner, up the last
+    const along = (x: number, z: number) => (Math.abs(z - z1) < 0.03 && x < x1 - 0.03 ? x : x1 + Math.abs(z - z1))
+    const fronts = P.treads.map((t) => ({ y: t.t, s: Math.min(...t.poly.filter(([x, z]) => Math.abs(z - z1) < 1e-9 || Math.abs(x - x1) < 1e-9).map(([x, z]) => (Math.abs(z - z1) < 1e-9 ? x : x1 + Math.abs(z - z1)))) }))
+    return { it, P, parts, along, fronts, x1, z1, ceil: P.F - B.slab }
+  }
+  const bars = (parts: RailPart[]) => parts.filter((p) => p.kind === 'bar')
+  const uprights = (parts: RailPart[]) => parts.filter((p) => p.kind === 'box').filter((p) => p.h > p.w && p.h > p.d)
+
+  it('follows the first flight 0.9 m above the tread fronts until the attic floor stops it', () => {
+    const { parts, fronts, x1, ceil } = build()
+    const [rail, ...more] = bars(parts)
+    expect(more).toEqual([])
+    const top = (x: number) => rail.p[1] + ((x - rail.p[0]) * (rail.q[1] - rail.p[1])) / (rail.q[0] - rail.p[0]) + rail.h / 2
+    // 13 rises of 2.58 / 13 m, going 0.24: at the middle of the first tread the line of the fronts is 1.5 rises up
+    expect(rail.p[0]).toBeCloseTo(0.12)
+    expect(top(0.12)).toBeCloseTo(1.5 * (2.58 / 13) + 0.9)
+    for (const f of fronts.filter((f) => f.s > 0.12 && f.s < rail.q[0])) expect(top(f.s) - f.y).toBeGreaterThanOrEqual(0.9 - 1e-9)
+    expect(rail.q[0]).toBeLessThan(x1)
+    expect(rail.q[1]).toBeGreaterThan(ceil - 0.06)
+    parts.forEach((p) => expect(p.kind === 'bar' ? Math.max(p.p[1], p.q[1]) : p.y + p.h / 2).toBeLessThanOrEqual(ceil + 1e-9))
+  })
+
+  it.each([['R', -0.8, 5], ['R', -0.8, 2], ['R', -0.8, 0]] as const)('leaves no gap a 10 cm ball could pass, turning %s from z %d after %d steps', (turn, z, a) => {
+    const { parts, along, fronts, ceil } = build({ turn, z, a })
+    const up = uprights(parts).map((p) => ({ s: along(p.x, p.z), half: Math.max(p.w, p.d) / 2, lo: p.y - p.h / 2, hi: p.y + p.h / 2 })).sort((p, q) => p.s - q.s)
+    up.slice(1).forEach((u, i) => expect(u.s - u.half - (up[i].s + up[i].half)).toBeLessThan(0.1))
+    // Each stands on its step, and past the last of them the step is within 10 cm of the rail under the ceiling
+    const step = (s: number) => fronts.filter((f) => f.s <= s + 1e-9).at(-1)!.y
+    up.filter((u) => u.half < 0.02).forEach((u) => expect(u.lo).toBeCloseTo(step(u.s)))
+    expect(ceil - 0.035 - step(up.at(-1)!.s + 0.1)).toBeLessThan(0.1)
+  })
+
+  it('takes the handrail round the corner when the turn comes first', () => {
+    const { parts, along, fronts, ceil } = build({ a: 2 })
+    const [first, second] = bars(parts)
+    expect(second.p).toEqual(first.q.map((v) => expect.closeTo(v)))
+    expect(second.q[1]).toBeGreaterThan(ceil - 0.06)
+    for (const r of [first, second]) {
+      const s0 = along(r.p[0], r.p[2]), s1 = r === first ? r.q[0] : along(r.q[0], r.q[2])
+      for (const f of fronts.filter((f) => f.s > s0 && f.s < s1)) expect(r.p[1] + ((f.s - s0) * (r.q[1] - r.p[1])) / (s1 - s0) + r.h / 2 - f.y).toBeGreaterThanOrEqual(0.9 - 1e-9)
+    }
+  })
+
+  it('starts at the corner where the first flight runs along a wall', () => {
+    const { parts, z1, x1 } = build({ z: -1.7 }) // outer edge 5 cm from the wall
+    expect(parts.length).toBeGreaterThan(0)
+    parts.forEach((p) => p.kind === 'box' && expect(Math.abs(p.z - z1) > 0.05 || Math.abs(p.x - x1) < 0.05).toBe(true))
+  })
+
+  it('ends at the corner where the last flight runs along the end wall', () => {
+    const { parts, x1, z1 } = build({ x: 6.55 }) // 8.5 − (6.55 + 1.2 + 0.7) = 5 cm
+    expect(bars(parts)).toHaveLength(1)
+    parts.forEach((p) => p.kind === 'box' && expect(Math.abs(p.z - z1) < 0.05 && p.x <= x1).toBe(true))
+  })
+
+  it('draws nothing between two walls, nor for straight and spiral stairs', () => {
+    expect(build({ x: 6.55, z: -1.7 }).parts).toEqual([])
+    expect(build({ turn: 'N' }).parts).toEqual([])
+    const plan = examplePlan(), geo = deriveGeometry(atticOf(plan.options.attic)), B = plan.options.below
+    const it = { id: 's', type: 'spiral', x: 6, z: -1, rot: 0, d: 1.4, deg: 330, dir: 'cw', risers: 13 } as const
+    expect(openSideRail(geo, it, planOf(B, it), B, railContext(geo, plan))).toEqual([])
+  })
+
+  it('is mirrored for a left turn', () => {
+    const plan = examplePlan(), geo = deriveGeometry(atticOf(plan.options.attic)), B = plan.options.below
+    const side = (turn: 'L' | 'R') => {
+      const it: CurvedItem = { id: 'c', type: 'curved', x: 5.7, z: 0, rot: 0, turn, a: 5, w: 0.7, risers: 13 }
+      return openSideRail(geo, it, planOf(B, it), B, { obstacles: [], hall: { xw: 0, za: -2, zb: 2 } })
+    }
+    const flip = (p: RailPart): RailPart => (p.kind === 'box' ? { ...p, z: -p.z } : { ...p, p: [p.p[0], p.p[1], -p.p[2]], q: [p.q[0], p.q[1], -p.q[2]] })
+    expectClose(side('L').map(flip), side('R'), 1e-9)
+    expect(side('L').length).toBeGreaterThan(10)
   })
 })
 

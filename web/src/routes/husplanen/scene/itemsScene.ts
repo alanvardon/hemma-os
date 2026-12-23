@@ -7,7 +7,7 @@ import * as THREE from 'three'
 import { roofY, roofZAt, slopePoint, type Geometry } from '../../../lib/husplanen/attic'
 import { BED_SIZES, closetGeom, furnitureChecks, railContext, skyHolesOk, storageGeom } from '../../../lib/husplanen/items'
 import type { ClosetItem, CurvedItem, Item, PlanV2, SkylightItem, SpiralItem, StairsItem, StorageItem, WallItem } from '../../../lib/husplanen/plan'
-import { planOf, railSegments } from '../../../lib/husplanen/stairs'
+import { openSideRail, planOf, railSegments } from '../../../lib/husplanen/stairs'
 import { furnWarnings, skyInfo, stairInfo, wallInfo, WALL_DOOR_W } from '../../../lib/husplanen/warnings'
 import { bedModel, fitModel, variantsFor } from '../../../lib/husplanen/modelFit'
 import { renderTreads } from './belowScene'
@@ -307,12 +307,13 @@ export function buildStairs(geo: Geometry, it: StairsItem, mats: SceneMats): Bui
 
 // ---------- Curved and spiral stairs up from the floor below
 
-/** The guard round the opening and the banister, from `railSegments`. */
+/** The guard round the opening and the banisters, from `railSegments` and `openSideRail`. */
 function stairRails(geo: Geometry, plan: Slice, it: CurvedItem, mats: SceneMats): THREE.Group {
   const { M } = mats
   const P = planOf(plan.options.below, it)
   const g = new THREE.Group()
-  railSegments(geo, plan, it, P, railContext(geo, plan)).forEach((p) => {
+  const ctx = railContext(geo, plan)
+  ;[...railSegments(geo, plan, it, P, ctx), ...openSideRail(geo, it, P, plan.options.below, ctx)].forEach((p) => {
     if (p.kind === 'bar') bar(g, p.p, p.q, p.w, p.h, M.oak)
     else g.add(box(p.w, p.h, p.d, M.trim, p.x, p.y, p.z))
   })
