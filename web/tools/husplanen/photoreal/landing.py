@@ -258,6 +258,49 @@ class Landing(Joiner):
                 continue
             abox('Baluster', (x - .0125, x + .0125), (lo, hi + .004), (z - .0125, z + .0125), J, .002)
 
+    def open_side(self, height):
+        """A banister on the outer string, where the plan leaves the stairs open
+        to the ones below. The attic floor cuts it off before the turn: its
+        handrail ends under a slim rail on the edge of the opening, and from
+        there the balusters stand between that and the string."""
+        st, J, oak = self.st, self.M['joinery'], self.M['floor']
+        F, slab, half = st['drop'], self.P['below']['slab'], STRING / 2
+        path, line = self.outer_line(st['treads'], self.x1, self.z0, self.z1, st['post'], st['rise'], st['going'], 0.)
+        (a, z), (x, _), _ = path
+        turn, z, x = x - a - half, z + half, x - half
+        nose, under = (lambda s: self.eased(line, s)), -slab - .035
+        at = lambda s: (a + s, z) if s < turn else (x, z + s - turn)  # noqa: E731
+        # The handrail keeps to the slope of the straight flight, its top `height` above the tread fronts
+        right = next(q for q in st['rails'] if q['kind'] == 'bar' and abs(q['from'][1] - q['to'][1]) > .1)
+        w, h, pitch = right['w'], right['h'], st['rise'] / st['going']
+        foot = right['from'][0]
+        rail = lambda px: self.nosing_line(line, foot - a) + height - h / 2 + (px - foot) * pitch  # noqa: E731
+        meet = foot + (under - rail(foot)) / pitch
+        o = self.bar('Banister', (foot, rail(foot), z), (meet + .1, rail(meet + .1), z), w, h, oak)
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        cut = bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=B(0, under + .0005, 0), plane_no=(0, 0, 1), clear_outer=True)
+        bmesh.ops.holes_fill(bm, edges=[e for e in cut['geom_cut'] if isinstance(e, bmesh.types.BMEdge)])
+        bm.to_mesh(o.data)
+        bm.free()
+        # The rail it ends under lies against the lining, down to where the string takes over
+        k, start = half - .0005, meet - h / 2 / math.sin(math.atan(pitch)) - .03
+        end = next(s / 1000 for s in range(int(turn * 1000), 9000) if nose(s / 1000) + .045 > -slab)
+        box_ = lambda *v: abox('HeadRail', *v, J, .002)  # noqa: E731
+        box_((start, x + k), (under, -slab + .001), (z - k, z + k - .001))
+        box_((x - k + .001, x + k), (under, -slab + .001), (z + k - .001, at(end)[1]))
+        # Newels at the foot, matching the one across, and at the turn from string to ceiling
+        self.newel(foot, -F, rail(foot) + .06, z)
+        abox('Newel', (x - .035, x + .035), (nose(turn) - .255, -slab + .0005), (z - .035, z + .035), J, .003)
+        last = next(s / 1000 for s in range(int(turn * 1000), 9000) if nose(s / 1000) + .045 > under - .05)
+        for s0, s1 in ((foot - a, turn), (turn, last)):
+            n = math.ceil((s1 - s0) / .104)
+            for i in range(1, n + (s1 == last)):
+                s = s0 + (s1 - s0) * i / n
+                px, pz = at(s)
+                top = min(under + .002, rail(px) - .02 if s < turn else 9)
+                abox('Baluster', (px - .0125, px + .0125), (nose(s) + .030, top), (pz - .0125, pz + .0125), J, .002)
+
     def build(self, sh):
         self.sh = sh
         for s in self.P['storage']:
@@ -268,6 +311,8 @@ class Landing(Joiner):
         self.edging()
         with zone('hallway'):
             self.stairs()
+            if 'banister' in self.P.get('fittings', {}):
+                self.open_side(self.P['fittings']['banister'])
         self.rails()
         # What stands on the stairs is lit with them
         for o in bpy.context.scene.objects:

@@ -104,6 +104,10 @@ class Joiner:
                 return ya + (yb - ya) * (s - a) / (b - a)
         return pts[-1][1]
 
+    def eased(self, line, s):
+        """The same without its corners."""
+        return sum(self.nosing_line(line, s + k * .02) for k in range(-6, 7)) / 13
+
     def string(self, name, path, line, out, over, deep, top=None, foot=None):
         """A board standing on edge along `path` [(x, z)], following the
         nosing line; `out` = +-1 picks the side its thickness lies on."""
@@ -112,7 +116,6 @@ class Joiner:
             S.append(S[-1] + math.dist(p, q))
         n = max(2, math.ceil(S[-1] / .02))
         cut = sorted({*(round(S[-1] * i / n, 5) for i in range(n + 1)), *(round(s, 5) for s in S)})
-        soft = lambda s: sum(self.nosing_line(line, s + k * .02) for k in range(-6, 7)) / 13
         rows = []
         bm = bmesh.new()
         uv = bm.loops.layers.uv.new('UV')
@@ -127,7 +130,7 @@ class Joiner:
                 e = (Vector(path[i]) - Vector(path[i - 1])).normalized()
                 m = (nrm + Vector((-e.y, e.x)) * out)
                 nrm = m / m.dot(nrm)
-            y = soft(s)
+            y = self.eased(line, s)
             hi, lo = y + over, y - deep
             if top is not None:
                 hi = min(hi, top)
@@ -224,9 +227,10 @@ class Joiner:
             self.staves(board, (a.x, y, a.y), run)
             self.staves(back, (f0.x, low, f0.y), run, (-into.x, 0, -into.y))
 
-    def outer_string(self, name, treads, x, z, end, pivot, rise, going, foot, top, over, deep):
-        """Against the walls: along the first flight, round the corner and up
-        to `end`, where the stairs arrive at height `top`."""
+    def outer_line(self, treads, x, z, end, pivot, rise, going, top):
+        """Along the first flight, round the corner and up to `end`, where the
+        stairs arrive at height `top`: the way, and the height of the tread
+        fronts by the distance along it."""
         path = [(treads[0]['front'][0][0] - .012, z + .0005), (x - .0005, z + .0005), (x - .0005, end)]
         corner = path[1][0] - path[0][0]
         line = []
@@ -235,4 +239,9 @@ class Joiner:
             line.append((p[0] - path[0][0] if abs(p[1] - z) < 1e-3 else corner + p[1] - z, t['y']))
         line = [(line[0][0] - 1, line[0][1] - 1 * rise / going)] + line + [(corner + end - z, top)]
         line.append((line[-1][0] + 1, top + rise / going))
+        return path, line
+
+    def outer_string(self, name, treads, x, z, end, pivot, rise, going, foot, top, over, deep):
+        """Against the walls, or open to what is below them."""
+        path, line = self.outer_line(treads, x, z, end, pivot, rise, going, top)
         self.string(name, path, line, 1, over, deep, top - .0015, foot)

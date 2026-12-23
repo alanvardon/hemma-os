@@ -11,7 +11,7 @@ repository** (`~/Hemma-Photoreal/` below): the plan, the bedroom pack, scans,
 | Path in the private folder | What |
 |---|---|
 | `ref/plan-snapshot.json`, `moves.json` | saved plan, and approved furniture moves by item id |
-| `fittings.json` | optional: `heater` and its `control` unit, `split` (each x0, x1, bottom, top above the hallway floor), and how far `beyond` the plan the ground floor runs |
+| `fittings.json` | optional: `heater` and its `control` unit, `split` (each x0, x1, bottom, top above the hallway floor), the height of a `banister` on the open side of the new stairs, and how far `beyond` the plan the ground floor runs |
 | `export/studio.glb`, `export/attic-processed.glb` | bedroom pack; the scene as the app shows it (chests) |
 | `assets/` | CC0 scans and models, with `asset-log.json` |
 | `build/`, `renders/` | generated |
