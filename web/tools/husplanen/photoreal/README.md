@@ -74,7 +74,7 @@ this machine only: `?light=night`, `?cam=A` for a still's exact view, and
 `&debug=light|normal|shine|probe`. `viewer/shots.mjs` photographs those views.
 Export and bakes belong together: re-exporting makes every older bake wrong.
 
-Walls, floor and textiles keep their light in pictures (`atlas.py`). Everything
+Walls, floor, steps and textiles keep their light in pictures (`atlas.py`). Everything
 else keeps it per corner of a fine mesh, read from denoised photographs of the
 room (`views.py`, `views=40`); corners no photograph shows are baked directly.
 `only=room,verts` bakes a part, `spp=32` is enough to judge a change, and
