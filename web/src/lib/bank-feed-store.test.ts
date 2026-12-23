@@ -18,7 +18,7 @@ vi.mock('./supabase', async () => {
   const from = (table: string) => {
     const builder = state.mock.supabase.from(table)
     const select = builder.select.bind(builder)
-    builder.select = (cols?: string) => { state.selects.push([table, cols]); return select(cols) }
+    builder.select = (cols?: string, opts?: { count?: 'exact' }) => { state.selects.push([table, cols]); return select(cols, opts) }
     return builder
   }
   return { supabase: { ...state.mock.supabase, from, functions: { invoke: state.invoke } } }
@@ -232,5 +232,37 @@ describe('bank accounts and inbox', () => {
     await expect(updateBankAccount('00000000-0000-4000-8000-00000000dead', { display_name: 'x' })).rejects.toMatchObject({ code: 'not_found' })
     state.mock.control.failing.add('bank_accounts')
     await expect(updateBankAccount(ACC_A, { display_name: 'x' })).rejects.toMatchObject({ code: 'db_error' })
+  })
+})
+
+describe('long inbox lists (plan 204)', () => {
+  const many = (state: 'new' | 'dismissed') => Array.from({ length: 1001 }, (_, n) =>
+    inbox(`r${String(n).padStart(4, '0')}`, ACC_A, new Date(Date.UTC(2024, 0, 1 + n)).toISOString().slice(0, 10), 10, '2026-12-01T10:00:00+00:00', state))
+
+  it('listNewInbox returns all 1 001 rows, oldest purchase first', async () => {
+    state.mock.tables.bank_inbox = many('new').reverse()
+    const ids = (await listNewInbox()).map((r) => r.id)
+    expect(ids).toEqual(many('new').map((r) => r.id))
+  })
+
+  it('listDismissedInbox returns all 1 001 rows', async () => {
+    state.mock.tables.bank_inbox = many('dismissed')
+    expect(await listDismissedInbox()).toHaveLength(1001)
+  })
+
+  it('throws, without a part of the list, when a later page fails', async () => {
+    state.mock.tables.bank_inbox = many('new')
+    state.mock.control.inTransit = (table) => { if (table === 'bank_inbox') state.mock.control.failing.add('bank_inbox') }
+    await expect(listNewInbox()).rejects.toMatchObject({ code: 'db_error' })
+    state.mock.control.inTransit = null
+  })
+
+  it('never stores the inbox on the device', async () => {
+    const setItem = vi.fn()
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem, removeItem: () => {}, key: () => null, length: 0, clear: () => {} })
+    state.mock.tables.bank_inbox = many('new')
+    await listNewInbox()
+    expect(setItem).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
   })
 })

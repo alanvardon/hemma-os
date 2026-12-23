@@ -6,6 +6,7 @@
 // every failure throws a BankFeedClientError carrying the server's fixed error
 // code, so callers can show the user what actually went wrong.
 import { supabase } from './supabase'
+import { fetchAllRows } from './cloud-read'
 import type { DismissedRow } from './manadsavslut'
 
 export type BankCountry = 'SE' | 'NO'
@@ -173,13 +174,12 @@ export async function listBankAccounts(): Promise<BankAccount[]> {
 export async function listNewInbox(): Promise<InboxRow[]> {
   const [accounts, res] = await Promise.all([
     listBankAccounts(),
-    supabase.from('bank_inbox').select('*').eq('state', 'new')
-      .order('date_purchased', { ascending: true }).order('created_at', { ascending: true }),
+    fetchAllRows('bank_inbox', { eq: ['state', 'new'] }),
   ])
-  if (res.error) throw dbError(res.error.message)
+  if (!res.data) throw dbError(res.error?.message)
   const byId = new Map(accounts.map(a => [a.id, a]))
   const rows: (InboxRow & { created: string })[] = []
-  for (const r of (res.data ?? []) as Record<string, unknown>[]) {
+  for (const r of res.data) {
     const account = byId.get(String(r.account_id))
     const charge = Number(r.charge)
     // The FK, the NOT NULL columns and the charge <> 0 CHECK make these
@@ -202,12 +202,12 @@ export async function listNewInbox(): Promise<InboxRow[]> {
 export async function listDismissedInbox(): Promise<DismissedRow[]> {
   const [accounts, res] = await Promise.all([
     listBankAccounts(),
-    supabase.from('bank_inbox').select('account_id, date_purchased, description, charge, decided_at').eq('state', 'dismissed'),
+    fetchAllRows('bank_inbox', { columns: 'id, account_id, date_purchased, description, charge, decided_at', eq: ['state', 'dismissed'] }),
   ])
-  if (res.error) throw dbError(res.error.message)
+  if (!res.data) throw dbError(res.error?.message)
   const byId = new Map(accounts.map(a => [a.id, a]))
   const rows: DismissedRow[] = []
-  for (const r of (res.data ?? []) as Record<string, unknown>[]) {
+  for (const r of res.data) {
     const account = byId.get(String(r.account_id))
     const charge = Number(r.charge)
     if (!account || !Number.isFinite(charge) || typeof r.date_purchased !== 'string') continue
