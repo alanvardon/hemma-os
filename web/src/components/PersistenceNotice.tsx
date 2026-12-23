@@ -3,6 +3,7 @@ import { PERSISTENCE_ERROR_EVENT } from '../lib/persistence-error'
 import { SYNC_STATUS_EVENT, syncCoordinator } from '../lib/sync'
 import type { SyncSaveState, SyncStatus } from '../lib/sync-coordinator'
 import type { SyncOperation } from '../lib/sync-coordinator'
+import { flushScenarioSave } from '../store/useStore'
 import { useMessages } from './LanguageProvider'
 import { m } from './messages'
 
@@ -93,6 +94,9 @@ export default function PersistenceNotice() {
         {syncStatus.state === 'failed' && !conflict && (
           <button type="button" className="btn btn-ghost persistence-retry" onClick={() => {
             if (!confirmDiscard) { setConfirmDiscard(true); return }
+            // The reload fires pagehide, which would save a waiting edit after the
+            // choice. Saved first, it is still queued: only failed entries go.
+            flushScenarioSave()
             syncCoordinator.discardFailed()
             window.location.reload()
           }}>
@@ -113,6 +117,10 @@ export default function PersistenceNotice() {
           <span className="persistence-conflict-help">{t.persistence.conflictHelp}</span>
           <div className="persistence-conflict-actions">
             <button type="button" className="btn btn-secondary" disabled={resolvingConflict} onClick={() => {
+              // The reload fires pagehide, and a waiting edit saved then would go up
+              // against the cloud version just chosen. Saved first, it joins the
+              // conflict's chain of later edits and is dropped with it.
+              flushScenarioSave()
               syncCoordinator.reloadConflict(conflict.id)
               window.location.reload()
             }}>{t.persistence.loadCloud}</button>

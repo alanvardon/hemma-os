@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 
 // The storage facade is cloud-backed now; the store's fire-and-forget writes go
 // through Supabase. Stub the client so these unit tests never touch the network
@@ -18,9 +18,9 @@ vi.mock('../lib/persistence-error', async (importOriginal) => {
   return { ...actual, reportPersistenceError: holder.reportError }
 })
 
-import { useStore } from './useStore'
+import { flushScenarioSave, SAVE_DEBOUNCE_MS, useStore } from './useStore'
 import { DEFAULT_INPUTS, DEFAULT_CONSTANTS, derive } from '../lib/calc'
-import { activateSyncIdentity } from '../lib/sync'
+import { activateSyncIdentity, quarantineSyncIdentity, syncCoordinator } from '../lib/sync'
 
 const local = new Map<string, string>()
 
@@ -51,7 +51,18 @@ beforeEach(() => {
     driftItems: [],
     driftYearly: false,
     savingsItems: [],
+    savePending: false,
   })
+})
+
+// The waiting save is module state. With the household gone, flushing drops it
+// instead of writing one test's edit into the next test's tables.
+afterEach(async () => {
+  quarantineSyncIdentity()
+  flushScenarioSave()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  await syncCoordinator.waitForIdle()
 })
 
 describe('drift breakdown → driftkostnad', () => {
@@ -247,5 +258,281 @@ describe('savings entries', () => {
     ])
     const total = useStore.getState().savingsItems.reduce((s, i) => s + i.amount, 0)
     expect(total).toBe(75_000)
+  })
+})
+
+describe('saving a scenario once per pause', () => {
+  const state = () => useStore.getState()
+  const cloudRow = (id: string) => holder.current.tables.scenarios?.find((row) => row.id === id)
+  const cloudInputs = (id: string) => cloudRow(id)?.inputs as typeof DEFAULT_INPUTS | undefined
+  const settle = async () => {
+    await syncCoordinator.waitForIdle()
+    await vi.advanceTimersByTimeAsync(0)
+  }
+  /** Rows of every scenario save sent to the server since `openSaved()`. */
+  let sent: { id: string; name: string; inputs: typeof DEFAULT_INPUTS; constants: typeof DEFAULT_CONSTANTS }[][] = []
+
+  /** A saved, open scenario whose first save has reached the cloud. */
+  async function openSaved(): Promise<string> {
+    const id = state().saveDraftAsScenario('A')
+    await settle()
+    expect(cloudRow(id)).toMatchObject({ revision: 1 })
+    const { supabase } = holder.current
+    const original = supabase.rpc
+    vi.spyOn(supabase, 'rpc').mockImplementation((name, args) => {
+      if (name === 'sync_apply_rows') sent.push((args as { p_rows: (typeof sent)[number] }).p_rows)
+      return original(name, args)
+    })
+    return id
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    sent = []
+  })
+
+  it('ten quick changes give one save, 1 500 ms after the last, with the last value', async () => {
+    const id = await openSaved()
+    for (let n = 1; n <= 10; n += 1) {
+      state().setField('newPrice', 6_000_000 + n)
+      await vi.advanceTimersByTimeAsync(200)
+    }
+    expect(state().inputs.newPrice).toBe(6_000_010) // the screen never waits
+    await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS - 200 - 1)
+    expect(sent).toHaveLength(0)
+    expect(cloudInputs(id)!.newPrice).toBe(DEFAULT_INPUTS.newPrice)
+
+    await vi.advanceTimersByTimeAsync(1)
+    await settle()
+    expect(sent).toHaveLength(1)
+    expect(cloudInputs(id)!.newPrice).toBe(6_000_010)
+    expect(SAVE_DEBOUNCE_MS).toBe(1500)
+  })
+
+  it('saves nothing when nothing has changed', async () => {
+    await openSaved()
+    flushScenarioSave()
+    await vi.advanceTimersByTimeAsync(10 * SAVE_DEBOUNCE_MS)
+    expect(sent).toHaveLength(0)
+
+    state().setField('newPrice', 7_250_000)
+    await vi.advanceTimersByTimeAsync(10 * SAVE_DEBOUNCE_MS)
+    expect(sent).toHaveLength(1)
+  })
+
+  it('the same value again is no change: nothing waits and nothing is sent', async () => {
+    const id = await openSaved()
+    state().setField('newPrice', 7_250_000)
+    await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS)
+    await settle()
+    const { savedAt } = state().scenarios.find((s) => s.id === id)!
+
+    state().setField('newPrice', 7_250_000) // leaving the field
+    expect(state().savePending).toBe(false)
+    expect(state().scenarios.find((s) => s.id === id)!.savedAt).toBe(savedAt)
+    await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS)
+    await settle()
+    expect(sent).toHaveLength(1)
+  })
+
+  it('constants wait too, and share one save with a changed field', async () => {
+    const id = await openSaved()
+    state().setConstants({ ...DEFAULT_CONSTANTS, lagfartPct: 3 })
+    state().setField('newPrice', 7_250_000)
+    expect(sent).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS)
+    await settle()
+    expect(sent).toHaveLength(1)
+    expect(cloudInputs(id)!.newPrice).toBe(7_250_000)
+    expect(cloudRow(id)!.constants).toMatchObject({ lagfartPct: 3 })
+  })
+
+  it('flushScenarioSave has the edit in the outbox before it returns, and the timer then does nothing', async () => {
+    const id = await openSaved()
+    state().setField('newPrice', 7_250_000)
+    expect(syncCoordinator.getOutbox()).toHaveLength(0)
+
+    flushScenarioSave()
+    // No await: this is all the time a closing page gets.
+    expect(syncCoordinator.getOutbox()).toMatchObject([
+      { resource: 'scenarios', entityIds: [id], payload: { rows: [{ id, inputs: { newPrice: 7_250_000 } }] } },
+    ])
+
+    await vi.advanceTimersByTimeAsync(10 * SAVE_DEBOUNCE_MS)
+    await settle()
+    expect(sent).toHaveLength(1)
+    expect(cloudInputs(id)!.newPrice).toBe(7_250_000)
+    expect(syncCoordinator.getOutbox()).toHaveLength(0)
+  })
+
+  it('a change followed by a rename saves both at once and leaves the timer nothing to send', async () => {
+    const id = await openSaved()
+    state().setField('newPrice', 7_250_000)
+    state().renameScenario(id, 'Lidingö')
+    await settle()
+    expect(sent).toHaveLength(1)
+    expect(cloudRow(id)).toMatchObject({ name: 'Lidingö', inputs: { newPrice: 7_250_000 }, revision: 2 })
+
+    await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS)
+    await settle()
+    expect(sent).toHaveLength(1)
+    expect(cloudRow(id)).toMatchObject({ name: 'Lidingö', inputs: { newPrice: 7_250_000 }, revision: 2 })
+  })
+
+  it('a change followed by a duplicate saves the edit and the copy at once', async () => {
+    const id = await openSaved()
+    state().setField('newPrice', 7_250_000)
+    const copyId = state().duplicateScenario(id, 'A (kopia)')!
+    await settle()
+    expect(cloudInputs(id)!.newPrice).toBe(7_250_000)
+    expect(cloudInputs(copyId)!.newPrice).toBe(7_250_000)
+
+    await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS)
+    await settle()
+    expect(sent).toHaveLength(1)
+  })
+
+  it('a change followed by a delete: the scenario stays deleted', async () => {
+    const id = await openSaved()
+    state().setField('newPrice', 7_250_000)
+    state().deleteScenario(id)
+    await settle()
+    expect(cloudRow(id)).toBeUndefined()
+
+    await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS)
+    await settle()
+    expect(cloudRow(id)).toBeUndefined()
+    expect(sent).toHaveLength(0)
+    expect(syncCoordinator.getOutbox()).toHaveLength(0)
+  })
+
+  it('another household within the pause: nothing is written to it', async () => {
+    const id = await openSaved()
+    state().setField('newPrice', 7_250_000)
+    expect(state().savePending).toBe(true)
+    activateSyncIdentity({ userId: 'store-test-user', householdId: 'other-house' })
+
+    await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS)
+    flushScenarioSave()
+    await settle()
+    expect(sent).toHaveLength(0)
+    expect(cloudInputs(id)!.newPrice).toBe(DEFAULT_INPUTS.newPrice)
+    expect([...local.keys()].filter((key) => key.includes('other-house'))).toEqual([])
+    expect(state().savePending).toBe(false) // the edit is dropped, not still waiting
+  })
+
+  it('a failed save is reported and stays in the outbox', async () => {
+    const id = await openSaved()
+    holder.current.control.failing.add('scenarios')
+    state().setField('newPrice', 7_250_000)
+    expect(holder.reportError).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS)
+    await settle()
+    expect(holder.reportError).toHaveBeenCalledTimes(1)
+    expect(syncCoordinator.getOutbox()).toMatchObject([
+      { attempts: 1, payload: { rows: [{ id, inputs: { newPrice: 7_250_000 } }] } },
+    ])
+  })
+
+  it('signed out: a change does not throw, and the save reports the error as before', async () => {
+    await openSaved()
+    quarantineSyncIdentity()
+    expect(() => state().setField('newPrice', 7_250_000)).not.toThrow()
+    expect(() => state().setConstants({ ...DEFAULT_CONSTANTS, lagfartPct: 3 })).not.toThrow()
+    await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS)
+    expect(holder.reportError).toHaveBeenCalledTimes(1)
+    expect(sent).toHaveLength(0)
+  })
+
+  it('savePending is true from the change until the save has run', async () => {
+    await openSaved()
+    expect(state().savePending).toBe(false)
+    state().setField('newPrice', 7_250_000)
+    expect(state().savePending).toBe(true)
+    await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS - 1)
+    expect(state().savePending).toBe(true)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(state().savePending).toBe(false)
+
+    state().setConstants({ ...DEFAULT_CONSTANTS, lagfartPct: 3 })
+    expect(state().savePending).toBe(true)
+    flushScenarioSave()
+    expect(state().savePending).toBe(false)
+  })
+
+  it('a draft is saved on the device at once and never waits', () => {
+    state().setField('newPrice', 7_250_000)
+    expect(state().savePending).toBe(false)
+    expect(JSON.parse(syncCoordinator.readScoped('bostadskalkyl_draft_v1')!)).toMatchObject({ newPrice: 7_250_000 })
+  })
+
+  it.each([
+    ['input', () => state().setField('newPrice', Number.NaN)],
+    ['constant', () => state().setConstants({ ...DEFAULT_CONSTANTS, lagfartPct: Number.NaN })],
+  ])('an invalid draft %s is reported', async (_kind, change) => {
+    change()
+    await settle()
+    expect(holder.reportError).toHaveBeenCalledTimes(1)
+    expect(holder.reportError.mock.calls[0][0]).toMatchObject({ category: 'validation' })
+  })
+
+  describe('loading while an edit waits', () => {
+    const row = (id: string, newPrice: number) => ({
+      id, name: id, saved_at: '2026-07-01T00:00:00.000Z', inputs: { ...DEFAULT_INPUTS, newPrice }, constants: null, revision: 1,
+    })
+    /** Each cloud read of the scenarios waits here until the test answers it. */
+    let answer: (() => void)[] = []
+
+    beforeEach(() => {
+      answer = []
+      useStore.setState({ hydrated: false })
+      const { supabase } = holder.current
+      const original = supabase.from
+      vi.spyOn(supabase, 'from').mockImplementation((table) => {
+        const query = original(table)
+        if (table !== 'scenarios') return query
+        const order = query.order
+        query.order = (...args: Parameters<typeof order>) => {
+          const result = order(...args).then((value) => value) // the cloud as it is now
+          return { then: (...next: Parameters<typeof result.then>) => new Promise<void>((resolve) => { answer.push(resolve) }).then(() => result).then(...next) } as never
+        }
+        return query
+      })
+    })
+
+    it('a second, slower load cannot replace the scenarios under a waiting edit', async () => {
+      holder.current.tables.scenarios = [row('sc1', 6_000_000)]
+      const first = state().hydrate() // the home page
+      const second = state().hydrate() // the calculator, opened before the first is done
+      await vi.advanceTimersByTimeAsync(0)
+      answer[0]()
+      await first
+      expect(state().openScenario('sc1')).toBe(true)
+      state().setField('newPrice', 7_250_000)
+
+      answer.slice(1).forEach((done) => done())
+      await second
+      await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS)
+      await settle()
+      expect(state().scenarios[0].inputs.newPrice).toBe(7_250_000)
+      expect(cloudInputs('sc1')!.newPrice).toBe(7_250_000)
+    })
+
+    it('a scenario saved before the first load is done keeps its waiting edit', async () => {
+      holder.current.tables.scenarios = [row('sc1', 6_000_000)]
+      const load = state().hydrate()
+      await vi.advanceTimersByTimeAsync(0)
+      const id = state().saveDraftAsScenario('Ny')
+      await settle()
+      state().setField('newPrice', 7_250_000)
+
+      answer.forEach((done) => done())
+      await load
+      expect(state().scenarios.map((s) => s.id).sort()).toEqual([id, 'sc1'].sort())
+      await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS)
+      await settle()
+      expect(cloudInputs(id)!.newPrice).toBe(7_250_000)
+      expect(cloudRow('sc1')).toMatchObject({ inputs: { newPrice: 6_000_000 }, revision: 1 })
+    })
   })
 })

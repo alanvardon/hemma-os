@@ -14,7 +14,7 @@ import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import Bostadskalkyl from './Bostadskalkyl'
-import { useStore } from '../store/useStore'
+import { flushScenarioSave, useStore } from '../store/useStore'
 import { DEFAULT_INPUTS, DEFAULT_CONSTANTS, type Constants } from '../lib/calc'
 import PersistenceNotice from '../components/PersistenceNotice'
 import { errorMessages } from '../lib/i18n/errors'
@@ -90,6 +90,7 @@ function resetStore() {
     draftInputs: null,
     draftConstants: null,
     hydrated: false,
+    savePending: false,
     driftItems: [],
     savingsItems: [],
     driftYearly: false,
@@ -273,6 +274,7 @@ describe('Bostadskalkyl — Hämta från Bolånekoll (plan 118)', () => {
     await user.click(apply)
     await waitFor(() => expect(useStore.getState().scenarios[0].inputs.currentMortgage).toBe(PULLED))
     // Persisted through the existing setField path, no new scenario.
+    flushScenarioSave() // don't wait for the pause (plan 206)
     expect(storage.saveScenarios).toHaveBeenCalled()
     const lastSaved = vi.mocked(storage.saveScenarios).mock.calls.at(-1)![0]
     expect(lastSaved).toHaveLength(1)
@@ -360,6 +362,7 @@ describe('Bostadskalkyl — update to today’s rules', () => {
 
     expect(useStore.getState().constants).toEqual(UPDATED)
     expect(stored('A').constants).toEqual(UPDATED)
+    act(flushScenarioSave)
     expect(vi.mocked(storage.saveScenarios).mock.calls.at(-1)![0][0].constants).toEqual(UPDATED)
     expect(useStore.getState().inputs).toBe(inputs)
     expect(stored('A').inputs.amortRate).toBe(3)
@@ -380,6 +383,7 @@ describe('Bostadskalkyl — update to today’s rules', () => {
 
     expect(useStore.getState().constants).toBe(previous)
     expect(stored('A').constants).toEqual(OLD)
+    act(flushScenarioSave)
     expect(vi.mocked(storage.saveScenarios).mock.calls.at(-1)![0][0].constants).toEqual(OLD)
     expect(stored('A').inputs.amortRate).toBe(4)
     expect(undoButton()).toBeNull()
@@ -475,6 +479,7 @@ describe('Bostadskalkyl — update to today’s rules', () => {
     renderCalculator('/bostadskalkyl/A')
 
     await user.click(await update())
+    act(flushScenarioSave)
 
     expect(await screen.findByText(errorMessages.sv.persistence.offline)).toHaveAttribute('role', 'alert')
   })
