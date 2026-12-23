@@ -24,13 +24,18 @@ const CACHE_KEY = scoped('bostadskalkyl_monthend_cache_v1')
 const IMPORT_FLAG = scoped('bostadskalkyl_monthend_supabase_imported')
 
 const mem = new Map<string, string>()
+let full: (key: string) => boolean
 let store: typeof import('./manadsavslut-store')
 beforeEach(async () => {
   mem.clear()
+  full = () => false
   vi.stubGlobal('localStorage', {
     get length() { return mem.size },
     getItem: (k: string) => (mem.has(k) ? mem.get(k)! : null),
-    setItem: (k: string, v: string) => { mem.set(k, v) },
+    setItem: (k: string, v: string) => {
+      if (full(k)) throw new Error('QuotaExceededError')
+      mem.set(k, v)
+    },
     removeItem: (k: string) => { mem.delete(k) },
     clear: () => mem.clear(),
     key: (index: number) => [...mem.keys()][index] ?? null,
@@ -46,6 +51,7 @@ beforeEach(async () => {
   mock().control.lostResponseOnce.clear()
   Object.keys(mock().control.errors).forEach((key) => delete mock().control.errors[key])
   Object.keys(mock().control.rpcHandlers).forEach((key) => delete mock().control.rpcHandlers[key])
+  mock().control.inTransit = null
 })
 
 function cache(): Record<string, unknown> {
@@ -657,5 +663,456 @@ describe('cache slice writes preserve sibling slices', () => {
     expect(ids).toContain('s1')
     expect(ids).toContain('o1')
     expect(ids).toHaveLength(3)
+  })
+})
+
+describe('reading the lists from the cloud', () => {
+  const ITEMS = 'monthend_items'
+  const PAYMENTS = 'monthend_payments'
+  const SETTLEMENTS = 'monthend-settlements'
+  const FROM_CACHE = errorsFor('sv').warnings.monthEnd('cache')
+  const FROM_CLOUD = errorsFor('sv').warnings.monthEnd('cloud')
+
+  let sync: typeof import('./sync')
+  /** The lists that were asked for. */
+  let asked: string[]
+  beforeEach(async () => {
+    mem.set(IMPORT_FLAG, '1')
+    sync = await import('./sync')
+    asked = []
+    mock().control.inTransit = (table) => { if (table !== 'tool_state') asked.push(table) }
+  })
+
+  const ids = (rows: { id: string }[]) => rows.map((row) => row.id)
+  const warnings = () => warnSpy().mock.calls.map(([message]) => message)
+  const envelope = (items: unknown[], payments: unknown[] = []) => JSON.stringify({ version: 1, items, payments, settings: {} })
+
+  /** Leaves an unsaved change of `resource` in the queue, without touching the local copy. */
+  async function unsaved(resource: string) {
+    mock().control.failing.add(resource === SETTLEMENTS ? 'sync_settle_items' : resource)
+    const payload = resource === SETTLEMENTS
+      ? { kind: 'settle', payment: { id: 'p9', item_ids: ['i9'] } }
+      : { rows: [{ id: 'x9' }] }
+    await expect(sync.syncCoordinator.mutate({
+      resource, operation: 'upsert', payload, entityIds: resource === SETTLEMENTS ? ['p9', 'i9'] : ['x9'],
+    })).rejects.toBeTruthy()
+    mock().control.failing.clear()
+    expect(sync.syncCoordinator.isDirty(resource)).toBe(true)
+  }
+
+  // Which rows are shown, and what is said about them, when the cloud's list can't be used.
+  describe('when the local copy is shown instead', () => {
+    const older = { created_at: '2026-07-01T10:00:00.000Z' }
+    const copies = {
+      good: envelope([itemRow('old', older), itemRow('new')], [paymentRow('p-old', older), paymentRow('p-new')]),
+      missing: null,
+      damaged: '{"version":1,"items":[',
+      'partly damaged': envelope(
+        [itemRow('old', older), itemRow('new'), itemRow('bad', { enter_amount: '100' })],
+        [paymentRow('p-old', older), paymentRow('p-new'), paymentRow('p-bad', { amount: '100' })],
+      ),
+    }
+    type Copy = keyof typeof copies
+    const everyCopy = Object.keys(copies) as Copy[]
+    const put = (copy: Copy) => { if (copies[copy] !== null) mem.set(CACHE_KEY, copies[copy]!) }
+    const copyWarnings = (copy: Copy) => (copy === 'good' || copy === 'missing' ? [] : [FROM_CACHE])
+    const across = <T,>(reasons: T[]) => reasons.flatMap((reason) => everyCopy.map((copy) => [reason, copy] as const))
+
+    const itemsOf = {
+      good: { rows: ['new', 'old'], source: 'cache', diagnostics: [] },
+      missing: { rows: [], source: 'unavailable', diagnostics: [] },
+      damaged: { rows: [], source: 'unavailable', diagnostics: [] },
+      'partly damaged': {
+        rows: ['new', 'old'], source: 'cache',
+        diagnostics: [{ fieldPath: 'items[2].enter_amount', code: 'invalid_number', shape: 'NNN' }],
+      },
+    }
+    const paymentsOf = { good: ['p-new', 'p-old'], missing: [], damaged: [], 'partly damaged': ['p-new', 'p-old'] }
+
+    it.each(across([ITEMS, SETTLEMENTS]))('items: unsaved %s, %s copy', async (resource, copy) => {
+      put(copy)
+      await unsaved(resource)
+      const result = await store.listItemsDetailed()
+      const expected = itemsOf[copy]
+      expect({ ...result, rows: ids(result.rows) }).toEqual({
+        ...expected, degraded: true, rejectedRowCount: expected.diagnostics.length, allCloudRowsRejected: false,
+      })
+      expect(asked).toEqual([])
+      expect(warnings()).toEqual(copyWarnings(copy))
+      expect(mem.get(CACHE_KEY) ?? null).toBe(copies[copy])
+    })
+
+    it.each(everyCopy)('items: a failed read, %s copy', async (copy) => {
+      put(copy)
+      mock().control.failing.add(ITEMS)
+      const result = await store.listItemsDetailed()
+      const expected = itemsOf[copy]
+      expect({ ...result, rows: ids(result.rows) }).toEqual({
+        ...expected, degraded: true, rejectedRowCount: expected.diagnostics.length, allCloudRowsRejected: false,
+      })
+      expect(warnings()).toEqual(copyWarnings(copy))
+      expect(mem.get(CACHE_KEY) ?? null).toBe(copies[copy])
+    })
+
+    it.each(everyCopy)('items: every row rejected, %s copy', async (copy) => {
+      put(copy)
+      mock().tables[ITEMS] = [itemRow('c1', { ...older, amount: null }), itemRow('c2', { split: 'yes' })]
+      const result = await store.listItemsDetailed()
+      expect({ ...result, rows: ids(result.rows) }).toEqual({
+        rows: itemsOf[copy].rows, source: itemsOf[copy].source, degraded: true, rejectedRowCount: 2,
+        diagnostics: [
+          { fieldPath: 'items[0].split', code: 'invalid_boolean', shape: 'AAA' },
+          { fieldPath: 'items[1].amount', code: 'invalid_number', shape: 'null' },
+        ],
+        allCloudRowsRejected: true,
+      })
+      expect(warnings()).toEqual([FROM_CLOUD, ...copyWarnings(copy)])
+      expect(mem.get(CACHE_KEY) ?? null).toBe(copies[copy])
+    })
+
+    it.each(across([PAYMENTS, SETTLEMENTS]))('payments: unsaved %s, %s copy', async (resource, copy) => {
+      put(copy)
+      await unsaved(resource)
+      expect(ids(await store.listPayments())).toEqual(paymentsOf[copy])
+      expect(asked).toEqual([])
+      expect(warnings()).toEqual(copyWarnings(copy))
+      expect(mem.get(CACHE_KEY) ?? null).toBe(copies[copy])
+    })
+
+    it.each(everyCopy)('payments: a failed read, %s copy', async (copy) => {
+      put(copy)
+      mock().control.failing.add(PAYMENTS)
+      expect(ids(await store.listPayments())).toEqual(paymentsOf[copy])
+      expect(warnings()).toEqual(copyWarnings(copy))
+      expect(mem.get(CACHE_KEY) ?? null).toBe(copies[copy])
+    })
+
+    it.each(everyCopy)('payments: every row rejected, %s copy', async (copy) => {
+      put(copy)
+      mock().tables[PAYMENTS] = [paymentRow('c1', { amount: null })]
+      expect(ids(await store.listPayments())).toEqual(paymentsOf[copy])
+      expect(warnings()).toEqual([FROM_CLOUD, ...copyWarnings(copy)])
+      expect(mem.get(CACHE_KEY) ?? null).toBe(copies[copy])
+    })
+
+    it.each(['items', 'payments'] as const)('%s: another household was chosen meanwhile', async (list) => {
+      put('good')
+      mock().tables[ITEMS] = [itemRow('c1')]
+      mock().tables[PAYMENTS] = [paymentRow('c1')]
+      mock().control.inTransit = () => sync.activateSyncIdentity({ userId: 'test-user', householdId: 'house-b' })
+      const rows = list === 'items' ? await store.listItems() : await store.listPayments()
+      expect(ids(rows)).toEqual(list === 'items' ? itemsOf.good.rows : paymentsOf.good)
+      expect(mem.get(CACHE_KEY)).toBe(copies.good)
+      expect([...mem.keys()].filter((key) => key.includes('house-b'))).toEqual([])
+    })
+  })
+
+  it('leaves out the payments that can\'t be read, and says so once', async () => {
+    mock().tables[PAYMENTS] = [paymentRow('p1'), paymentRow('p2', { amount: '100' })]
+    expect(ids(await store.listPayments())).toEqual(['p1'])
+    expect(ids(cache().payments as { id: string }[])).toEqual(['p1'])
+    expect(warnings()).toEqual([FROM_CLOUD])
+  })
+
+  it('leaves out deleted rows, from the cloud and from the local copy', async () => {
+    mock().tables.tool_state = [{
+      tool: 'sync-tombstones-v1',
+      data: { version: 1, resources: { [ITEMS]: { gone: '2026-12-01' }, [PAYMENTS]: { 'p-gone': '2026-12-01' } } },
+    }]
+    mock().tables[ITEMS] = [itemRow('i1'), itemRow('gone')]
+    mock().tables[PAYMENTS] = [paymentRow('p1'), paymentRow('p-gone')]
+    const read = async () => [ids(await store.listItems()), ids(await store.listPayments())]
+    expect(await read()).toEqual([['i1'], ['p1']])
+    mem.set(CACHE_KEY, envelope([itemRow('i1'), itemRow('gone')], [paymentRow('p1'), paymentRow('p-gone')]))
+    mock().control.failing.add(ITEMS).add(PAYMENTS)
+    expect(await read()).toEqual([['i1'], ['p1']])
+  })
+
+  /** Settled items, one per payment, so that each list needs all of the other. */
+  const seed = (count: number) => {
+    const at = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString().replace('.000Z', '+00:00')
+    const nr = (n: number) => String((n * 7919) % 100_000).padStart(5, '0') // ids in another order than the times
+    mock().tables[ITEMS] = Array.from({ length: count }, (_, n) =>
+      itemRow(`i-${nr(n)}`, { created_at: at(n), paid: true, payment_id: `p-${nr(n)}`, revision: 1 }))
+    mock().tables[PAYMENTS] = Array.from({ length: count }, (_, n) =>
+      paymentRow(`p-${nr(n)}`, { created_at: at(n), item_ids: [`i-${nr(n)}`], amount: n + 1, revision: 1 }))
+    return { items: ids(mock().tables[ITEMS] as { id: string }[]).reverse(), payments: ids(mock().tables[PAYMENTS] as { id: string }[]).reverse() }
+  }
+
+  it('returns, saves and backs up all 1001 rows of both lists, though the server cuts a list at 1000', async () => {
+    const newestFirst = seed(1001)
+    const [items, payments] = await Promise.all([store.listItemsDetailed(), store.listPayments()])
+    expect(items).toMatchObject({ source: 'cloud', degraded: false, rejectedRowCount: 0 })
+    expect(ids(items.rows)).toEqual(newestFirst.items)
+    expect(ids(payments)).toEqual(newestFirst.payments)
+    expect(cache()).toMatchObject({ items: items.rows, payments })
+    expect(store.cachedSnapshot()).toMatchObject({ items: items.rows, payments })
+
+    mem.delete(CACHE_KEY)
+    const backup = JSON.parse(await store.exportJSON())
+    expect(backup).toMatchObject({ items: items.rows, payments })
+    // A backup in which one list lacks what the other refers to can't be restored.
+    const { parseMonthEndEnvelope } = await import('./persistence-schema')
+    expect(parseMonthEndEnvelope(backup).ok).toBe(true)
+    expect(warnings()).toEqual([])
+  })
+
+  describe.each([[ITEMS, 'items'], [PAYMENTS, 'payments']] as const)('%s', (table, list) => {
+    const read = async () => (list === 'items' ? store.listItems() : store.listPayments())
+
+    it.each([
+      ['the only page', 3, 1], ['the second page', 1001, 2],
+    ])('leaves the local copy as it was, and says so, when %s fails', async (_name, count, page) => {
+      seed(2)
+      const before = await Promise.all([store.listItems(), store.listPayments()])
+      const disk = () => [mem.get(CACHE_KEY), mem.get(`${PREFIX}revisions`)]
+      const saved = disk()
+      seed(count)
+      let pages = 0
+      const failOn = (next: number) => { if (next === page) mock().control.failing.add(table) }
+      mock().control.inTransit = (name) => { if (name === table) failOn(++pages + 1) }
+      failOn(1)
+      expect(await read()).toEqual(before[list === 'items' ? 0 : 1])
+      expect(pages).toBe(page)
+      expect(disk()).toEqual(saved)
+      const { failedReads } = await import('./read-status')
+      expect([...failedReads()]).toEqual([table])
+      if (list === 'items') expect(await store.listItemsDetailed()).toMatchObject({ source: 'cache', degraded: true })
+
+      mock().control.failing.clear()
+      expect(await read()).toHaveLength(count)
+      expect(failedReads().size).toBe(0)
+    })
+
+    it('shows rows that can\'t be stored on a full device, and keeps the old copy with its old revisions', async () => {
+      seed(1)
+      await Promise.all([store.listItems(), store.listPayments()])
+      const saved = mem.get(CACHE_KEY)
+      Object.assign(mock().tables[table][0], { note: 'av den andra', revision: 2 })
+      full = (key) => key === CACHE_KEY
+      expect(await read()).toMatchObject([{ note: 'av den andra' }])
+      expect(mem.get(CACHE_KEY)).toBe(saved)
+      expect(sync.syncCoordinator.getRevision(`${table}:${mock().tables[table][0].id}`)).toBe(1)
+    })
+  })
+
+  it('never saves an old local copy over the partner\'s edit after every row was rejected', async () => {
+    mock().tables[ITEMS] = [itemRow('i1', { revision: 1 })]
+    await store.listItems()
+    Object.assign(mock().tables[ITEMS][0], { enter_amount: 900, amount: null, revision: 2 })
+    await expect(store.listItemsDetailed()).resolves.toMatchObject({ allCloudRowsRejected: true, rows: [{ enter_amount: 100 }] })
+    await expect(store.updateItem('i1', { note: 'kvitto finns' })).rejects.toMatchObject({ category: 'conflict' })
+    expect(mock().tables[ITEMS]).toMatchObject([{ enter_amount: 900, revision: 2 }])
+  })
+
+  describe('a change on this device while both answers are on their way', () => {
+    /** Fixes both answers, runs `change`, and only then lets the answers arrive. */
+    function meanwhile(change: () => Promise<unknown>) {
+      const waiting = new Set([ITEMS, PAYMENTS])
+      let arrive!: (after: Promise<void>) => void
+      const arrived = new Promise<void>((resolve) => { arrive = resolve })
+      mock().control.inTransit = (table) => {
+        if (!waiting.delete(table)) return
+        if (!waiting.size) arrive(change().then(() => {}))
+        return arrived
+      }
+    }
+    const changes: [string, 'items' | 'both', string, () => Promise<unknown>][] = [
+      ['an edit', 'items', ITEMS, () => store.updateItem('open', { enter_amount: 700, amount: 350 })],
+      ['a new item', 'items', ITEMS, () => store.addItem(itemDraft({ description: 'Ny', source: 'manual' }) as never)],
+      ['a deletion', 'items', ITEMS, () => store.removeItem('open')],
+      ['a settlement', 'both', 'sync_settle_items', () => store.settle({ item_ids: ['open'], from_person: 'b', to_person: 'a', amount: 100, period_label: 'Juli', note: '' })],
+      ['a reopened settlement', 'both', 'sync_unsettle_payment', () => store.removePayment('p1')],
+    ]
+    beforeEach(async () => {
+      mock().tables[ITEMS] = [itemRow('open', { revision: 1 }), itemRow('settled', { paid: true, payment_id: 'p1', revision: 1 })]
+      mock().tables[PAYMENTS] = [paymentRow('p1', { item_ids: ['settled'], amount: 100, revision: 1 })]
+      await Promise.all([store.listItems(), store.listPayments()])
+    })
+
+    it.each(changes)('%s that is saved by then is not overwritten', async (_name, lists, _request, change) => {
+      const before = store.cachedSnapshot()
+      let after = before
+      meanwhile(async () => { await change(); after = store.cachedSnapshot() })
+      const [items, payments] = await Promise.all([store.listItemsDetailed(), store.listPayments()])
+      expect(sync.syncCoordinator.getOutbox()).toEqual([])
+      expect(after.items).not.toEqual(before.items)
+      expect(items).toMatchObject({ rows: after.items, source: 'cache', degraded: true, diagnostics: [] })
+      expect(items.rows).toHaveLength(after.items.length)
+      expect(payments).toEqual(after.payments)
+      expect(payments).toEqual(lists === 'both' ? after.payments : before.payments)
+      expect(store.cachedSnapshot()).toEqual(after)
+      expect(warnings()).toEqual([])
+
+      // Only the overtaken read. The next one is the cloud's, and agrees.
+      const next = await store.listItemsDetailed()
+      expect(next).toMatchObject({ rows: after.items, source: 'cloud', degraded: false })
+      expect(await store.listPayments()).toEqual(after.payments)
+    })
+
+    it.each(changes)('%s that is still unsaved by then is not overwritten', async (_name, _lists, request, change) => {
+      let after = store.cachedSnapshot()
+      meanwhile(async () => {
+        mock().control.failing.add(request)
+        await expect(change()).rejects.toBeTruthy()
+        after = store.cachedSnapshot()
+      })
+      const [items, payments] = await Promise.all([store.listItemsDetailed(), store.listPayments()])
+      expect(sync.syncCoordinator.getOutbox()).toHaveLength(1)
+      expect(items.rows).toEqual(after.items)
+      expect(payments).toEqual(after.payments)
+      expect(store.cachedSnapshot()).toEqual(after)
+    })
+
+    it('leaves the known revisions right: the next edit is no conflict', async () => {
+      meanwhile(() => store.updateItem('open', { note: 'ett' }))
+      await Promise.all([store.listItems(), store.listPayments()])
+      await store.updateItem('open', { note: 'två' })
+      expect(mock().tables[ITEMS][0]).toMatchObject({ note: 'två', revision: 3 })
+    })
+  })
+
+  // The lists share one local copy and refer to each other, so between two
+  // answers it is always half old.
+  describe.each([[ITEMS, PAYMENTS], [PAYMENTS, ITEMS]] as const)('when %s arrive before %s', (first, last) => {
+    const settings = { person_a_name: 'Alva', person_b_name: 'Bo', currency: 'SEK', default_split: false }
+    const old = (id: string, over = {}) => itemRow(id, { paid: true, payment_id: 'p-old', ...over })
+    const copies: [string, string | null][] = [
+      ['an empty', null],
+      ['an older', JSON.stringify({
+        version: 1, items: [old('s1'), itemRow('s2'), itemRow('open')],
+        payments: [paymentRow('p-old', { item_ids: ['s1'] })], settings,
+      })],
+    ]
+
+    it.each(copies)('%s local copy loses nothing, and no warning is shown', async (_name, copy) => {
+      if (copy) mem.set(CACHE_KEY, copy)
+      // Since then the partner has reopened p-old and settled s1, s2 and s3 as p-new.
+      mock().tables[ITEMS] = ['s1', 's2', 's3'].map((id) => itemRow(id, { paid: true, payment_id: 'p-new' })).concat(itemRow('open'))
+      mock().tables[PAYMENTS] = [paymentRow('p-new', { item_ids: ['s1', 's2', 's3'] })]
+      const before = cache()
+
+      let arrive!: () => void
+      const held = new Promise<void>((resolve) => { arrive = resolve })
+      mock().control.inTransit = (table) => (table === last ? held : undefined)
+      const reads = { [ITEMS]: store.listItems(), [PAYMENTS]: store.listPayments() }
+      await reads[first]
+
+      const slice = (table: string) => (table === ITEMS ? 'items' : 'payments')
+      expect(cache()[slice(last)]).toEqual(before[slice(last)] ?? [])
+      store.cachedSnapshot() // the start page may look right now
+      arrive()
+      const [items, payments] = [await reads[ITEMS], await reads[PAYMENTS]]
+
+      expect(ids(items).sort()).toEqual(['open', 's1', 's2', 's3'])
+      expect(ids(payments)).toEqual(['p-new'])
+      expect(cache()).toMatchObject({ items, payments })
+      expect(store.cachedSnapshot()).toMatchObject({ items, payments })
+      if (copy) expect(cache().settings).toEqual(settings)
+      expect(warnings()).toEqual([])
+    })
+  })
+
+  it('shows the newest first, as the server\'s created_at did, however a time is written', async () => {
+    const newestFirst: [string, string][] = [
+      ['e', '2026-07-15T12:00:01+02:00'],
+      ['b', '2026-07-15T10:00:00.123457+00:00'],
+      ['f', '2026-07-15T10:00:00.123456+00:00'],
+      ['a', '2026-07-15T10:00:00.123Z'],
+      ['d', '2026-07-15T10:00:00.12+00:00'],
+      // The same time in three ways: always by id, whoever wrote it.
+      ['h', '2026-07-15T10:00:00+00:00'],
+      ['g', '2026-07-15T10:00:00.000Z'],
+      ['c', '2026-07-15T10:00:00.000000+00:00'],
+    ]
+    const expected = newestFirst.map(([id]) => id)
+    for (const order of [newestFirst, newestFirst.slice().reverse()]) {
+      mock().tables[ITEMS] = order.map(([id, created_at]) => itemRow(id, { created_at }))
+      mock().tables[PAYMENTS] = order.map(([id, created_at]) => paymentRow(id, { created_at }))
+      mem.set(CACHE_KEY, envelope(mock().tables[ITEMS], mock().tables[PAYMENTS]))
+      const onScreen = () => { const copy = store.cachedSnapshot(); return [ids(copy.items), ids(copy.payments)] }
+      expect(onScreen()).toEqual([expected, expected])
+      expect([ids(await store.listItems()), ids(await store.listPayments())]).toEqual([expected, expected])
+      expect(onScreen()).toEqual([expected, expected])
+    }
+  })
+
+  it('describes the same local copy that it shows, whenever the payments arrive', async () => {
+    // s1 is only valid together with p1, which the partner has reopened.
+    const copy = envelope([itemRow('s1', { paid: true, payment_id: 'p1' }), itemRow('open')], [paymentRow('p1', { item_ids: ['s1'] })])
+    const seen = new Set<string>()
+    for (let delay = 0; delay < 40; delay++) {
+      mem.set(CACHE_KEY, copy)
+      mock().control.failing.add(ITEMS)
+      mock().control.inTransit = async (table) => {
+        for (let n = 0; n < (table === PAYMENTS ? delay : 20); n++) await Promise.resolve()
+      }
+      const [items] = await Promise.all([store.listItemsDetailed(), store.listPayments()])
+      const shown = ids(items.rows)
+      expect(items.diagnostics).toEqual(shown.includes('s1') ? [] : [{ fieldPath: 'items[0].payment_id', code: 'invalid_reference' }])
+      expect(items.source).toBe('cache')
+      expect(ids(cache().items as { id: string }[])).toEqual(['s1', 'open']) // stored either way
+      seen.add(shown.join())
+    }
+    expect([...seen].sort()).toEqual(['open', 's1,open'])
+  })
+
+  it.each(['items', 'payments'] as const)('shows %s from before the cloud in the same read that uploads them', async (list) => {
+    mem.delete(IMPORT_FLAG)
+    mem.set(scoped('legacy-import-complete'), '1')
+    mem.set(scoped(store.STORAGE_KEY), envelope([itemRow('i1', { payment_id: 'p1', paid: true })], [paymentRow('p1', { item_ids: ['i1'] })]))
+    if (list === 'items') expect(await store.listItemsDetailed()).toMatchObject({ rows: [{ id: 'i1' }], source: 'cloud', degraded: false })
+    else expect(ids(await store.listPayments())).toEqual(['p1'])
+    expect(asked).toEqual([list === 'items' ? ITEMS : PAYMENTS])
+  })
+
+  it('gives an item from before the personal list its personal amounts', async () => {
+    mock().tables[ITEMS] = [itemRow('i1', { personal_a: 40 })]
+    expect(await store.listItems()).toMatchObject([{ personal_items: [{ person: 'a', amount: 40 }], personal_a: 40, personal_b: 0 }])
+  })
+
+  // Queued by a version from before revisions (plan 97). They are never sent: the
+  // current revisions are read, so that the user can choose what to do.
+  describe('a settlement queued without revisions', () => {
+    const queue = (operation: 'upsert' | 'delete', payload: object, entityIds: string[]) => {
+      mem.set(`${PREFIX}outbox`, JSON.stringify([{
+        version: 1, id: 'legacy', operation, resource: SETTLEMENTS, payload, entityIds, userId: 'test-user', householdId: 'test-house',
+        localRevision: 1, createdAt: CREATED, state: 'pending', attempts: 0,
+      }]))
+    }
+    const settledBy = (payment: string, count: number) => Array.from({ length: count }, (_, n) =>
+      itemRow(`i-${String(n).padStart(5, '0')}`, { payment_id: payment, paid: true, revision: n + 1 }))
+    const revisionsOf = (rows: Record<string, unknown>[]) =>
+      Object.fromEntries(rows.map((row) => [`${ITEMS}:${String(row.id)}`, row.revision]))
+
+    it('reopening: the conflict names all 1001 items, though the server cuts a list at 1000', async () => {
+      const items = settledBy('p1', 1001)
+      mock().tables[ITEMS] = [...items, itemRow('other', { payment_id: 'p2', revision: 1 })]
+      mock().tables[PAYMENTS] = [paymentRow('p1', { revision: 5 })]
+      queue('delete', { kind: 'unsettle', id: 'p1' }, ['p1'])
+      await sync.syncCoordinator.replay()
+      expect(sync.syncCoordinator.getConflicts()).toMatchObject([{ id: 'legacy' }])
+      expect(sync.syncCoordinator.getConflicts()[0].conflictRevisions).toEqual({ [`${PAYMENTS}:p1`]: 5, ...revisionsOf(items) })
+    })
+
+    it('reopening: an incomplete list is an error to retry, never a conflict with fewer items', async () => {
+      mock().tables[ITEMS] = settledBy('p1', 1001)
+      mock().tables[PAYMENTS] = [paymentRow('p1', { revision: 5 })]
+      queue('delete', { kind: 'unsettle', id: 'p1' }, ['p1'])
+      mock().control.inTransit = (table) => { if (table === ITEMS) mock().control.failing.add(ITEMS) }
+      await sync.syncCoordinator.replay()
+      expect(sync.syncCoordinator.getConflicts()).toEqual([])
+      const [waiting] = sync.syncCoordinator.getOutbox()
+      expect(waiting).toMatchObject({ id: 'legacy', state: 'pending', attempts: 1 })
+      expect(waiting.conflictRevisions).toBeUndefined()
+    })
+
+    it('settling: the conflict names all 1000 items, the most a settlement can have', async () => {
+      const items = settledBy('p0', 1000)
+      mock().tables[ITEMS] = items
+      queue('upsert', { kind: 'settle', payment: { id: 'p1', item_ids: ids(items as { id: string }[]) } }, ['p1', ...ids(items as { id: string }[])])
+      await sync.syncCoordinator.replay()
+      expect(sync.syncCoordinator.getConflicts()[0].conflictRevisions).toEqual({ [`${PAYMENTS}:p1`]: null, ...revisionsOf(items) })
+    })
   })
 })

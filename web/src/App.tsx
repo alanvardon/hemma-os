@@ -3,9 +3,10 @@ import AppShell from './AppShell'
 import { LanguageProvider } from './components/LanguageProvider'
 import { matchLinkToken, SALARY_LINK, TRANSFER_LINK } from './routes/linkToken'
 
-// The public salary page is the rare path, so it is the one lazy-loaded: the
-// authenticated app keeps loading in a single chunk. The page's own module
-// graph never reaches `lib/supabase`, the Zustand store or any `*-store.ts`
+// The public salary page is the rare path, so it is lazy-loaded; the
+// authenticated app's shell and home page are in the first file, and its tools
+// load as they are opened (lib/route-pages.ts). The page's own module graph
+// never reaches `lib/supabase`, the Zustand store or any `*-store.ts`
 // (asserted by SalarySubmitPage.import-boundary.test.ts), and the branch below
 // never renders <AppShell/>, so the page never talks to the authenticated
 // client (plan 132, D7).

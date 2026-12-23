@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 // Plan 158 — ScenariosDashboard renders in both languages. English is the route's original
 // copy; Swedish reuses the shared components' financial wording.
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import ScenariosDashboard from './ScenariosDashboard'
 import { LanguageProvider } from '../components/LanguageProvider'
 import { useStore } from '../store/useStore'
-import { DEFAULT_INPUTS, DEFAULT_CONSTANTS } from '../lib/calc'
+import { DEFAULT_INPUTS, DEFAULT_CONSTANTS, type Constants } from '../lib/calc'
+import * as storage from '../lib/storage'
 import * as MortgageStore from '../lib/mortgage-store'
 import * as BudgetStore from '../lib/hushallsbudget-store'
 import type { Scenario } from '../lib/storage'
@@ -139,5 +140,98 @@ describe('ScenariosDashboard duplicate', () => {
     ['en', '', 'Untitled (copy)'],
   ] as const)('names a copy in %s from “%s”', async (lang, name, expected) => {
     expect(await duplicate(lang, name)).toContain(expected)
+  })
+})
+
+// Plan 201 — the cards follow the scenario's own limits, and settings saved
+// before 1 April 2026 are flagged but never changed without the user asking.
+describe('ScenariosDashboard and the rules of 1 April 2026', () => {
+  const OLD: Constants = {
+    ...DEFAULT_CONSTANTS,
+    minDownPaymentPct: 15,
+    amort: { ...DEFAULT_CONSTANTS.amort, incomeSurchargePct: 1 },
+  }
+  // 5 000 000 − 600 000 = 4 400 000 → LTV 88 %.
+  const LTV88 = { ...DEFAULT_INPUTS, newPrice: 5_000_000, deposit: 600_000 }
+
+  const card = async (name: string) => screen.findByRole('button', { name })
+  const ltvOf = (el: HTMLElement) => el.querySelector('.row-stat-ltv .row-stat-val') as HTMLElement
+
+  it.each([
+    ['sv', 'Öppna Ny', 'LTV 70–90% — 2% amorteringskrav', 'Öppna Gammal', 'LTV > 85% — över bolånetaket på 85%'],
+    ['en', 'Open Ny', 'LTV 70–90% — 2% amortisation requirement (amorteringskrav)', 'Open Gammal', 'LTV > 85% — over the 85% mortgage cap (bolånetak)'],
+  ] as const)('colours 88 %% LTV by the scenario’s own cap (%s)', async (lang, newName, newTitle, oldName, oldTitle) => {
+    useStore.setState({ hydrated: true, scenarios: [saved('Ny', { inputs: LTV88 }), saved('Gammal', { inputs: LTV88, constants: OLD })] })
+    renderPage(lang)
+    const current = ltvOf(await card(newName))
+    expect(current).toHaveTextContent('88%')
+    expect(current).not.toHaveClass('tone-bad')
+    expect(current).toHaveAttribute('title', newTitle)
+    const old = ltvOf(await card(oldName))
+    expect(old).toHaveClass('tone-bad')
+    expect(old).toHaveAttribute('title', oldTitle)
+  })
+
+  // Exactly at a limit belongs to the lower band.
+  it.each([
+    [500_000, 'tone-warn'], // 90 % = the cap
+    [499_999, 'tone-bad'],
+    [1_500_000, 'tone-good'], // 70 %
+  ])('a deposit of %i kr on 5 000 000 kr is %s', async (deposit, tone) => {
+    useStore.setState({ hydrated: true, scenarios: [saved('Gräns', { inputs: { ...LTV88, deposit } })] })
+    renderPage('sv')
+    expect(ltvOf(await card('Öppna Gräns'))).toHaveClass(tone)
+  })
+
+  it('states the good band as at most 1 %', async () => {
+    useStore.setState({ hydrated: true, scenarios: [saved('Låg', { inputs: { ...LTV88, deposit: 2_000_000 } })] })
+    renderPage('sv')
+    expect(ltvOf(await card('Öppna Låg'))).toHaveAttribute('title', 'LTV ≤ 70% — högst 1% amorteringskrav')
+  })
+
+  it.each([['sv', 'Äldre regler'], ['en', 'Older rules']] as const)('marks only old-rules cards with a text chip (%s)', async (lang, chip) => {
+    useStore.setState({ hydrated: true, scenarios: [saved('Ny'), saved('Gammal', { constants: OLD })] })
+    renderPage(lang)
+    const [newName, oldName] = lang === 'sv' ? ['Öppna Ny', 'Öppna Gammal'] : ['Open Ny', 'Open Gammal']
+    expect(within(await card(oldName)).getByText(chip)).toBeInTheDocument()
+    expect(within(await card(newName)).queryByText(chip)).toBeNull()
+  })
+
+  it('flags a scenario without its own settings when the global ones are old', async () => {
+    useStore.setState({ hydrated: true, globalConstants: OLD, scenarios: [saved('Följer', { inputs: LTV88, constants: undefined })] })
+    renderPage('sv')
+    const row = await card('Öppna Följer')
+    expect(within(row).getByText('Äldre regler')).toBeInTheDocument()
+    expect(ltvOf(row)).toHaveClass('tone-bad')
+  })
+
+  it.each([
+    ['with its own old settings', { draftConstants: OLD, globalConstants: DEFAULT_CONSTANTS }, true],
+    ['following old global settings', { draftConstants: null, globalConstants: OLD }, true],
+    ['with current settings', { draftConstants: DEFAULT_CONSTANTS, globalConstants: OLD }, false],
+  ] as const)('applies the same rules to a draft %s', async (_label, state, old) => {
+    useStore.setState({ hydrated: true, draftInputs: LTV88, ...state })
+    renderPage('sv')
+    const row = await card('Fortsätt på osparat utkast')
+    expect(within(row).queryByText('Äldre regler') !== null).toBe(old)
+    expect(ltvOf(row).classList.contains('tone-bad')).toBe(old)
+  })
+
+  it('updates the global settings from the settings dialog, after which the notice is gone', async () => {
+    const custom = { ...OLD, lagfartPct: 2.5 }
+    useStore.setState({ hydrated: true, globalConstants: custom, scenarios: [saved('Ny')] })
+    renderPage('sv')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Standardinställningar för beräkning' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(within(dialog).getByRole('note')).getByRole('button', { name: 'Uppdatera till dagens regler' }))
+
+    const expected = { ...DEFAULT_CONSTANTS, lagfartPct: 2.5 }
+    expect(useStore.getState().globalConstants).toEqual(expected)
+    expect(storage.saveGlobalConstants).toHaveBeenCalledWith(expected)
+    expect(within(dialog).queryByRole('note')).toBeNull()
+    // The dialog covers the page, so no undo is offered here.
+    expect(screen.queryByText('Reglerna är uppdaterade')).toBeNull()
+    expect(useStore.getState().scenarios[0].constants).toEqual(DEFAULT_CONSTANTS)
   })
 })

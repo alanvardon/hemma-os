@@ -82,6 +82,8 @@ interface Backend {
   remoteUpdateAtticPlan(mutate: (plan: { items: Record<string, unknown>[] }) => void): void
   /** The household's monthend_items rows as the cloud holds them. */
   monthendItems: Record<string, unknown>[]
+  /** Plan 206: the household's Bostadskalkyl scenarios as the cloud holds them. */
+  scenarios: Record<string, unknown>[]
   /** Plan 169: the bank feed as the cloud holds it. */
   bank: BankState
 }
@@ -98,6 +100,16 @@ interface BankState {
   /** Every PATCH the client made to bank_inbox. */
   inboxPatches: { ids: string[]; state: string }[]
   syncCalls: number
+}
+
+// A list the way PostgREST sends it. The total in Content-Range is how the app
+// knows that a list is complete (plan 204); without it, the read has failed.
+function list(rows: unknown[]) {
+  const range = rows.length ? `0-${rows.length - 1}` : '*'
+  return {
+    json: rows,
+    headers: { 'content-range': `${range}/${rows.length}`, 'access-control-expose-headers': 'content-range' },
+  }
 }
 
 // Seed the auth session and mock the whole Supabase origin. Inserted loan
@@ -120,6 +132,7 @@ async function mockBackend(page: Page): Promise<Backend> {
   const mortgages: Record<string, unknown>[] = []
   const periods: Record<string, unknown>[] = []
   const monthendItems: Record<string, unknown>[] = []
+  const scenarios: Record<string, unknown>[] = []
   const salaryRows: Record<string, unknown>[] = []
   const salaryDrafts: Record<string, unknown>[] = []
   // Plan 172: written only by the (mocked) SECURITY DEFINER RPCs, like the real table.
@@ -138,6 +151,7 @@ async function mockBackend(page: Page): Promise<Backend> {
     mortgages,
     mortgage_rate_periods: periods,
     monthend_items: monthendItems,
+    scenarios,
     attic_plans: atticPlans,
     cv_documents: cvDocuments,
     cv_themes: cvThemes,
@@ -189,6 +203,7 @@ async function mockBackend(page: Page): Promise<Backend> {
     cvDocuments,
     cvThemes,
     monthendItems,
+    scenarios,
     bank,
     failCvWrites: false,
     remoteUpdateAtticPlan(mutate) {
@@ -245,7 +260,7 @@ async function mockBackend(page: Page): Promise<Backend> {
     if (path === '/rest/v1/bank_inbox') {
       if (req.method() === 'GET') {
         const wanted = new URL(req.url()).searchParams.get('state')
-        return route.fulfill({ json: bank.inbox.filter((r) => !wanted || wanted === `eq.${String(r.state)}`) })
+        return route.fulfill(list(bank.inbox.filter((r) => !wanted || wanted === `eq.${String(r.state)}`)))
       }
       if (req.method() === 'PATCH') {
         const raw = new URL(req.url()).searchParams.get('id') ?? ''
@@ -542,10 +557,10 @@ async function mockBackend(page: Page): Promise<Backend> {
       }] })
     }
     if (resources[path.slice('/rest/v1/'.length)] && req.method() === 'GET') {
-      return route.fulfill({ json: resources[path.slice('/rest/v1/'.length)] })
+      return route.fulfill(list(resources[path.slice('/rest/v1/'.length)]))
     }
     if (path.startsWith('/rest/')) {
-      if (req.method() === 'GET') return route.fulfill({ json: [] })
+      if (req.method() === 'GET') return route.fulfill(list([]))
       return route.fulfill({ status: 201, body: '' })
     }
     return route.fulfill({ status: 404, body: '' })
@@ -791,6 +806,60 @@ test('a stale device can reload the cloud version or keep its own version', asyn
   await expect(page.locator('.ld-name', { hasText: 'Behåll min version' })).toBeVisible()
   await expect(page.locator('.ld-name', { hasText: 'Ny molnversion' })).toHaveCount(0)
 
+  expect(errors).toEqual([])
+})
+
+// ── Plan 206 — a scenario is saved once per pause, and never loses the last edit ──
+
+// Opens a saved scenario priced 6 000 000 kr and records the price in every
+// scenario save the browser sends from then on.
+async function openSavedScenario(page: Page, backend: Backend) {
+  backend.scenarios.push({
+    id: 'sc-e2e', name: 'Testhuset', saved_at: '2026-07-01T00:00:00.000Z', revision: 1,
+    inputs: { newPrice: 6_000_000 }, constants: null,
+  })
+  const savedPrices: number[] = []
+  page.on('request', (request) => {
+    if (!request.url().endsWith('/rest/v1/rpc/sync_apply_rows')) return
+    const body = request.postDataJSON() as { p_resource: string; p_rows: { inputs: { newPrice: number } }[] }
+    if (body.p_resource === 'scenarios') savedPrices.push(body.p_rows[0].inputs.newPrice)
+  })
+  await page.goto('/#/bostadskalkyl/sc-e2e')
+  await expect(page.getByLabel('Scenarionamn')).toHaveValue('Testhuset')
+  const price = page.getByLabel('Den nya bostadens pris')
+  await expect(price).toHaveValue(/^6\s000\s000$/)
+  // Focusing swaps the spaced text for plain digits, which undoes fill()'s own
+  // selection. Focus first, so that fill() replaces the price.
+  await price.focus()
+  await expect(price).toHaveValue('6000000')
+  return { price, savedPrices }
+}
+
+const cloudPrice = (backend: Backend) => (backend.scenarios[0].inputs as { newPrice: number }).newPrice
+
+test('Bostadskalkyl: a price changed right before a reload is still there', async ({ page }) => {
+  const errors = trackPageErrors(page)
+  const backend = await mockBackend(page)
+  const { price } = await openSavedScenario(page, backend)
+
+  await price.fill('7250000')
+  await page.reload() // at once: the pause before saving has not passed
+
+  await expect(price).toHaveValue(/^7\s250\s000$/)
+  await expect.poll(() => cloudPrice(backend)).toBe(7_250_000)
+  expect(errors).toEqual([])
+})
+
+test('Bostadskalkyl: typing a seven-digit price sends one save', async ({ page }) => {
+  const errors = trackPageErrors(page)
+  const backend = await mockBackend(page)
+  const { price, savedPrices } = await openSavedScenario(page, backend)
+
+  await price.fill('')
+  await price.pressSequentially('7250000')
+  await expect.poll(() => cloudPrice(backend)).toBe(7_250_000)
+  await page.waitForTimeout(2500) // a second save would have been sent by now
+  expect(savedPrices).toEqual([7_250_000])
   expect(errors).toEqual([])
 })
 
