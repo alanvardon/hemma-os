@@ -35,6 +35,20 @@ export interface Walker { x: number; z: number; vx: number; vz: number; yaw: num
 export interface Steps { f: number; s: number; turn: number; fast?: boolean }
 
 export const EYE_HEIGHT = 1.62
+
+/** A square-cornered outline (a stair opening) moved outwards by `by` on every side. */
+export function widen(outline: Pt[], by: number): Pt[] {
+  const n = outline.length
+  const area = outline.reduce((sum, [x, z], i) => sum + x * outline[(i + 1) % n][1] - outline[(i + 1) % n][0] * z, 0)
+  const out = (a: Pt, b: Pt): Pt => {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) * Math.sign(area)
+    return [(b[1] - a[1]) / len, (a[0] - b[0]) / len]
+  }
+  return outline.map((p, i) => {
+    const [ax, az] = out(outline[(i + n - 1) % n], p), [bx, bz] = out(p, outline[(i + 1) % n])
+    return [p[0] + by * Math.sign(Math.round(ax + bx)), p[1] + by * Math.sign(Math.round(az + bz))]
+  })
+}
 const SHOULDER = 0.2
 const LOWEST = 1.25
 

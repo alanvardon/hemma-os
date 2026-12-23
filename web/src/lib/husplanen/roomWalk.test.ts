@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canStand, ceilingAt, doorOpen, EYE_HEIGHT, roomFrom, sameLanding, sameLayout, startWalk, stepWalk, type RoomLayout, type Walker } from './roomWalk'
+import { canStand, ceilingAt, doorOpen, EYE_HEIGHT, roomFrom, sameLanding, sameLayout, startWalk, stepWalk, widen, type RoomLayout, type Walker } from './roomWalk'
 
 const box = (type: string, x0: number, x1: number, z0: number, z1: number) => ({ type, corners: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]] })
 const plan: RoomLayout = {
@@ -91,6 +91,13 @@ describe('roomWalk', () => {
   it('gives up a goal it cannot reach', () => {
     const w = go({ ...startWalk(room), z: 0, goal: { x: 1, z: 0 } }, still, 8)
     expect(canStand(room, w.x, w.z)).toBe(true)
+  })
+  it('widens an L-shaped opening, whichever way round it is drawn', () => {
+    const l: [number, number][] = [[0, 0], [2, 0], [2, 3], [1, 3], [1, 1], [0, 1]]
+    const wide = [[-0.1, -0.1], [2.1, -0.1], [2.1, 3.1], [0.9, 3.1], [0.9, 1.1], [-0.1, 1.1]]
+    const near = (a: number[][], b: number[][]) => a.forEach((p, k) => p.forEach((v, m) => expect(v).toBeCloseTo(b[k][m], 9)))
+    near(widen(l, 0.1), wide)
+    near(widen([...l].reverse(), 0.1), [...wide].reverse())
   })
   it('notices a moved bed but not a changed order', () => {
     expect(sameLayout(plan, { ...plan, furniture: [...plan.furniture].reverse() })).toBe(true)

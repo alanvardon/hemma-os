@@ -3,7 +3,7 @@
 // (see tools/husplanen/photoreal); the browser adds only reflections, weave, pile and
 // Blender's own colour transform.
 import * as THREE from 'three'
-import { doorOpen, lookBy, roomFrom, startWalk, stepWalk, type RoomLayout, type Steps } from '../../../lib/husplanen/roomWalk'
+import { doorOpen, lookBy, roomFrom, startWalk, stepWalk, widen, type RoomLayout, type Steps } from '../../../lib/husplanen/roomWalk'
 import type { RoomFiles } from './pack'
 
 type V3 = [number, number, number]
@@ -380,6 +380,15 @@ export async function createRoom(host: HTMLElement, files: RoomFiles, first: Pre
 
   // --- The view outside
   const hole = both ? new THREE.Box2().setFromPoints((layout.stairHoles ?? []).flat().map(([x, z]) => new THREE.Vector2(x, z))) : new THREE.Box2()
+  if (both) { // the hallway's light must not shine up between the landing's boards
+    const at = ([x, z]: [number, number]) => new THREE.Vector2(x, -z)
+    const under = new THREE.Shape([[wall.x, -KZ], [area.end, -KZ], [area.end, KZ], [wall.x, KZ]].map((p) => at(p as [number, number])))
+    for (const h of layout.stairHoles ?? []) under.holes.push(new THREE.Path(widen(h, 0.012).map(at)))
+    const mesh = new THREE.Mesh(new THREE.ShapeGeometry(under), new THREE.MeshBasicMaterial({ color: 0, side: THREE.DoubleSide }))
+    mesh.rotation.x = -Math.PI / 2
+    mesh.position.y = -0.016
+    zones[1].here.add(mesh)
+  }
   const well = hole.isEmpty() ? new THREE.Vector4() : new THREE.Vector4(hole.min.x, hole.max.x, hole.min.y, hole.max.y)
   const outside = new THREE.Mesh(new THREE.SphereGeometry(VIEW.radius, 64, 32), new THREE.ShaderMaterial({
     side: THREE.BackSide, uniforms: {
