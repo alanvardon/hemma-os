@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Moon, Settings2, Sun } from 'lucide-react'
 import { derive, withCurrentRules, type Constants } from '../lib/calc'
-import { useStore } from '../store/useStore'
+import { flushScenarioSave, useStore } from '../store/useStore'
 import { useTheme } from '../App'
 import Icon from '../components/Icon'
 import LanguageToggle from '../components/LanguageToggle'
@@ -54,6 +54,7 @@ export default function Bostadskalkyl() {
   const renameScenario = useStore((s) => s.renameScenario)
   const duplicateScenario = useStore((s) => s.duplicateScenario)
   const savingsItems = useStore((s) => s.savingsItems)
+  const savePending = useStore((s) => s.savePending)
 
   // Bind the calculator to the route: the scratch draft (/new) or a saved
   // scenario (/:id). Hydrate is idempotent, so this is safe on every mount.
@@ -63,6 +64,20 @@ export default function Bostadskalkyl() {
       else if (id && !openScenario(id)) navigate('/bostadskalkyl', { replace: true })
     })
   }, [id, isNew, hydrate, openScenario, openDraft, navigate])
+
+  // Save a waiting edit on hide / page close / leaving the route.
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') flushScenarioSave()
+    }
+    document.addEventListener('visibilitychange', onHide)
+    window.addEventListener('pagehide', flushScenarioSave)
+    return () => {
+      document.removeEventListener('visibilitychange', onHide)
+      window.removeEventListener('pagehide', flushScenarioSave)
+      flushScenarioSave()
+    }
+  }, [])
 
   // Sync theme-color meta + page title on this route
   useEffect(() => {
@@ -249,7 +264,7 @@ export default function Bostadskalkyl() {
             )}
             <p className="tagline">
               {isBound ? (
-                <span className="save-indicator">{t.allSaved}</span>
+                <span className="save-indicator">{savePending ? shared.common.saving : t.allSaved}</span>
               ) : (
                 t.unsavedDraft
               )}
