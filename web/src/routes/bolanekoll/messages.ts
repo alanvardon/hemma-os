@@ -119,6 +119,10 @@ export const m = defineMessages({
       dashSub: (ltv: string, owed: string) => ltv + ' belåningsgrad · ' + owed + ' kvar att betala till banken.',
       bridge: { ytd: 'i år', '12m': 'senaste 12 mån', all: 'sedan start' },
     },
+    cloud: {
+      loansFailed: 'Kunde inte hämta bolånet.',
+      valuesFailed: 'Kunde inte hämta bostadens värde.',
+    },
     empty: {
       title: 'Se hur mycket av bostaden du äger',
       agreementCreated: 'Bolåneavtalet är skapat. Lägg till din första lånedel — en per lånekonto — för att börja; du kan importera kontoutdrag som CSV när den finns.',
@@ -728,6 +732,10 @@ export const m = defineMessages({
         'Add a property value to see equity · ' + owed + ' owed across ' + parts + ' part' + (parts === 1 ? '' : 's') + '.',
       dashSub: (ltv: string, owed: string) => ltv + ' loan-to-value · ' + owed + ' still owed to the bank.',
       bridge: { ytd: 'this year', '12m': 'last 12 months', all: 'since start' },
+    },
+    cloud: {
+      loansFailed: 'Could not fetch the mortgage.',
+      valuesFailed: 'Could not fetch the property value.',
     },
     empty: {
       title: 'See how much of your home you own',

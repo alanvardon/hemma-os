@@ -19,6 +19,14 @@ vi.mock('./supabase', () => {
 })
 const mock = () => holder.current
 
+import { errorsFor, type WarningMessages } from './i18n/errors'
+const warnHolder = vi.hoisted(() => ({ spy: vi.fn() }))
+vi.mock('./persistence-error', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./persistence-error')>()
+  return { ...actual, reportPersistenceWarning: (message: (w: WarningMessages) => string) => warnHolder.spy(message(errorsFor('sv').warnings)) }
+})
+const warnings = () => warnHolder.spy.mock.calls.map(([message]) => message as string)
+
 const PREFIX = 'hemma-sync-v1:test-user:test-house:'
 const scoped = (key: string) => PREFIX + key
 const CACHE_KEY = scoped('bostadskalkyl_mortgage_cache_v1')
@@ -26,14 +34,20 @@ const TOMBSTONE_CACHE_KEY = scoped('sync-tombstones-cache-v1')
 const IMPORT_FLAG = scoped('bostadskalkyl_mortgage_supabase_imported')
 
 const mem = new Map<string, string>()
+let full: (key: string) => boolean
 let store: typeof import('./mortgage-store')
 let sync: typeof import('./sync')
 beforeEach(async () => {
   mem.clear()
+  full = () => false
+  warnHolder.spy.mockClear()
   vi.stubGlobal('localStorage', {
     get length() { return mem.size },
     getItem: (k: string) => (mem.has(k) ? mem.get(k)! : null),
-    setItem: (k: string, v: string) => { mem.set(k, v) },
+    setItem: (k: string, v: string) => {
+      if (full(k)) throw new Error('QuotaExceededError')
+      mem.set(k, v)
+    },
     removeItem: (k: string) => { mem.delete(k) },
     clear: () => mem.clear(),
     key: (index: number) => [...mem.keys()][index] ?? null,
@@ -51,6 +65,8 @@ beforeEach(async () => {
   mock().control.lostResponseOnce.clear()
   Object.keys(mock().control.errors).forEach((key) => delete mock().control.errors[key])
   Object.keys(mock().control.rpcHandlers).forEach((k) => delete mock().control.rpcHandlers[k])
+  mock().control.inTransit = null
+  mock().control.onRpc = null
 })
 
 function cache(): Record<string, unknown> {
@@ -1433,5 +1449,743 @@ describe('income surcharge answer (plan 202)', () => {
     const rows = await store.listMortgages()
     expect(rows.find((row) => row.id === 'm1')?.income_surcharge).toBe(true)
     expect(rows.find((row) => row.id === mortgage.id)?.income_surcharge).toBeNull()
+  })
+})
+
+describe('reading the lists from the cloud (plan 204)', () => {
+  const FROM_CLOUD = errorsFor('sv').warnings.mortgage('cloud')
+  const SETTINGS = 'tool_state:bolanekoll-settings'
+  /** Table, its part of the local copy, and the list function. */
+  const LISTS = [
+    ['mortgage_banks', 'banks', () => store.listBanks()],
+    ['mortgages', 'mortgages', () => store.listMortgages()],
+    ['mortgage_loan_parts', 'loan_parts', () => store.listLoanParts()],
+    ['mortgage_rate_periods', 'rate_periods', () => store.listRatePeriods()],
+    ['mortgage_payments', 'payments', () => store.listPayments()],
+    ['mortgage_valuations', 'valuations', () => store.listValuations()],
+  ] as const
+  type Listed = { id: string }[]
+  const GROUP = LISTS.filter(([, slice]) => slice !== 'valuations').map(([table]) => table)
+  /** The tables that are read, stored and reported together with this one. */
+  const together = (table: string): string[] => ((GROUP as string[]).includes(table) ? GROUP : [table]).slice().sort()
+
+  /** Every request, in order. */
+  let asked: string[]
+  let failedReads: () => ReadonlySet<string>
+  beforeEach(async () => {
+    mem.set(IMPORT_FLAG, '1')
+    failedReads = (await import('./read-status')).failedReads
+    asked = []
+    mock().control.inTransit = (table) => { asked.push(table) }
+  })
+
+  const ids = (rows: unknown) => (rows as Listed).map((row) => row.id)
+  const disk = () => [mem.get(CACHE_KEY), mem.get(`${PREFIX}revisions`)]
+  const revision = (table: string, id: string) => sync.syncCoordinator.getRevision(`${table}:${id}`)
+  /** What the page asks for when it opens, in its order. */
+  const openPage = async () => {
+    const [loan_parts, payments, valuations, rate_periods, contributions, settings, banks, mortgages] = await Promise.all([
+      store.listLoanParts(), store.listPayments(), store.listValuations(), store.listRatePeriods(),
+      store.listContributions(), store.getSettings(), store.listBanks(), store.listMortgages(),
+    ])
+    return { loan_parts, payments, valuations, rate_periods, contributions, settings, banks, mortgages }
+  }
+  const envelope = (over: Record<string, unknown> = {}) => JSON.stringify({
+    version: 6, banks: [], mortgages: [], loan_parts: [], payments: [], valuations: [], rate_periods: [], contributions: [], settings: {}, ...over,
+  })
+  const valuationRow = (id: string, over: Record<string, unknown> = {}) =>
+    ({ id, created_at: CREATED, date: '2026-07-01', value: 5_000_000, note: '', is_purchase: false, ...over })
+
+  /**
+   * `count` rows per list. Row n refers to row n of the list above it, so each
+   * list needs every row of the others. Returns the ids in the order on screen.
+   */
+  const seed = (count: number, revisions = 1) => {
+    const at = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString().replace('.000Z', '+00:00')
+    const day = (n: number) => new Date(Date.UTC(2020, 0, 1 + n)).toISOString().slice(0, 10)
+    const id = (prefix: string, n: number) => `${prefix}-${String((n * 7919) % 100_000).padStart(5, '0')}` // ids in another order than the times
+    const rows = (make: (n: number) => Record<string, unknown>) =>
+      Array.from({ length: count }, (_, n) => ({ ...make(n), created_at: at(n), revision: revisions }))
+    const { tables } = mock()
+    tables.mortgage_banks = rows((n) => bankRow(id('b', n)))
+    tables.mortgages = rows((n) => mortgageRow(id('m', n), { bank_id: id('b', n), archived: n > 0, end_date: n > 0 ? '2026-01-01' : null }))
+    tables.mortgage_loan_parts = rows((n) => loanPart(id('p', n), { mortgage_id: id('m', n) }))
+    tables.mortgage_rate_periods = rows((n) => ratePeriod(id('r', n), id('p', n), { start_date: day(n), rate: 3 }))
+    // Three rows a day: the date decides, and then the time.
+    tables.mortgage_payments = rows((n) => mortgagePayment(id('pay', n), id('p', n), { date: day(Math.floor(n / 3)), amount: n + 1 }))
+    tables.mortgage_valuations = rows((n) => valuationRow(id('v', n), { date: day(Math.floor(n / 3)), value: n + 1 }))
+    const oldestFirst = (table: string) => ids(tables[table])
+    const newestFirst = (table: string) => ids(tables[table]).reverse()
+    return {
+      banks: oldestFirst('mortgage_banks'), mortgages: oldestFirst('mortgages'), loan_parts: oldestFirst('mortgage_loan_parts'),
+      rate_periods: newestFirst('mortgage_rate_periods'), payments: newestFirst('mortgage_payments'), valuations: newestFirst('mortgage_valuations'),
+    }
+  }
+  const idsOf = (lists: object) => Object.fromEntries(LISTS.map(([, slice]) => [slice, ids((lists as Record<string, unknown>)[slice])]))
+
+  it('returns, saves and backs up all 1001 rows of every list, though the server cuts a list at 1000', async () => {
+    const expected = seed(1001)
+    const page = await openPage()
+    expect(idsOf(page)).toEqual(expected)
+    expect(idsOf(cache())).toEqual(expected)
+    expect(idsOf(store.cachedSnapshot())).toEqual(expected)
+    expect(await store.loadMortgageSyncSnapshot()).toEqual({ parts: page.loan_parts, periods: page.rate_periods, payments: page.payments })
+    expect(await store.loadMortgageBalanceSnapshot()).toEqual({ mortgages: page.mortgages, parts: page.loan_parts, payments: page.payments })
+    expect(await store.loadActiveMortgageCostSnapshot())
+      .toEqual({ mortgages: page.mortgages, parts: page.loan_parts, periods: page.rate_periods, payments: page.payments })
+
+    mem.delete(CACHE_KEY)
+    const backup = JSON.parse(await store.exportJSON())
+    expect(idsOf(backup)).toEqual(expected)
+    // A backup in which one list lacks what another refers to can't be restored.
+    const { parseMortgageEnvelope } = await import('./persistence-schema')
+    expect(parseMortgageEnvelope(backup).ok).toBe(true)
+    expect(warnings()).toEqual([])
+    expect(failedReads().size).toBe(0)
+  })
+
+  it('opening the page asks once for each list and once for the deletion list', async () => {
+    seed(3)
+    await openPage()
+    // tool_state holds both the deletion list and the settings.
+    expect(asked.slice().sort()).toEqual([...LISTS.map(([table]) => table), 'tool_state', 'tool_state'].sort())
+    await openPage()
+    expect(asked).toHaveLength(16) // shared while on their way, never afterwards
+  })
+
+  describe.each(LISTS)('%s', (table, slice, list) => {
+    it.each([
+      ['the only page', 3, 1], ['the second page', 1001, 2],
+    ])('leaves the local copy as it was, and says so, when %s fails', async (_name, count, page) => {
+      seed(2)
+      const before = await openPage()
+      const saved = disk()
+      seed(count, 2)
+      let pages = 0
+      const failOn = (next: number) => { if (next === page) mock().control.failing.add(table) }
+      mock().control.inTransit = (name) => { if (name === table) failOn(++pages + 1) }
+      failOn(1)
+      expect(await list()).toEqual(before[slice])
+      expect(pages).toBe(page)
+      expect(disk()).toEqual(saved)
+      expect([...failedReads()].sort()).toEqual(together(table))
+
+      mock().control.inTransit = null
+      mock().control.failing.clear()
+      expect(await list()).toHaveLength(count)
+      expect(failedReads().size).toBe(0)
+    })
+
+    it('when it fails, the lists that belong with it show the same local copy', async () => {
+      seed(2)
+      const before = await openPage()
+      const saved = JSON.parse(mem.get(CACHE_KEY)!)
+      seed(4, 2)
+      mock().control.failing.add(table)
+      const after = await openPage()
+      for (const [name, part] of LISTS) {
+        const kept = together(table).includes(name)
+        expect(after[part], part).toHaveLength(kept ? 2 : 4)
+        if (!kept) continue
+        expect(after[part]).toEqual(before[part])
+        expect(cache()[part]).toEqual(saved[part])
+        expect(revision(name, before[part][0].id)).toBe(1)
+      }
+      expect([...failedReads()].sort()).toEqual(together(table))
+      expect(warnings()).toEqual([])
+    })
+
+    it('on a device without a local copy, a failed read is empty and reported, never stored', async () => {
+      seed(2)
+      mock().control.failing.add(table)
+      expect(await list()).toEqual([])
+      expect(mem.get(CACHE_KEY)).toBeUndefined()
+      expect(failedReads().has(table)).toBe(true)
+    })
+
+    it('shows rows that can\'t be stored on a full device, and keeps the old copy with its old revisions', async () => {
+      seed(1)
+      await openPage()
+      const saved = disk()
+      const [row] = mock().tables[table]
+      Object.assign(row, { revision: 2, created_at: '2026-02-02T10:00:00+00:00' })
+      full = (key) => key === CACHE_KEY
+      expect(await list()).toMatchObject([{ id: row.id, created_at: '2026-02-02T10:00:00+00:00' }])
+      expect(disk()).toEqual(saved)
+      expect(revision(table, String(row.id))).toBe(1)
+      expect(failedReads().size).toBe(0)
+    })
+
+    it('uses nothing of a list in which every row is unreadable', async () => {
+      seed(2)
+      const before = await openPage()
+      const saved = disk()
+      seed(2, 2)
+      for (const row of mock().tables[table]) row.created_at = 'not a time'
+      expect(await list()).toEqual(before[slice])
+      expect(disk()).toEqual(saved)
+      expect(warnings()).toEqual([FROM_CLOUD])
+      expect([...failedReads()].sort()).toEqual(together(table))
+    })
+
+    it('leaves out a row that can\'t be read, and says so', async () => {
+      const expected = seed(3)
+      const bad = mock().tables[table].find((row) => row.id === expected[slice][2])!
+      bad.created_at = 'not a time'
+      expect(ids(await list())).toEqual(expected[slice].slice(0, 2))
+      expect(ids(cache()[slice])).toEqual(expected[slice].slice(0, 2))
+      expect(warnings()).toEqual([FROM_CLOUD])
+      expect(failedReads().size).toBe(0)
+    })
+
+    it('leaves out deleted rows, from the cloud and from the local copy', async () => {
+      const expected = seed(3)
+      const [gone, ...left] = expected[slice]
+      mock().tables.tool_state = [{ tool: 'sync-tombstones-v1', data: { version: 1, resources: { [table]: { [gone]: '2026-12-01' } } } }]
+      expect(ids(await list())).toEqual(left)
+      expect(ids(cache()[slice])).toEqual(left)
+      mem.set(CACHE_KEY, envelope(Object.fromEntries(LISTS.map(([name, part]) => [part, mock().tables[name]]))))
+      expect(ids(store.cachedSnapshot()[slice])).not.toContain(gone)
+      mock().control.failing.add(table)
+      expect(ids(await list())).toEqual(left)
+    })
+
+    it('shows the local copy, and asks for nothing, while it has unsaved changes', async () => {
+      seed(2)
+      const before = await openPage()
+      mock().control.failing.add(table)
+      await expect(sync.syncCoordinator.mutate({
+        resource: table, operation: 'upsert', payload: { rows: [{ id: 'x9' }] }, entityIds: ['x9'],
+      })).rejects.toBeTruthy()
+      mock().control.failing.clear()
+      seed(4, 2)
+      asked = []
+      expect(await list()).toEqual(before[slice])
+      expect(asked).toEqual([])
+      expect(failedReads().size).toBe(0)
+    })
+
+    it('stores and reports nothing when another household was chosen meanwhile', async () => {
+      seed(2)
+      const before = await openPage()
+      const saved = mem.get(CACHE_KEY)
+      seed(4)
+      mock().control.failing.add(table)
+      mock().control.inTransit = () => sync.activateSyncIdentity({ userId: 'test-user', householdId: 'house-b' })
+      expect(await list()).toEqual(before[slice])
+      expect(mem.get(CACHE_KEY)).toBe(saved)
+      expect([...mem.keys()].filter((key) => key.includes('house-b'))).toEqual([])
+      expect(failedReads().size).toBe(0)
+    })
+  })
+
+  // The lists refer to each other. Whichever is last, nobody may see a payment
+  // without its loan part: the reader drops it and warns.
+  describe.each(GROUP)('when %s arrive last', (last) => {
+    it.each([['an empty', false], ['an older', true]])('%s local copy never holds half of the new lists', async (_name, older) => {
+      if (older) { seed(2); await openPage() }
+      const before = store.cachedSnapshot()
+      const expected = seed(3, 2)
+      let arrive!: () => void
+      const held = new Promise<void>((resolve) => { arrive = resolve })
+      let pending = 0
+      mock().control.inTransit = (table) => {
+        if (table === last) return held
+        pending += 1
+      }
+      const reading = openPage()
+      await vi.waitFor(() => { expect(pending).toBe(LISTS.length - 1 + 2) })
+      await new Promise((resolve) => { setTimeout(resolve) })
+      const meanwhile = store.cachedSnapshot() // as when another page opens now
+      for (const [name, slice] of LISTS) if (name !== 'mortgage_valuations') expect(meanwhile[slice]).toEqual(before[slice])
+      arrive()
+      const page = await reading
+      expect(idsOf(page)).toEqual(expected)
+      expect(idsOf(store.cachedSnapshot())).toEqual(expected)
+      expect(warnings()).toEqual([])
+    })
+  })
+
+  it('Hushållsbudget, opened first on a device, leaves a local copy that the other pages can read', async () => {
+    const expected = seed(2)
+    await store.loadMortgageSyncSnapshot()
+    const { valuations: _notRead, ...group } = expected
+    expect(idsOf(store.cachedSnapshot())).toEqual({ ...group, valuations: [] })
+    expect(warnings()).toEqual([])
+  })
+
+  describe('a snapshot for another tool', () => {
+    const snapshots = [
+      ['Hushållsbudget', () => store.loadMortgageSyncSnapshot()],
+      ['the balance in Bostadskalkyl', () => store.loadMortgageBalanceSnapshot()],
+      ['the cost in Bostadskalkyl', () => store.loadActiveMortgageCostSnapshot()],
+    ] as const
+
+    it.each(snapshots)('%s: a failed second page is reported and is no snapshot', async (_name, load) => {
+      seed(1)
+      await openPage()
+      const saved = disk()
+      seed(1001, 2)
+      mock().control.inTransit = (table) => { if (table === 'mortgage_payments') mock().control.failing.add(table) }
+      expect(await load()).toBeNull()
+      expect(disk()).toEqual(saved)
+      expect([...failedReads()].sort()).toEqual(together('mortgage_payments'))
+    })
+
+    it.each(snapshots)('%s: a payment saved while the answer is on its way is included', async (_name, load) => {
+      seed(1)
+      await openPage()
+      let done = false
+      mock().control.inTransit = async (table) => {
+        if (table !== 'mortgage_payments' || done) return
+        done = true
+        await store.addPayment({ ...mortgagePayment('new', String(mock().tables.mortgage_loan_parts[0].id)), date: '2026-08-01' } as Payment)
+      }
+      const snapshot = await load()
+      expect(snapshot!.payments.map((row) => row.id)).toEqual(['new', 'pay-00000'])
+      expect(sync.syncCoordinator.getOutbox()).toEqual([])
+    })
+  })
+
+  describe('a change on this device while the answers are on their way', () => {
+    beforeEach(async () => {
+      const { tables } = mock()
+      tables.mortgage_banks = [bankRow('b1', { revision: 1 }), bankRow('b2', { label: 'Nordea', revision: 1 })]
+      tables.mortgages = [mortgageRow('m1')]
+      tables.mortgage_loan_parts = [loanPart('p1', { mortgage_id: 'm1', revision: 1 }), loanPart('p2', { mortgage_id: 'm1', revision: 1 })]
+      tables.mortgage_rate_periods = [ratePeriod('r1', 'p1', { rate: 3, revision: 1 }), ratePeriod('r2', 'p2', { rate: 3, revision: 1 })]
+      tables.mortgage_payments = [mortgagePayment('pay1', 'p1', { amount: 100, revision: 1 }), mortgagePayment('pay2', 'p2', { amount: 200, revision: 1 })]
+      tables.mortgage_valuations = [valuationRow('v1', { revision: 1 })]
+      mock().control.rpcHandlers.sync_delete_mortgage_loan_part = (args) => {
+        const { p_loan_part_id: id, p_expected_revisions } = args as { p_loan_part_id: string; p_expected_revisions: object }
+        tables.mortgage_loan_parts = tables.mortgage_loan_parts.filter((row) => row.id !== id)
+        for (const child of ['mortgage_payments', 'mortgage_rate_periods']) tables[child] = tables[child].filter((row) => row.loan_part_id !== id)
+        return { status: 'applied', revisions: Object.fromEntries(Object.keys(p_expected_revisions).map((key) => [key, null])) }
+      }
+      await openPage()
+    })
+
+    /** Fixes every answer, runs `change`, and only then lets the answers arrive. */
+    function meanwhile(change: () => Promise<unknown>) {
+      const waiting = new Set<string>(LISTS.map(([table]) => table))
+      let arrive!: (after: Promise<void>) => void
+      const arrived = new Promise<void>((resolve) => { arrive = resolve })
+      mock().control.inTransit = (table) => {
+        if (!waiting.delete(table)) return
+        if (!waiting.size) arrive(change().then(() => {}))
+        return arrived
+      }
+    }
+    const changeBank = () => store.changeMortgageBank({
+      old_mortgage_id: 'm1', bank_id: 'b2', label: 'Nordea', parts: [{ label: 'Del 1', balance: 400_000 }], effective_date: '2026-08-01',
+    })
+    const changes: [string, string, () => Promise<unknown>][] = [
+      ['an edited payment', 'mortgage_payments', () => store.updatePayment('pay1', { amount: 150 })],
+      ['a new payment', 'mortgage_payments', () => store.addPayment({ ...mortgagePayment('new', 'p1'), date: '2026-08-01' } as Payment)],
+      ['a deleted payment', 'mortgage_payments', () => store.removePayment('pay1')],
+      ['an edited loan part', 'mortgage_loan_parts', () => store.updateLoanPart('p1', { label: 'Ny' })],
+      ['a loan part deleted with its history', 'sync_delete_mortgage_loan_part', () => store.removeLoanPart('p1')],
+      ['an edited rate period', 'mortgage_rate_periods', () => store.updateRatePeriod('r1', { rate: 4 })],
+      ['an edited agreement', 'mortgages', () => store.updateMortgage('m1', { label: 'Ny' })],
+      ['an edited bank', 'mortgage_banks', () => store.updateBank('b1', { year_basis: 360, year_basis_source: 'declared' })],
+      ['a bank change', 'sync_change_mortgage_bank', changeBank],
+      ['an edited valuation', 'mortgage_valuations', () => store.updateValuation('v1', { value: 6_000_000 })],
+    ]
+
+    it.each(changes)('%s that is saved by then is not overwritten', async (_name, _request, change) => {
+      const before = store.cachedSnapshot()
+      let after = before
+      meanwhile(async () => { await change(); after = store.cachedSnapshot() })
+      const page = await openPage()
+      expect(sync.syncCoordinator.getOutbox()).toEqual([])
+      expect(after).not.toEqual(before)
+      for (const [, slice] of LISTS) expect(page[slice], slice).toEqual(after[slice])
+      expect(store.cachedSnapshot()).toEqual(after)
+      expect(warnings()).toEqual([])
+      expect(failedReads().size).toBe(0)
+
+      // Only the overtaken read. The next one is the cloud's, and agrees.
+      asked = []
+      mock().control.inTransit = (table) => { asked.push(table) }
+      expect(idsOf(await openPage())).toEqual(idsOf(after))
+      expect(asked).toContain('mortgage_payments')
+    })
+
+    it.each(changes)('%s that is still unsaved by then is not overwritten', async (_name, request, change) => {
+      let after = store.cachedSnapshot()
+      meanwhile(async () => {
+        mock().control.failing.add(request)
+        await expect(change()).rejects.toBeTruthy()
+        after = store.cachedSnapshot()
+      })
+      const page = await openPage()
+      expect(sync.syncCoordinator.getOutbox()).toHaveLength(1)
+      for (const [, slice] of LISTS) expect(page[slice], slice).toEqual(after[slice])
+      expect(store.cachedSnapshot()).toEqual(after)
+    })
+
+    it('an undone bank change is not overwritten either', async () => {
+      const { mortgage } = await changeBank()
+      await openPage()
+      let after = store.cachedSnapshot()
+      meanwhile(async () => { await store.revertMortgageBankChange(mortgage.id); after = store.cachedSnapshot() })
+      const page = await openPage()
+      expect(ids(page.mortgages)).toEqual(['m1'])
+      expect(page.mortgages[0].archived).toBe(false)
+      for (const [, slice] of LISTS) expect(page[slice], slice).toEqual(after[slice])
+    })
+
+    it('leaves the known revisions right: the next edit is no conflict', async () => {
+      meanwhile(() => store.updatePayment('pay1', { amount: 150 }))
+      await openPage()
+      await store.updatePayment('pay1', { amount: 175 })
+      expect(mock().tables.mortgage_payments[0]).toMatchObject({ amount: 175, revision: 3 })
+    })
+
+    it('a list asked for after the change does not join the older request', async () => {
+      let arrive!: () => void
+      const held = new Promise<void>((resolve) => { arrive = resolve })
+      let hold = true
+      asked = []
+      mock().control.inTransit = (table) => {
+        if (!table.startsWith('mortgage')) return
+        asked.push(table)
+        return hold ? held : undefined
+      }
+      const first = store.listPayments()
+      await vi.waitFor(() => { expect(asked).toHaveLength(GROUP.length) })
+      hold = false
+      await store.updatePayment('pay1', { amount: 150 })
+      const second = await store.listPayments()
+      expect(second.find((row) => row.id === 'pay1')?.amount).toBe(150)
+      arrive()
+      expect((await first).find((row) => row.id === 'pay1')?.amount).toBe(150)
+    })
+  })
+
+  it('never saves an old local copy over the partner\'s edit after a read that could not be used', async () => {
+    mock().tables.mortgage_payments = [mortgagePayment('pay1', null, { amount: 100, revision: 1 })]
+    await store.listPayments()
+    Object.assign(mock().tables.mortgage_payments[0], { amount: 900, date: 'soon', revision: 2 })
+    expect(await store.listPayments()).toMatchObject([{ amount: 100 }])
+    await expect(store.updatePayment('pay1', { description: 'avi' })).rejects.toMatchObject({ category: 'conflict' })
+    expect(mock().tables.mortgage_payments).toMatchObject([{ amount: 900, revision: 2 }])
+  })
+
+  it('keeps every order that the server or the list had, however a time is written', async () => {
+    const newestFirst: [string, string][] = [
+      ['e', '2026-07-15T12:00:01+02:00'],
+      ['b', '2026-07-15T10:00:00.123457+00:00'],
+      ['f', '2026-07-15T10:00:00.123456+00:00'],
+      ['a', '2026-07-15T10:00:00.123Z'],
+      ['d', '2026-07-15T10:00:00.12+00:00'],
+      ['h', '2026-07-15T10:00:00+00:00'],
+      ['g', '2026-07-15T10:00:00.000Z'], // the same time as h, so by id
+    ]
+    const oldestFirst = newestFirst.map(([id]) => id).reverse()
+    for (const order of [newestFirst, newestFirst.slice().reverse()]) {
+      const { tables } = mock()
+      tables.mortgage_banks = order.map(([id, created_at]) => bankRow(id, { created_at }))
+      tables.mortgages = order.map(([id, created_at]) => mortgageRow(id, { created_at, bank_id: null }))
+      tables.mortgage_loan_parts = order.map(([id, created_at]) => loanPart(id, { created_at }))
+      // By date, newest first; the same date by when it was added; the rest by id.
+      const dated = [
+        { id: '4', date: '2026-07-02', created_at: '2026-01-01T10:00:00.000Z' },
+        { id: '3', date: '2026-07-01', created_at: '2026-01-03T10:00:00.000Z' },
+        { id: '1', date: '2026-07-01', created_at: '2026-01-02T10:00:00.000Z' },
+        { id: '2', date: '2026-07-01', created_at: '2026-01-02T10:00:00.000Z' },
+        { id: '5', date: '', created_at: '2026-01-05T10:00:00.000Z' },
+      ]
+      const shuffled = order === newestFirst ? dated : dated.slice().reverse()
+      tables.mortgage_payments = shuffled.map(({ id, ...over }) => mortgagePayment(id, null, over))
+      tables.mortgage_valuations = shuffled.map(({ id, ...over }) => valuationRow(id, over))
+      tables.mortgage_rate_periods = shuffled.map(({ id, date, created_at }) => ratePeriod(id, null, { start_date: date, created_at }))
+      const expected = {
+        banks: oldestFirst, mortgages: oldestFirst, loan_parts: oldestFirst,
+        payments: ['4', '3', '1', '2', '5'], valuations: ['4', '3', '1', '2', '5'],
+        rate_periods: ['4', '1', '2', '3', '5'], // only the start date counts
+      }
+      mem.delete(CACHE_KEY)
+      expect(idsOf(await openPage())).toEqual(expected)
+      expect(idsOf(store.cachedSnapshot())).toEqual(expected)
+    }
+  })
+
+  describe('what a write leaves in the local copy', () => {
+    // The mortgage of p1 is missing, so a read leaves out p1 and all that
+    // belongs to it. A write must not make that permanent.
+    const half = () => ({
+      banks: [], mortgages: [], loan_parts: [loanPart('p1', { mortgage_id: 'm1' })],
+      payments: [mortgagePayment('pay1', 'p1')], rate_periods: [ratePeriod('r1', 'p1')], valuations: [valuationRow('v1')],
+    })
+    beforeEach(() => { mem.set(CACHE_KEY, envelope(half())) })
+
+    it.each([
+      ['reading the valuations', () => store.listValuations(), { valuations: [] }],
+      ['reading the settings', () => store.getSettings(), {}],
+      ['a new valuation', () => store.addValuation(valuationRow('v2')), { valuations: ['v1', 'v2'] }],
+      ['new settings', () => store.saveSettings({ property_name: 'Villa' }), {}],
+    ])('%s keeps the rows that a read would leave out', async (_name, write, changed) => {
+      await write()
+      expect(idsOf(cache())).toEqual({ ...idsOf(half()), ...changed })
+    })
+
+    it('a legacy contribution becomes a payment and is not lost', async () => {
+      mem.set(CACHE_KEY, envelope({ ...half(), contributions: [{ id: 'c1', created_at: CREATED, owner: 'a', date: '2024-01-01', amount: 200_000, note: '' }] }))
+      await store.listValuations()
+      expect(cache()).toMatchObject({ contributions: [], payments: [{ id: 'pay1' }, { id: 'legacy-contribution:c1', amount: 200_000 }] })
+    })
+  })
+
+  describe('settings', () => {
+    const saved = (data: object, revision: number) => { mock().tables.tool_state = [{ tool: 'bolanekoll-settings', data, revision }] }
+    const known = () => sync.syncCoordinator.getRevision(SETTINGS)
+
+    it('a failed read shows the local copy, leaves it as it was, and says so', async () => {
+      saved({ property_name: 'Villa' }, 1)
+      await store.getSettings()
+      const before = disk()
+      saved({ property_name: 'Radhus' }, 2)
+      mock().control.failing.add('tool_state')
+      expect(await store.getSettings()).toMatchObject({ property_name: 'Villa' })
+      expect(disk()).toEqual(before)
+      expect([...failedReads()]).toEqual([SETTINGS])
+      mock().control.failing.clear()
+      expect(await store.getSettings()).toMatchObject({ property_name: 'Radhus' })
+      expect(known()).toBe(2)
+      expect(failedReads().size).toBe(0)
+    })
+
+    it('a household without saved settings is no failure', async () => {
+      expect(await store.getSettings()).toMatchObject({ property_name: '', owner_a_ownership_pct: 50 })
+      expect(failedReads().size).toBe(0)
+    })
+
+    it('are shown on a full device, but the old copy keeps its old revision', async () => {
+      saved({ property_name: 'Villa' }, 1)
+      await store.getSettings()
+      saved({ property_name: 'Radhus' }, 2)
+      full = (key) => key === CACHE_KEY
+      expect(await store.getSettings()).toMatchObject({ property_name: 'Radhus' })
+      expect(cache().settings).toMatchObject({ property_name: 'Villa' })
+      expect(known()).toBe(1)
+    })
+
+    it.each([['saved', false], ['unsaved', true]])('a change that is %s by then wins over the older answer', async (_name, unsaved) => {
+      saved({ property_name: 'Villa' }, 1)
+      await store.getSettings()
+      let changing = false
+      mock().control.inTransit = async () => {
+        if (changing) return
+        changing = true
+        if (unsaved) mock().control.failing.add('sync_apply_tool_state')
+        await store.saveSettings({ property_name: 'Radhus' }).catch(() => {})
+      }
+      expect(await store.getSettings()).toMatchObject({ property_name: 'Radhus' })
+      expect(cache().settings).toMatchObject({ property_name: 'Radhus' })
+      expect(sync.syncCoordinator.isDirty(SETTINGS)).toBe(unsaved)
+      if (!unsaved) expect(known()).toBe(2)
+    })
+  })
+
+  describe('the bank catalogue', () => {
+    const CATALOG = 'mortgage_bank_catalog'
+    const CATALOG_KEY = scoped('bostadskalkyl_mortgage_catalog_v1')
+    const names = async () => (await store.listCatalogBanks()).map((bank) => bank.label)
+
+    it('is read completely and shown by name', async () => {
+      mock().tables[CATALOG] = Array.from({ length: 1001 }, (_, n) => ({ id: `c-${String(n).padStart(4, '0')}`, slug: 's', label: `Bank ${String(2000 - n)}` }))
+      const shown = await names()
+      expect(shown).toHaveLength(1001)
+      expect(shown).toEqual(shown.slice().sort())
+      expect(JSON.parse(mem.get(CATALOG_KEY)!)).toHaveLength(1001)
+      expect(asked).toEqual([CATALOG, CATALOG, CATALOG]) // no deletion list: a household can't delete from it
+    })
+
+    it('shows the last saved banks when it can\'t be read, and says so', async () => {
+      mock().tables[CATALOG] = [{ id: 'c1', slug: 'danske', label: 'Danske' }]
+      await names()
+      const saved = mem.get(CATALOG_KEY)
+      mock().control.failing.add(CATALOG)
+      expect(await names()).toEqual(['Danske'])
+      expect(mem.get(CATALOG_KEY)).toBe(saved)
+      expect([...failedReads()]).toEqual([CATALOG])
+      mock().control.failing.clear()
+      expect(await names()).toEqual(['Danske'])
+      expect(failedReads().size).toBe(0)
+    })
+  })
+
+  it('a down payment is not refused for lack of an agreement when the agreements could not be read', async () => {
+    mock().tables.mortgages = [mortgageRow('m1', { bank_id: null })]
+    const add = () => store.addPayment(mortgagePayment('dp', null, { kind: 'down_payment', amount: 100_000 }) as unknown as Payment)
+    mock().control.failing.add('mortgages')
+    await expect(add()).rejects.toMatchObject({ category: 'unknown' })
+    expect(sync.syncCoordinator.getOutbox()).toEqual([])
+    mock().control.failing.clear()
+    expect((await add()).mortgage_id).toBe('m1')
+  })
+
+  it('a down payment gets the agreement that is active in the cloud, also when another loan list fails', async () => {
+    mock().tables.mortgages = [mortgageRow('m1', { bank_id: null })]
+    await openPage()
+    const saved = disk()
+    // Since then the partner has changed bank.
+    mock().tables.mortgages = [mortgageRow('m1', { bank_id: null, archived: true, end_date: '2026-07-01', revision: 2 }), mortgageRow('m2', { revision: 1 })]
+    mock().control.failing.add('mortgage_payments')
+    const add = store.addPayment(mortgagePayment('dp', null, { kind: 'down_payment', amount: 100_000 }) as unknown as Payment)
+    await expect(add).rejects.toBeTruthy()
+    expect(sync.syncCoordinator.getOutbox()).toMatchObject([{ payload: { rows: [{ id: 'dp', mortgage_id: 'm2' }] } }])
+    // The other lists are still the old ones, so the new agreements are not stored.
+    expect(cache()).toMatchObject({ mortgages: JSON.parse(saved[0]!).mortgages, payments: [{ id: 'dp', mortgage_id: 'm2' }] })
+    expect(revision('mortgages', 'm1')).toBe(1)
+    expect(store.cachedSnapshot().payments).toMatchObject([{ id: 'dp' }])
+    expect(warnings()).toEqual([])
+  })
+
+  it('shows the rows from before the cloud in the same read that uploads them', async () => {
+    mem.delete(IMPORT_FLAG)
+    mem.set(scoped('legacy-import-complete'), '1')
+    mem.set(scoped(store.STORAGE_KEY), JSON.stringify({ version: 4, loan_parts: [loanPart('p1')], payments: [mortgagePayment('pay1', 'p1')], valuations: [], rate_periods: [], contributions: [] }))
+    const page = await openPage()
+    expect([ids(page.loan_parts), ids(page.payments)]).toEqual([['p1'], ['pay1']])
+    expect(warnings()).toEqual([])
+  })
+
+  // Queued by a version from before revisions (plan 97). Never sent: the current
+  // revisions are read, so that the user can choose what to do.
+  describe('a deleted loan part queued without revisions', () => {
+    const CASCADE = 'mortgage-loan-part-cascade'
+    beforeEach(() => {
+      const children = (make: (id: string) => object) => Array.from({ length: 1001 }, (_, n) => ({ ...make(String(n).padStart(5, '0')), revision: n + 1 }))
+      mock().tables.mortgage_loan_parts = [loanPart('p1', { revision: 5 })]
+      mock().tables.mortgage_payments = [...children((nr) => mortgagePayment(`pay-${nr}`, 'p1')), mortgagePayment('other', 'p2')]
+      mock().tables.mortgage_rate_periods = [...children((nr) => ratePeriod(`r-${nr}`, 'p1')), ratePeriod('other', 'p2')]
+      mem.set(`${PREFIX}outbox`, JSON.stringify([{
+        version: 1, id: 'legacy', operation: 'delete', resource: CASCADE, payload: { id: 'p1' }, entityIds: ['p1'],
+        userId: 'test-user', householdId: 'test-house', localRevision: 1, createdAt: CREATED, state: 'pending', attempts: 0,
+      }]))
+    })
+
+    it('the conflict names all 1001 payments and rate periods', async () => {
+      await sync.syncCoordinator.replay()
+      const [conflict] = sync.syncCoordinator.getConflicts()
+      const revisionsOf = (table: string) => mock().tables[table].filter((row) => row.loan_part_id === 'p1').map((row) => [`${table}:${String(row.id)}`, row.revision])
+      expect(conflict.conflictRevisions).toEqual({
+        'mortgage_loan_parts:p1': 5, ...Object.fromEntries([...revisionsOf('mortgage_payments'), ...revisionsOf('mortgage_rate_periods')]),
+      })
+    })
+
+    it.each(['mortgage_payments', 'mortgage_rate_periods'])('an incomplete list of %s is an error to retry, never a smaller conflict', async (table) => {
+      mock().control.inTransit = (name) => { if (name === table) mock().control.failing.add(table) }
+      await sync.syncCoordinator.replay()
+      expect(sync.syncCoordinator.getConflicts()).toEqual([])
+      expect(sync.syncCoordinator.getOutbox()).toMatchObject([{ id: 'legacy', state: 'pending', attempts: 1 }])
+    })
+  })
+})
+
+describe('importing a backup with more rows than one call takes (plan 204)', () => {
+  const PAYMENTS = 2500
+  const num = (n: number) => String(n).padStart(4, '0')
+  const backup = JSON.stringify({
+    version: 6,
+    banks: [bankRow('b1')],
+    mortgages: [mortgageRow('m1', { revision: undefined })],
+    loan_parts: [loanPart('p1', { mortgage_id: 'm1' }), loanPart('p2', { mortgage_id: 'm1' })],
+    payments: Array.from({ length: PAYMENTS }, (_, n) => mortgagePayment(`pay-${num(n)}`, n % 2 ? 'p1' : 'p2', { amount: n + 1 })),
+    valuations: [{ id: 'v1', created_at: CREATED, date: '2024-01-01', value: 4_000_000, note: '', is_purchase: true }],
+    rate_periods: Array.from({ length: 1001 }, (_, n) => ratePeriod(`rate-${num(n)}`, 'p1')),
+    settings: {},
+  })
+  let calls: { name: string; resource: string; ids: string[]; operation: unknown }[]
+  const idsSent = (resource: string) => calls.filter((call) => call.resource === resource).flatMap((call) => call.ids)
+  const cloudIds = (table: string) => (mock().tables[table] ?? []).map((row) => row.id)
+  const inBackup = (list: string) => (JSON.parse(backup)[list] as { id: string }[]).map((row) => row.id)
+  /** Connected for the first `count` saves, then offline. */
+  const offlineAfter = (count: number) => {
+    const record = mock().control.onRpc!
+    mock().control.onRpc = (name, args) => {
+      if (new Set([...calls.map((call) => call.operation), args.p_operation_id]).size > count) goOffline(true)
+      record(name, args)
+    }
+  }
+  const goOffline = (offline: boolean) => {
+    mock().control.fail = offline
+    for (const table of ['mortgage_banks', 'mortgages', 'mortgage_loan_parts', 'mortgage_payments', 'mortgage_rate_periods', 'mortgage_valuations', 'tool_state', 'sync_apply_tool_state']) {
+      if (offline) mock().control.errors[table] = { message: 'Failed to fetch', status: 0 }
+      else delete mock().control.errors[table]
+    }
+  }
+
+  beforeEach(() => {
+    mem.set(IMPORT_FLAG, '1')
+    calls = []
+    mock().control.onRpc = (name, args) => {
+      const rows = (args.p_rows ?? []) as { id: string }[]
+      calls.push({ name, resource: String(args.p_resource ?? args.p_tool), ids: rows.map((row) => row.id), operation: args.p_operation_id })
+    }
+  })
+
+  it('sends every row once and in order, and what a row refers to before the row itself', async () => {
+    await expect(store.importJSON(backup)).resolves.toMatchObject({ loan_parts: 2, payments: PAYMENTS, rate_periods: 1001 })
+    expect(calls.every((call) => call.ids.length <= 1000)).toBe(true)
+    expect([...new Set(calls.map((call) => call.resource))]).toEqual([
+      'mortgage_banks', 'mortgages', 'mortgage_loan_parts', 'mortgage_payments', 'mortgage_valuations', 'mortgage_rate_periods', 'bolanekoll-settings',
+    ])
+    for (const [list, table] of [['loan_parts', 'mortgage_loan_parts'], ['payments', 'mortgage_payments'], ['rate_periods', 'mortgage_rate_periods']]) {
+      expect(idsSent(table)).toEqual(inBackup(list))
+      expect(cloudIds(table)).toEqual(inBackup(list))
+    }
+    expect(sync.syncCoordinator.getOutbox()).toEqual([])
+    const { payments } = JSON.parse(await store.exportJSON())
+    expect((payments as { id: string }[]).map((row) => row.id).sort()).toEqual(inBackup('payments'))
+  })
+
+  it('offline half-way: this device shows every row, and the rest are sent when it starts again', async () => {
+    offlineAfter(4) // the bank, the agreement, the loan parts and the first part of the payments
+    await expect(store.importJSON(backup)).rejects.toMatchObject({ category: 'offline', queued: true })
+    const first = cloudIds('mortgage_payments')
+    expect(first.length).toBeGreaterThan(0)
+    expect(first.length).toBeLessThan(PAYMENTS)
+    expect(await store.listPayments()).toHaveLength(PAYMENTS)
+    expect(await store.listRatePeriods()).toHaveLength(1001)
+
+    // The same file again, while the rest are waiting: nothing new but the settings.
+    const waiting = sync.syncCoordinator.getOutbox().flatMap((operation) => operation.entityIds)
+    await expect(store.importJSON(backup)).rejects.toMatchObject({ category: 'offline' })
+    expect(sync.syncCoordinator.getOutbox().flatMap((operation) => operation.entityIds)).toEqual([...waiting, 'bolanekoll-settings'])
+    expect(await store.listPayments()).toHaveLength(PAYMENTS)
+
+    const sent = new Set(cloudIds('mortgage_payments'))
+    vi.resetModules()
+    store = await import('./mortgage-store')
+    sync = await import('./sync')
+    goOffline(false)
+    calls = []
+    mock().control.onRpc = (_name, args) => {
+      calls.push({ name: '', resource: String(args.p_resource ?? args.p_tool), ids: ((args.p_rows ?? []) as { id: string }[]).map((row) => row.id), operation: '' })
+    }
+    sync.activateSyncIdentity({ userId: 'test-user', householdId: 'test-house' })
+    await sync.syncCoordinator.waitForIdle()
+    expect(sync.syncCoordinator.getOutbox()).toEqual([])
+    expect(idsSent('mortgage_loan_parts')).toEqual([])
+    expect(idsSent('mortgage_payments')).toEqual(inBackup('payments').filter((id) => !sent.has(id)))
+    expect(cloudIds('mortgage_payments')).toEqual(inBackup('payments'))
+    expect(cloudIds('mortgage_rate_periods')).toEqual(inBackup('rate_periods'))
+
+    calls = []
+    await expect(store.importJSON(backup)).resolves.toEqual({ loan_parts: 0, payments: 0, valuations: 0, rate_periods: 0, contributions: 0 })
+    expect(calls.map((call) => call.resource)).toEqual(['bolanekoll-settings'])
+    expect(cloudIds('mortgage_payments')).toEqual(inBackup('payments'))
+  })
+
+  it('a reply lost half-way does not send or save a row twice', async () => {
+    mock().control.lostResponseOnce.add('sync_apply_rows')
+    const record = mock().control.onRpc!
+    mock().control.onRpc = (name, args) => { if (calls.length === 4) mock().control.lostResponseOnce.add('sync_apply_rows'); record(name, args) }
+    await store.importJSON(backup)
+    expect(cloudIds('mortgage_payments')).toEqual(inBackup('payments'))
+    expect(mock().tables.mortgage_payments.every((row) => row.revision === 1)).toBe(true)
   })
 })

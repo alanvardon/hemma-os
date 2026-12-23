@@ -317,6 +317,12 @@ export function createSyncCoordinator(adapters: CoordinatorAdapters) {
     storage.setItem(revisionsStorageKey(), JSON.stringify(merged))
   }
 
+  /** False when the device has no room for them. */
+  function tryRecordRevisions(revisions: RevisionMap): boolean {
+    if (!Object.keys(revisions).length) return true
+    try { recordRevisions(revisions); return true } catch { return false }
+  }
+
   function nextRevision(entries: SyncOperation[]): number {
     return entries.reduce((max, entry) => Math.max(max, entry.localRevision), 0) + 1
   }
@@ -343,7 +349,7 @@ export function createSyncCoordinator(adapters: CoordinatorAdapters) {
         return false
       }
       const acknowledged = ownRevisions(operation, result?.revisions)
-      if (Object.keys(acknowledged).length) recordRevisions(acknowledged)
+      const recorded = tryRecordRevisions(acknowledged)
       // Rewrite later operations before removing this one. If the response was
       // lost, the durable server receipt returns the same revisions and this
       // transformation is safely repeated after a restart.
@@ -361,6 +367,10 @@ export function createSyncCoordinator(adapters: CoordinatorAdapters) {
           return changed ? { ...entry, expectedRevisions } : entry
         })
       writeOutbox(remaining)
+      // On a full device the finished save has now made room. If the revisions
+      // still don't fit, the next edit of these rows becomes a conflict. Keeping
+      // the save in the queue instead would block every later one.
+      if (!recorded) tryRecordRevisions(acknowledged)
       emit(remaining.length ? 'waiting' : 'saved')
       return true
     } catch (error) {
@@ -402,14 +412,16 @@ export function createSyncCoordinator(adapters: CoordinatorAdapters) {
       attempts: 0,
       expectedRevisions: input.expectedRevisions ? { ...input.expectedRevisions } : {},
     }))
+    let queued = false
     try {
       // Journal the complete logical batch before the first cloud request.
       writeOutbox([...entries, ...operations])
+      queued = true
       for (const { resource } of operations) changeCounts.set(resource, changeCount(resource) + 1)
       inputs.forEach((input, index) => input.applyLocal?.(operations[index]))
     } catch (error) {
       emit('failed')
-      throw toPersistenceError(error)
+      throw new PersistenceError(toPersistenceError(error).category, { queued })
     }
     await replay()
     const operationIds = new Set(operations.map((operation) => operation.id))
@@ -424,7 +436,7 @@ export function createSyncCoordinator(adapters: CoordinatorAdapters) {
       const blocker = getOutbox()
         .filter((entry) => entry.localRevision <= retained.localRevision)
         .sort((a, b) => a.localRevision - b.localRevision || a.id.localeCompare(b.id))[0]
-      throw new PersistenceError(blocker?.lastErrorCategory ?? retained.lastErrorCategory ?? 'unknown')
+      throw new PersistenceError(blocker?.lastErrorCategory ?? retained.lastErrorCategory ?? 'unknown', { queued: true })
     }
   }
 

@@ -10,6 +10,8 @@ describe('persistence error contract', () => {
     [{ code: '23514', message: 'constraint private_schema_name' }, 'validation'],
     [new TypeError('Failed to fetch'), 'offline'],
     [{ message: 'private backend details' }, 'unknown'],
+    // Its code is the number 22: what a browser throws when the storage is full.
+    [new DOMException('private storage key', 'QuotaExceededError'), 'unknown'],
   ] as const)('classifies %o as %s without exposing backend text', (backend, category) => {
     const error = toPersistenceError(backend)
     expect(error.category).toBe(category)

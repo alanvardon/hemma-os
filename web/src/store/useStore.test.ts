@@ -21,6 +21,7 @@ vi.mock('../lib/persistence-error', async (importOriginal) => {
 import { flushScenarioSave, SAVE_DEBOUNCE_MS, useStore } from './useStore'
 import { DEFAULT_INPUTS, DEFAULT_CONSTANTS, derive } from '../lib/calc'
 import { activateSyncIdentity, quarantineSyncIdentity, syncCoordinator } from '../lib/sync'
+import { failedReads, setReadOwner } from '../lib/read-status'
 
 const local = new Map<string, string>()
 
@@ -38,6 +39,7 @@ beforeEach(() => {
   const { tables, control } = holder.current
   Object.keys(tables).forEach((key) => delete tables[key])
   control.failing.clear()
+  control.inTransit = null
   holder.reportError.mockClear()
   useStore.setState({
     inputs: { ...DEFAULT_INPUTS },
@@ -486,18 +488,11 @@ describe('saving a scenario once per pause', () => {
     beforeEach(() => {
       answer = []
       useStore.setState({ hydrated: false })
-      const { supabase } = holder.current
-      const original = supabase.from
-      vi.spyOn(supabase, 'from').mockImplementation((table) => {
-        const query = original(table)
-        if (table !== 'scenarios') return query
-        const order = query.order
-        query.order = (...args: Parameters<typeof order>) => {
-          const result = order(...args).then((value) => value) // the cloud as it is now
-          return { then: (...next: Parameters<typeof result.then>) => new Promise<void>((resolve) => { answer.push(resolve) }).then(() => result).then(...next) } as never
-        }
-        return query
-      })
+      // Reads asked after the first answer has arrived are not held back.
+      let released = false
+      holder.current.control.inTransit = (table) => table === 'scenarios' && !released
+        ? new Promise<void>((resolve) => { answer.push(() => { released = true; resolve() }) })
+        : undefined
     })
 
     it('a second, slower load cannot replace the scenarios under a waiting edit', async () => {
@@ -534,5 +529,45 @@ describe('saving a scenario once per pause', () => {
       expect(cloudInputs(id)!.newPrice).toBe(7_250_000)
       expect(cloudRow('sc1')).toMatchObject({ inputs: { newPrice: 6_000_000 }, revision: 1 })
     })
+  })
+})
+
+describe('hydrate when the scenarios cannot be read (plan 204)', () => {
+  const cloudRow = (id: string) => ({
+    id, name: id, saved_at: '2026-01-01T00:00:00.000Z', inputs: DEFAULT_INPUTS, constants: null, revision: 1,
+  })
+  const names = () => useStore.getState().scenarios.map((s) => s.name).sort()
+
+  beforeEach(() => {
+    setReadOwner(null)
+    holder.current.tables.scenarios = [cloudRow('partner-a'), cloudRow('partner-b')]
+    holder.current.control.failing.add('scenarios')
+    useStore.setState({ hydrated: false })
+  })
+
+  it('finishes, and the failure stays reported', async () => {
+    await useStore.getState().hydrate()
+
+    expect(useStore.getState().hydrated).toBe(true)
+    expect(useStore.getState().scenarios).toEqual([])
+    expect(failedReads().has('scenarios')).toBe(true)
+  })
+
+  it('keeps an edit that is waiting, and a later good read brings in the rest beside it', async () => {
+    const hydrating = useStore.getState().hydrate()
+    useStore.getState().saveDraftAsScenario('Mine')
+    await hydrating
+    expect(names()).toEqual(['Mine'])
+
+    // The retry reloads the page: the edit is sent on the way out, and a new store reads again.
+    holder.current.control.failing.clear()
+    flushScenarioSave()
+    await syncCoordinator.waitForIdle()
+    await syncCoordinator.replay()
+    useStore.setState({ scenarios: [], hydrated: false })
+    await useStore.getState().hydrate()
+
+    expect(names()).toEqual(['Mine', 'partner-a', 'partner-b'])
+    expect(failedReads().has('scenarios')).toBe(false)
   })
 })

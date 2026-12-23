@@ -16,6 +16,7 @@ import { useToolCardActive } from '../lib/toolTransition'
 import { loadPageFor, setWaitingForCode } from '../lib/route-pages'
 import { useStore } from '../store/useStore'
 import * as mortgageStore from '../lib/mortgage-store'
+import { failedReads } from '../lib/read-status'
 import * as monthEndStore from '../lib/manadsavslut-store'
 import { loadBudget } from '../lib/hushallsbudget-store'
 import * as houseStore from '../lib/huskalendern-store'
@@ -208,6 +209,11 @@ interface HubStats {
   house: HouseStat | null
 }
 
+/** No debt when the payments could not be read and none are saved here: the
+ *  card would show the loan as if nothing had been paid. */
+const knownMortgageStat: typeof mortgageStat = (parts, payments, valuations) =>
+  !payments.length && failedReads().has('mortgage_payments') ? null : mortgageStat(parts, payments, valuations)
+
 // Someone reaching for a card is about to open it, so its code starts loading
 // now (plan 205). A failure is ignored: opening the tool tries again.
 const fetchTool = (path: string) => { loadPageFor(path).catch(() => {}) }
@@ -372,7 +378,7 @@ export default function Home() {
       const m = mortgageStore.cachedSnapshot()
       const me = monthEndStore.cachedSnapshot()
       return {
-        mortgage: mortgageStat(m.loan_parts, m.payments, m.valuations),
+        mortgage: knownMortgageStat(m.loan_parts, m.payments, m.valuations),
         monthEnd: monthEndStat(me.items, me.payments, me.settings, new Date()),
         budget: null,
         house: houseStat(houseStore.cachedSnapshot().items, todayISO()),
@@ -396,7 +402,7 @@ export default function Home() {
     ]).then(([budget, parts, mortgagePays, valuations, items, monthEndPays, maSettings, houseItems]) => {
       if (!alive) return
       setStats({
-        mortgage: mortgageStat(parts, mortgagePays, valuations),
+        mortgage: knownMortgageStat(parts, mortgagePays, valuations),
         monthEnd: monthEndStat(items, monthEndPays, maSettings, new Date()),
         budget: budgetStat(budget),
         house: houseStat(houseItems, todayISO()),

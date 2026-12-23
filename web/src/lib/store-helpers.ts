@@ -3,6 +3,7 @@
 // upload, which tables) stays per-store — only this shell is shared.
 
 import { genId } from './id'
+import { toPersistenceError } from './persistence-error'
 import { syncCoordinator } from './sync'
 
 // The one-time-import guard: dedupes concurrent calls within a session (the
@@ -66,7 +67,7 @@ export function materializeImport<T>(resource: string, source: string, create: (
     }
     const value = create()
     const serialized = JSON.stringify({ version: 1, source, value } satisfies MaterializedImport<T>)
-    scope.write(key, serialized)
+    try { scope.write(key, serialized) } catch (error) { throw toPersistenceError(error) }
     if (!scope.isActive() || scope.read(key) !== serialized) throw new Error('Import journal could not be verified')
     return value
   }
@@ -89,4 +90,9 @@ export function sortedDesc<T extends { id?: unknown; created_at?: unknown }>(row
     .map((row) => ({ row, key: `${sortableTime(row.created_at)} ${String(row.id)}` }))
     .sort((a, b) => (a.key === b.key ? 0 : a.key < b.key ? 1 : -1))
     .map(({ row }) => row)
+}
+
+// Oldest first: the exact reverse, so that times and ties are read the same way.
+export function sortedAsc<T extends { id?: unknown; created_at?: unknown }>(rows: T[]): T[] {
+  return sortedDesc(rows).reverse()
 }
