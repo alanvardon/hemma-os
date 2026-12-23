@@ -25,17 +25,16 @@
 //   are preserved verbatim, validation happens only when serving reads. The
 //   plan-140 single-row envelope `{ version: 1, row }` is read as `[row]`.
 //
-// supabase-js returns { data, error } (never throws) — reads fall back to the
-// cache, writes surface via throw (toPersistenceError).
+// Reads go through readTable (cloud-read.ts), which falls back to the cache;
+// writes surface via throw (toPersistenceError).
 
+import { readTable } from './cloud-read'
 import { sanitizePlan, type PlanV2 } from './husplanen/plan'
 import { genId } from './id'
 import { PersistenceError, toPersistenceError } from './persistence-error'
-import { supabase } from './supabase'
 import { SYNC_STATUS_EVENT, syncCoordinator } from './sync'
 import type { SyncOperation } from './sync-coordinator'
-import { cachedTombstoneIds, loadTombstoneIds, queueTableDelete, queueTableUpsert, registerTableSync } from './sync-table'
-import { rememberRowRevisions } from './sync-rpc'
+import { cachedTombstoneIds, queueTableDelete, queueTableUpsert, registerTableSync } from './sync-table'
 
 // Persisted key — predates the Husplanen rename (plan 154); do not rename without a migration.
 const CACHE_KEY = 'vindsplanen_attic_plans_cache_v1'
@@ -81,8 +80,9 @@ export interface LoadPlanResult {
 
 type Scope = ReturnType<typeof syncCoordinator.captureScope>
 
+/** `id` sits on top of both kinds: readTable and the deletion list go by it. */
 type Entry =
-  | { kind: 'row'; row: AtticPlanRow }
+  | { kind: 'row'; id: string; row: AtticPlanRow }
   | { kind: 'invalid'; id: string; raw: unknown; created_at: string }
 
 interface Loaded { entries: Entry[]; fromCache: boolean }
@@ -118,19 +118,18 @@ function toRow(raw: unknown): AtticPlanRow | null {
 
 function toEntry(raw: unknown): Entry | null {
   const row = toRow(raw)
-  if (row) return { kind: 'row', row }
+  if (row) return { kind: 'row', id: row.id, row }
   const id = rawId(raw)
   if (!id) return null
   const r = raw as Record<string, unknown>
   return { kind: 'invalid', id, raw: r.plan, created_at: typeof r.created_at === 'string' ? r.created_at : '' }
 }
 
-const entryId = (e: Entry) => (e.kind === 'row' ? e.row.id : e.id)
 const entryCreated = (e: Entry) => (e.kind === 'row' ? e.row.created_at : e.created_at)
 
 function sortEntries(entries: Entry[]): Entry[] {
   return entries.slice().sort((a, b) =>
-    entryCreated(a).localeCompare(entryCreated(b)) || entryId(a).localeCompare(entryId(b)))
+    entryCreated(a).localeCompare(entryCreated(b)) || a.id.localeCompare(b.id))
 }
 
 // Only a cloud read may clear an id: the cache never holds an unreadable
@@ -138,7 +137,7 @@ function sortEntries(entries: Entry[]): Entry[] {
 function track(entries: Entry[], fromCloud: boolean): void {
   for (const e of entries) {
     if (e.kind === 'invalid') invalidIds.add(e.id)
-    else if (fromCloud) invalidIds.delete(e.row.id)
+    else if (fromCloud) invalidIds.delete(e.id)
   }
 }
 
@@ -169,8 +168,13 @@ function _readCacheRaw(scope: Scope): unknown[] {
   } catch { return [] }
 }
 
+/** Throws when it can't be stored: readTable must know. */
+function _storeCacheRows(scope: Scope, rows: unknown[]): void {
+  scope.write(CACHE_KEY, JSON.stringify({ version: VERSION, rows }))
+}
+
 function _writeCacheRows(scope: Scope, rows: unknown[]): void {
-  try { scope.write(CACHE_KEY, JSON.stringify({ version: VERSION, rows })) }
+  try { _storeCacheRows(scope, rows) }
   catch { /* private mode / quota — cache is best-effort */ }
 }
 
@@ -196,7 +200,7 @@ function cacheLoaded(scope: Scope): Loaded {
   for (const raw of _readCacheRaw(scope)) {
     const entry = toEntry(raw)
     if (!entry) continue
-    const id = entryId(entry)
+    const { id } = entry
     if (seen.has(id) || tombstones.has(id) || deletedIds.has(id)) continue
     seen.add(id)
     entries.push(entry)
@@ -259,28 +263,31 @@ export function duplicatePlanRow(source: AtticPlanRow, name = copyName(source.na
 }
 
 async function _load(): Promise<Loaded> {
-  const scope = syncCoordinator.captureScope()
-  if (!scope.isActive() || syncCoordinator.isDirty(RESOURCE)) return cacheLoaded(scope)
-  const [result, tombstones] = await Promise.all([
-    supabase.from(TABLE).select('*').order('created_at', { ascending: true }),
-    loadTombstoneIds(scope, RESOURCE),
-  ])
-  if (!scope.isActive() || syncCoordinator.isDirty(RESOURCE)) return cacheLoaded(scope)
-  if (result.error || !Array.isArray(result.data)) return cacheLoaded(scope)
-  const entries: Entry[] = []
-  const validRaw: Record<string, unknown>[] = []
-  for (const raw of result.data as Record<string, unknown>[]) {
-    const entry = toEntry(raw)
-    if (!entry || tombstones.has(entryId(entry))) continue
-    entries.push(entry)
-    if (entry.kind === 'row') validRaw.push(raw)
-  }
-  track(entries, true)
-  // Never cache, or remember the revision of, an unreadable row.
-  rememberRowRevisions(RESOURCE, validRaw)
-  const sorted = sortEntries(entries)
-  _writeCacheRows(scope, sorted.flatMap((e) => (e.kind === 'row' ? [e.row] : [])))
-  return { entries: sorted, fromCache: false }
+  const read = await readTable<Entry>({
+    table: TABLE,
+    resource: RESOURCE,
+    dirty: [RESOURCE],
+    scope: syncCoordinator.captureScope(),
+    readCache: (scope) => cacheLoaded(scope).entries,
+    // Never cache an unreadable row.
+    writeCache: (scope, entries) => _storeCacheRows(scope, entries.flatMap((e) => (e.kind === 'row' ? [e.row] : []))),
+    parse: (raw) => {
+      const value: Entry[] = []
+      const rejected: { record: string; reason: string }[] = []
+      raw.forEach((row, index) => {
+        const entry = toEntry(row)
+        if (entry) value.push(entry)
+        else rejected.push({ record: `plan ${index + 1}`, reason: 'has no id' })
+      })
+      // A plan that fails sanitizePlan is still shown, so it is not "rejected":
+      // its raw value can be downloaded, and its revision is not remembered.
+      return { value, rejected, unreadable: new Set(value.flatMap((e) => (e.kind === 'invalid' ? [e.id] : []))) }
+    },
+    sort: sortEntries,
+  })
+  const fromCache = read.source !== 'cloud'
+  if (!fromCache) track(read.rows, true)
+  return { entries: read.rows, fromCache }
 }
 
 /**

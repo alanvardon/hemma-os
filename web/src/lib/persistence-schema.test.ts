@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_CONSTANTS, DEFAULT_INPUTS, derive } from './calc'
+import { DEFAULT_CONSTANTS, DEFAULT_INPUTS, derive, outdatedRules } from './calc'
 import {
   parseBostadPrefs,
   parseBostadScenario,
@@ -79,6 +79,34 @@ describe('Bostadskalkyl persistence schema', () => {
     const result = salvageBostadScenarios([scenario, { ...scenario, id: '', name: 'Broken' }])
     expect(result.value).toHaveLength(1)
     expect(result.rejected).toEqual([{ record: 'scenario 2', reason: 'must be a non-empty string' }])
+  })
+
+  // Lag (2026:226) changed the defaults on 1 April 2026. What a household has
+  // stored is never migrated: the app shows a notice and the user decides.
+  it('loads settings stored before April 2026 with their old values', () => {
+    // Written out in full, as JSON from storage: 15 % deposit (85 % cap), +1 % above 4.5 × income.
+    const stored = {
+      fastighetsavgiftCap: 10_425, minDownPaymentPct: 15, lagfartPct: 1.5, pantbrevPct: 2,
+      ranteavdrag: { thresholdKr: 100_000, lowPct: 30, highPct: 21 },
+      amort: { highLtvPct: 70, midLtvPct: 50, highLtvRatePct: 2, midLtvRatePct: 1, incomeMultiple: 4.5, incomeSurchargePct: 1 },
+    }
+    // Today's defaults differ from both, so a value taken from them would show.
+    expect(DEFAULT_CONSTANTS.minDownPaymentPct).not.toBe(stored.minDownPaymentPct)
+    expect(DEFAULT_CONSTANTS.amort.incomeSurchargePct).not.toBe(stored.amort.incomeSurchargePct)
+
+    const raw: unknown = JSON.parse(JSON.stringify({ ...scenario, constants: stored }))
+    const strict = parseBostadScenario(raw)
+    expect(strict).toMatchObject({ ok: true })
+    if (!strict.ok) return
+    expect(strict.value.constants).toEqual(stored)
+    expect(outdatedRules(strict.value.constants!)).toEqual(['minDownPayment', 'incomeSurcharge'])
+
+    const passive = salvageBostadScenarios([raw])
+    expect(passive.rejected).toEqual([])
+    expect(passive.value[0].constants).toEqual(stored)
+
+    const prefs = parseBostadPrefs({ globalConstants: JSON.parse(JSON.stringify(stored)), driftItems: [], savingsItems: [] })
+    expect(prefs).toMatchObject({ ok: true, value: { globalConstants: stored } })
   })
 
   it('rejects malformed preference payloads all at once', () => {
@@ -365,6 +393,33 @@ describe('Mortgage and month-end persistence schemas', () => {
     expect(parseMortgageEnvelope({ ...mortgageBackup, mortgages: [{ ...archived, end_date: 'not-a-date' }], loan_parts: [], rate_periods: [], payments: [] }).ok).toBe(false)
     expect(parseMortgageEnvelope({ ...mortgageBackup, banks: [{ ...mortgageBackup.banks[0], catalog_id: '' }] }).ok).toBe(false)
     expect(parseMortgageEnvelope({ ...mortgageBackup, payments: [{ ...mortgageBackup.payments[0], mortgage_id: 42 }] }).ok).toBe(false)
+  })
+
+  // Plan 202 — income_surcharge (mortgages): true / false / null = not answered.
+  it('keeps every income_surcharge answer and round-trips it', () => {
+    for (const income_surcharge of [true, false, null]) {
+      const parsed = parseMortgageEnvelope({ ...mortgageBackup, mortgages: [{ ...mortgageBackup.mortgages[0], income_surcharge }] })
+      if (!parsed.ok) throw new Error('fixture must parse')
+      expect(parsed.value.mortgages[0]).toHaveProperty('income_surcharge', income_surcharge)
+      expect(parseMortgageEnvelope(parsed.value)).toEqual(parsed)
+    }
+  })
+
+  it('leaves an absent income_surcharge absent: "never read here" is not "not answered"', () => {
+    const strict = parseMortgageEnvelope(mortgageBackup)
+    if (!strict.ok) throw new Error('fixture must parse')
+    expect(strict.value.mortgages[0]).not.toHaveProperty('income_surcharge')
+    expect(salvageMortgageEnvelope(mortgageBackup).value.mortgages[0]).not.toHaveProperty('income_surcharge')
+  })
+
+  it('rejects an income_surcharge that is not a boolean', () => {
+    for (const income_surcharge of [1, 0, 'yes', 'true', '', {}, []]) {
+      const raw = { ...mortgageBackup, mortgages: [{ ...mortgageBackup.mortgages[0], income_surcharge }] }
+      expect(parseMortgageEnvelope(raw)).toMatchObject({ ok: false, issues: [{ path: 'mortgages[0].income_surcharge', reason: 'must be a boolean' }] })
+      const salvaged = salvageMortgageEnvelope(raw)
+      expect(salvaged.value.mortgages).toEqual([])
+      expect(salvaged.rejected).toContainEqual({ record: 'mortgage 1', reason: 'must be a boolean' })
+    }
   })
 
   it('strict import rejects payment provenance pointing at an unknown mortgage', () => {

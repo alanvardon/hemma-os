@@ -530,6 +530,38 @@ describe('bank-feed handler — start', () => {
     expect(json).toEqual({ error: 'server_error' })
     expect(h.eb.startAuth).not.toHaveBeenCalled()
   })
+
+  it('answers 429 rate_limited and does not start auth when the user has too many open attempts (P0001)', async () => {
+    const h = harness()
+    h.rpcAnswers.bank_feed_create_auth_state = () => ({ data: null, error: { code: 'P0001' } })
+    const { res, status, json } = await call(h, { action: 'start', aspsp_name: BANK.name, country: 'SE', fronted_by: 'a' })
+    expect(status).toBe(429)
+    expect(json).toEqual({ error: 'rate_limited' })
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(APP_ORIGIN)
+    expect(h.eb.startAuth).not.toHaveBeenCalled()
+  })
+
+  it.each(['P0002', '22023', '23505', '42501', undefined])('keeps answering 500 server_error for database code %s', async (code) => {
+    const h = harness()
+    h.rpcAnswers.bank_feed_create_auth_state = () => ({ data: null, error: { code } })
+    const { status, json } = await call(h, { action: 'start', aspsp_name: BANK.name, country: 'SE', fronted_by: 'a' })
+    expect(status).toBe(500)
+    expect(json).toEqual({ error: 'server_error' })
+    expect(h.eb.startAuth).not.toHaveBeenCalled()
+  })
+
+  it('maps P0001 to 429 for start only', async () => {
+    const h = harness()
+    const p0001: RpcHandler = () => ({ data: null, error: { code: 'P0001' } })
+    h.rpcAnswers.bank_feed_consume_auth_state = p0001
+    h.rpcAnswers.bank_feed_syncable_accounts = p0001
+    h.rpcAnswers.bank_feed_disconnect = p0001
+    for (const body of [
+      { action: 'complete', code: SENTINEL_CODE, state: SENTINEL_STATE },
+      { action: 'sync' },
+      { action: 'disconnect', account_id: ACCOUNT_ID },
+    ]) expect(await call(h, body)).toMatchObject({ status: 500, json: { error: 'server_error' } })
+  })
 })
 
 describe('bank-feed handler — complete', () => {
@@ -685,6 +717,62 @@ describe('bank-feed handler — sync', () => {
     expect(json).toEqual({ accounts: [{ id: ACCOUNT_ID, inserted: 0, pending: 0, skipped: 0, error: 'server_error' }] })
   })
 
+  describe('an account that was just synced (synced_recently)', () => {
+    const SECOND_ACCOUNT_ID = '55555555-5555-4555-8555-555555555555'
+    const row = (id: string, uid: string, extra: Record<string, unknown> = {}) => ({
+      id, eb_account_uid: uid, eb_session_id: SENTINEL_SESSION_ID, currency: 'SEK',
+      synced_through: '2026-11-30', valid_until: '2099-01-01T00:00:00.000Z', ...extra,
+    })
+    const rpcNames = (h: Harness) => h.rpc.mock.calls.map(([fn]) => fn)
+
+    it.each([
+      ['a sync of every account', { action: 'sync' }],
+      ['a sync of that account by id (not a 404)', { action: 'sync', account_id: ACCOUNT_ID }],
+    ])('is left alone in %s: no bank call, nothing written, no error', async (_label, body) => {
+      const h = harness()
+      h.rpcAnswers.bank_feed_syncable_accounts = () => ({ data: [row(ACCOUNT_ID, SENTINEL_ACCOUNT_UID, { synced_recently: true })], error: null })
+      const { status, json } = await call(h, body)
+      expect(status).toBe(200)
+      expect(json).toEqual({ accounts: [{ id: ACCOUNT_ID, inserted: 0, pending: 0, skipped: 0 }] })
+      expect(h.eb.fetchTransactionsAllPages).not.toHaveBeenCalled()
+      expect(rpcNames(h)).toEqual(['bank_feed_syncable_accounts'])
+      const lines = loggedText().split('\n').filter((l) => l.includes(ACCOUNT_ID))
+      expect(lines).toEqual([`bank-feed: sync account ${ACCOUNT_ID} not fetched: synced recently`])
+    })
+
+    it('does not hold back the other accounts', async () => {
+      const h = harness()
+      h.rpcAnswers.bank_feed_syncable_accounts = () => ({
+        data: [
+          row(ACCOUNT_ID, SENTINEL_ACCOUNT_UID, { synced_recently: true }),
+          row(SECOND_ACCOUNT_ID, 'eb-second', { synced_recently: false }),
+        ],
+        error: null,
+      })
+      const { json } = await call(h, { action: 'sync' })
+      expect(json).toEqual({
+        accounts: [
+          { id: ACCOUNT_ID, inserted: 0, pending: 0, skipped: 0 },
+          { id: SECOND_ACCOUNT_ID, inserted: 2, pending: 0, skipped: 0 },
+        ],
+      })
+      expect(h.eb.fetchTransactionsAllPages.mock.calls.map(([uid]) => uid)).toEqual(['eb-second'])
+      expect(h.rpc.mock.calls.slice(1).map(([, args]) => args.p_account_id)).toEqual([SECOND_ACCOUNT_ID, SECOND_ACCOUNT_ID])
+    })
+
+    it.each([
+      ['missing (a database without the column)', {}],
+      ['null', { synced_recently: null }],
+      ['the string "true"', { synced_recently: 'true' }],
+    ])('is fetched as usual when the flag is %s', async (_label, extra) => {
+      const h = harness()
+      h.rpcAnswers.bank_feed_syncable_accounts = () => ({ data: [row(ACCOUNT_ID, SENTINEL_ACCOUNT_UID, extra)], error: null })
+      const { json } = await call(h, { action: 'sync' })
+      expect(json).toEqual({ accounts: [{ id: ACCOUNT_ID, inserted: 2, pending: 0, skipped: 0 }] })
+      expect(h.eb.fetchTransactionsAllPages).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it('returns 500 when listing syncable accounts fails', async () => {
     const h = harness()
     h.rpcAnswers.bank_feed_syncable_accounts = () => ({ data: null, error: { code: '42501' } })
@@ -771,6 +859,7 @@ describe('bank-feed handler — logging', () => {
     ['list_banks eb raw error', (h) => { h.eb.listAspsps.mockRejectedValue(ebLeak()) }, { action: 'list_banks', country: 'SE' }],
     ['start ok', () => {}, startBody],
     ['start db error', (h) => { h.rpcAnswers.bank_feed_create_auth_state = dbError('23514') }, startBody],
+    ['start rate limited', (h) => { h.rpcAnswers.bank_feed_create_auth_state = dbError('P0001') }, startBody],
     ['start eb error', (h) => { h.eb.startAuth.mockRejectedValue(new BankFeedError('server_error', 'http 400')) }, startBody],
     ['complete ok', () => {}, completeBody],
     ['complete invalid state', (h) => { h.rpcAnswers.bank_feed_consume_auth_state = () => ({ data: [], error: null }) }, completeBody],
@@ -785,6 +874,12 @@ describe('bank-feed handler — logging', () => {
     ['complete bad shape', (h) => { h.rpcAnswers.bank_feed_create_session = () => ({ data: { stale_eb_session_ids: [SENTINEL_STALE_SESSION_ID] }, error: null }) }, completeBody],
     ['complete stale delete fails', (h) => { h.eb.deleteSession.mockRejectedValue(new BankFeedError('bank_unavailable', 'timeout')) }, completeBody],
     ['sync ok', () => {}, { action: 'sync' }],
+    ['sync synced recently', (h) => {
+      h.rpcAnswers.bank_feed_syncable_accounts = () => ({
+        data: [{ id: ACCOUNT_ID, eb_account_uid: SENTINEL_ACCOUNT_UID, eb_session_id: SENTINEL_SESSION_ID, currency: 'SEK', synced_through: null, valid_until: '2099-01-01T00:00:00.000Z', synced_recently: true }],
+        error: null,
+      })
+    }, { action: 'sync' }],
     ['sync list db error', (h) => { h.rpcAnswers.bank_feed_syncable_accounts = dbError('42501') }, { action: 'sync' }],
     ['sync fetch error', (h) => { h.eb.fetchTransactionsAllPages.mockRejectedValue(ebLeak()) }, { action: 'sync' }],
     ['sync insert error', (h) => { h.rpcAnswers.bank_feed_insert_inbox = dbError('42501') }, { action: 'sync' }],

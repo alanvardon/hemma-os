@@ -39,7 +39,7 @@
 // token, a token hash or any amount — except the local-only
 // `[local dry-run] <slot> link: <url>` line, gated by localDryRunLinkLine.
 // last_error in the table holds the same status-code-only text.
-import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { createClient, type SupabaseClient } from '../_shared/supabase.ts'
 import { sendEmail } from '../_shared/resend.ts'
 import {
   adminKey,

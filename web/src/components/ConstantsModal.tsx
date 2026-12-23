@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Dialog } from 'radix-ui'
 import { DEFAULT_CONSTANTS, type Constants } from '../lib/calc'
 import AnimatedDialog from './AnimatedDialog'
@@ -16,6 +17,8 @@ interface Props {
   onChange: (c: Constants) => void
   title: string
   subtitle?: string
+  /** Shown above the settings. */
+  notice?: ReactNode
 }
 
 function NumRow({
@@ -53,7 +56,7 @@ function NumRow({
   )
 }
 
-export default function ConstantsModal({ open, onOpenChange, value: c, onChange, title, subtitle }: Props) {
+export default function ConstantsModal({ open, onOpenChange, value: c, onChange, title, subtitle, notice }: Props) {
   const tm = useMessages(m)
   const t = tm.constants
   return (
@@ -68,6 +71,7 @@ export default function ConstantsModal({ open, onOpenChange, value: c, onChange,
         </Dialog.Close>
       </div>
       <div className="modal-body">
+        {notice}
         <div className="const-group">
           <div className="const-group-title">{t.upfrontGroup}</div>
           <NumRow label={t.lagfart} value={c.lagfartPct} suffix="%" onChange={(v) => onChange({ ...c, lagfartPct: v })} />
@@ -94,7 +98,7 @@ export default function ConstantsModal({ open, onOpenChange, value: c, onChange,
           <NumRow label={t.midLtvRate} value={c.amort.midLtvRatePct} suffix="%" onChange={(v) => onChange({ ...c, amort: { ...c.amort, midLtvRatePct: v } })} />
           <NumRow label={t.midLtv} value={c.amort.midLtvPct} suffix="%" onChange={(v) => onChange({ ...c, amort: { ...c.amort, midLtvPct: v } })} />
           <NumRow label={t.incomeMultiple} hint={t.incomeMultipleHint} value={c.amort.incomeMultiple} suffix="×" onChange={(v) => onChange({ ...c, amort: { ...c.amort, incomeMultiple: v } })} />
-          <NumRow label={t.incomeSurcharge} value={c.amort.incomeSurchargePct} suffix="%" onChange={(v) => onChange({ ...c, amort: { ...c.amort, incomeSurchargePct: v } })} />
+          <NumRow label={t.incomeSurcharge} hint={t.incomeSurchargeHint} value={c.amort.incomeSurchargePct} suffix="%" onChange={(v) => onChange({ ...c, amort: { ...c.amort, incomeSurchargePct: v } })} />
         </div>
 
         <button type="button" className="btn btn-ghost const-reset" onClick={() => onChange(DEFAULT_CONSTANTS)}>

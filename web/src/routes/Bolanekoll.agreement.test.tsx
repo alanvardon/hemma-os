@@ -408,3 +408,99 @@ describe('Bolanekoll — Share reconciles to the köpeskilling', () => {
     expect(groupRow).toHaveTextContent('100,00 %')
   })
 })
+
+// ── Plan 202 — the stricter amortisation requirement ────────────────────────
+// Debt 5 000 000, home 6 500 000 (76,9 % LTV → 2 %), income 1 000 000 (5,0×).
+describe('Bolanekoll — stricter amortisation requirement (plan 202)', () => {
+  const bigPart: LoanPart = { ...part, start_balance: 5_000_000, original_balance: 5_000_000 }
+  const home: Valuation = {
+    id: 'v-home', created_at: '2026-01-01', date: '2026-01-01', value: 6_500_000, note: '', is_purchase: false,
+  }
+  const ASK = 'Gäller tillägget?'
+  // The Insikter chips only render once the ledger has a payment.
+  const interest: Payment = {
+    id: 'int-big', created_at: '2026-01-31', loan_part_id: 'p1', date: '2026-01-31', kind: 'interest',
+    description: 'Ränta', amount: 12_000, balance_after: 5_000_000, paid_by: 'joint', source: 'import', is_insats: false,
+  }
+
+  function seed(mortgage: Mortgage, income = 1_000_000) {
+    const settings = { ...defaultSettings(), household_income_yearly: income }
+    vi.mocked(Store.cachedSnapshot).mockReturnValue({
+      version: 6, banks: [bank], mortgages: [mortgage],
+      loan_parts: [bigPart], payments: [interest], valuations: [home], rate_periods: [], contributions: [], settings,
+    })
+    vi.mocked(Store.listLoanParts).mockResolvedValue([bigPart])
+    vi.mocked(Store.listPayments).mockResolvedValue([interest])
+    vi.mocked(Store.listValuations).mockResolvedValue([home])
+    vi.mocked(Store.getSettings).mockResolvedValue(settings)
+    vi.mocked(Store.listMortgages).mockResolvedValue([mortgage])
+    vi.mocked(Store.updateMortgage).mockReset()
+  }
+
+  const chip = () => screen.getByText('Amorteringskrav (uppsk.)').closest('.metric-chip') as HTMLElement
+
+  it('asks the question on an old unanswered agreement above 4,5 × income, and opens the dialog', async () => {
+    seed(agreement)
+    const user = userEvent.setup()
+    renderBolanekoll()
+
+    await user.click(await screen.findByRole('button', { name: ASK }))
+    expect(chip()).toHaveTextContent(/3 % · 150\s000\skr\/år/)
+    const dialog = screen.getByRole('dialog', { name: 'Skärpt amorteringskrav' }) as HTMLDialogElement
+    expect(dialog.open).toBe(true)
+    expect(within(dialog).getByRole('radio', { name: 'Vet inte' })).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it.each([
+    ['a new agreement', { start_date: '2026-04-01' }, 1_000_000],
+    ['an agreement answered as applying', { income_surcharge: true }, 1_000_000],
+    ['an agreement answered as removed', { income_surcharge: false }, 1_000_000],
+    ['no income set', {}, 0],
+  ] as const)('does not ask for %s', async (_name, patch, income) => {
+    seed({ ...agreement, ...patch }, income)
+    renderBolanekoll()
+    await screen.findByRole('heading', { name: /Bolåneavtal/ })
+    expect(screen.getByText('Amorteringskrav (uppsk.)')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: ASK })).not.toBeInTheDocument()
+  })
+
+  it('goes from 3 % to 2 % after answering Borttaget', async () => {
+    seed(agreement)
+    const answered = { ...agreement, income_surcharge: false }
+    vi.mocked(Store.updateMortgage).mockImplementationOnce(async () => {
+      vi.mocked(Store.listMortgages).mockResolvedValue([answered])
+      return answered
+    })
+    const user = userEvent.setup()
+    renderBolanekoll()
+
+    // The action button reaches the same dialog as the chip question.
+    await user.click(await screen.findByRole('button', { name: 'Skärpt amorteringskrav' }))
+    const dialog = screen.getByRole('dialog', { name: 'Skärpt amorteringskrav' }) as HTMLDialogElement
+    await user.click(within(dialog).getByRole('radio', { name: 'Borttaget' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Spara' }))
+
+    expect(await screen.findByText('Inställningar sparade.')).toBeInTheDocument()
+    expect(Store.updateMortgage).toHaveBeenCalledExactlyOnceWith('m1', { income_surcharge: false })
+    expect(chip()).toHaveTextContent(/2 % · 100\s000\skr\/år/)
+    expect(screen.queryByRole('button', { name: ASK })).not.toBeInTheDocument()
+    expect(dialog.open).toBe(false)
+  })
+
+  it('keeps the dialog open and the figure unchanged when the save fails', async () => {
+    seed(agreement)
+    vi.mocked(Store.updateMortgage).mockRejectedValueOnce({ message: 'Failed to fetch' })
+    const user = userEvent.setup()
+    renderBolanekoll()
+
+    await user.click(await screen.findByRole('button', { name: ASK }))
+    const dialog = screen.getByRole('dialog', { name: 'Skärpt amorteringskrav' }) as HTMLDialogElement
+    await user.click(within(dialog).getByRole('radio', { name: 'Borttaget' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Spara' }))
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Ingen anslutning. Ändringen sparades inte i molnet.')
+    expect(dialog.open).toBe(true)
+    expect(chip()).toHaveTextContent(/3 %/)
+    expect(screen.queryByText('Inställningar sparade.')).not.toBeInTheDocument()
+  })
+})

@@ -106,6 +106,10 @@ export interface Mortgage {
   // consistent with `archived` ((end_date is null) = (not archived)); '' is the
   // preserved "unknown legacy close date" marker on pre-109a archived rows.
   end_date?: string | null
+  // Plan 202 — whether the bank still applies the extra percentage point for
+  // debt above 4.5x income. true: applies; false: removed, or never applied;
+  // null: not answered. An absent key means this device has not read the value.
+  income_surcharge?: boolean | null
 }
 
 export type PaymentKind = 'interest' | 'amortization' | 'payment' | 'down_payment' | 'loan' | 'fee' | 'other'
@@ -2547,13 +2551,42 @@ export function hasChargeInMonth(payments: Payment[], loanPartId: string | null,
 
 // ── Amorteringskrav ────────────────────────────────────────────────────────
 
-export function amorteringskravStatus(parts: LoanPart[], payments: Payment[], valuations: Valuation[], s: Partial<MortgageSettings>) {
+// The extra percentage point for debt above 4.5x gross yearly income is gone
+// for loans from 1 April 2026: lag (2026:226), in force that day, has no such
+// rule. For existing loans it does not end automatically; the borrower has to
+// agree a change with the bank (Regeringen, 2026-03-05). Checked 2026-12-22.
+// https://www.riksdagen.se/sv/dokument-och-lagar/dokument/svensk-forfattningssamling/lag-2026226-om-begransning-av-bostadskrediter_sfs-2026-226/
+// https://www.regeringen.se/pressmeddelanden/2026/03/nya-lagandringar-ska-ge-fler-mojlighet-att-aga-sin-bostad/
+export const SURCHARGE_ABOLISHED_ON = '2026-04-01'
+export const SURCHARGE_INCOME_MULTIPLE = 4.5
+
+export type SurchargeState = 'applies' | 'removed' | 'unanswered' | 'none'
+
+/**
+ * Whether the income surcharge applies to an agreement (plan 202). The stored
+ * answer decides, even when debt has since fallen below the income multiple:
+ * the surcharge follows the contract, not today's ratio. Without an answer, an
+ * agreement from the abolition date on has no surcharge; an older one, or one
+ * whose start date is missing or malformed, keeps it until the household says
+ * otherwise.
+ */
+export function surchargeState(agreement: Mortgage | null, dti: number): SurchargeState {
+  if (agreement?.income_surcharge === true) return 'applies'
+  if (agreement?.income_surcharge === false) return 'removed'
+  const start = agreement?.start_date
+  if (validLedgerDate(start) && start >= SURCHARGE_ABOLISHED_ON) return 'none'
+  return dti > SURCHARGE_INCOME_MULTIPLE ? 'unanswered' : 'none'
+}
+
+export function amorteringskravStatus(parts: LoanPart[], payments: Payment[], valuations: Valuation[], s: Partial<MortgageSettings>, agreement: Mortgage | null = null) {
   const bal = totalBalance(parts, payments), val = propertyValue(valuations)
   const ltv = loanToValue(bal, val), income = Number(s.household_income_yearly) || 0
   const dti = income > 0 ? r2(bal / income) : 0
-  let req = 0; if (ltv > 70) req = 2; else if (ltv > 50) req = 1; if (income > 0 && dti > 4.5) req += 1
+  const surcharge = surchargeState(agreement, dti)
+  let req = 0; if (ltv > 70) req = 2; else if (ltv > 50) req = 1
+  if (surcharge === 'applies' || surcharge === 'unanswered') req += 1
   const reqA = r2(bal * req / 100), actA = r2(monthlyAmortizationRate(parts, payments) * 12)
-  return { ltv, dti, required_pct: req, required_annual: reqA, actual_annual: actA, meets: actA + 0.5 >= reqA, exempt: req === 0, has_income: income > 0, has_value: val > 0 }
+  return { ltv, dti, required_pct: req, required_annual: reqA, actual_annual: actA, meets: actA + 0.5 >= reqA, exempt: req === 0, has_income: income > 0, has_value: val > 0, surcharge }
 }
 
 // ── Import presets ─────────────────────────────────────────────────────────
