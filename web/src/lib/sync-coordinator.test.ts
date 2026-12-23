@@ -115,6 +115,106 @@ describe('sync coordinator', () => {
     expect(coordinator.getOutbox()).toEqual([])
   })
 
+  // The server's rules for one row. `forget` = the receipts are gone, so a
+  // repeated request is answered with the row's revision of today.
+  function serverRow(coordinator: ReturnType<typeof make>) {
+    const server = {
+      online: true,
+      loseNextReply: false,
+      row: null as { value: unknown; revision: number } | null,
+      receipts: new Map<string, number>(),
+      partnerSaves(value: unknown) { server.row = { value, revision: (server.row?.revision ?? 0) + 1 } },
+      forget() { server.receipts.clear() },
+    }
+    coordinator.register('scenarios', async (operation) => {
+      if (!server.online) throw new TypeError('Failed to fetch')
+      const { value, seed } = operation.payload as { value: unknown; seed?: boolean }
+      let revision = server.receipts.get(operation.id)
+      if (revision === undefined) {
+        const current = server.row?.revision ?? null
+        if (!seed && operation.expectedRevisions?.['scenarios:s1'] !== current) {
+          throw { status: 409, currentRevisions: { 'scenarios:s1': current } }
+        }
+        if (!seed || !server.row) server.partnerSaves(value)
+        revision = server.row!.revision
+        server.receipts.set(operation.id, revision)
+      }
+      if (server.loseNextReply) { server.loseNextReply = false; server.online = false; throw new TypeError('Failed to fetch') }
+      return { revisions: { 'scenarios:s1': revision } }
+    })
+    const save = (value: unknown, seed = false) => coordinator.mutate({
+      resource: 'scenarios', operation: 'upsert', payload: seed ? { value, seed } : { value }, entityIds: ['s1'],
+      expectedRevisions: { 'scenarios:s1': coordinator.getRevision('scenarios:s1') },
+    })
+    return { server, save }
+  }
+
+  it('lets edits follow an import whose reply was lost', async () => {
+    const coordinator = make()
+    coordinator.activate(A)
+    const { server, save } = serverRow(coordinator)
+    server.loseNextReply = true
+    await expect(save('imported', true)).rejects.toMatchObject({ category: 'offline' })
+    await expect(save('my edit')).rejects.toMatchObject({ category: 'offline' })
+
+    server.forget()
+    server.online = true
+    await coordinator.replay()
+
+    expect(server.row).toEqual({ value: 'my edit', revision: 2 })
+    expect(coordinator.getOutbox()).toEqual([])
+    expect(coordinator.getRevision('scenarios:s1')).toBe(2)
+  })
+
+  it('shows a conflict instead of overwriting what the partner saved after an import', async () => {
+    const coordinator = make()
+    coordinator.activate(A)
+    const { server, save } = serverRow(coordinator)
+    server.loseNextReply = true
+    await expect(save('imported', true)).rejects.toMatchObject({ category: 'offline' })
+    await expect(save('my edit')).rejects.toMatchObject({ category: 'offline' })
+    server.partnerSaves('partner edit')
+
+    server.forget()
+    server.online = true
+    await coordinator.replay()
+
+    expect(server.row).toEqual({ value: 'partner edit', revision: 2 })
+    expect(coordinator.getConflicts()).toHaveLength(1)
+    await coordinator.keepConflict(coordinator.getConflicts()[0].id) // the user can still choose their own
+    expect(server.row).toEqual({ value: 'my edit', revision: 3 })
+  })
+
+  it('does not take over the revision of a row that an import left alone', async () => {
+    const coordinator = make()
+    coordinator.activate(A)
+    const { server, save } = serverRow(coordinator)
+    coordinator.recordRevisions({ 'scenarios:s1': 5 }) // last seen here
+    server.row = { value: 'partner edit', revision: 6 } // looks like 5 + 1, but an import only adds
+
+    await save('imported', true)
+    expect(coordinator.getRevision('scenarios:s1')).toBe(5)
+    await expect(save('my edit')).rejects.toMatchObject({ category: 'conflict' })
+    expect(server.row).toEqual({ value: 'partner edit', revision: 6 })
+  })
+
+  it('checks each row of a save by itself', async () => {
+    const coordinator = make()
+    coordinator.activate(A)
+    coordinator.recordRevisions({ 'mortgages:old': 3 })
+    // Repeated without a receipt: the partner has changed one of the new parts.
+    coordinator.register('bank-change', async () => ({
+      revisions: { 'mortgages:old': 4, 'mortgages:new': 1, 'parts:p1': 1, 'parts:p2': 2, 'parts:gone': null },
+    }))
+    await coordinator.mutate({
+      resource: 'bank-change', operation: 'upsert', payload: {}, entityIds: ['new'],
+      expectedRevisions: { 'mortgages:old': 3 },
+    })
+
+    const known = ['mortgages:old', 'mortgages:new', 'parts:p1', 'parts:p2', 'parts:gone']
+    expect(known.map(coordinator.getRevision)).toEqual([4, 1, 1, null, null])
+  })
+
   it('retains a legacy revisionless operation as a visible conflict', async () => {
     const coordinator = make()
     coordinator.activate(A)

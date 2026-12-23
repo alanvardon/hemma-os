@@ -110,6 +110,20 @@ function conflictRevisionMap(error: unknown): RevisionMap | undefined {
   return validRevisionMap(raw) ? raw : undefined
 }
 
+// The revisions this save can have produced itself: a save raises a row by exactly
+// one, and a seed only adds rows. An import or a bank change that was already done
+// is answered with today's revision, which may be the partner's. Taking that over
+// would let the next edit overwrite a change nobody here has seen. Left out, the
+// next edit becomes a conflict instead, and the user chooses.
+function ownRevisions(operation: SyncOperation, revisions: unknown): RevisionMap {
+  if (!validRevisionMap(revisions)) return {}
+  const seed = (operation.payload as { seed?: unknown } | null)?.seed === true
+  return Object.fromEntries(Object.entries(revisions).filter(([key, revision]) => {
+    const before = seed ? null : operation.expectedRevisions?.[key]
+    return revision === null || revision === (before ?? 0) + 1
+  }))
+}
+
 function permanent(category: PersistenceErrorCategory): boolean {
   return category === 'validation' || category === 'conflict'
 }
@@ -316,7 +330,7 @@ export function createSyncCoordinator(adapters: CoordinatorAdapters) {
         emit('waiting')
         return false
       }
-      const acknowledged = result?.revisions && validRevisionMap(result.revisions) ? result.revisions : {}
+      const acknowledged = ownRevisions(operation, result?.revisions)
       if (Object.keys(acknowledged).length) recordRevisions(acknowledged)
       // Rewrite later operations before removing this one. If the response was
       // lost, the durable server receipt returns the same revisions and this

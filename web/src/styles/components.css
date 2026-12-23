@@ -898,3 +898,12 @@ input::placeholder { color: var(--ink-faint); }
   color: var(--ink);
 }
 .person-col-head-sub { font-size: 12px; color: var(--ink-soft); }
+
+/* Bostadskalkyl: settings that still hold the rules replaced on 1 April 2026. */
+.rules-notice {
+  margin-bottom: 1.25rem; padding: 0.85rem 1rem;
+  background: var(--warn-faint); border: 1px solid var(--warn-light); border-radius: var(--r-md);
+  color: var(--ink); font-size: 13px; line-height: 1.5;
+}
+.rules-notice-title { margin: 0; font-weight: 600; }
+.rules-notice ul { margin: 0.35rem 0 0.7rem; padding-left: 1.1rem; }

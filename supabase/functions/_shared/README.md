@@ -113,3 +113,32 @@ Revoke the API key(s) in the Resend dashboard, unset the Supabase secrets
 (`supabase secrets unset RESEND_API_KEY RESEND_FROM`), and remove the DNS
 records from Cloudflare. If O4 was enabled, turn custom SMTP back off in
 Supabase Auth settings first.
+
+## Dependencies
+
+The Supabase library version is pinned in [`supabase.ts`](supabase.ts), and
+every function imports it from there. `../deno.lock` is used only by the
+typecheck: `supabase functions deploy` never reads it. The exact version also
+fixes the other Supabase packages, but `iceberg-js` (used by `storage-js`,
+range `^0.8.1`) isn't fixed at deploy.
+
+Run from the repo root with Deno 2.9.10. `DENO_NO_PACKAGE_JSON=1` keeps Deno
+away from the root `package.json` (Playwright), which otherwise makes the check
+fail and would be written into the lock file.
+
+Check:
+
+```sh
+DENO_NO_PACKAGE_JSON=1 deno check --lock=supabase/functions/deno.lock --frozen supabase/functions/*/index.ts
+```
+
+Regenerate the lock file after an upgrade:
+
+```sh
+DENO_NO_PACKAGE_JSON=1 deno check --lock=supabase/functions/deno.lock supabase/functions/*/index.ts
+```
+
+There is deliberately no `deno.json`. A deploy only reads one from the
+function's own folder, so a shared import map would be ignored. And with a
+`deno.json`, Supabase's runtime could pick up the lock file automatically,
+whose format may be newer than that runtime supports.
