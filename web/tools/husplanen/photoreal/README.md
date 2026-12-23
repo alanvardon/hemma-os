@@ -90,6 +90,9 @@ else keeps it per corner of a fine mesh, read from denoised photographs of the
 room (`views.py`, `views=40`); corners no photograph shows are baked directly.
 `only=room,verts` bakes a part, `spp=32` is enough to judge a change, and
 `raw=<dir>` keeps the undenoised pictures there and starts from them next time.
+`known=<dir>` is for a small change after a bake: `<dir>/<preset>-corners.npz` (`P`
+and `N` of every corner, its light `a` and `found`) lends its light to all corners
+that did not move, and only the rest are baked.
 Run one bake at a time: each rewrites its `light.json`. While baking, a lampshade is
 itself a lamp as bright as the light it lets through, or dark rooms stay grainy.
 

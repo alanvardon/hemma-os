@@ -291,6 +291,63 @@ for k, (name, me) in enumerate(parts):
         bm.to_mesh(m)
         bm.free()
     rest.append((name, hidden))
+
+
+def glimpsed(count=2500, rays=1000):
+    """The test above samples each face from a few places; now look the other way,
+    from where people stand, and take back what was left out but is in view."""
+    V, F, own, base = [], [], [], 0
+    for kept, k, (name, me) in [(1, k, p) for k, p in enumerate(parts)] + [(0, k, p) for k, p in enumerate(rest)]:
+        if me.materials and me.materials[0] and me.materials[0].name.split('.')[0] in GLASS:
+            continue
+        me.calc_loop_triangles()
+        n = len(me.loop_triangles)
+        v, t, q = np.empty(len(me.vertices) * 3, 'f4'), np.empty(n * 3, 'i4'), np.empty(n, 'i4')
+        me.vertices.foreach_get('co', v)
+        me.loop_triangles.foreach_get('vertices', t)
+        me.loop_triangles.foreach_get('polygon_index', q)
+        mine = not kept and not elsewhere(me) and not name.startswith('FloorSub') and target(name, me) == 'verts'
+        V.append(v.reshape(-1, 3))
+        F.append(t.reshape(-1, 3) + base)
+        own.append(np.stack([np.full(n, k if mine else -1), q], 1))
+        base += len(me.vertices)
+    V, F, own = np.concatenate(V), np.concatenate(F), np.concatenate(own)
+    all_ = BVHTree.FromPolygons(V.tolist(), F.tolist(), all_triangles=True)
+    out = np.nonzero(own[:, 0] >= 0)[0]
+    T = V[F[out]]
+    C, N = T.mean(1), np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+    r, found = np.random.default_rng(3), {}
+    for x, y, z in places.people(plan, count):
+        e = Vector((x, -z, y))
+        d = C - np.array(e)
+        q = (d * d).sum(1)
+        w = np.where(q < 30, np.abs((N * d).sum(1)) / np.maximum(q, .04) ** 1.5, 0)  # how large each looks
+        pick = r.choice(len(out), rays, p=w / w.sum())
+        u = np.sort(r.random((rays, 2)), 1)
+        p = T[pick, 0] * u[:, :1] + T[pick, 1] * (u[:, 1:] - u[:, :1]) + T[pick, 2] * (1 - u[:, 1:])
+        for a in p.tolist():
+            d = Vector(a) - e
+            i = all_.ray_cast(e, d.normalized(), d.length + .01)[2]
+            if i is not None and own[i, 0] >= 0:
+                found.setdefault(int(own[i, 0]), set()).add(int(own[i, 1]))
+    back = []
+    for k, faces in found.items():
+        name, me = rest[k]
+        piece = me.copy()
+        for m, wanted in ((piece, True), (me, False)):
+            bm = bmesh.new()
+            bm.from_mesh(m)
+            bm.faces.ensure_lookup_table()
+            bmesh.ops.delete(bm, geom=[f for f in bm.faces if (f.index in faces) != wanted], context='FACES')
+            bm.to_mesh(m)
+            bm.free()
+        back.append((name, piece))
+    print('GLIMPSED', sum(len(m.polygons) for _, m in back), 'faces of', len(back), 'parts', flush=True)
+    return back
+
+
+late = glimpsed() if hallway else []
+rest = [(n, m) for n, m in rest if len(m.polygons)]
 if zone:  # the others draw their own
     parts = [(n, m) for n, m in parts if len(m.polygons) and not elsewhere(m)]
 parts = [(n, m) for n, m in parts if len(m.polygons)]
@@ -321,7 +378,7 @@ for start, (new, lit) in SUNLIT.items():
             bm.free()
         if len(top.polygons):
             parts.append((name.replace(start, new), top))
-parts = [(n, m) for n, m in parts if len(m.polygons)]
+parts = [(n, m) for n, m in parts if len(m.polygons)] + late
 print('CULLED', len(parts), sum(len(m.polygons) for _, m in parts), 'kept', sum(len(m.polygons) for _, m in rest), 'hidden', flush=True)
 
 

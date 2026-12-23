@@ -57,3 +57,30 @@ def spots(plan, count, margin=.08, seed=1):
             out.append((x, y, z))
             if len(out) == count:
                 return out
+
+
+def people(plan, count, seed=7):
+    """Eyes of `count` people standing about: in the hallway, on both stairs, at
+    their foot and on the landing."""
+    rnd = random.Random(seed)
+    b, old, st, L = plan['below'], plan['oldStairs'], plan['stairs'][0], plan['geo']['L']
+    h, steps, out = b['hall'], old['treads'] + st['treads'], []
+    west = min(q[0] for t in old['treads'] for q in t['poly'])
+    while len(out) < count:
+        kind, up = rnd.random(), rnd.uniform(1.4, 1.8)
+        if kind < .3:
+            x, z = rnd.uniform(h['xw'] + .25, L - .25), rnd.uniform(h['za'] + .25, h['zb'] - .25)
+            if not any(inside(x, z, t['poly']) for t in steps):
+                out.append((x, b['y0'] + up, z))
+        elif kind < .4:
+            out.append((rnd.uniform(west - .6, west), old['foot'] + up, rnd.uniform(b['sw']['z0'] + .2, b['sw']['z1'] - .2)))
+        elif kind < .5:
+            xs, zs = zip(*st['opening'])
+            out.append((rnd.uniform(min(xs) - .5, max(xs)), up, rnd.uniform(max(zs) - .2, max(zs) + .8)))
+        else:
+            t = rnd.choice(old['treads'] if kind < .8 else st['treads'])
+            xs, zs = zip(*t['poly'])
+            x, z = rnd.uniform(min(xs), max(xs)), rnd.uniform(min(zs), max(zs))
+            if inside(x, z, t['poly']):
+                out.append((x, t['y'] + up, z))
+    return out

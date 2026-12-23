@@ -217,7 +217,13 @@ class Joiner:
             hit = lambda q: abs((q - nxt[0]).dot(on)) < 1e-4  # noqa: E731
             # A winder's front and back meet at the post: keep the front where it is
             tip = lambda q: min((q - a).length, (q - b).length) < 1e-6  # noqa: E731
-            poly = [p for q in poly for p in ((q + on * (NOSE + .018), q) if hit(q) and tip(q) else (q + on * (NOSE + .018),) if hit(q) else (q,))]
+            ring = []
+            for i, q in enumerate(poly):
+                run_in = [q + on * (NOSE + .018)] if hit(q) else []
+                # Its own corner stays next to the front edge, or the outline would cross itself
+                after_front = tip(q) and min((poly[i - 1] - a).length, (poly[i - 1] - b).length) < 1e-6
+                ring += [q, *run_in] if not run_in or after_front else [*run_in, q] if tip(q) else run_in
+            poly = ring
         y = tread['y']
         board = self.slab('Tread' + name, [tuple(housed(q, 0)) for q in poly], y - TREAD, y, tuple(d), self.M['parquet' if staves else 'floor'], .006, not staves, 3)
         f0, f1 = a + into * NOSE, b + into * NOSE

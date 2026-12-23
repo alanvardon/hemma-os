@@ -225,6 +225,16 @@ def verts_light(o, spp):
     if kept and kept.exists():
         a, found = (np.load(kept)[x] for x in ('a', 'found'))
         return settle(a, found, *like)
+    known = Path(opt['known']).expanduser() / f'{preset}-corners.npz' if 'known' in opt else None
+    if known and known.exists():  # a part or two changed: only what is new needs light
+        old = np.load(known)
+        a, found, new = carry(old, P, N, n)
+        rest = np.bincount(face, new, k) > 0
+        a[rest[face]] = np.where(new[rest[face]][:, None], sample(1, rest), a[rest[face]])
+        print(f'KNOWN {n - int(new.sum())} of {n} corners; {int(rest.sum())} faces baked directly', flush=True)
+        if kept:
+            np.savez(kept, a=a, found=found)
+        return settle(a, found, *like)
     mid, half = plan['partitions'][0]['x'], plan['partitions'][0]['t'] / 2
     span, low = ((mid + half, plan['geo']['L']), -1.2) if zone else ((0, mid - half), 0)  # on the stairs, too
     spots = places.spots(plan, 4000) if zone == 'hallway' else views.under(*span, low, plan['geo']['KZ'], plan['ceiling']['ridge'], plan['ceiling']['knee'])
@@ -248,6 +258,17 @@ def verts_light(o, spp):
     if kept:
         np.savez(kept, a=a, found=found)
     return settle(a, found, *like)
+
+
+def carry(old, P, N, n):
+    """Light from an earlier bake for corners that are where they were and face as they did."""
+    key = lambda p, q: np.ascontiguousarray(np.concatenate([np.round(p * 2e4), np.round(q * 20)], 1).astype('i4')).view('V24').ravel()  # noqa: E731
+    was, now = key(old['P'], old['N']), key(P, N)
+    by = np.argsort(was, kind='stable')
+    at = np.minimum(np.searchsorted(was[by], now), len(was) - 1)
+    same = was[by][at] == now
+    a = np.where(same[:, None], old['a'][by][at], 0)
+    return a, old['found'][by][at] & same, ~same
 
 
 def settle(a, found, G, vi, N, co, start, TOTAL, face):
