@@ -41,6 +41,7 @@ export const m = defineMessages({
     },
     offlineBanner: {
       text: 'Offline — ändringar sparas lokalt och synkas när du är online igen.',
+      readFailed: 'Kunde inte hämta det senaste. Du ser den senast sparade versionen.',
     },
     persistence: {
       saving: 'Sparar',
@@ -501,6 +502,7 @@ export const m = defineMessages({
     },
     offlineBanner: {
       text: 'Offline — changes are saved locally and synced when you are back online.',
+      readFailed: 'Could not fetch the latest data. You are seeing the last saved version.',
     },
     persistence: {
       saving: 'Saving',
