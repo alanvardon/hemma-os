@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { createSupabaseMock } from './testSupabaseMock'
 import {
   BANK_ACCOUNT_COLUMNS, BankFeedClientError, completeLink, currentUserId, disconnectBank, listBankAccounts, listBanks, listDismissedInbox, listNewInbox,
-  markInbox, startLink, syncBanks, updateBankAccount,
+  markInbox, requireBankAccess, startLink, syncBanks, updateBankAccount,
 } from './bank-feed-store'
 
 const state = vi.hoisted(() => ({
@@ -59,6 +59,8 @@ beforeEach(() => {
   control.failing.clear()
   control.errors = {}
   control.user = { id: ME }
+  control.factors = []
+  control.aal = 'aal1'
   state.invoke.mockReset()
   state.selects.length = 0
   state.marked.length = 0
@@ -114,6 +116,12 @@ describe('bank feed function wrappers', () => {
     state.invoke.mockResolvedValue({ data: null, error: httpError(429, { error: 'rate_limited' }) })
     await expect(startLink({ aspsp_name: 'X', country: 'SE', fronted_by: 'a' }))
       .rejects.toMatchObject({ name: 'BankFeedClientError', code: 'rate_limited' })
+  })
+
+  it('recognises mfa_required, which the function answers before it does anything', async () => {
+    state.invoke.mockImplementation(async () => ({ data: null, error: httpError(403, { error: 'mfa_required' }) }))
+    await expect(syncBanks()).rejects.toMatchObject({ name: 'BankFeedClientError', code: 'mfa_required' })
+    await expect(completeLink('c', 's')).rejects.toMatchObject({ code: 'mfa_required' })
   })
 
   it('maps invalid_state, an unreadable body and a relay/fetch failure', async () => {
@@ -280,6 +288,62 @@ describe('bank accounts and inbox', () => {
     await expect(updateBankAccount('00000000-0000-4000-8000-00000000dead', { display_name: 'x' })).rejects.toMatchObject({ code: 'not_found' })
     state.mock.control.failing.add('bank_accounts')
     await expect(updateBankAccount(ACC_A, { display_name: 'x' })).rejects.toMatchObject({ code: 'db_error' })
+  })
+})
+
+// The database hides the inbox from a session that still needs a code: no rows on
+// a read, nothing changed by an update, and no error in either case. The mock
+// does the same, so without the check these lists are simply empty.
+describe('the inbox and the second factor (plan 170)', () => {
+  const turnedOn = { id: 'app', factor_type: 'totp' as const, status: 'verified' as const }
+  const calls = [
+    ['listNewInbox', () => listNewInbox()],
+    ['listDismissedInbox', () => listDismissedInbox()],
+    ['markInbox', () => markInbox(['1'], 'imported')],
+    ['requireBankAccess', () => requireBankAccess()],
+  ] as const
+  beforeEach(() => {
+    state.mock.tables.bank_inbox = [
+      inbox('1', ACC_A, '2026-11-28', 249, '2026-12-01T10:00:00Z'),
+      inbox('2', ACC_A, '2026-11-29', 10, '2026-12-01T10:00:01Z', 'dismissed'),
+    ]
+  })
+
+  it.each(calls)('%s throws mfa_required when a code is needed, before it touches the inbox', async (_name, call) => {
+    state.mock.control.factors = [turnedOn]
+    await expect(call()).rejects.toMatchObject({ name: 'BankFeedClientError', code: 'mfa_required' })
+    expect(state.selects.filter(([table]) => table === 'bank_inbox')).toEqual([])
+    expect(state.marked).toEqual([])
+  })
+
+  it.each(calls)('%s throws when the check itself fails, instead of assuming that no code is needed', async (_name, call) => {
+    const { failing, errors } = state.mock.control
+    failing.add('listFactors')
+    errors.listFactors = Object.assign({ message: 'Failed to fetch', status: 0 }, { name: 'AuthRetryableFetchError' })
+    await expect(call()).rejects.toMatchObject({ name: 'BankFeedClientError', code: 'network' })
+    errors.listFactors = Object.assign({ message: 'Auth session missing!', status: 400 }, { name: 'AuthSessionMissingError' })
+    await expect(call()).rejects.toMatchObject({ code: 'unauthorized' })
+    errors.listFactors = { message: 'something new', status: 400 }
+    await expect(call()).rejects.toMatchObject({ code: 'unknown' })
+    expect(state.marked).toEqual([])
+  })
+
+  it.each([
+    ['without a factor', [], 'aal1'],
+    ['with a setup that was never finished', [{ ...turnedOn, status: 'unverified' as const }], 'aal1'],
+    ['once a code has been entered', [turnedOn], 'aal2'],
+  ] as const)('works as before %s', async (_what, factors, aal) => {
+    Object.assign(state.mock.control, { factors: [...factors], aal })
+    expect((await listNewInbox()).map((r) => r.id)).toEqual(['1'])
+    expect((await listDismissedInbox()).map((r) => r.description)).toEqual(['Rad 2'])
+    await markInbox(['1'], 'imported')
+    expect(state.mock.tables.bank_inbox[0]).toMatchObject({ state: 'imported' })
+  })
+
+  it('leaves the accounts readable without a code', async () => {
+    state.mock.control.factors = [turnedOn]
+    expect(await listBankAccounts()).toHaveLength(2)
+    await updateBankAccount(ACC_A, { display_name: 'Mitt kort' })
   })
 })
 

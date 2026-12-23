@@ -154,8 +154,11 @@ select ok(
     select 1 from pg_catalog.pg_policies
     where schemaname = 'public' and tablename in ('bank_accounts', 'bank_inbox')
       and cmd in ('ALL', 'INSERT')
+      -- A restrictive policy gives no access; the inbox has one for the second
+      -- factor (bank_feed_second_factor_test.sql).
+      and permissive = 'PERMISSIVE'
   ),
-  'no client INSERT or ALL policy exists on the bank tables'
+  'no policy gives clients INSERT or ALL on the bank tables'
 );
 select ok(
   not has_function_privilege('public', 'private.purge_bank_inbox()', 'execute')

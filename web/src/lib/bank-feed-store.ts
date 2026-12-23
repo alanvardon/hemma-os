@@ -7,6 +7,8 @@
 // code, so callers can show the user what actually went wrong.
 import { supabase } from './supabase'
 import { fetchAllRows } from './cloud-read'
+import { needsCode } from './second-factor'
+import { secondFactorProblem } from './second-factor-error'
 import type { DismissedRow } from './manadsavslut'
 
 export type BankCountry = 'SE' | 'NO'
@@ -51,13 +53,14 @@ export type BankFeedErrorCode =
   | 'bad_request' | 'invalid_state' | 'unauthorized' | 'not_found' | 'too_large'
   | 'bank_unavailable' | 'server_error'
   | 'rate_limited' // too many link attempts still open; they expire after 15 minutes
+  | 'mfa_required' // this session has to enter a code from the authenticator app first
   | 'network'   // the request never reached the function (offline, relay failure)
   | 'db_error'  // a direct table read/write failed
   | 'unknown'
 
 const FUNCTION_CODES: ReadonlySet<string> = new Set([
   'bad_request', 'invalid_state', 'unauthorized', 'not_found', 'too_large', 'bank_unavailable', 'server_error',
-  'rate_limited',
+  'rate_limited', 'mfa_required',
 ])
 
 export class BankFeedClientError extends Error {
@@ -137,6 +140,22 @@ export async function currentUserId(): Promise<string | null> {
   return data.user?.id ?? null
 }
 
+/** Throws `mfa_required` if this session has to enter a code before it may see
+    bank purchases (plan 170). The database hides `bank_inbox` from it WITHOUT an
+    error, so every use of that table asks here first: otherwise "you need a code"
+    would look like "nothing new", or like a decision that was saved. */
+export async function requireBankAccess(): Promise<void> {
+  let needed: boolean
+  try {
+    needed = await needsCode()
+  } catch (error) {
+    // Not knowing is an error of its own, never "no code needed".
+    const problem = secondFactorProblem(error)
+    throw new BankFeedClientError(problem === 'network' ? 'network' : problem === 'signedOut' ? 'unauthorized' : 'unknown', 'second factor check failed')
+  }
+  if (needed) throw new BankFeedClientError('mfa_required')
+}
+
 const asPerson = (v: unknown): BankPerson => (v === 'b' ? 'b' : 'a')
 
 function toAccount(r: Record<string, unknown>): BankAccount {
@@ -172,6 +191,7 @@ export async function listBankAccounts(): Promise<BankAccount[]> {
 /** The caller's undecided inbox rows, oldest purchase first, each carrying the
     owning account's person (`frontedBy`) so triage needs no second lookup. */
 export async function listNewInbox(): Promise<InboxRow[]> {
+  await requireBankAccess()
   const [accounts, res] = await Promise.all([
     listBankAccounts(),
     fetchAllRows('bank_inbox', { eq: ['state', 'new'] }),
@@ -200,6 +220,7 @@ export async function listNewInbox(): Promise<InboxRow[]> {
     which merchants are left out of the split. Rows of an unknown account are left
     out rather than given a guessed person. */
 export async function listDismissedInbox(): Promise<DismissedRow[]> {
+  await requireBankAccess()
   const [accounts, res] = await Promise.all([
     listBankAccounts(),
     fetchAllRows('bank_inbox', { columns: 'id, account_id, date_purchased, description, charge, decided_at', eq: ['state', 'dismissed'] }),
@@ -226,6 +247,8 @@ const IDS_PER_REQUEST = 100
 
 /** After an error, the rows from there on are still new. */
 export async function markInbox(ids: string[], state: 'imported' | 'dismissed'): Promise<void> {
+  if (!ids.length) return
+  await requireBankAccess()
   // The table CHECK ties decided_at to state, so a decision always stamps it.
   const decided_at = new Date().toISOString()
   for (let start = 0; start < ids.length; start += IDS_PER_REQUEST) {

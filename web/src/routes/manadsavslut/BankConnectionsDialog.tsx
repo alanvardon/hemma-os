@@ -4,10 +4,12 @@ import DialogShell from '../../components/DialogShell'
 import Icon from '../../components/Icon'
 import Segmented from '../../components/Segmented'
 import { useConfirm } from '../../components/useConfirm'
+import { useSecondFactor } from '../../components/useSecondFactor'
 import * as Bank from '../../lib/bank-feed-store'
 import { consentStatus, formatConsentDate } from '../../lib/bank-consent'
 import type { Person } from '../../lib/manadsavslut'
 import { bankErrorMessage, consentWarning } from './bankCopy'
+import { redirectTo } from './redirect'
 import { renewBankLink } from './renewBank'
 import { useLang, useMessages } from '../../components/LanguageProvider'
 import { m, type ManadsavslutMessages } from './messages'
@@ -36,6 +38,8 @@ type Override = { display_name?: string; fronted_by?: Person }
 
 export default function BankConnectionsDialog({ open, presetPerson, selfSlot, accounts, myUserId, displayNames, duName, onChanged, onClose, onToast }: Props) {
   const confirm = useConfirm()
+  // The bank-feed function can need a code from the authenticator app (plan 170).
+  const withSecondFactor = useSecondFactor()
   const { lang } = useLang()
   const t = useMessages(m)
   const [adding, setAdding] = useState(false)
@@ -63,12 +67,15 @@ export default function BankConnectionsDialog({ open, presetPerson, selfSlot, ac
     if (!open || !adding) return
     let cancelled = false
     setBanks(null); setBanksError(''); setBank(null)
-    Bank.listBanks(country).then(
-      list => { if (!cancelled) setBanks(list) },
+    withSecondFactor(() => Bank.listBanks(country), () => !cancelled).then(
+      list => { if (!cancelled) { if (list.done) setBanks(list.value); else leaveAdding() } },
       err => { if (!cancelled) setBanksError(bankErrorMessage(err, t)) },
     )
     return () => { cancelled = true }
-  }, [open, adding, country, t])
+  }, [open, adding, country, t]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Back to the accounts, or out if the dialog was opened only to add a bank. */
+  function leaveAdding() { if (presetPerson !== null) onClose(); else setAdding(false) }
 
   const shown = useMemo(() => {
     const q = query.trim().toLocaleLowerCase('sv-SE')
@@ -97,7 +104,7 @@ export default function BankConnectionsDialog({ open, presetPerson, selfSlot, ac
     })
     if (!ok) return
     try {
-      await Bank.disconnectBank(a.id)
+      if (!(await withSecondFactor(() => Bank.disconnectBank(a.id))).done) return
       onChanged()
       onToast(t.bank.disconnected)
     } catch (err) { onToast(bankErrorMessage(err, t)) }
@@ -108,9 +115,12 @@ export default function BankConnectionsDialog({ open, presetPerson, selfSlot, ac
     setRenewing(a.id)
     try {
       // Leaves the page on success; without a known bank, pick one manually.
-      if (await renewBankLink(a)) return
-      setPerson(a.fronted_by); setBank(null); setQuery('')
-      setAdding(true)
+      const renewed = await withSecondFactor(() => renewBankLink(a))
+      if (renewed.done && renewed.value) return
+      if (renewed.done) {
+        setPerson(a.fronted_by); setBank(null); setQuery('')
+        setAdding(true)
+      }
     } catch (err) {
       onToast(bankErrorMessage(err, t))
     }
@@ -121,8 +131,9 @@ export default function BankConnectionsDialog({ open, presetPerson, selfSlot, ac
     if (!bank || busy) return
     setBusy(true)
     try {
-      const url = await Bank.startLink({ aspsp_name: bank, country, fronted_by: person })
-      window.location.assign(url)
+      const link = await withSecondFactor(() => Bank.startLink({ aspsp_name: bank, country, fronted_by: person }))
+      if (link.done) redirectTo(link.value)
+      else setBusy(false)
     } catch (err) {
       onToast(bankErrorMessage(err, t))
       setBusy(false)
@@ -224,7 +235,7 @@ export default function BankConnectionsDialog({ open, presetPerson, selfSlot, ac
                 options={[{ v: 'a' as Person, label: duName('a') }, { v: 'b' as Person, label: duName('b') }]} />
             </div>
             <div className="dialog-actions">
-              <button type="button" className="btn btn-ghost" onClick={() => (presetPerson !== null ? onClose() : setAdding(false))}>{t.bank.back}</button>
+              <button type="button" className="btn btn-ghost" onClick={leaveAdding}>{t.bank.back}</button>
               <button type="button" className="btn btn-primary" disabled={!bank || busy} aria-busy={busy} onClick={() => void connect()}>
                 {busy ? t.imp.opening : t.bank.continue}
               </button>

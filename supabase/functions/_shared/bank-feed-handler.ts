@@ -33,9 +33,18 @@
 //        and their inbox rows go; imported monthend_items stay.
 //
 // Response errors (fixed set): 400 bad_request | invalid_state, 401
-// unauthorized, 404 not_found, 405 method_not_allowed, 413 too_large,
-// 429 rate_limited, 502 bank_unavailable, 500 server_error. Per-account sync
-// errors: consent_expired | bank_unavailable | server_error.
+// unauthorized, 403 mfa_required, 404 not_found, 405 method_not_allowed,
+// 413 too_large, 429 rate_limited, 502 bank_unavailable, 500 server_error.
+// Per-account sync errors: consent_expired | bank_unavailable | server_error.
+//
+// Second factor (plan 170 F1): 403 mfa_required, for every action, when the
+// caller has a verified authenticator factor and the session has not used it
+// (the token's `aal` is not 'aal2'). A caller without a verified factor is
+// never refused. The check comes before the body is read, so a refused
+// `complete` leaves the state unused: the client retries with the same code
+// and state once the user has entered a code from the app. The database has
+// the same rule for reading the inbox directly
+// (20261223210000_bank_feed_require_aal2.sql).
 //
 // Logging: ONLY the action, row ids (account ids), counts and fixed error
 // codes/reasons (DB errors by SQLSTATE only). NEVER session ids, auth codes,
@@ -64,7 +73,7 @@ export type RpcFn = (fn: string, args: Record<string, unknown>) => Promise<{ dat
 
 /** Shape of supabase-js `auth.getUser()`'s result, reduced to what is read. */
 export interface GetUserResult {
-  data: { user: { id?: string | null } | null } | null
+  data: { user: { id?: string | null; factors?: { status?: string }[] | null } | null } | null
   error: unknown
 }
 
@@ -164,6 +173,25 @@ function ebFail(action: string, err: unknown): never {
       : SERVER_ERROR()
   }
   throw err
+}
+
+/**
+ * One claim from a JWT's payload, or null when the token can't be read or has
+ * no such claim. It does NOT check the signature: call it only with a token
+ * that Auth has already accepted (getUser).
+ */
+function jwtClaim(jwt: string, name: string): unknown {
+  try {
+    const parts = jwt.split('.')
+    if (parts.length !== 3) return null
+    const binary = atob(parts[1].replaceAll('-', '+').replaceAll('_', '/'))
+    const text = new TextDecoder().decode(Uint8Array.from(binary, (c) => c.charCodeAt(0)))
+    const claims: unknown = JSON.parse(text)
+    if (!claims || typeof claims !== 'object') return null
+    return (claims as Record<string, unknown>)[name] ?? null
+  } catch {
+    return null
+  }
 }
 
 function str(v: unknown, max: number): string | null {
@@ -422,6 +450,13 @@ export async function handleRequest(req: Request, deps: HandlerDeps): Promise<Re
     const { data: userData, error: userError } = await deps.getUser(jwt, { supabaseUrl, anonKey })
     if (userError || !userData?.user?.id) throw new HttpError(401, { error: 'unauthorized' })
     const userId = userData.user.id
+
+    // Anything but exactly 'aal2' is refused, also a token that can't be read.
+    const enrolled = (userData.user.factors ?? []).some((f) => f.status === 'verified')
+    if (enrolled && jwtClaim(jwt, 'aal') !== 'aal2') {
+      console.error('bank-feed: refused: mfa_required')
+      throw new HttpError(403, { error: 'mfa_required' })
+    }
 
     const raw = await readCappedBody(req)
     let body: unknown

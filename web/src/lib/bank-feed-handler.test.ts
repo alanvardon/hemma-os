@@ -45,6 +45,8 @@ const SENTINEL_SESSION_ID = 'SENTINEL-SESSION-ID-aa11'
 const SENTINEL_STALE_SESSION_ID = 'SENTINEL-STALE-SESSION-bb22'
 const SENTINEL_ACCOUNT_UID = 'SENTINEL-EB-ACCOUNT-UID-cc33'
 const SENTINEL_REDIRECT = 'https://auth.example.test/SENTINEL-REDIRECT'
+const SENTINEL_FACTOR_ID = 'SENTINEL-FACTOR-ID-dd44'
+const SENTINEL_FACTOR_NAME = 'SENTINEL-FACTOR-NAME'
 
 const BANK: Aspsp = { name: 'Exempelbanken', country: 'SE', max_validity_days: 180, max_validity_seconds: 180 * 86400 }
 
@@ -361,6 +363,165 @@ describe('bank-feed handler — authentication', () => {
     expect(status).toBe(500)
     expect(json).toEqual({ error: 'server_error' })
     expect(h.rpc).not.toHaveBeenCalled()
+  })
+})
+
+// ── Second factor (plan 170 F1) ─────────────────────────────────────────────
+
+/** One base64url segment, without padding, as in a real JWT. */
+function segment(text: string): string {
+  const binary = Array.from(new TextEncoder().encode(text), (b) => String.fromCharCode(b)).join('')
+  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+}
+
+/** A token as Auth issues it. `getUser` is mocked, so the signature is a dummy. */
+function token(claims: unknown): string {
+  return `${segment('{"alg":"ES256","typ":"JWT"}')}.${segment(JSON.stringify(claims))}.SENTINELSIG`
+}
+const AAL1_TOKEN = token({ sub: USER_ID, role: 'authenticated', aal: 'aal1' })
+const AAL2_TOKEN = token({ sub: USER_ID, role: 'authenticated', aal: 'aal2' })
+
+type Factors = NonNullable<NonNullable<GetUserResult['data']>['user']>['factors']
+const factor = (status: string) => ({ id: SENTINEL_FACTOR_ID, friendly_name: SENTINEL_FACTOR_NAME, factor_type: 'totp', status })
+
+function harnessWithFactors(factors: Factors): Harness {
+  const h = harness()
+  h.getUser.mockResolvedValue({ data: { user: { id: USER_ID, factors } }, error: null })
+  return h
+}
+
+describe('bank-feed handler — second factor', () => {
+  const actions: [string, Record<string, unknown>][] = [
+    ['list_banks', { action: 'list_banks', country: 'SE' }],
+    ['start', { action: 'start', aspsp_name: BANK.name, country: 'SE', fronted_by: 'a' }],
+    ['complete', { action: 'complete', code: SENTINEL_CODE, state: SENTINEL_STATE }],
+    ['sync (all)', { action: 'sync' }],
+    ['sync (one)', { action: 'sync', account_id: ACCOUNT_ID }],
+    ['disconnect', { action: 'disconnect', account_id: ACCOUNT_ID }],
+  ]
+
+  function expectRefusedUntouched(h: Harness, answer: { status: number; json: Record<string, unknown> | null }) {
+    expect(answer.status).toBe(403)
+    expect(answer.json).toEqual({ error: 'mfa_required' })
+    // Neither the service-role client nor the Enable Banking client is built.
+    expect(h.rpcFactory).not.toHaveBeenCalled()
+    expect(h.rpc).not.toHaveBeenCalled()
+    expect(h.ebFactory).not.toHaveBeenCalled()
+    for (const call of Object.values(h.eb)) expect(call).not.toHaveBeenCalled()
+  }
+
+  it.each(actions)('refuses %s for a verified factor + aal1, with no RPC and no Enable Banking call', async (_label, body) => {
+    const h = harnessWithFactors([factor('verified')])
+    const answer = await call(h, body, { auth: `Bearer ${AAL1_TOKEN}` })
+    expectRefusedUntouched(h, answer)
+    // The app has to be able to read the answer.
+    expect(answer.res.headers.get('Access-Control-Allow-Origin')).toBe(APP_ORIGIN)
+    expect(answer.res.headers.get('Cache-Control')).toBe('no-store')
+  })
+
+  it.each(actions)('allows %s for a verified factor + aal2', async (_label, body) => {
+    const h = harnessWithFactors([factor('verified')])
+    expect((await call(h, body, { auth: `Bearer ${AAL2_TOKEN}` })).status).toBe(200)
+  })
+
+  describe.each([
+    ['factors left out (as Auth does without any)', undefined],
+    ['factors null', null],
+    ['an empty list', []],
+    ['only an unverified factor', [factor('unverified')]],
+  ] as [string, Factors][])('a user without a verified factor: %s', (_label, factors) => {
+    it.each(actions)('may use %s at aal1', async (_action, body) => {
+      const h = harnessWithFactors(factors)
+      expect((await call(h, body, { auth: `Bearer ${AAL1_TOKEN}` })).status).toBe(200)
+    })
+
+    it('is not refused for a token without an aal claim either', async () => {
+      const h = harnessWithFactors(factors)
+      expect((await call(h, { action: 'sync' }, { auth: `Bearer ${SENTINEL_JWT}` })).status).toBe(200)
+    })
+  })
+
+  it('counts the verified factor when an unverified one is listed first', async () => {
+    const h = harnessWithFactors([factor('unverified'), factor('verified')])
+    expectRefusedUntouched(h, await call(h, { action: 'sync' }, { auth: `Bearer ${AAL1_TOKEN}` }))
+  })
+
+  it.each([
+    ['is not a JWT', 'SENTINEL-opaque-token'],
+    ['has two segments', AAL2_TOKEN.split('.').slice(0, 2).join('.')],
+    ['has four segments', `${AAL2_TOKEN}.extra`],
+    ['has an empty payload', 'eyJhbGciOiJFUzI1NiJ9..SENTINELSIG'],
+    ['has a payload that is not base64url', 'eyJhbGciOiJFUzI1NiJ9.%%%%.SENTINELSIG'],
+    ['has a payload that is not JSON', `eyJhbGciOiJFUzI1NiJ9.${segment('aal2')}.SENTINELSIG`],
+    ['has a null payload', token(null)],
+    ['has a list as payload', token(['aal2'])],
+    ['has a string as payload', token('aal2')],
+    ['has no aal claim', token({ sub: USER_ID })],
+    ['has aal null', token({ aal: null })],
+    ['has aal as a number', token({ aal: 2 })],
+    ['has aal as a boolean', token({ aal: true })],
+    ['has aal as a list', token({ aal: ['aal2'] })],
+    ['has aal as an object', token({ aal: { level: 'aal2' } })],
+    ['has aal in capitals', token({ aal: 'AAL2' })],
+    ['has a space after aal2', token({ aal: 'aal2 ' })],
+    ['has an unknown level', token({ aal: 'aal3' })],
+    ['has aal2 only in the metadata', token({ aal: 'aal1', user_metadata: { aal: 'aal2' }, app_metadata: { aal: 'aal2' } })],
+    ['has aal2 only in the header', `${segment('{"alg":"ES256","aal":"aal2"}')}.${segment('{"aal":"aal1"}')}.SENTINELSIG`],
+  ])('refuses an enrolled user whose token %s', async (_label, jwt) => {
+    const h = harnessWithFactors([factor('verified')])
+    expectRefusedUntouched(h, await call(h, { action: 'sync' }, { auth: `Bearer ${jwt}` }))
+  })
+
+  it('reads aal from a payload with non-ASCII text and the base64url characters - and _', async () => {
+    const jwt = token({ aal: 'aal2', user_metadata: { name: 'Åsa Öberg ???>>>' } })
+    expect(jwt.split('.')[1]).toMatch(/-/)
+    expect(jwt.split('.')[1]).toMatch(/_/)
+    const h = harnessWithFactors([factor('verified')])
+    expect((await call(h, { action: 'sync' }, { auth: `Bearer ${jwt}` })).status).toBe(200)
+  })
+
+  it('ignores aal and factors sent in the body', async () => {
+    const h = harnessWithFactors([factor('verified')])
+    const body = { action: 'sync', aal: 'aal2', factors: [], user: { factors: [] } }
+    expectRefusedUntouched(h, await call(h, body, { auth: `Bearer ${AAL1_TOKEN}` }))
+  })
+
+  it.each([
+    ['invalid JSON', '{"action":'],
+    ['an unknown action', '{"action":"delete_everything"}'],
+    ['an oversized body', JSON.stringify({ action: 'sync', pad: 'x'.repeat(17 * 1024) })],
+  ])('answers mfa_required before looking at the body: %s', async (_label, rawBody) => {
+    const h = harnessWithFactors([factor('verified')])
+    expectRefusedUntouched(h, await call(h, null, { rawBody, auth: `Bearer ${AAL1_TOKEN}` }))
+  })
+
+  it('still answers 401, not mfa_required, when Auth rejects the token', async () => {
+    const h = harness()
+    h.getUser.mockResolvedValue({ data: { user: null }, error: { status: 403 } })
+    expect(await call(h, { action: 'sync' }, { auth: `Bearer ${AAL1_TOKEN}` })).toMatchObject({ status: 401, json: { error: 'unauthorized' } })
+  })
+
+  it('leaves the state of a refused complete unused: the same code and state work after the code is entered', async () => {
+    const h = harnessWithFactors([factor('verified')])
+    // Single use, like the real RPC.
+    const open = new Set([SENTINEL_STATE])
+    const consume = h.rpcAnswers.bank_feed_consume_auth_state
+    h.rpcAnswers.bank_feed_consume_auth_state = (args) => (open.delete(String(args.p_state)) ? consume(args) : { data: [], error: null })
+    const body = { action: 'complete', code: SENTINEL_CODE, state: SENTINEL_STATE }
+
+    expectRefusedUntouched(h, await call(h, body, { auth: `Bearer ${AAL1_TOKEN}` }))
+    expect(await call(h, body, { auth: `Bearer ${AAL2_TOKEN}` })).toMatchObject({ status: 200, json: { linked: 1 } })
+    expect(h.eb.createSession.mock.calls).toEqual([[SENTINEL_CODE]])
+    expect(await call(h, body, { auth: `Bearer ${AAL2_TOKEN}` })).toMatchObject({ status: 400, json: { error: 'invalid_state' } })
+  })
+
+  it('logs one fixed line for a refusal and nothing else', async () => {
+    const jwts = [AAL1_TOKEN, SENTINEL_JWT, 'SENTINEL-opaque-token', 'a.%%%%.c']
+    for (const jwt of jwts) {
+      const h = harnessWithFactors([factor('verified')])
+      expect((await call(h, { action: 'complete', code: SENTINEL_CODE, state: SENTINEL_STATE }, { auth: `Bearer ${jwt}` })).status).toBe(403)
+    }
+    expect(loggedText().split('\n')).toEqual(jwts.map(() => 'bank-feed: refused: mfa_required'))
   })
 })
 
@@ -892,6 +1053,9 @@ describe('bank-feed handler — logging', () => {
     ['no auth', () => {}, completeBody, { auth: null }],
     ['auth rejected', (h) => { h.getUser.mockResolvedValue({ data: { user: null }, error: { message: SENTINEL_JWT } }) }, completeBody],
     ['auth throws', (h) => { h.getUser.mockRejectedValue(new Error(SENTINEL_JWT)) }, completeBody],
+    ['second factor missing', (h) => {
+      h.getUser.mockResolvedValue({ data: { user: { id: USER_ID, factors: [factor('verified')] } }, error: null })
+    }, completeBody],
     ['missing private key', (h) => { h.env.ENABLE_BANKING_PRIVATE_KEY = undefined }, completeBody],
     ['missing service key', (h) => { h.env.SUPABASE_SECRET_KEYS = undefined }, completeBody],
     ['missing app origin', (h) => { h.env.APP_ORIGIN = undefined }, completeBody],
@@ -926,6 +1090,8 @@ describe('bank-feed handler — logging', () => {
       SENTINEL_STALE_SESSION_ID,
       SENTINEL_ACCOUNT_UID,
       SENTINEL_REDIRECT,
+      SENTINEL_FACTOR_ID,
+      SENTINEL_FACTOR_NAME,
       ...generatedStates,
     ]
     for (const s of sentinels) expect(logged).not.toContain(s)

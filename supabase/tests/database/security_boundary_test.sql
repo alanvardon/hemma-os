@@ -292,7 +292,10 @@ select ok(
   not has_schema_privilege('anon', 'private', 'usage')
   and has_schema_privilege('authenticated', 'private', 'usage')
   and has_function_privilege('authenticated', 'private.current_household()', 'execute')
-  and has_function_privilege('authenticated', 'private.invite_cap_ok(uuid)', 'execute'),
+  and has_function_privilege('authenticated', 'private.invite_cap_ok(uuid)', 'execute')
+  and has_function_privilege('authenticated', 'private.second_factor_ok()', 'execute')
+  and not has_function_privilege('anon', 'private.second_factor_ok()', 'execute')
+  and not has_function_privilege('public', 'private.second_factor_ok()', 'execute'),
   'private helper access matches policy evaluation requirements'
 );
 
