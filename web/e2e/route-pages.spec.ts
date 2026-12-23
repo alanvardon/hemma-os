@@ -92,7 +92,9 @@ async function mockBackend(page: Page) {
       } })
     }
     if (path.startsWith('/rest/')) {
-      return route.request().method() === 'GET' ? route.fulfill({ json: [] }) : route.fulfill({ status: 201, body: '' })
+      if (route.request().method() !== 'GET') return route.fulfill({ status: 201, body: '' })
+      // With the row count, as from the real server. Without it a list counts as not read.
+      return route.fulfill({ json: [], headers: { 'content-range': '*/0', 'access-control-expose-headers': 'content-range' } })
     }
     if (path.startsWith('/functions/')) return route.fulfill({ status: 503, body: '' })
     return route.fulfill({ json: {} })

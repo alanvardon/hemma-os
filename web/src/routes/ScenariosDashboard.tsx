@@ -162,7 +162,7 @@ export default function ScenariosDashboard() {
               <Icon icon={theme === 'dark' ? Moon : Sun} size={18} />
             </button>
             <LanguageToggle />
-            {!isEmpty && (
+            {(!isEmpty || unknown) && (
               <button className="btn btn-primary" onClick={() => navigate('/bostadskalkyl/new')}>
                 {t.newPrefix}<span className="hide-sm">{t.newSuffix}</span>
               </button>

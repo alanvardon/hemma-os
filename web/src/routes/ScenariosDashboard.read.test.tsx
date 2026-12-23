@@ -37,7 +37,6 @@ import { useStore } from '../store/useStore'
 const START_SCREEN = /Modellera ditt första bostadsköp|Model your first home purchase/
 const LIST_FAILED = 'Kunde inte hämta dina scenarier.'
 const ONE_FAILED = 'Kunde inte hämta scenariot.'
-const NEW_BUTTON = /Nytt scenario|New scenario/
 
 function renderAt(path: string, lang: Lang = 'sv') {
   const router = createMemoryRouter(
@@ -96,10 +95,18 @@ describe('the scenario list', () => {
 
     expect(await screen.findByText(text)).toBeTruthy()
     expect(screen.queryByText(START_SCREEN)).toBeNull()
-    expect(screen.queryByRole('button', { name: NEW_BUTTON })).toBeNull()
 
     await userEvent.click(screen.getByRole('button', { name: retry }))
     expect(holder.reload).toHaveBeenCalledOnce()
+  })
+
+  it('still lets the user start a new calculation after a failed read', async () => {
+    failReads()
+    const router = renderAt('/bostadskalkyl')
+    await screen.findByText(LIST_FAILED)
+
+    await userEvent.click(screen.getByRole('button', { name: /^\+ Nytt/ }))
+    expect(router.state.location.pathname).toBe('/bostadskalkyl/new')
   })
 
   it('shows neither the start screen nor an earlier failure while it is loading', async () => {
