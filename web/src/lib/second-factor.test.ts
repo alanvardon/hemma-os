@@ -113,6 +113,35 @@ describe('confirming a code', () => {
     expect(await secondFactorState()).toBe('needed')
   })
 
+  // One started from another login of this user in the same moment. It could be
+  // finished there later, and would then count as a code.
+  it.each([
+    ['at setup', 'own'],
+    ['later', undefined],
+  ])('removes every unfinished setup once the code is right: %s', async (_when, factorId) => {
+    const own = { ...VERIFIED, id: 'own', status: factorId ? 'unverified' as const : 'verified' as const }
+    state.mock.control.factors = [{ ...UNFINISHED }, own, { ...UNFINISHED, id: 'left-over-2', friendly_name: 'Something else' }]
+    await confirmCode(MOCK_TOTP_CODE, factorId)
+    expect(state.mock.control.factors).toMatchObject([{ id: 'own', status: 'verified' }])
+    expect(await secondFactorState()).toBe('approved')
+  })
+
+  it('removes nothing after a wrong code', async () => {
+    state.mock.control.factors = [{ ...VERIFIED }, { ...UNFINISHED }]
+    await expect(confirmCode('000000')).rejects.toMatchObject({ code: 'mfa_verification_failed' })
+    expect(state.mock.control.factors).toHaveLength(2)
+  })
+
+  it('is still right when the unfinished setup could not be removed; the next code tries again', async () => {
+    state.mock.control.factors = [{ ...VERIFIED }, { ...UNFINISHED }]
+    offline('unenroll')
+    await expect(confirmCode(MOCK_TOTP_CODE)).resolves.toBeUndefined()
+    expect(await secondFactorState()).toBe('approved')
+    state.mock.control.failing.clear()
+    await confirmCode(MOCK_TOTP_CODE)
+    expect(state.mock.control.factors).toHaveLength(1)
+  })
+
   it('has nothing to confirm when the factor was turned off somewhere else', async () => {
     state.mock.control.factors = []
     await expect(confirmCode('000000')).resolves.toBeUndefined()

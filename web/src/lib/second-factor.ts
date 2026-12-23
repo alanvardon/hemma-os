@@ -90,6 +90,16 @@ export async function confirmCode(code: string, factorId?: string): Promise<void
   // Turned off on another device in the meantime: there is nothing to confirm.
   if (!id) return
   unwrap(await supabase.auth.mfa.challengeAndVerify({ factorId: id, code }))
+  await removeUnfinished().catch(() => {}) // the code was right all the same, and the next one tries again
+}
+
+/** The server lets any login of this user finish a setup that was started, also
+    one without a code, and then takes that login as approved. It removes others
+    when a code is entered, but not one that was started in the same moment. */
+async function removeUnfinished(): Promise<void> {
+  for (const factor of await listFactors()) {
+    if (factor.status === 'unverified') unwrap(await supabase.auth.mfa.unenroll({ factorId: factor.id }))
+  }
 }
 
 /** Throws `mfa_required` when this session has not entered a code. */
