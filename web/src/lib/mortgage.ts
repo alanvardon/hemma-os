@@ -370,7 +370,7 @@ function paymentFingerprint(p: Partial<Payment>): string {
     (p.kind || '') + '|' + r2(Number(p.amount) || 0)
 }
 
-export function flagDuplicates(existing: Partial<Payment>[], candidates: Partial<Payment>[]): boolean[] {
+export function flagDuplicates(existing: Partial<Payment>[], candidates: (Partial<Payment> | null)[]): boolean[] {
   const counts: Record<string, number> = {}
   for (const p of existing || []) {
     if (!p) continue
@@ -2520,9 +2520,8 @@ export function reconcileCharge(expected: ExpectedCharge | number, actualInteres
 
 // Pairs each incoming ränta/betalning/amortering draft with an existing
 // source:'predicted' row of the SAME kind on the same loan_part_id + month.
-// Deliberately NOT flagDuplicates: its fingerprint includes the exact date,
-// and the import triage feeds it blank candidate dates, so that path can
-// never collide with a dated predicted row.
+// Deliberately NOT flagDuplicates: that needs the exact date and amount, and a
+// forecast can miss both.
 const SUPERSEDABLE: ReadonlySet<PaymentKind> = new Set(['interest', 'amortization', 'payment'])
 export function matchPredictedRows(payments: Payment[], drafts: Array<Partial<Payment>>):
   Array<{ draftIndex: number; predicted: Payment; recon: ReturnType<typeof reconcileCharge> }> {
