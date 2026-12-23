@@ -18,7 +18,7 @@ import type { Item, Payment, MonthEndSettings, PersonalEntry } from './manadsavs
 import { fetchAllRows, readTable } from './cloud-read'
 import { supabase } from './supabase'
 import { genId } from './id'
-import { makeImportOnce, materializeImport, stamp } from './store-helpers'
+import { makeImportOnce, materializeImport, stamp, sortedDesc } from './store-helpers'
 import { syncCoordinator, type SyncScope } from './sync'
 import { cachedTombstoneIds, queueTableDelete, queueTableUpsert, registerTableSync, withoutTombstones } from './sync-table'
 import { legacyImportAssignedToActive } from './legacy-data'
@@ -71,25 +71,6 @@ export function normalizeItem(it: Item): Item {
   }
   const sums = personalSums(entries)
   return { ...it, personal_items: entries, personal_a: sums.a, personal_b: sums.b }
-}
-
-// The time as text that sorts like the time itself. As written it doesn't: the
-// device writes `…00.000Z` and the server `…00+00:00`, with 0 to 6 decimals.
-// Date alone would drop the last three of them.
-function sortableTime(raw: unknown): string {
-  const text = String(raw ?? '')
-  const seconds = Date.parse(text.replace(/\.\d+/, ''))
-  if (Number.isNaN(seconds)) return text
-  return new Date(seconds).toISOString().slice(0, 19) + (/\.(\d+)/.exec(text)?.[1] ?? '').padEnd(9, '0')
-}
-
-// Newest first. Items imported together can share a time; those go by id, so that
-// the list never changes order between two reads.
-function sortedDesc<T extends { id?: unknown; created_at?: unknown }>(rows: T[]): T[] {
-  return rows
-    .map((row) => ({ row, key: `${sortableTime(row.created_at)} ${String(row.id)}` }))
-    .sort((a, b) => (a.key === b.key ? 0 : a.key < b.key ? 1 : -1))
-    .map(({ row }) => row)
 }
 
 // ── Column projectors — send exactly the table columns; OMIT household_id +

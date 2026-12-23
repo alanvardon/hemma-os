@@ -2,12 +2,15 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultSettings, type Item } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
+import { reportRead } from '../lib/read-status'
+import { reloadApp } from '../lib/version'
 import Manadsavslut from './Manadsavslut'
 
 vi.mock('../lib/manadsavslut-store')
+vi.mock('../lib/version', () => ({ reloadApp: vi.fn() }))
 
 const settings = defaultSettings()
 const item = (id: string, description = 'Fiktiv mat'): Item => ({
@@ -229,5 +232,51 @@ describe('Månadsavslut item date write boundaries', () => {
     expect(screen.getByText(/1 med ogiltigt datum/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Inget att lägga till' })).toBeDisabled()
     expect(Store.addItems).not.toHaveBeenCalled()
+  })
+})
+
+describe('Månadsavslut settlement history when it cannot be read (plan 204)', () => {
+  const NONE = /Inga uppgörelser än/
+  const FAILED = 'Kunde inte hämta tidigare avslut.'
+  const payment = {
+    id: 'pay-1', created_at: '2026-06-30T10:00:00.000Z', period_label: 'Juni', from_person: 'b' as const, to_person: 'a' as const,
+    amount: 120, item_ids: [], note: '',
+  }
+  const answer = (source: 'cloud' | 'failed', rows: unknown[] = []) => async () => {
+    reportRead('monthend_payments', source)
+    return rows as never
+  }
+  const historyCount = () => screen.getByRole('heading', { name: 'Tidigare avslut' }).parentElement!.querySelector('.count-pill')
+  afterEach(() => { reportRead('monthend_payments', 'cloud'); vi.mocked(reloadApp).mockClear() })
+
+  it('says so instead of claiming there are none, until a later read is good', async () => {
+    vi.mocked(Store.listPayments).mockImplementation(answer('failed'))
+    renderRoute()
+    expect(await screen.findByText(FAILED)).toBeInTheDocument()
+    expect(screen.queryByText(NONE)).not.toBeInTheDocument()
+    expect(historyCount()).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Försök igen' }))
+    expect(reloadApp).toHaveBeenCalledTimes(1)
+
+    act(() => { reportRead('monthend_payments', 'cloud') })
+    expect(screen.getByText(NONE)).toBeInTheDocument()
+    expect(historyCount()).toHaveTextContent('0')
+    expect(screen.queryByText(FAILED)).not.toBeInTheDocument()
+  })
+
+  it('shows the normal empty history after a good, empty read', async () => {
+    vi.mocked(Store.listPayments).mockImplementation(answer('cloud'))
+    renderRoute()
+    await screen.findByRole('heading', { name: /Importera kontoutdrag/ })
+    expect(screen.getByText(NONE)).toBeInTheDocument()
+    expect(screen.queryByText(FAILED)).not.toBeInTheDocument()
+  })
+
+  it('shows the saved settlements after a failed read', async () => {
+    vi.mocked(Store.listPayments).mockImplementation(answer('failed', [payment]))
+    renderRoute()
+    expect(await screen.findByText(/Juni/)).toBeInTheDocument()
+    expect(historyCount()).toHaveTextContent('1')
+    expect(screen.queryByText(FAILED)).not.toBeInTheDocument()
   })
 })

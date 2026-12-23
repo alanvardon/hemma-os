@@ -78,7 +78,7 @@
   margin-top: 0.5rem;
 }
 
-/* ── Offline banner (Layer 2) ─────────────────────────────────────────── */
+/* ── Top banner (Layer 2): offline, or a read from the cloud failed ────── */
 .offline-banner {
   position: fixed;
   top: 0;
@@ -91,17 +91,50 @@
   font-size: 13px;
   font-weight: 550;
   padding: 8px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
 }
+/* White on the dark theme's lighter --warn is too faint to read. */
+[data-theme="dark"] .offline-banner { color: var(--paper); }
 
-/* The banner is fixed, so reserve its height (set live by OfflineBanner) and
-   push the sticky page headers below it — otherwise it overlays the header
-   and intercepts taps on its actions. */
+/* Looks 30px high; the ::after makes the touch target 44px, inside the
+   banner's own padding, so the banner stays low. */
+.offline-banner-retry {
+  position: relative;
+  min-height: 30px;
+  padding: 4px 14px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--paper-card);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.offline-banner-retry::after { content: ''; position: absolute; inset: -7px 0; }
+.offline-banner-retry:focus-visible { outline: 2px solid var(--on-accent); outline-offset: 2px; }
+[data-theme="dark"] .offline-banner-retry:focus-visible { outline-color: var(--paper); }
+
+/* The banner is fixed, so reserve its height (set live by OfflineBanner). This
+   moves the page header down too. */
 html.has-offline-banner body {
   padding-top: var(--offline-banner-h, 0);
 }
-html.has-offline-banner .page-header {
-  top: var(--offline-banner-h, 0);
+/* Only a header that follows the scroll must also stop below the banner: the
+   calculators' on small screens, where the whole window scrolls. Anywhere else
+   `top` would move the header a second time, over the content below it. */
+@media (max-width: 900px) {
+  html.calc-layout.has-offline-banner .page-header {
+    top: var(--offline-banner-h, 0);
+  }
 }
+
+/* ── A list that could not be read (ReadFailed), in place of an empty state ── */
+.read-failed { text-align: center; }
+.read-failed p { margin: 0 0 0.9rem; }
+.read-failed .btn { min-height: 44px; }
 
 /* ── Hushållsbudget save/delete failure toast (Layer 3) ───────────────────
    Copied from .ma-toast (manadsavslut.css) so every route reports write
