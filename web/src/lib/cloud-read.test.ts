@@ -1,10 +1,22 @@
 import { createClient } from '@supabase/supabase-js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchAllRows, PAGE_SIZE } from './cloud-read'
+import { fetchAllRows, PAGE_SIZE, readTable, type TableSpec } from './cloud-read'
+import { failedReads } from './read-status'
+import { activateSyncIdentity, quarantineSyncIdentity, syncCoordinator, type SyncScope } from './sync'
+import { createSyncCoordinator } from './sync-coordinator'
+import { queueTableDelete, queueTableUpsert, registerTableSync } from './sync-table'
 import { createSupabaseMock } from './testSupabaseMock'
 
-const server = vi.hoisted(() => ({ from: undefined as unknown as (table: string) => unknown }))
-vi.mock('./supabase', () => ({ supabase: { from: (table: string) => server.from(table) } }))
+const server = vi.hoisted(() => ({
+  from: undefined as unknown as (table: string) => unknown,
+  rpc: undefined as unknown as (name: string, args: unknown) => unknown,
+}))
+vi.mock('./supabase', () => ({
+  supabase: {
+    from: (table: string) => server.from(table),
+    rpc: (name: string, args: unknown) => server.rpc(name, args),
+  },
+}))
 
 type Answer = { data: unknown; error: { message: string } | null; count: number | null }
 type Row = { id: string; kind: string }
@@ -189,5 +201,323 @@ describe('fetchAllRows through supabase-js', () => {
     await vi.runAllTimersAsync()
     expect(await read).toMatchObject({ data: null, error: { message: 'TypeError: Failed to fetch' } })
     expect(requests).toBe(4)
+  })
+})
+
+describe('readTable', () => {
+  interface Thing { id: string; name: string; at: string; revision?: number }
+  const A = { userId: 'user-a', householdId: 'house-a' }
+  const LOCAL = 'things-cache'
+  const saved: Thing[] = [
+    { id: 'old', name: 'saved earlier', at: '2026-01-01' },
+    { id: 'gone', name: 'deleted long ago', at: '2026-01-02' },
+    { id: 'older', name: 'saved first', at: '2025-01-01' },
+  ]
+  const cloud: Thing[] = [
+    { id: 'a', name: 'newest', at: '2026-03-01', revision: 4 },
+    { id: 'b', name: 'oldest', at: '2024-03-01', revision: 5 },
+    { id: 'old', name: 'changed by the partner', at: '2026-01-01', revision: 6 },
+  ]
+  const newestFirst = (list: Thing[]) => list.slice().sort((x, y) => y.at.localeCompare(x.at))
+  /** What the screen shows of the local copy: newest first, without the deleted row. */
+  const savedOnScreen = [saved[0], saved[2]]
+
+  const mem = new Map<string, string>()
+  let full: (key: string) => boolean
+  let asked: string[]
+  let scope: SyncScope
+  const stored = (key: string) => mem.get(syncCoordinator.scopedStorageKey(key))
+  const localCopy = () => JSON.parse(scope.read(LOCAL) ?? 'null') as Thing[] | null
+  const revision = (id: string) => syncCoordinator.getRevision(`things:${id}`)
+  const deleted = (...ids: string[]) => {
+    mock.tables.tool_state = [{
+      tool: 'sync-tombstones-v1',
+      data: { version: 1, resources: { things: Object.fromEntries(ids.map((id) => [id, '2026-12-01'])) } },
+    }]
+  }
+  /** The local copy, the remembered revisions and the queue, exactly as stored. */
+  const disk = () => [scope.read(LOCAL), scope.read('revisions'), scope.read('outbox')]
+  const patch = (change: (rows: Thing[]) => Thing[]) => () =>
+    scope.write(LOCAL, JSON.stringify(change(localCopy() ?? [])))
+  const put = (thing: Thing) => queueTableUpsert('things', [{ ...thing }], [thing.id],
+    patch((list) => [thing, ...list.filter((r) => r.id !== thing.id)]))
+
+  const read = (overrides: Partial<TableSpec<Thing>> = {}) => readTable<Thing>({
+    table: 'things',
+    resource: 'things',
+    dirty: ['things', 'things-in-bulk'],
+    scope,
+    readCache: (from) => JSON.parse(from.read(LOCAL) ?? '[]') as Thing[],
+    writeCache: (to, list) => to.write(LOCAL, JSON.stringify(list)),
+    parse: (raw) => ({
+      value: raw.filter((r) => r.name).map((r) => ({ id: r.id, name: r.name, at: r.at }) as Thing),
+      rejected: raw.filter((r) => !r.name).map((r) => ({ record: String(r.id), reason: 'must have a name' })),
+    }),
+    sort: newestFirst,
+    ...overrides,
+  })
+
+  registerTableSync('things', 'things')
+  syncCoordinator.register('things-in-bulk', async () => {
+    if (mock.control.failing.has('things-in-bulk')) throw new TypeError('Failed to fetch')
+  })
+
+  beforeEach(() => {
+    mem.clear()
+    full = () => false
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => mem.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        if (full(key)) throw new Error('QuotaExceededError')
+        mem.set(key, value)
+      },
+    })
+    asked = []
+    server.from = (table) => { asked.push(table); return mock.supabase.from(table) }
+    server.rpc = (name, args) => mock.supabase.rpc(name, args)
+    quarantineSyncIdentity()
+    activateSyncIdentity(A)
+    scope = syncCoordinator.captureScope()
+    mock.tables.things = cloud.map((thing) => ({ ...thing }))
+    deleted('gone')
+    scope.write(LOCAL, JSON.stringify(saved))
+    scope.write('sync-tombstones-cache-v1', JSON.stringify({ version: 1, resources: { things: { gone: '2026-12-01' } } }))
+    syncCoordinator.recordRevisions({ 'things:old': 2 })
+  })
+
+  describe('step 1: before asking', () => {
+    it.each([
+      ['signed out', () => quarantineSyncIdentity()],
+      ['in another household', () => activateSyncIdentity({ ...A, householdId: 'house-b' })],
+    ])('%s: the local copy, without asking or reporting anything', async (_name, change) => {
+      mock.control.fail = true
+      change()
+      expect(await read()).toEqual({ rows: savedOnScreen, source: 'pending', rejected: [] })
+      expect(asked).toEqual([])
+      expect(failedReads().size).toBe(0)
+    })
+
+    it.each(['things', 'things-in-bulk'])('unsaved edits of %s: the local copy, without asking', async (resource) => {
+      mock.control.failing.add(resource)
+      await expect(syncCoordinator.mutate({
+        resource, operation: 'upsert', payload: { rows: [{ id: 'old' }] }, entityIds: ['old'],
+      })).rejects.toBeTruthy()
+      mock.control.failing.clear()
+      expect(syncCoordinator.isDirty(resource)).toBe(true)
+      const before = disk()
+      expect(await read()).toEqual({ rows: savedOnScreen, source: 'pending', rejected: [] })
+      expect(asked).toEqual([])
+      expect(disk()).toEqual(before)
+    })
+  })
+
+  it('step 2: asks for the rows and the deletion list together', async () => {
+    let open!: () => void
+    const held = new Promise<void>((resolve) => { open = resolve })
+    mock.control.inTransit = () => held
+    const reading = read()
+    expect(asked).toEqual(['things', 'tool_state'])
+    open()
+    expect((await reading).source).toBe('cloud')
+  })
+
+  describe('step 3: what happened while the answer was on its way', () => {
+    /** Runs `change` once, after the first page is fixed and before it arrives. */
+    function meanwhile(change: () => void | Promise<unknown>) {
+      let done = false
+      mock.control.inTransit = async (table) => {
+        if (table !== 'things' || done) return
+        done = true
+        await change()
+      }
+    }
+
+    it.each([
+      ['a new row', () => put({ id: 'new', name: 'added here', at: '2026-12-01' }),
+        ['new', 'old', 'older']],
+      ['a changed row', () => put({ id: 'old', name: 'changed here', at: '2024-01-01' }),
+        ['older', 'old']],
+      ['a deleted row', () => queueTableDelete('things', ['old'], patch((list) => list.filter((r) => r.id !== 'old'))),
+        ['older']],
+    ])('%s that is already saved again wins over the older answer', async (_name, change, onScreen) => {
+      syncCoordinator.recordRevisions({ 'things:old': 6 })
+      let after: unknown[] = []
+      meanwhile(async () => {
+        await change()
+        expect(syncCoordinator.isDirty('things')).toBe(false)
+        after = disk()
+      })
+      const result = await read()
+      expect(result).toMatchObject({ source: 'pending', rejected: [] })
+      expect(result.rows.map((r) => r.id)).toEqual(onScreen)
+      expect(after).toHaveLength(3)
+      expect(disk()).toEqual(after)
+
+      expect((await read()).source).toBe('cloud') // only the read that was overtaken
+    })
+
+    it('an edit that is saved between two pages wins too', async () => {
+      mock.tables.things = rows(PAGE_SIZE + 1).map((r) => ({ id: r.id, name: r.kind, at: '2026-01-01', revision: 1 }))
+      syncCoordinator.recordRevisions({ 'things:row-00003': 1 })
+      meanwhile(() => put({ id: 'row-00003', name: 'changed here', at: '2026-01-01' }))
+      const result = await read()
+      expect(asked.filter((table) => table === 'things')).toHaveLength(2)
+      expect(result.source).toBe('pending')
+      expect(localCopy()).toContainEqual({ id: 'row-00003', name: 'changed here', at: '2026-01-01' })
+      expect(localCopy()).toHaveLength(4)
+    })
+
+    it('a saved change of another resource in `dirty` wins', async () => {
+      meanwhile(() => syncCoordinator.mutate({
+        resource: 'things-in-bulk', operation: 'upsert', payload: {}, entityIds: ['old'],
+        applyLocal: patch((list) => list.map((r) => ({ ...r, name: 'settled' }))),
+      }))
+      const result = await read()
+      expect(result.source).toBe('pending')
+      expect(result.rows.map((r) => r.name)).toEqual(['settled', 'settled'])
+      expect(revision('a')).toBeNull()
+    })
+
+    it('a change of a resource that is not in `dirty` does not matter', async () => {
+      syncCoordinator.register('others', async () => {})
+      meanwhile(() => syncCoordinator.mutate({ resource: 'others', operation: 'upsert', payload: {}, entityIds: ['x'] }))
+      expect((await read()).source).toBe('cloud')
+    })
+
+    it('an edit that is still unsaved wins', async () => {
+      meanwhile(async () => {
+        mock.control.failing.add('things')
+        await put({ id: 'new', name: 'added here', at: '2026-12-01' }).catch(() => {})
+      })
+      const result = await read()
+      expect(syncCoordinator.isDirty('things')).toBe(true)
+      expect(result.source).toBe('pending')
+      expect(result.rows.map((r) => r.id)).toEqual(['new', 'old', 'older'])
+      expect(revision('a')).toBeNull()
+    })
+
+    it('an unsaved edit from another tab wins, though only the shared queue knows about it', async () => {
+      const otherTab = createSyncCoordinator({ storage: localStorage })
+      otherTab.activate(A)
+      otherTab.register('things', async () => { throw new TypeError('Failed to fetch') })
+      meanwhile(() => otherTab.mutate({
+        resource: 'things', operation: 'delete', payload: { ids: ['old'] }, entityIds: ['old'],
+        applyLocal: patch((list) => list.filter((r) => r.id !== 'old')),
+      }).catch(() => {}))
+      const result = await read()
+      expect(result.source).toBe('pending')
+      expect(result.rows.map((r) => r.id)).toEqual(['older'])
+      expect(revision('a')).toBeNull()
+    })
+
+    it.each([
+      ['signing out', () => quarantineSyncIdentity()],
+      ['another household', () => activateSyncIdentity({ ...A, householdId: 'house-b' })],
+    ])('%s: nothing is written or reported, for either household', async (_name, change) => {
+      const before = disk()
+      meanwhile(change)
+      expect(await read()).toEqual({ rows: savedOnScreen, source: 'pending', rejected: [] })
+      expect(disk()).toEqual(before)
+      expect([...mem.keys()].filter((key) => key.includes('house-b'))).toEqual([])
+      expect(failedReads().size).toBe(0)
+    })
+
+    it('reports nothing when the request failed because the user signed out', async () => {
+      mock.control.failing.add('things')
+      meanwhile(() => quarantineSyncIdentity())
+      expect((await read()).source).toBe('pending')
+      expect(failedReads().size).toBe(0)
+    })
+  })
+
+  it.each([
+    ['the first page', 1], ['a later page', 2],
+  ])('step 4: when %s fails, the local copy is shown and left exactly as it was', async (_name, page) => {
+    mock.tables.things = rows(PAGE_SIZE + 1).map((r) => ({ id: r.id, name: r.kind, at: '2026-01-01', revision: 1 }))
+    const before = disk()
+    server.from = (table) => {
+      asked.push(table)
+      if (asked.filter((name) => name === 'things').length === page) mock.control.failing.add('things')
+      return mock.supabase.from(table)
+    }
+    expect(await read()).toEqual({ rows: savedOnScreen, source: 'failed', rejected: [] })
+    expect(asked.filter((table) => table === 'things')).toHaveLength(page)
+    expect(disk()).toEqual(before)
+    expect([...failedReads()]).toEqual(['things'])
+  })
+
+  describe('step 5: revisions', () => {
+    it('are remembered from the raw rows, also for a row that was rejected', async () => {
+      mock.tables.things.push({ id: 'z', name: '', at: '2026-01-01', revision: 9 })
+      const result = await read()
+      expect(result.source).toBe('cloud')
+      expect(result.rejected).toEqual([{ record: 'z', reason: 'must have a name' }])
+      expect(result.rows.map((r) => r.id)).toEqual(['a', 'old', 'b'])
+      expect(['a', 'b', 'old', 'z'].map(revision)).toEqual([4, 5, 6, 9])
+    })
+
+    it('are not remembered for a row that the store calls unreadable', async () => {
+      const result = await read({
+        parse: (raw) => ({ value: raw as unknown as Thing[], rejected: [], unreadable: new Set(['a', 'old']) }),
+      })
+      expect(result.rows.map((r) => r.id)).toEqual(['a', 'old', 'b'])
+      expect(['a', 'b', 'old'].map(revision)).toEqual([null, 5, 2])
+    })
+  })
+
+  describe('step 6: when every row is rejected', () => {
+    it('shows the local copy, leaves it as it was, and says why', async () => {
+      for (const thing of mock.tables.things) thing.name = ''
+      const before = disk()
+      expect(await read()).toEqual({
+        rows: savedOnScreen,
+        source: 'failed',
+        rejected: ['a', 'b', 'old'].map((record) => ({ record, reason: 'must have a name' })),
+      })
+      // The revisions still belong to the local copy: an edit of it must meet a
+      // conflict, not overwrite the row that could not be read.
+      expect(disk()).toEqual(before)
+      expect([...failedReads()]).toEqual(['things'])
+    })
+
+    it('is not confused with a table that is empty', async () => {
+      mock.tables.things = []
+      expect(await read()).toEqual({ rows: [], source: 'cloud', rejected: [] })
+      expect(localCopy()).toEqual([])
+    })
+  })
+
+  describe('step 7: a good read', () => {
+    it('drops deleted rows, writes the local copy in the order shown, and clears the failure', async () => {
+      mock.control.failing.add('things')
+      await read()
+      mock.control.failing.clear()
+      deleted('gone', 'b')
+      const onScreen = [
+        { id: 'a', name: 'newest', at: '2026-03-01' },
+        { id: 'old', name: 'changed by the partner', at: '2026-01-01' },
+      ]
+      expect(await read()).toEqual({ rows: onScreen, source: 'cloud', rejected: [] })
+      expect(localCopy()).toEqual(onScreen)
+      expect(failedReads().size).toBe(0)
+    })
+
+    it('is still a good read when the local copy cannot be written, but its revisions stay with it', async () => {
+      const before = disk()
+      full = (key) => key.endsWith(LOCAL)
+      const result = await read()
+      expect(result.source).toBe('cloud')
+      expect(result.rows.map((r) => r.id)).toEqual(['a', 'old', 'b'])
+      expect(disk()).toEqual(before)
+      expect(failedReads().size).toBe(0)
+    })
+
+    it('is still a good read when only the revisions cannot be written', async () => {
+      full = (key) => key.endsWith(':revisions')
+      const result = await read()
+      expect(result.source).toBe('cloud')
+      expect(localCopy()).toEqual(result.rows)
+      expect(stored('revisions')).toBe('{"things:old":2}')
+    })
   })
 })

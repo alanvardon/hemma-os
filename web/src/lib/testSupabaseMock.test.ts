@@ -60,4 +60,17 @@ describe('createSupabaseMock lists', () => {
     const { data } = await things().select('*').order('date').order('cost', { ascending: false })
     expect(ids(data)).toEqual(['b', 'c', 'a'])
   })
+
+  it('answers with the rows from before whatever happens in transit', async () => {
+    const { things, tables, control } = mockWith([{ id: 'a' }])
+    const seen: string[] = []
+    control.inTransit = async (table) => {
+      seen.push(table)
+      await Promise.resolve()
+      tables.things.push({ id: 'b' })
+    }
+    expect(ids((await things().select('*')).data)).toEqual(['a'])
+    expect((await things().select('*').eq('id', 'b').maybeSingle()).data).toEqual({ id: 'b' })
+    expect(seen).toEqual(['things', 'things'])
+  })
 })

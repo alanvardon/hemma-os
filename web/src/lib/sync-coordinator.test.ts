@@ -68,6 +68,42 @@ describe('sync coordinator', () => {
     expect(statuses.map((status) => status.state)).toEqual(['saving', 'saved'])
   })
 
+  it('counts accepted changes per resource, and never counts back when they are saved', async () => {
+    const coordinator = make()
+    coordinator.activate(A)
+    coordinator.register('scenarios', async () => {})
+    coordinator.register('house_items', async () => { throw new TypeError('Failed to fetch') })
+    const change = (resource: string, applyLocal?: () => void) =>
+      ({ resource, operation: 'upsert' as const, payload: {}, entityIds: ['1'], applyLocal })
+    expect(coordinator.changeCount('scenarios')).toBe(0)
+
+    // Accepted means: before anything that waits for the change can look.
+    await coordinator.mutate(change('scenarios', () => expect(coordinator.changeCount('scenarios')).toBe(1)))
+    expect(coordinator.isDirty('scenarios')).toBe(false)
+    expect(coordinator.changeCount('scenarios')).toBe(1)
+
+    await expect(coordinator.mutateBatch([change('scenarios'), change('scenarios'), change('house_items')]))
+      .rejects.toMatchObject({ category: 'offline' })
+    expect(coordinator.changeCount('scenarios')).toBe(3)
+    expect(coordinator.changeCount('house_items')).toBe(1)
+  })
+
+  it('counts no change that could not be queued, and stores nothing about the count', async () => {
+    const coordinator = make()
+    coordinator.activate(A)
+    coordinator.register('scenarios', async () => {})
+    const change = { resource: 'scenarios', operation: 'upsert' as const, payload: {}, entityIds: ['1'] }
+    storage.failSetKey = coordinator.outboxStorageKey()
+    await expect(coordinator.mutate(change)).rejects.toBeTruthy()
+    expect(coordinator.changeCount('scenarios')).toBe(0)
+
+    storage.failSetKey = null
+    await coordinator.mutate(change)
+    expect(coordinator.changeCount('scenarios')).toBe(1)
+    expect([...storage.values]).toEqual([[coordinator.outboxStorageKey(), '[]']])
+    expect(make().changeCount('scenarios')).toBe(0)
+  })
+
   it('keeps a failed write dirty across a coordinator reload, then retries and clears it', async () => {
     const first = make()
     first.activate(A)

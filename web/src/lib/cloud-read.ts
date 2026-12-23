@@ -1,8 +1,16 @@
 // cloud-read.ts — reads a whole list from Supabase, or fails (plan 204).
+// `fetchAllRows` is the request; `readTable` is how a store uses it without ever
+// replacing its local copy with something older or incomplete.
 
+import type { RejectedRecord } from './persistence-schema'
+import { reportRead, type ReadSource } from './read-status'
 import { supabase } from './supabase'
+import { syncCoordinator, type SyncScope } from './sync'
+import { rememberRowRevisions } from './sync-rpc'
+import { cachedTombstoneIds, loadTombstoneIds, withoutTombstones } from './sync-table'
 
-type Row = Record<string, unknown>
+export type { ReadSource }
+export type Row = Record<string, unknown>
 export interface AllRows { data: Row[] | null; error: { message: string } | null }
 
 export const PAGE_SIZE = 500
@@ -51,4 +59,76 @@ export async function fetchAllRows(
 
 function failed(error?: { message: string } | null): AllRows {
   return { data: null, error: error ?? { message: 'incomplete read' } }
+}
+
+export interface ParsedRows<T> {
+  value: T[]
+  /** Rows that were left out of `value`, and why. */
+  rejected: RejectedRecord[]
+  /**
+   * Ids in `value` that the store shows but could not read. Their revisions are
+   * not remembered, so no save can replace what the cloud holds.
+   */
+  unreadable?: ReadonlySet<string>
+}
+
+export interface TableSpec<T> {
+  table: string
+  resource: string
+  /** Resources whose changes on this device make its own copy the right one. */
+  dirty: string[]
+  scope: SyncScope
+  readCache: (scope: SyncScope) => T[]
+  /** Must throw when the rows could not be stored: `readTable` handles that. */
+  writeCache: (scope: SyncScope, rows: T[]) => void
+  parse: (rows: Row[]) => ParsedRows<T>
+  /** The order on screen. Rows arrive sorted by id. */
+  sort: (rows: T[]) => T[]
+}
+
+export interface TableRead<T> {
+  rows: T[]
+  source: ReadSource
+  /** What `parse` rejected. With source 'failed' it means: every row. */
+  rejected: RejectedRecord[]
+}
+
+/**
+ * A store's list: from the cloud when the answer is complete, readable and not
+ * older than this device's own changes; otherwise its local copy, untouched.
+ */
+export async function readTable<T extends { id?: string }>(spec: TableSpec<T>): Promise<TableRead<T>> {
+  const { resource, dirty, scope, sort } = spec
+  const finish = (rows: T[], source: ReadSource, rejected: RejectedRecord[] = []): TableRead<T> => {
+    reportRead(resource, source)
+    return { rows, source, rejected }
+  }
+  const localCopy = () => sort(withoutTombstones(spec.readCache(scope), cachedTombstoneIds(scope, resource)))
+  // Also after signing out or changing household: 'pending' reports nothing about the current one.
+  const preferLocal = () => !scope.isActive() || dirty.some((name) => syncCoordinator.isDirty(name))
+  const changeCounts = () => dirty.map((name) => syncCoordinator.changeCount(name)).join()
+
+  if (preferLocal()) return finish(localCopy(), 'pending')
+  const before = changeCounts()
+
+  const [{ data }, deleted] = await Promise.all([fetchAllRows(spec.table), loadTombstoneIds(scope, resource)])
+
+  // A change made meanwhile wins, even one that is saved by now: the rows, or
+  // the first of their pages, can be older than the change.
+  if (preferLocal() || changeCounts() !== before) return finish(localCopy(), 'pending')
+  if (!data) return finish(localCopy(), 'failed')
+
+  const { value, rejected, unreadable } = spec.parse(data)
+  if (!value.length && rejected.length) return finish(localCopy(), 'failed', rejected)
+
+  const rows = sort(withoutTombstones(value, deleted))
+  try {
+    spec.writeCache(scope, rows)
+    // Only after the rows are stored. An edit starts from the local copy and is
+    // sent with the remembered revision. With new revisions on an old copy, the
+    // server would accept old values over the partner's change; with old ones it
+    // answers with a conflict.
+    rememberRowRevisions(resource, unreadable ? data.filter((row) => !unreadable.has(String(row.id))) : data)
+  } catch { /* full storage or private mode: the rows are still good to show */ }
+  return finish(rows, 'cloud', rejected)
 }

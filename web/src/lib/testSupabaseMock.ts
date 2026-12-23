@@ -25,6 +25,11 @@ export interface SupabaseMockControl {
   user: { id?: string; email?: string } | null
   /** The server's `max_rows`: a longer list is cut here, WITHOUT an error. */
   maxRows: number
+  /**
+   * Runs after a select's answer is fixed and before it arrives, so the answer
+   * is older than whatever happens here. The answer waits for a promise.
+   */
+  inTransit: ((table: string) => void | Promise<void>) | null
 }
 
 type Row = Record<string, unknown>
@@ -47,7 +52,7 @@ export function createSupabaseMock() {
   const tables: Record<string, Row[]> = {}
   const control: SupabaseMockControl = {
     fail: false, failing: new Set(), errors: {}, rpcHandlers: {}, lostResponseOnce: new Set(), user: null,
-    maxRows: 1000,
+    maxRows: 1000, inTransit: null,
   }
   const receipts = new Map<string, unknown>()
 
@@ -123,7 +128,11 @@ export function createSupabaseMock() {
       return { data: result.slice(0, Math.min(limitTo, control.maxRows)).map((r) => ({ ...r })), error: null, count }
     }
     // Like supabase-js: `count` is null unless the select asked for it.
-    const respond = () => ({ count: null, ...exec() })
+    const respond = () => {
+      const answer = { count: null, ...exec() }
+      const transit = op === 'select' ? control.inTransit?.(table) : undefined
+      return transit ? transit.then(() => answer) : Promise.resolve(answer)
+    }
 
     const builder = {
       select(_cols?: string, opts?: { count?: 'exact' }) {
@@ -147,12 +156,12 @@ export function createSupabaseMock() {
         orders.push({ col, asc: opts?.ascending !== false }); return builder
       },
       limit(rows: number) { limitTo = rows; return builder },
-      maybeSingle() { single = true; return Promise.resolve(respond()) },
+      maybeSingle() { single = true; return respond() },
       then<T1, T2>(
         onFulfilled?: ((value: { data: unknown; error: { message: string } | null; count: number | null }) => T1) | null,
         onRejected?: ((reason: unknown) => T2) | null,
       ) {
-        return Promise.resolve(respond()).then(onFulfilled, onRejected)
+        return respond().then(onFulfilled, onRejected)
       },
     }
     return builder
