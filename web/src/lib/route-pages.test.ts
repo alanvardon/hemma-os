@@ -52,68 +52,96 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('lazyPage', () => {
+describe('pageRoute', () => {
   it('hands the page to the router', async () => {
-    const { lazyPage } = await loadModule()
-    expect(await lazyPage(async () => ({ default: Page }))()).toEqual({ Component: Page })
+    const { pageRoute } = await loadModule()
+    expect(await pageRoute(async () => ({ default: Page })).loader()).toBe(Page)
     expect(reloadApp).not.toHaveBeenCalled()
   })
 
+  it('asks for the code once, but again after a failure', async () => {
+    setOnline(false)
+    const { pageRoute } = await loadModule()
+    const load = vi.fn(gone as () => Promise<{ default: typeof Page }>)
+    const { loader } = pageRoute(load)
+    await expect(loader()).rejects.toThrow('Failed to fetch')
+    load.mockResolvedValue({ default: Page })
+    expect(await loader()).toBe(Page)
+    expect(await loader()).toBe(Page)
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
   it('reloads once when a file is gone, and throws the second time', async () => {
-    const { lazyPage } = await loadModule()
+    const { pageRoute } = await loadModule()
 
     // First failure: the reload is under way, so the router is kept waiting
     // instead of flashing the error page.
-    expect(await settled(lazyPage(gone)())).toBe('pending')
+    expect(await settled(pageRoute(gone).loader())).toBe('pending')
     expect(reloadApp).toHaveBeenCalledOnce()
 
     // The new version still can't load it: the error page, not another reload.
-    await expect(lazyPage(gone)()).rejects.toThrow('Failed to fetch')
+    await expect(pageRoute(gone).loader()).rejects.toThrow('Failed to fetch')
     expect(reloadApp).toHaveBeenCalledOnce()
   })
 
   it('throws without reloading when offline', async () => {
     setOnline(false)
-    const { lazyPage } = await loadModule()
-    await expect(lazyPage(gone)()).rejects.toThrow('Failed to fetch')
+    const { pageRoute } = await loadModule()
+    await expect(pageRoute(gone).loader()).rejects.toThrow('Failed to fetch')
     expect(reloadApp).not.toHaveBeenCalled()
     // The one reload is still available for when the connection is back.
     expect(sessionStorage.getItem(MARKER)).toBeNull()
   })
 
+  it('does not reload when the user has gone somewhere else in the meantime', async () => {
+    const { pageRoute } = await loadModule()
+    const controller = new AbortController()
+    let fail = (_error: Error) => {}
+    const slow = () => new Promise<never>((_resolve, reject) => { fail = reject })
+    const opened = pageRoute(slow).loader({ request: new Request('http://localhost/', { signal: controller.signal }) })
+    controller.abort()
+    fail(new Error('Failed to fetch'))
+    await expect(opened).rejects.toThrow('Failed to fetch')
+    expect(reloadApp).not.toHaveBeenCalled()
+
+    // The one reload is still there for when the page is really opened.
+    expect(await settled(pageRoute(gone).loader())).toBe('pending')
+    expect(reloadApp).toHaveBeenCalledTimes(1)
+  })
+
   it('may reload again for the next deploy once a page has loaded', async () => {
-    const { lazyPage } = await loadModule()
-    void lazyPage(gone)()
+    const { pageRoute } = await loadModule()
+    void pageRoute(gone).loader()
     await vi.waitFor(() => expect(reloadApp).toHaveBeenCalledTimes(1))
 
-    await lazyPage(async () => ({ default: Page }))()
+    await pageRoute(async () => ({ default: Page })).loader()
     expect(sessionStorage.getItem(MARKER)).toBeNull()
 
-    void lazyPage(gone)()
+    void pageRoute(gone).loader()
     await vi.waitFor(() => expect(reloadApp).toHaveBeenCalledTimes(2))
   })
 
   it.each(['getItem', 'setItem'] as const)('throws instead of reloading when sessionStorage.%s is blocked', async (method) => {
-    const { lazyPage } = await loadModule()
+    const { pageRoute } = await loadModule()
     vi.spyOn(Storage.prototype, method).mockImplementation(() => { throw new DOMException('denied', 'SecurityError') })
     // The load's own error, not the storage one.
-    await expect(lazyPage(gone)()).rejects.toThrow('Failed to fetch')
-    await expect(lazyPage(gone)()).rejects.toThrow('Failed to fetch')
+    await expect(pageRoute(gone).loader()).rejects.toThrow('Failed to fetch')
+    await expect(pageRoute(gone).loader()).rejects.toThrow('Failed to fetch')
     expect(reloadApp).not.toHaveBeenCalled()
   })
 
   it('still opens the page when the marker cannot be cleared', async () => {
-    const { lazyPage } = await loadModule()
+    const { pageRoute } = await loadModule()
     vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new DOMException('denied', 'SecurityError') })
-    expect(await lazyPage(async () => ({ default: Page }))()).toEqual({ Component: Page })
+    expect(await pageRoute(async () => ({ default: Page })).loader()).toBe(Page)
     expect(reloadApp).not.toHaveBeenCalled()
   })
 
   it('works when sessionStorage itself cannot be reached', async () => {
-    const { lazyPage } = await loadModule()
+    const { pageRoute } = await loadModule()
     vi.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => { throw new DOMException('denied', 'SecurityError') })
-    expect(await lazyPage(async () => ({ default: Page }))()).toEqual({ Component: Page })
-    await expect(lazyPage(gone)()).rejects.toThrow('Failed to fetch')
+    expect(await pageRoute(async () => ({ default: Page })).loader()).toBe(Page)
+    await expect(pageRoute(gone).loader()).rejects.toThrow('Failed to fetch')
     expect(reloadApp).not.toHaveBeenCalled()
   })
 })

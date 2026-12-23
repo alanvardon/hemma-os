@@ -10,14 +10,16 @@ import PersistenceNotice from './components/PersistenceNotice'
 import UpdateNotice from './components/UpdateNotice'
 import ErrorBoundary from './components/ErrorBoundary'
 import OfflineBanner from './components/OfflineBanner'
+import RouteProgress from './components/RouteProgress'
 import { ConfirmProvider } from './components/useConfirm'
 import BankCallbackHandler from './components/BankCallbackHandler'
 import { useMessages } from './components/LanguageProvider'
-import { lazyPage, pages, prefetchPages } from './lib/route-pages'
+import { pageRoute, pages, prefetchPages } from './lib/route-pages'
 import { m } from './AppShell.messages'
 
 /** A direct link to a tool, before its code is here. Moving between pages never
- *  shows this: the router keeps the current page until the next one is ready. */
+ *  shows this: the router keeps the current page until the next one is ready,
+ *  with RouteProgress on top. This is shown instead of Layout, so never both. */
 function PageLoading() {
   const t = useMessages(m)
   return (
@@ -39,6 +41,7 @@ function Layout() {
     <>
       <ScrollRestoration getKey={(location) => location.pathname} />
       <OfflineBanner />
+      <RouteProgress />
       <Outlet />
     </>
   )
@@ -54,9 +57,9 @@ const router = createHashRouter([
     HydrateFallback: PageLoading,
     children: [
       { path: '/', element: <Home /> },
-      // `lazy` on the route, not React.lazy: the router waits for the code
-      // before it changes page, so the whoosh lands on the real page.
-      ...Object.entries(pages).map(([path, load]) => ({ path, lazy: lazyPage(load) })),
+      // The router waits for a page's code before it changes page, so the
+      // whoosh lands on the real page and not on a loading message.
+      ...Object.entries(pages).map(([path, load]) => ({ path, ...pageRoute(load) })),
       { path: '/vindsplanen', element: <Navigate to="/husplanen" replace /> },
       // Catch-all: unknown hashes (incl. the magic-link `#access_token…`
       // callback, which supabase-js consumes on load) fall back to the hub

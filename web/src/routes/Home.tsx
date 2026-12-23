@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Moon, Sun } from 'lucide-react'
 import HeroCanvas from '../components/HeroCanvas'
@@ -10,10 +10,10 @@ import { usePersonIdentity } from '../components/usePersonIdentity'
 import HubSparkline from '../components/HubSparkline'
 import { Money, MoneyCompact, Num, Percent } from '../components/AnimatedNumber'
 import { useTheme } from '../App'
-import { markVtTransition } from '../lib/viewTransition'
+import { markVtTransition, subscribeVtSettled } from '../lib/viewTransition'
 import { timeBucket, greetingFor } from '../lib/heroScene'
 import { useToolCardActive } from '../lib/toolTransition'
-import { loadPageFor } from '../lib/route-pages'
+import { loadPageFor, setWaitingForCode } from '../lib/route-pages'
 import { useStore } from '../store/useStore'
 import * as mortgageStore from '../lib/mortgage-store'
 import * as monthEndStore from '../lib/manadsavslut-store'
@@ -212,6 +212,12 @@ interface HubStats {
 // now (plan 205). A failure is ignored: opening the tool tries again.
 const fetchTool = (path: string) => { loadPageFor(path).catch(() => {}) }
 
+/** A card on its way to its tool. */
+interface Opening {
+  pan?: Animation
+  unsubscribe?: () => void
+}
+
 // One dismissal of the scroll cue holds for the whole session.
 const CUE_KEY = 'hemma-hero-cue-dismissed'
 
@@ -263,35 +269,83 @@ export default function Home() {
     '/student-loan': useToolCardActive('/student-loan'),
   }
 
+  // The card being opened, from the tap until this page is gone. Other taps on
+  // cards are ignored meanwhile, so a tool is never opened twice.
+  const openingRef = useRef<Opening | null>(null)
+
+  // Gives the home page back when the opening comes to nothing. The pan holds
+  // its end position (`fill: 'forwards'`), so it has to be undone.
+  const stopOpening = useCallback(() => {
+    openingRef.current?.pan?.cancel()
+    openingRef.current?.unsubscribe?.()
+    openingRef.current = null
+    setWaitingForCode(false)
+  }, [])
+
+  // The user may go somewhere else while a card waits for its tool's code. The
+  // card must not take them away from there afterwards.
+  useEffect(() => {
+    // Shown again from the browser's memory, in the middle of an old opening.
+    const onPageShow = (e: PageTransitionEvent) => { if (e.persisted) stopOpening() }
+    // Every change of address that the router didn't start itself: the browser's
+    // back button, a plain `#/…` link (also to this page) and the bank callback.
+    window.addEventListener('popstate', stopOpening)
+    window.addEventListener('pageshow', onPageShow)
+    return () => {
+      window.removeEventListener('popstate', stopOpening)
+      window.removeEventListener('pageshow', onPageShow)
+      stopOpening()
+    }
+  }, [stopOpening])
+
   // Two-beat open: PAN the clicked card to the centre of the screen, THEN start
   // the View-Transition whoosh (which now grows from the centre, since the card
   // is captured centred). The pan translates the whole hub like a camera move.
-  const startWhoosh = (path: string) => {
+  const startWhoosh = async (path: string, opening: Opening) => {
+    if (openingRef.current !== opening) return
     // The OS learns the household: remember the open so the standard cards can
     // sort by recency on the next hub visit.
     markOpened(path, Date.now())
+    // Load before marking: the mark only lasts a moment, and a transition that
+    // starts without it jumps. Code that is already here is no wait at all.
+    setWaitingForCode(true)
+    const loaded = await loadPageFor(path).then(() => true, () => false)
+    if (openingRef.current !== opening) return
     markVtTransition(path, 'forward')
     navigate(path, { viewTransition: true })
+    if (loaded) {
+      // Stay locked and panned until the transition has taken over. If this page
+      // is still here once it should be done, something else stopped it.
+      setWaitingForCode(false)
+      opening.unsubscribe = subscribeVtSettled(stopOpening)
+    } else {
+      // The router tries once more, then reloads or shows the error page. That
+      // can take a while, so the home page must be usable until then.
+      stopOpening()
+    }
   }
   const onToolCardClick = (e: React.MouseEvent<HTMLAnchorElement>, path: string) => {
     // Let modified / non-primary clicks open normally (new tab, etc.).
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
     e.preventDefault()
+    if (openingRef.current) return
+    const opening: Opening = {}
+    openingRef.current = opening
     const pan = panRef.current
     const isMobilePush = typeof window !== 'undefined' && window.matchMedia('(max-width: 600px)').matches
     if (prefersReducedMotion() || isMobilePush || !pan) {
-      startWhoosh(path)
+      void startWhoosh(path, opening)
       return
     }
     const r = e.currentTarget.getBoundingClientRect()
     const dx = window.innerWidth / 2 - (r.left + r.width / 2)
     const dy = window.innerHeight / 2 - (r.top + r.height / 2)
-    pan
-      .animate(
-        [{ transform: 'translate(0px, 0px)' }, { transform: `translate(${dx}px, ${dy}px) scale(1.04)` }],
-        { duration: 760, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' },
-      )
-      .finished.then(() => startWhoosh(path), () => startWhoosh(path))
+    opening.pan = pan.animate(
+      [{ transform: 'translate(0px, 0px)' }, { transform: `translate(${dx}px, ${dy}px) scale(1.04)` }],
+      { duration: 760, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' },
+    )
+    const go = () => startWhoosh(path, opening)
+    opening.pan.finished.then(go, go)
   }
   const [greeting, setGreeting] = useState('')
   const [dateLine, setDateLine] = useState('')

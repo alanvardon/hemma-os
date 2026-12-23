@@ -1,8 +1,8 @@
 // route-pages.ts — which code belongs to which address, and when it is fetched
 // (plan 205). Each tool is its own file, downloaded when it is opened or in the
 // background after sign-in, so the home page doesn't wait for the tools' code.
-import type { ComponentType } from 'react'
-import { matchRoutes } from 'react-router-dom'
+import { createElement, type ComponentType } from 'react'
+import { matchRoutes, useLoaderData, type LoaderFunctionArgs } from 'react-router-dom'
 import { orderTools, readLastOpened } from './hub-stats'
 import { reloadApp } from './version'
 
@@ -49,23 +49,38 @@ function clearReload(): void {
   try { sessionStorage.removeItem(RELOADED) } catch { /* blocked storage: nothing was noted */ }
 }
 
-/** A route's `lazy`: the router waits for the code before it changes page. */
-export function lazyPage(load: Load) {
-  return async (): Promise<{ Component: ComponentType }> => {
-    try {
-      const page = await load()
-      clearReload() // the next deploy may need its own reload
-      return { Component: page.default }
-    } catch (error) {
-      // A tab from before a deploy asks for files that are gone. Reload once to
-      // get the new version. Offline, or if that didn't help: the error page.
-      if (navigator.onLine && claimReload()) {
-        reloadApp()
-        return new Promise<never>(() => {}) // keep the page as it is until then
+/** The loader and component of a page's route. The router waits for the code
+ *  before it changes page. It is fetched in the loader because that runs again
+ *  every time the page is opened: `lazy` would keep the first failure for as
+ *  long as the tab is open. */
+export function pageRoute(load: Load) {
+  let page: ComponentType | undefined
+  return {
+    loader: async (args?: Pick<LoaderFunctionArgs, 'request'>): Promise<ComponentType> => {
+      if (page) return page
+      try {
+        page = (await load()).default
+        clearReload() // the next deploy may need its own reload
+        return page
+      } catch (error) {
+        // A tab from before a deploy asks for files that are gone. Reload once to
+        // get the new version. Offline, or if that didn't help: the error page.
+        // Never if the user has gone somewhere else: they may be typing there.
+        if (!args?.request.signal.aborted && navigator.onLine && claimReload()) {
+          reloadApp()
+          return new Promise<never>(() => {}) // keep the page as it is until then
+        }
+        throw error
       }
-      throw error
-    }
+    },
+    Component: LoadedPage,
   }
+}
+
+/** One for all routes, so that two of them with the same page (`/bostadskalkyl/new`
+ *  and `/:id`) keep it mounted when the user goes from one to the other. */
+function LoadedPage() {
+  return createElement(useLoaderData() as ComponentType)
 }
 
 /** Fetches the code behind an address, such as `/bostadskalkyl/<id>`. Resolves
@@ -75,6 +90,28 @@ export async function loadPageFor(path: string): Promise<void> {
   // The router's own matching, so an address means the same page here as there.
   const match = matchRoutes(paths.map((route) => ({ path: route })), path)?.at(-1)
   if (match) await pages[match.route.path]()
+}
+
+// ── Waiting before the router does ───────────────────────────────────────────
+
+// The home page waits for a tool's code before it tells the router to go there,
+// so the router can't say that something is loading. RouteProgress shows both.
+let waitingForCode = false
+const waitingListeners = new Set<() => void>()
+
+export function isWaitingForCode(): boolean {
+  return waitingForCode
+}
+
+export function setWaitingForCode(value: boolean): void {
+  if (waitingForCode === value) return
+  waitingForCode = value
+  waitingListeners.forEach((fn) => fn())
+}
+
+export function subscribeWaitingForCode(fn: () => void): () => void {
+  waitingListeners.add(fn)
+  return () => { waitingListeners.delete(fn) }
 }
 
 // ── The background download ──────────────────────────────────────────────────

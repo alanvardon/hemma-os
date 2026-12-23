@@ -2,9 +2,9 @@
 // Plan 205 — the app's own router and login gate, with every tool's download
 // replaced: what a direct link shows while its page loads, where a failed load
 // ends up, and when the background download may start.
-import type { ComponentType } from 'react'
+import { useEffect, type ComponentType } from 'react'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
-import type { createHashRouter } from 'react-router-dom'
+import { useNavigate, useParams, type createHashRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Lang } from './lib/i18n/lang'
 
@@ -44,7 +44,7 @@ vi.mock('./lib/version', async (original) => ({
   reloadApp: auth.reload,
 }))
 vi.mock('./routes/Home', () => ({ default: () => <h1>Hem</h1> }))
-// The real mapping and the real lazyPage; only the background download is
+// The real mapping and the real pageRoute; only the background download is
 // watched instead of run (route-pages.test.ts covers it).
 vi.mock('./lib/route-pages', async (original) => ({
   ...(await original<typeof import('./lib/route-pages')>()),
@@ -71,6 +71,7 @@ async function openApp(hash: string, load: (path: string) => Promise<Loaded>, la
   const router = routers.at(-1)!
   return {
     paths,
+    router,
     go: (to: string | number) => act(async () => { await router.navigate(to as string) }),
     /** Starts going somewhere without waiting for its code. */
     startGoing: (to: string) => act(async () => { void router.navigate(to) }),
@@ -100,6 +101,7 @@ afterEach(() => {
   // React Router reports a missing HydrateFallback, a clashing property and a
   // route without a page through console.warn.
   expect(warn).not.toHaveBeenCalled()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -114,6 +116,14 @@ describe('opening a tool by a direct link', () => {
     await act(async () => arrive(pageFor('/konsultkalkyl')))
     expect(await screen.findByRole('heading', { name: 'Sidan /konsultkalkyl' })).toBeInTheDocument()
     expect(screen.queryByText(text)).not.toBeInTheDocument()
+  })
+
+  it('shows no line on top of that text, however long it takes', async () => {
+    vi.useFakeTimers()
+    await openApp('#/konsultkalkyl', () => new Promise(() => {}))
+    await act(() => vi.advanceTimersByTimeAsync(5000))
+    expect(screen.getByText('Öppnar…')).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
   })
 
   it('shows the error page when the page cannot be loaded offline', async () => {
@@ -153,6 +163,21 @@ describe('opening a tool from inside the app', () => {
     expect(screen.getByRole('heading', { name: 'Sidan /loner' })).toBeInTheDocument()
   })
 
+  it('shows the line while a page is slow, and takes it away when it is there', async () => {
+    vi.useFakeTimers()
+    let arrive = (_page: Loaded) => {}
+    const { startGoing } = await openApp('#/', () => new Promise((resolve) => { arrive = resolve }))
+    await startGoing('/loner')
+    await act(() => vi.advanceTimersByTimeAsync(149))
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    expect(screen.getByRole('progressbar', { name: 'Öppnar…' })).toBeInTheDocument()
+
+    await act(async () => arrive(pageFor('/loner')))
+    expect(screen.getByRole('heading', { name: 'Sidan /loner' })).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+  })
+
   it('stays where it is while the one reload is under way', async () => {
     const { startGoing } = await openApp('#/', gone)
     await startGoing('/loner')
@@ -167,6 +192,125 @@ describe('opening a tool from inside the app', () => {
       await go('/loner')
       expect(screen.getByRole('heading', { name: 'Du är offline' })).toBeInTheDocument()
       await go('/')
+      expect(screen.getByRole('heading', { name: 'Hem' })).toBeInTheDocument()
+    }
+  })
+})
+
+describe('opening a tool again after it failed', () => {
+  it('opens it once the connection is back', async () => {
+    const online = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false)
+    let here = false
+    const { go } = await openApp('#/', async (path) => (here ? pageFor(path) : gone()))
+    await go('/loner')
+    expect(screen.getByRole('heading', { name: 'Du är offline' })).toBeInTheDocument()
+    await go(-1) // the browser's back button: nothing is reloaded
+    expect(screen.getByRole('heading', { name: 'Hem' })).toBeInTheDocument()
+
+    online.mockReturnValue(true)
+    here = true
+    await go('/loner')
+    expect(screen.getByRole('heading', { name: 'Sidan /loner' })).toBeInTheDocument()
+    expect(auth.reload).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { file: 'back', here: true, heading: 'Sidan /loner' },
+    { file: 'still missing', here: false, heading: 'Något gick fel' },
+  ])('ends the wait when the reload never happened (file $file)', async ({ here, heading }) => {
+    vi.useFakeTimers()
+    let found = false
+    const { startGoing } = await openApp('#/', async (path) => (found ? pageFor(path) : gone()))
+    await startGoing('/loner')
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(auth.reload).toHaveBeenCalledOnce() // but the user stops it, say
+    expect(screen.getByRole('progressbar')).toBeInTheDocument()
+
+    found = here
+    await startGoing('/loner')
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+    expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument()
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+    expect(auth.reload).toHaveBeenCalledOnce()
+  })
+})
+
+describe('a tool whose code is already here', () => {
+  it('opens at once, with no line, and is not asked for again', async () => {
+    vi.useFakeTimers()
+    const load = vi.fn(async (path: string) => pageFor(path))
+    const { go } = await openApp('#/', load)
+    for (let visit = 0; visit < 2; visit++) {
+      await go('/loner') // no time passes
+      expect(screen.getByRole('heading', { name: 'Sidan /loner' })).toBeInTheDocument()
+      await act(() => vi.advanceTimersByTimeAsync(1000))
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+      await go('/')
+    }
+    expect(load).toHaveBeenCalledOnce()
+  })
+
+  it('still opens with the page transition, from the old page to the new one', async () => {
+    const seen: string[] = []
+    const heading = () => screen.getByRole('heading').textContent!
+    document.startViewTransition = ((update: () => Promise<void>) => {
+      const finished = (async () => {
+        seen.push(heading())
+        expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
+        await update()
+        seen.push(heading())
+      })()
+      return { finished, skipTransition: () => {} }
+    }) as unknown as typeof document.startViewTransition
+    try {
+      const { router, go } = await openApp('#/', async (path) => pageFor(path))
+      await go('/loner')
+      await go('/')
+      await act(async () => { await router.navigate('/loner', { viewTransition: true }) })
+      expect(seen).toEqual(['Hem', 'Sidan /loner'])
+    } finally {
+      delete (document as Partial<Document>).startViewTransition
+    }
+  })
+
+  // The calculator is saved from /new to its own address, and a scenario is
+  // duplicated from one address to the next, without starting over.
+  it.each([
+    ['/bostadskalkyl/a', '/bostadskalkyl/b'],
+    ['/bostadskalkyl/new', '/bostadskalkyl/a'],
+    ['/cv', '/cv/1'],
+    ['/cv/1', '/cv/2'],
+  ])('stays mounted when only its address changes (%s to %s)', async (from, to) => {
+    const mounted = vi.fn()
+    const left = vi.fn()
+    function Page() {
+      useEffect(() => { mounted(); return left }, [])
+      return <h1>{`Sidan ${useParams().id}`}</h1>
+    }
+    const { router, go } = await openApp('#/', async () => ({ default: Page }))
+    await go(from)
+    await go(to)
+    expect(screen.getByRole('heading', { name: `Sidan ${to.split('/')[2]}` })).toBeInTheDocument()
+    await go(to)
+    await act(() => router.revalidate())
+    expect(mounted).toHaveBeenCalledOnce()
+    expect(left).not.toHaveBeenCalled()
+
+    await go('/')
+    expect(left).toHaveBeenCalledOnce()
+  })
+
+  it('can send the user on from an effect, without a stop in the history', async () => {
+    const Missing = () => {
+      const navigate = useNavigate()
+      useEffect(() => { void navigate('/bostadskalkyl', { replace: true }) }, [navigate])
+      return <h1>Finns inte</h1>
+    }
+    const { go } = await openApp('#/', async (path) => (path === '/bostadskalkyl/:id' ? { default: Missing } : pageFor(path)))
+    for (let visit = 0; visit < 2; visit++) {
+      await go('/bostadskalkyl/borta')
+      expect(screen.getByRole('heading', { name: 'Sidan /bostadskalkyl' })).toBeInTheDocument()
+      await go(-1)
       expect(screen.getByRole('heading', { name: 'Hem' })).toBeInTheDocument()
     }
   })
