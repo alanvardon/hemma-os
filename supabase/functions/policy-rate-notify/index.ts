@@ -4,9 +4,17 @@
 // calendar (see logic.ts header): the email arrives on the rate's effective
 // date, and the fetched window gives the "gällande från" date.
 //
-// Not invoked from the browser — no CORS handling needed. Invoked by pg_cron
-// with a bearer the gateway accepts (verify_jwt = true), or manually by the
-// owner for a dry run. Every run is idempotent via notification_state.
+// Not invoked from the browser — no CORS handling needed. Invoked by pg_cron,
+// or manually by the owner, with one of the project's secret keys
+// (`sb_secret_…`) in the apikey header or as Bearer. verify_jwt is OFF for this
+// function (those keys aren't JWTs, and the gateway's check lets the public anon
+// key through anyway), so the in-function isTrustedServerCaller check is the
+// only gate (plan 147). The legacy service_role key also passes;
+// anon/publishable keys get 403. Every run is idempotent via notification_state.
+//
+// Logging: household ids, counts, the public rate and error messages only.
+// NEVER an address, a key, a raw error object or another service's reply. The
+// caller gets `server_error`; the reason is in the log.
 //
 // SWEA must be called server-side (it 200s with an empty body when an Origin
 // header is present — see riksbank-proxy/index.ts).
@@ -15,6 +23,7 @@ import { createClient } from '../_shared/supabase.ts'
 import {
   buildNotificationEmail,
   currentRate,
+  errorText,
   parseObservations,
   parsePoint,
   serializePoint,
@@ -22,6 +31,7 @@ import {
   type RatePoint,
 } from './logic.ts'
 import { sendEmail } from '../_shared/resend.ts'
+import { adminKey, isTrustedServerCaller } from '../_shared/salary-reminder-logic.ts'
 
 const SERIES = 'SECBREPOEFF'
 const SWEA_BASE = 'https://api.riksbank.se/swea/v1'
@@ -46,13 +56,24 @@ async function fetchCurrentRate(today: string): Promise<RatePoint> {
   return currentRate(parseObservations(await res.json()))
 }
 
-Deno.serve(async (_req: Request) => {
+Deno.serve(async (req: Request) => {
   try {
+    const keyEnv = {
+      SUPABASE_SECRET_KEYS: Deno.env.get('SUPABASE_SECRET_KEYS'),
+      SUPABASE_SERVICE_ROLE_KEY: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'),
+    }
+    if (!isTrustedServerCaller({ apikey: req.headers.get('apikey'), authorization: req.headers.get('Authorization') }, keyEnv)) {
+      return new Response(JSON.stringify({ ok: false, error: 'forbidden' }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }
+
     const today = stockholmToday()
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL')
-    const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
-    if (!supabaseUrl || !serviceRoleKey) throw new Error('SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are not set')
+    const serviceKey = adminKey(keyEnv)
+    if (!supabaseUrl || !serviceKey) throw new Error('SUPABASE_URL / SUPABASE_SECRET_KEYS are not set')
 
     // Owner-facing link in the email body (plan 130). Read at call time
     // rather than hard-coded, since the prod origin moved once already
@@ -64,7 +85,7 @@ Deno.serve(async (_req: Request) => {
     const appUrl = `${appOrigin}/#/bolanekoll`
 
     const current = await fetchCurrentRate(today)
-    const supabase = createClient(supabaseUrl, serviceRoleKey)
+    const supabase = createClient(supabaseUrl, serviceKey)
 
     // household_members is in the exposed `public` schema (queryable via the
     // normal REST client); auth.users is NOT exposed via PostgREST (only
@@ -131,7 +152,7 @@ Deno.serve(async (_req: Request) => {
         // Fail loud per plan 44: never swallow — log and keep going so one
         // household's failure doesn't block the rest, but surface it via a
         // non-2xx response so cron logs show it.
-        console.error(`policy-rate-notify: failed for household ${householdId}:`, err)
+        console.error(`policy-rate-notify: failed for household ${householdId}: ${errorText(err)}`)
         failures++
       }
     }
@@ -143,8 +164,8 @@ Deno.serve(async (_req: Request) => {
       headers: { 'Content-Type': 'application/json' },
     })
   } catch (err) {
-    console.error('policy-rate-notify: fatal error', err)
-    return new Response(JSON.stringify({ ok: false, error: String(err) }), {
+    console.error(`policy-rate-notify: fatal error: ${errorText(err)}`)
+    return new Response(JSON.stringify({ ok: false, error: 'server_error' }), {
       status: 500,
       headers: { 'Content-Type': 'application/json' },
     })
