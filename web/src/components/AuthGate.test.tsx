@@ -207,11 +207,15 @@ describe('AuthGate when someone else signs in on the same page', () => {
     expect(syncCoordinator.getActiveIdentity()).toEqual({ userId: 'user-1', householdId: 'household-1' })
   })
 
-  it('leaves the page alone when the session is only renewed', async () => {
-    await openAsFirstUser()
-    await act(async () => { emit('TOKEN_REFRESHED', { user: { id: 'user-1' } }) })
+  // Plan 170: a code from the authenticator app is entered in the middle of
+  // something, such as an open review of fetched bank purchases.
+  it.each(['TOKEN_REFRESHED', 'MFA_CHALLENGE_VERIFIED'])('leaves the page alone when the session is only renewed (%s)', async (event) => {
+    vi.mocked(claimHousehold).mockResolvedValueOnce('household-1')
+    render(<AuthGate><input aria-label="Pågående arbete" /></AuthGate>)
+    await userEvent.type(await screen.findByLabelText('Pågående arbete'), 'halvvägs')
+    await act(async () => { emit(event, { user: { id: 'user-1' } }) })
 
-    expect(screen.getByText('Skyddad route')).toBeInTheDocument()
+    expect(screen.getByLabelText('Pågående arbete')).toHaveValue('halvvägs')
     expect(claimHousehold).toHaveBeenCalledTimes(1)
     expect(reloadApp).not.toHaveBeenCalled()
   })

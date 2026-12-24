@@ -14,6 +14,7 @@ describe('bankCopy in both languages', () => {
       ['unauthorized', 'Din session har gått ut. Logga in igen.', 'Your session has expired. Sign in again.'],
       ['network', 'Ingen anslutning. Försök igen.', 'No connection. Try again.'],
       ['rate_limited', 'För många försök. Vänta en kvart och försök igen.', 'Too many attempts. Wait 15 minutes and try again.'],
+      ['mfa_required', 'Bekräfta med din autentiseringsapp och försök igen.', 'Confirm with your authenticator app and try again.'],
       ['invalid_state', 'Kopplingen kunde inte slutföras — försök igen', 'The connection could not be completed — try again'],
     ]
     for (const [code, sv, en] of codes) {

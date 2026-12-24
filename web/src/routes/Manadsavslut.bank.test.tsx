@@ -18,7 +18,7 @@ vi.mock('../lib/bank-feed-store', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/bank-feed-store')>()
   return {
     ...actual,
-    listBankAccounts: vi.fn(), currentUserId: vi.fn(), syncBanks: vi.fn(), listNewInbox: vi.fn(),
+    listBankAccounts: vi.fn(), currentUserId: vi.fn(), syncBanks: vi.fn(), listNewInbox: vi.fn(), requireBankAccess: vi.fn(),
     markInbox: vi.fn(), listDismissedInbox: vi.fn(async () => []), updateBankAccount: vi.fn(), listBanks: vi.fn(), startLink: vi.fn(), disconnectBank: vi.fn(),
   }
 })
