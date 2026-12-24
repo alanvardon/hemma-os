@@ -11,6 +11,7 @@ export function bankErrorMessage(err: unknown, t: ManadsavslutMessages): string 
     case 'network': return t.bankErr.network
     case 'invalid_state': return t.bankErr.invalid_state
     case 'rate_limited': return t.bankErr.rate_limited
+    case 'mfa_required': return t.bankErr.mfa_required
     default: return t.bankErr.unknown
   }
 }

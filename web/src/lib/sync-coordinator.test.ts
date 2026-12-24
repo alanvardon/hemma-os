@@ -403,6 +403,25 @@ describe('sync coordinator', () => {
     expect(coordinator.getOutbox()).toEqual([])
   })
 
+  it('a later saved edit does not let an older conflict overwrite the row', async () => {
+    const coordinator = make()
+    coordinator.activate(A)
+    const { server, save } = serverRow(coordinator)
+    await save('first')
+    server.partnerSaves('partner')
+    await expect(save('stale')).rejects.toMatchObject({ category: 'conflict' })
+
+    // The page reads the partner's version, and the next edit builds on it.
+    coordinator.recordRevisions({ 'scenarios:s1': server.row!.revision })
+    await save('newest')
+    expect(server.row).toEqual({ value: 'newest', revision: 3 })
+    expect(coordinator.getConflicts()).toMatchObject([{ expectedRevisions: { 'scenarios:s1': 1 } }])
+
+    await coordinator.retryFailed()
+    expect(server.row).toEqual({ value: 'newest', revision: 3 })
+    expect(coordinator.getConflicts()).toHaveLength(1)
+  })
+
   it('keeps and replays every later edit in the connected conflict chain', async () => {
     const coordinator = make()
     coordinator.activate(A)
@@ -682,6 +701,37 @@ describe('sync coordinator', () => {
 
     await coordinator.replay()
     expect(calls).toEqual(['c', 'a', 'b'])
+  })
+
+  it('reads the saved revisions once for a whole list', () => {
+    const coordinator = make()
+    coordinator.activate(A)
+    coordinator.recordRevisions({ 'scenarios:s1': 7, 'scenarios:s2': 3 })
+    const read = vi.spyOn(storage, 'getItem')
+
+    expect(coordinator.getRevisionsFor(['scenarios:s1', 'scenarios:unknown', 'scenarios:s2']))
+      .toEqual({ 'scenarios:s1': 7, 'scenarios:unknown': null, 'scenarios:s2': 3 })
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the answer to a save out of the household that became active meanwhile', async () => {
+    const coordinator = make()
+    coordinator.activate(A)
+    coordinator.register('scenarios', async () => {
+      coordinator.activate(B)
+      return { revisions: { 'scenarios:s1': 8 } }
+    })
+
+    await coordinator.mutate({
+      resource: 'scenarios', operation: 'upsert', payload: { value: 1 }, entityIds: ['s1'],
+      expectedRevisions: { 'scenarios:s1': 7 },
+    })
+
+    expect(coordinator.getRevision('scenarios:s1')).toBeNull()
+    expect(statuses.at(-1)?.state).toBe('waiting')
+    // Still queued for A, whose replay is answered from the server's receipt.
+    coordinator.activate(A)
+    expect(coordinator.getOutbox().map((entry) => entry.id)).toEqual(['op-1'])
   })
 
   it('stops replay immediately when the active identity changes mid-loop', async () => {

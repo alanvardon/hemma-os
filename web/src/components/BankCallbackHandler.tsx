@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { completeLink, BankFeedClientError } from '../lib/bank-feed-store'
 import { useLang, useMessages } from './LanguageProvider'
+import { useSecondFactor } from './useSecondFactor'
 import { m } from './messages'
 import { linkResultMessage, parseBankCallback, postBankNotice, stripBankCallbackParams } from '../lib/bank-callback'
 
@@ -8,11 +9,14 @@ import { linkResultMessage, parseBankCallback, postBankNotice, stripBankCallback
 // inside AuthGate, so it runs once the user is signed in. The params are
 // stripped from the URL synchronously, before any await: that is also the
 // StrictMode double-effect guard (the second run sees a clean URL), and it
-// keeps the single-use code/state out of history and the address bar.
+// keeps the single-use code/state out of history and the address bar. If this
+// session has to enter a code from the authenticator app first (plan 170), they
+// wait in memory: the refused try did not use them up.
 export default function BankCallbackHandler() {
   // Read once at mount: the effect runs once per redirect.
   const { lang } = useLang()
   const t = useMessages(m).bankCallback
+  const withSecondFactor = useSecondFactor()
   useEffect(() => {
     const cb = parseBankCallback(window.location.search)
     if (cb.kind === 'none') return
@@ -23,8 +27,8 @@ export default function BankCallbackHandler() {
       postBankNotice(msg)
     }
     if (cb.kind === 'cancelled') { finish(t.cancelled); return }
-    completeLink(cb.code, cb.state).then(
-      result => finish(linkResultMessage(result, lang)),
+    withSecondFactor(() => completeLink(cb.code, cb.state)).then(
+      link => finish(link.done ? linkResultMessage(link.value, lang) : t.cancelled),
       err => finish(err instanceof BankFeedClientError && err.code === 'invalid_state'
         ? t.failedRetry
         : t.failed),

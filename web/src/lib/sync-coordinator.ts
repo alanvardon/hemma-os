@@ -307,6 +307,16 @@ export function createSyncCoordinator(adapters: CoordinatorAdapters) {
     return getRevisions()[key] ?? null
   }
 
+  /**
+   * The revisions of many keys, null when unknown. Reads the saved map once: it
+   * holds every row of the household, so reading it per key takes seconds for a
+   * long list.
+   */
+  function getRevisionsFor(keys: string[]): RevisionMap {
+    const revisions = getRevisions()
+    return Object.fromEntries(keys.map((key) => [key, revisions[key] ?? null]))
+  }
+
   function recordRevisions(revisions: RevisionMap): void {
     if (!validRevisionMap(revisions)) throw new Error('Invalid server revision map')
     const merged = { ...getRevisions() }
@@ -645,6 +655,7 @@ export function createSyncCoordinator(adapters: CoordinatorAdapters) {
     isDirty,
     changeCount,
     getRevision,
+    getRevisionsFor,
     recordRevisions,
     getOutbox,
     readScoped,

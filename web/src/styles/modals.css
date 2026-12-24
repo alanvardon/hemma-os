@@ -459,3 +459,19 @@
     .confirm-dialog[open]::backdrop, .persistence-conflict-dialog[open]::backdrop { opacity: 0; }
   }
 }
+
+/* ── Code from an authenticator app (plan 170) ─────────────────────────────────
+   SecondFactorCodeForm, in the step-up dialog and in the setup. The field looks
+   like the one for the login code (.auth-code). */
+.code-form .form-field { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 1rem; }
+.code-form .form-field > span { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: var(--ink-soft); text-transform: uppercase; }
+/* ≥16px so iOS doesn't zoom on focus. The indent balances the letter-spacing. */
+.code-form .form-field input.auth-code {
+  font-size: 1.5rem; letter-spacing: 0.3em; text-indent: 0.3em; text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.code-form .form-field input.auth-code:read-only { opacity: 0.6; }
+/* Two lines, the longest error at 320px, so that it doesn't move the buttons. */
+.code-form-feedback { min-height: 2.9rem; padding-top: 0.45rem; }
+.code-form-error { font-size: 13px; line-height: 1.45; color: var(--warn); }
+.code-form .confirm-actions { margin-top: 0.5rem; }
