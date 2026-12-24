@@ -64,6 +64,18 @@ describe('computeContracting: edge cases', () => {
     expect(r.effectiveTaxRate).toBe(0)
   })
 
+  it('lönevaxling above the salary counts as the whole salary, never more', () => {
+    // 20 000 x 12 = 240 000 salary; 25 000 x 12 = 300 000 asked for -> 240 000
+    const r = computeContracting({ grossSalaryMonthly: 20_000, lonevaxlingMonthly: 25_000 })
+    expect(r.lonevaxling).toBe(240_000)
+    expect(r.cashSalary).toBe(0)
+    expect(r.employerFee).toBe(0)
+    expect(r.sarskildLoneskatt).toBeCloseTo(58_224, 4) // 240 000 x 24.26 %
+    expect(r.netSalary).toBe(0)
+    // 1 600 000 - 240 000 - 58 224 - 60 000 other costs
+    expect(r.profitBeforeTax).toBeCloseTo(1_241_776, 4)
+  })
+
   it('dividend above the allowance is capped, excess stays retained', () => {
     const r = computeContracting({ rate: 3000 })
     expect(r.profitAfterTax).toBeCloseTo(3_078_277.656, 4)

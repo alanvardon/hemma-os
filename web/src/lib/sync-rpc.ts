@@ -27,10 +27,7 @@ export function revisionKey(resource: string, id: string): string {
 }
 
 export function expectedRevisions(resource: string, ids: string[]): RevisionMap {
-  return Object.fromEntries(ids.map((id) => {
-    const key = revisionKey(resource, id)
-    return [key, syncCoordinator.getRevision(key)]
-  }))
+  return syncCoordinator.getRevisionsFor(ids.map((id) => revisionKey(resource, id)))
 }
 
 export function rememberRowRevisions(resource: string, rows: RevisionedRow[]): void {
