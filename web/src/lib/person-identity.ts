@@ -225,11 +225,6 @@ async function rpcIdentityView(): Promise<unknown> {
   return data
 }
 
-/** Read the current identity view. Throws a user-worded error on failure. */
-export async function fetchHouseholdIdentity(): Promise<HouseholdIdentity | null> {
-  return parseHouseholdIdentity(await rpcIdentityView())
-}
-
 /** Refresh the scoped snapshot from the server. Never throws — failures leave
     the previous snapshot (seeded from the scoped cache when the scope is new)
     with status 'error' so the UI can offer retry; a successful response wins and

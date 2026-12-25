@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { PersonAvatar, PersonLabel, PersonColumnHeader, personInitials } from './PersonBadge'
+import { PersonAvatar, PersonLabel, personInitials } from './PersonBadge'
 
 describe('personInitials', () => {
   it('takes first + last initial for multi-word names, first two chars otherwise', () => {
@@ -59,23 +59,5 @@ describe('PersonLabel', () => {
     expect(screen.getByText('Alex')).toBeInTheDocument()
     expect(screen.queryByText('Du')).not.toBeInTheDocument()
     expect(screen.queryByText(/\(du\)/)).not.toBeInTheDocument()
-  })
-})
-
-describe('PersonColumnHeader', () => {
-  it('gives the self column a name + "du" accessible label and the self tone', () => {
-    const { container } = render(<PersonColumnHeader name="Alex" self sub="70 %" />)
-    const header = container.querySelector('.person-col-header') as HTMLElement
-    expect(header.getAttribute('aria-label')).toBe('Alex, du')
-    expect(header.className).toContain('is-self')
-    expect(screen.getByText('70 %')).toBeInTheDocument()
-    expect(header.querySelector('.person-avatar')).not.toBeInTheDocument()
-  })
-
-  it('does not label the other column as self and uses the other tone', () => {
-    const { container } = render(<PersonColumnHeader name="Sam" other />)
-    const header = container.querySelector('.person-col-header') as HTMLElement
-    expect(header.getAttribute('aria-label')).toBeNull()
-    expect(header.className).toContain('is-other')
   })
 })

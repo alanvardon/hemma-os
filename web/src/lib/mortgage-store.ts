@@ -793,12 +793,6 @@ export async function updateBank(id: string, patch: Partial<Bank>): Promise<Bank
   return saved
 }
 
-export async function removeBank(id: string): Promise<number> {
-  let n = 0
-  await queueTableDelete(RESOURCES.banks, [id], () => _patchCache(e => { e.banks = e.banks.filter(b => b?.id !== id); n = e.banks.length }))
-  return n
-}
-
 // ── Auto-persisted bank profile (plan 128 §3) ────────────────────────────────
 // The conventions used to be re-derived at read time on every call, so the same
 // figure could move because an import nudged a detector across its threshold.
@@ -956,12 +950,6 @@ export async function updateMortgage(id: string, patch: Partial<Mortgage>): Prom
   const saved = { ...current, ...patch }
   await queueTableUpsert(RESOURCES.mortgages, [_row(saved, 'mortgages')], [id], () => _patchCache(e => { e.mortgages = e.mortgages.map(m => m?.id === id ? saved : m) }))
   return saved
-}
-
-export async function removeMortgage(id: string): Promise<number> {
-  let n = 0
-  await queueTableDelete(RESOURCES.mortgages, [id], () => _patchCache(e => { e.mortgages = e.mortgages.filter(m => m?.id !== id); n = e.mortgages.length }))
-  return n
 }
 
 // ── Atomic bank change / Ångra bankbyte (plan 109a; exported, UI in 109c) ────
@@ -1204,14 +1192,6 @@ export async function removeRatePeriod(id: string): Promise<number> {
 // ── Contributions ────────────────────────────────────────────────────────────
 export async function listContributions(): Promise<Contribution[]> {
   return byDateDesc((await listPayments()).filter((payment) => payment.kind === 'down_payment').map(contributionFromPayment))
-}
-
-export async function addContribution(record: Omit<Contribution, 'id' | 'created_at'>): Promise<Contribution> {
-  const saved = await addPayment({
-    loan_part_id: null, date: record.date, kind: 'down_payment', description: record.note,
-    amount: record.amount, balance_after: null, paid_by: record.owner, source: 'manual', is_insats: true,
-  })
-  return contributionFromPayment(saved)
 }
 
 export async function updateContribution(id: string, patch: Partial<Contribution>): Promise<Contribution | null> {

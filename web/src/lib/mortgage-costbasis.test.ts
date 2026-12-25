@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   purchaseValuation, purchasePrice, costBasisEquity, costBasisOwnedPct,
-  derivedDeposit, costBasisSplit, marketEquitySplit, insatsPayments, totalAmortized, defaultSettings,
+  derivedDeposit, costBasisSplit, marketEquitySplit, totalAmortized, defaultSettings,
   contributionSplit, equityTimeline, legacyContributionPayment, makePayment,
   extraAmorteringAllocation, settlement,
   migrateOwnershipSettings, ownerAShareFromLegacy, isValidOwnershipPct,
@@ -143,15 +143,6 @@ describe('costBasisSplit', () => {
     expect(equityTimeline([loan], ledger, values, settings).at(-1)).toMatchObject({
       balance: 950_000, equity: 1_050_000, a_equity: 529_000, b_equity: 521_000,
     })
-  })
-})
-
-// ── flagged extra payments ──────────────────────────────────────────────────
-
-describe('insatsPayments', () => {
-  it('returns only payments flagged is_insats', () => {
-    const flagged = insatsPayments(payments)
-    expect(flagged.map(p => p.id)).toEqual(['p-a'])
   })
 })
 

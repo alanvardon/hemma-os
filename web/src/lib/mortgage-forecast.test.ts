@@ -17,7 +17,7 @@ import {
   expectedCharge, expectedCharges, forecastInterest, reconcileCharge,
   matchPredictedRows, hasChargeInMonth, pendingCharge, pendingChargeSeries, partBalance,
   stalePredictedRows, makeLoanPart, effectiveDeclaredAmortization, declaredMonthlyAmortization,
-  projectMilestones, profileYearBasis, makeBank,
+  projectMilestones, makeBank,
   learnYearBasis, suggestBankProfile, effectiveBankProfile, profileBilling, strictRatePeriodCoverage,
   partsMissingRateTerms, partsMissingCurrentRateTerms, intervalRateSegments,
 } from './mortgage'
@@ -1183,18 +1183,6 @@ describe('bank profile: declared year-basis lock (plan 104, phase 1)', () => {
   const mortgages = (): Mortgage[] => [{ id: 'm1', created_at: '', bank_id: 'b1', label: 'Bolån', start_date: null, archived: false }]
   const banks = (over: Partial<Bank> = {}): Bank[] => [{ id: 'b1', created_at: '', label: 'Danske', ...over }]
   const opts = (over: Partial<Bank> = {}) => ({ banks: banks(over), mortgages: mortgages() })
-
-  it('profileYearBasis returns the basis ONLY when source is declared', () => {
-    expect(profileYearBasis(linkedPart(), mortgages(), banks({ year_basis: 360, year_basis_source: 'declared' }))).toBe(360)
-    expect(profileYearBasis(linkedPart(), mortgages(), banks({ year_basis: 365, year_basis_source: 'declared' }))).toBe(365)
-    // detected / suggested / null do NOT override in phase 1
-    expect(profileYearBasis(linkedPart(), mortgages(), banks({ year_basis: 360, year_basis_source: 'detected' }))).toBeNull()
-    expect(profileYearBasis(linkedPart(), mortgages(), banks({ year_basis: 360, year_basis_source: 'suggested' }))).toBeNull()
-    expect(profileYearBasis(linkedPart(), mortgages(), banks({ year_basis: 360, year_basis_source: null }))).toBeNull()
-    // no bank / no mortgage link → null
-    expect(profileYearBasis(part(), mortgages(), banks({ year_basis: 360, year_basis_source: 'declared' }))).toBeNull()
-    expect(profileYearBasis(linkedPart(), [], [])).toBeNull()
-  })
 
   it('a declared 360 overrides ledger detection', () => {
     // CLEAN detects as 365; the declared lock forces 360.

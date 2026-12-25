@@ -163,12 +163,3 @@ export async function saveHalf(
   }
   return parseSaveResult(data)
 }
-
-/** Discard this month's drafts and revoke its tokens (public.discard_salary_drafts,
-    run after a successful in-app save — the row is already written, so any
-    leftover draft is now stale). Throws on error so the caller can tell the user:
-    the submission itself still counts, only the cleanup failed. */
-export async function discardDrafts(month: string): Promise<void> {
-  const { error } = await supabase.rpc('discard_salary_drafts', { p_month: month })
-  if (error) throw error
-}

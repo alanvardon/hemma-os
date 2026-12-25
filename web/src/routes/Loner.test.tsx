@@ -33,7 +33,7 @@ vi.mock('../lib/salary-store')
 // Keep the real typed errors (the route matches them with instanceof); mock the I/O.
 vi.mock('../lib/salary-drafts-store', async (importActual) => {
   const actual = await importActual<typeof import('../lib/salary-drafts-store')>()
-  return { ...actual, listDrafts: vi.fn(), saveHalf: vi.fn(), discardDrafts: vi.fn() }
+  return { ...actual, listDrafts: vi.fn(), saveHalf: vi.fn() }
 })
 vi.mock('../lib/salary-reminder-settings-store')
 vi.mock('../lib/salary-email-store')
