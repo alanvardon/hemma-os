@@ -64,4 +64,9 @@ const store = createToolStateStore<StudentLoanInputs>({
 export const load = store.load
 // Persist the whole inputs blob. Rejects on a cloud write failure — the caller
 // surfaces that via reportPersistenceError (see studentloan-store's callers).
-export const save = store.save
+// An empty SLC amount is `undefined`, which is not a JSON value: the shared store
+// would refuse the whole save. Left out, it loads as empty again.
+export function save(data: StudentLoanInputs): Promise<void> {
+  const { slc_monthly_gbp, ...rest } = data
+  return store.save(slc_monthly_gbp === undefined ? rest : data)
+}
