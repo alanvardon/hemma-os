@@ -15,7 +15,7 @@ const lines = () => screen.queryAllByRole('listitem').map((li) => li.querySelect
 const COPY = {
   sv: {
     title: 'Årliga belopp',
-    allowance: 'Du räknar med 2026 års utdelningsutrymme, 322 400 kr. För 2027 är det 333 600 kr.',
+    allowance: 'Du räknar med 2026 års gränsbelopp, 322 400 kr. För 2027 är det 333 600 kr.',
     cap: 'Du räknar med 2026 års takbelopp för fastighetsavgiften, 10 425 kr. För 2027 är det 10 824 kr.',
     update: 'Uppdatera till 2027',
     missing: '2028 års belopp är inte inlagda än. Vi räknar med 2027 års.',

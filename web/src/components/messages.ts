@@ -254,7 +254,7 @@ export const m = defineMessages({
     yearlyFigures: {
       title: 'Årliga belopp',
       dividendAllowance: (year: number, amount: string, now: number, current: string) =>
-        `Du räknar med ${year} års utdelningsutrymme, ${amount}\u00a0kr. För ${now} är det ${current}\u00a0kr.`,
+        `Du räknar med ${year} års gränsbelopp, ${amount}\u00a0kr. För ${now} är det ${current}\u00a0kr.`,
       propertyFeeCap: (year: number, amount: string, now: number, current: string) =>
         `Du räknar med ${year} års takbelopp för fastighetsavgiften, ${amount}\u00a0kr. För ${now} är det ${current}\u00a0kr.`,
       updateYear: (now: number) => `Uppdatera till ${now}`,
