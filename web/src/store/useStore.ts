@@ -1,9 +1,11 @@
 import { create } from 'zustand'
-import { DEFAULT_INPUTS, DEFAULT_CONSTANTS, type Inputs, type Constants } from '../lib/calc'
+import { DEFAULT_INPUTS, DEFAULT_CONSTANTS, constantsFor, type Inputs, type Constants } from '../lib/calc'
+import { stockholmYear } from '../lib/date'
 import * as storage from '../lib/storage'
 import type { Scenario, LineItem } from '../lib/storage'
 import { reportPersistenceError } from '../lib/persistence-error'
 import { syncCoordinator } from '../lib/sync'
+import { swedishFigures } from '../lib/yearly-figures'
 
 const sumAmounts = (items: LineItem[]): number => items.reduce((s, i) => s + (i.amount || 0), 0)
 const nowISO = () => new Date().toISOString()
@@ -199,7 +201,8 @@ export const useStore = create<AppState>((set, get) => ({
       scenarios: [...scenarios.filter((s) => !own.some((o) => o.id === s.id)), ...own],
       draftInputs: draftInputs ?? null,
       draftConstants: draftC ?? null,
-      globalConstants: globalC ?? DEFAULT_CONSTANTS,
+      // Saved defaults load as saved. Without any, this year's official cap applies.
+      globalConstants: globalC ?? constantsFor(swedishFigures(stockholmYear()).figures),
       driftItems,
       savingsItems,
       driftYearly,

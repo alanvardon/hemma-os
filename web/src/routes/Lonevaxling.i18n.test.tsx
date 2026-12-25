@@ -4,7 +4,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import Lonevaxling from './Lonevaxling'
 import { LanguageProvider } from '../components/LanguageProvider'
 import * as Store from '../lib/lonevaxling-store'
@@ -23,9 +23,13 @@ function renderPage(lang: Lang) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-01T10:00:00+01:00'))
   vi.mocked(Store.load).mockResolvedValue(null)
   vi.mocked(Store.save).mockResolvedValue()
 })
+
+afterEach(() => { vi.useRealTimers() })
 
 describe('Lonevaxling copy', () => {
   it('renders statutory terms as "English (svenska)" in English', async () => {

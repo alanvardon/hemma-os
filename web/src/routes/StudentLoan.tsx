@@ -6,6 +6,7 @@ import {
   type StudentLoanInputs,
 } from '../lib/studentloan'
 import * as studentLoanStore from '../lib/studentloan-store'
+import { stockholmTodayISO } from '../lib/date'
 import { Money, Num } from '../components/AnimatedNumber'
 import ExpandableChartCard from '../components/charts/ExpandableChartCard'
 import ChartLegend from '../components/charts/ChartLegend'
@@ -96,7 +97,8 @@ export default function StudentLoan() {
   const { theme } = useTheme()
   const t = useMessages(studentLoanMessages)
   const active = useToolPageActive('/student-loan')
-  const [inputs, setInputs] = useState<StudentLoanInputs>(defaultStudentLoanInputs)
+  const [today] = useState(() => stockholmTodayISO())
+  const [inputs, setInputs] = useState<StudentLoanInputs>(() => defaultStudentLoanInputs(today))
   const [hydrated, setHydrated] = useState(false)
 
   // Load persisted inputs once on mount (async — localStorage today, cloud
@@ -166,7 +168,7 @@ export default function StudentLoan() {
   }
 
   function handleReset() {
-    const d = defaultStudentLoanInputs()
+    const d = defaultStudentLoanInputs(today)
     setInputs(d)
     saveToStorage(d)
   }

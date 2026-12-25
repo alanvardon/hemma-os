@@ -1,4 +1,5 @@
-import { PBB_2026, STATE_TAX_SKIKTGRANS, STATE_TAX_RATE, grundavdrag, jobbskatteavdrag } from './swedish-tax'
+import { STATE_TAX_RATE, grundavdrag, jobbskatteavdrag } from './swedish-tax'
+import type { SwedishFigures } from './yearly-figures'
 
 export interface KonsultInputs {
   rate: number
@@ -47,7 +48,7 @@ export interface KonsultResult {
   effectiveTaxRate: number
 }
 
-export function defaultInputs(): KonsultInputs {
+export function defaultInputs(figures: SwedishFigures): KonsultInputs {
   return {
     rate: 1000,
     hoursPerWeek: 40,
@@ -61,13 +62,13 @@ export function defaultInputs(): KonsultInputs {
     sarskildLoneskattPct: 24.26,
     corporateTaxPct: 20.6,
     municipalTaxPct: 32.38,
-    dividendAllowance: 322400,
+    dividendAllowance: figures.grundbelopp,
     dividendTaxPct: 20,
   }
 }
 
-export function computeContracting(input?: Partial<KonsultInputs>): KonsultResult {
-  const d: KonsultInputs = { ...defaultInputs(), ...input }
+export function computeContracting(input: Partial<KonsultInputs>, figures: SwedishFigures): KonsultResult {
+  const d: KonsultInputs = { ...defaultInputs(figures), ...input }
 
   const billableWeeks = Math.max(0, d.weeksPerYear - d.holidayWeeks - d.sickWeeks)
   const billableHours = billableWeeks * d.hoursPerWeek
@@ -92,11 +93,11 @@ export function computeContracting(input?: Partial<KonsultInputs>): KonsultResul
   const retainedProfit = profitAfterTax - dividend
 
   const kommunalRate = d.municipalTaxPct / 100
-  const ga = grundavdrag(cashSalary, PBB_2026)
+  const ga = grundavdrag(cashSalary, figures.prisbasbelopp)
   const taxableIncome = Math.max(0, cashSalary - ga)
   const municipalTax = taxableIncome * kommunalRate
-  const stateTax = Math.max(0, taxableIncome - STATE_TAX_SKIKTGRANS) * STATE_TAX_RATE
-  const jsaRaw = jobbskatteavdrag(cashSalary, ga, kommunalRate, PBB_2026)
+  const stateTax = Math.max(0, taxableIncome - figures.skiktgrans) * STATE_TAX_RATE
+  const jsaRaw = jobbskatteavdrag(cashSalary, ga, kommunalRate, figures.prisbasbelopp)
   const workTaxCredit = Math.min(jsaRaw, municipalTax + stateTax)
   const netSalary = cashSalary - municipalTax - stateTax + workTaxCredit
 

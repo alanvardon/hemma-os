@@ -6,6 +6,7 @@
    strings are tool-specific — same pattern as konsult-store.ts /
    lonevaxling-store.ts. */
 
+import { stockholmTodayISO } from './date'
 import { defaultStudentLoanInputs, type StudentLoanInputs } from './studentloan'
 import { createToolStateStore } from './tool-store'
 
@@ -19,7 +20,7 @@ export const STORAGE_KEY = 'bostadskalkyl_studentloan_v1'
 function _merge(saved: unknown): StudentLoanInputs | null {
   if (!saved || typeof saved !== 'object') return null
   const s = saved as Record<string, unknown>
-  const d = defaultStudentLoanInputs()
+  const d = defaultStudentLoanInputs(stockholmTodayISO())
 
   const num = (key: keyof StudentLoanInputs): number | undefined | null => {
     const v = s[key]

@@ -6,6 +6,16 @@ export function todayISO(): string {
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
 }
 
+/** Today's date (YYYY-MM-DD) on the Europe/Stockholm calendar, whatever the device zone. */
+export function stockholmTodayISO(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Stockholm', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
+}
+
+/** The current income year: it changes at midnight in Sweden, not on the device. */
+export function stockholmYear(now?: Date): number {
+  return Number(stockholmTodayISO(now).slice(0, 4))
+}
+
 /** Whole days from `today` to `target` (both YYYY-MM-DD); null on bad input. */
 export function daysUntil(target: string, today: string): number | null {
   const dt = new Date(target + 'T00:00:00'), dn = new Date(today + 'T00:00:00')

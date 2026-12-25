@@ -16,6 +16,8 @@ import {
 } from '../lib/lonevaxling'
 import * as lonevaxlingStore from '../lib/lonevaxling-store'
 import { parseFormatted } from '../lib/format'
+import { stockholmYear } from '../lib/date'
+import { swedishFigures } from '../lib/yearly-figures'
 import { useMessages } from '../components/LanguageProvider'
 import { lonevaxlingMessages } from './Lonevaxling.messages'
 
@@ -61,6 +63,7 @@ export default function Lonevaxling() {
   const { theme } = useTheme()
   const t = useMessages(lonevaxlingMessages)
   const active = useToolPageActive('/lonevaxling')
+  const [{ figures }] = useState(() => swedishFigures(stockholmYear()))
   const [inputs, setInputs] = useState<LonevaxlingInputs>(defaultInputs)
   const { saveVisible, flashSaved } = useSaveFlash()
   const [resetKey, setResetKey] = useState(0)
@@ -90,7 +93,7 @@ export default function Lonevaxling() {
     document.title = t.documentTitle
   }, [theme, t])
 
-  const result = useMemo(() => computeLonevaxling(inputs), [inputs])
+  const result = useMemo(() => computeLonevaxling(inputs, figures), [inputs, figures])
 
   function saveToStorage(inp: LonevaxlingInputs) {
     void lonevaxlingStore.save(inp).then(flashSaved).catch(reportPersistenceError)

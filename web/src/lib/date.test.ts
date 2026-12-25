@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { todayISO, addYearsISO, addDaysISO, dayBefore } from './date'
+import { todayISO, stockholmTodayISO, stockholmYear, addYearsISO, addDaysISO, dayBefore } from './date'
 
 describe('todayISO', () => {
   it('returns the local date as zero-padded YYYY-MM-DD', () => {
@@ -8,6 +8,20 @@ describe('todayISO', () => {
     const expected = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
     expect(todayISO()).toBe(expected)
     expect(todayISO()).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  })
+})
+
+describe('stockholmTodayISO', () => {
+  it('reads today on the Stockholm calendar regardless of the device zone', () => {
+    expect(stockholmTodayISO(new Date('2026-11-30T23:30:00Z'))).toBe('2026-12-01')
+    expect(stockholmTodayISO(new Date('2026-06-30T21:59:00Z'))).toBe('2026-06-30')
+  })
+})
+
+describe('stockholmYear', () => {
+  it('changes at midnight in Sweden, an hour before UTC', () => {
+    expect(stockholmYear(new Date('2026-12-31T22:59:59Z'))).toBe(2026)
+    expect(stockholmYear(new Date('2026-12-31T23:00:00Z'))).toBe(2027)
   })
 })
 

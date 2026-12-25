@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import { computeContracting, defaultInputs, type KonsultInputs } from '../lib/konsult'
 import * as konsultStore from '../lib/konsult-store'
+import { stockholmYear } from '../lib/date'
+import { swedishFigures } from '../lib/yearly-figures'
 import { Money, Percent, Num } from '../components/AnimatedNumber'
 import { useTheme } from '../App'
 import { useToolPageActive } from '../lib/toolTransition'
@@ -40,7 +42,8 @@ export default function Konsultkalkyl() {
   const { theme } = useTheme()
   const t = useMessages(konsultMessages)
   const active = useToolPageActive('/konsultkalkyl')
-  const [inputs, setInputs] = useState<KonsultInputs>(defaultInputs)
+  const [{ figures }] = useState(() => swedishFigures(stockholmYear()))
+  const [inputs, setInputs] = useState<KonsultInputs>(() => defaultInputs(figures))
 
   // Load persisted inputs once on mount (async now — localStorage today, cloud
   // after the swap). Saves are imperative (in the handlers), so there's no
@@ -69,7 +72,7 @@ export default function Konsultkalkyl() {
     document.title = t.documentTitle
   }, [theme, t])
 
-  const result = useMemo(() => computeContracting(inputs), [inputs])
+  const result = useMemo(() => computeContracting(inputs, figures), [inputs, figures])
 
   function handleChange(key: keyof KonsultInputs, value: string) {
     const next = { ...inputs, [key]: parseFormatted(value) }
@@ -82,7 +85,7 @@ export default function Konsultkalkyl() {
   }
 
   function handleReset() {
-    const d = defaultInputs()
+    const d = defaultInputs(figures)
     setInputs(d)
     void konsultStore.save(d).then(flashSaved).catch(reportPersistenceError)
     setResetKey((k) => k + 1)

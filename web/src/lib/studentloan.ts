@@ -3,15 +3,19 @@
 // Pure + deterministic: no React/Zustand/Supabase/browser imports. The UI layer
 // (route `/student-loan`) and the persistence store consume the types and
 // functions exported here.
+import { ukPlan1 } from './yearly-figures'
+
+// ── The yearly figures: rate and Sweden threshold (sources in yearly-figures.ts) ──
+//
+// PLAN 1 INTEREST RATE — lower of RPI or (BoE base rate + 1%).
+//
+// SWEDEN OVERSEAS THRESHOLD — the fixed instalment in the same table is charged
+//   only when the borrower does NOT supply income info; the income-assessed path
+//   (this model) uses the 9%×excess rule.
+//   NOTE: this is a sensible DEFAULT — the user must verify the exact figure on
+//   their own SLC overseas income-assessment letter, which can differ by year.
 //
 // ── Verified statutory constants (record source + effective year next to each) ──
-//
-// PLAN 1 INTEREST RATE — lower of RPI or (BoE base rate + 1%). For the period
-//   1 Sep 2025 – 31 Aug 2026, RPI = 3.2% and base+1% = 5.0%, so the applied
-//   Plan 1 rate is 3.2%. Source: GOV.UK "Student Loans interest rates and
-//   repayment threshold announcement" + House of Commons Library CBP-10654.
-//   https://www.gov.uk/government/news/student-loans-interest-rates-and-repayment-threshold-announcement--6
-export const PLAN1_INTEREST_RATE_PCT = 3.2 // effective 2025-26 (1 Sep 2025 – 31 Aug 2026)
 //
 // REPAYMENT RATE — 9% of income above the applicable threshold. Source: GOV.UK
 //   "Repaying your student loan" (Plan 1). Effective for 2025-26.
@@ -23,20 +27,6 @@ export const PLAN1_REPAYMENT_RATE = 0.09
 //   GOV.UK "When your student loan gets written off or cancelled".
 //   https://www.gov.uk/repaying-your-student-loan/when-your-student-loan-gets-written-off-or-cancelled
 export const PLAN1_WRITEOFF_YEARS = 25
-//
-// SWEDEN OVERSEAS THRESHOLD — Plan 1 overseas earnings threshold for Sweden is
-//   £26,065 for 2025-26 (April 2025 – March 2026). The £404/month figure on the
-//   same table is the *fixed instalment* charged only when the borrower does NOT
-//   supply income info; the income-assessed path (this model) uses the 9%×excess
-//   rule. Source: GOV.UK "Overseas earnings thresholds for Plan 1 student loans".
-//   https://www.gov.uk/government/publications/overseas-earnings-thresholds-for-plan-1-student-loans
-//   NOTE: this is a sensible DEFAULT — the user must verify the exact figure on
-//   their own SLC overseas income-assessment letter, which can differ by year.
-export const SWEDEN_OVERSEAS_THRESHOLD_GBP = 26_065 // default 2025-26; verify from SLC letter
-//
-// Sweden fixed-instalment fallback (£/month) — informational only, not used in
-// the projection. See threshold note above. Effective 2025-26.
-export const SWEDEN_FIXED_MONTHLY_GBP = 404
 
 // ── Inputs (this interface IS the persisted settings blob; snake_case) ──
 export interface StudentLoanInputs {
@@ -96,17 +86,19 @@ export interface StudentLoanResult {
   nominal_winner: Recommendation // what a naive nominal comparison would pick (for the PV-vs-nominal insight)
 }
 
-export function defaultStudentLoanInputs(): StudentLoanInputs {
+/** Example inputs with the official rate, threshold and year on `today` (YYYY-MM-DD). */
+export function defaultStudentLoanInputs(today: string): StudentLoanInputs {
+  const { ratePct, thresholdGbp } = ukPlan1(today)
   return {
     balance_gbp: 20_000,
-    interest_rate: PLAN1_INTEREST_RATE_PCT,
+    interest_rate: ratePct,
     rate_stress: 0,
     first_due_year: 2015,
-    current_year: 2026,
+    current_year: Number(today.slice(0, 4)),
     income_sek: 600_000,
     fx_sek_per_gbp: 13,
     salary_growth_pct: 2,
-    se_threshold_gbp: SWEDEN_OVERSEAS_THRESHOLD_GBP,
+    se_threshold_gbp: thresholdGbp,
     hold_threshold_flat: false,
     opportunity_rate_pct: 4,
     slc_monthly_gbp: undefined,
@@ -202,8 +194,7 @@ export function simulateStrategy(
   return { nominal, pv, outcome, cleared_month: clearedMonth, series }
 }
 
-export function computeStudentLoan(input?: Partial<StudentLoanInputs>): StudentLoanResult {
-  const d: StudentLoanInputs = { ...defaultStudentLoanInputs(), ...input }
+export function computeStudentLoan(d: StudentLoanInputs): StudentLoanResult {
   const fx = d.fx_sek_per_gbp
   const writeoffYear = deriveWriteoffYear(d.first_due_year)
   const totalMonths = Math.max(0, (writeoffYear - d.current_year) * 12)

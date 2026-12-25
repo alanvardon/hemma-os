@@ -193,6 +193,52 @@ describe('per-scenario + global constants', () => {
   })
 })
 
+describe('fastighetsavgift cap for the current year', () => {
+  const state = () => useStore.getState()
+  const hydrateIn = async (now: string) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(now))
+    useStore.setState({ hydrated: false })
+    await state().hydrate()
+  }
+
+  it.each([
+    ['2026-12-31T23:59:00+01:00', 10_425],
+    ['2027-01-01T00:00:00+01:00', 10_824],
+  ])('a new draft at %s gets %d, and nothing is written', async (now, cap) => {
+    await hydrateIn(now)
+    state().openDraft()
+    expect(state().constants).toEqual({ ...DEFAULT_CONSTANTS, fastighetsavgiftCap: cap })
+    expect(state().draftConstants).toBeNull()
+    await syncCoordinator.waitForIdle()
+    expect(holder.current.tables.tool_state ?? []).toEqual([])
+    expect(DEFAULT_CONSTANTS.fastighetsavgiftCap).toBe(10_425) // the shared default is untouched
+  })
+
+  it('a scenario saved from that draft keeps the cap it was made with', async () => {
+    await hydrateIn('2027-01-02T10:00:00+01:00')
+    state().openDraft()
+    const id = state().saveDraftAsScenario('A')
+    await vi.waitFor(() => expect(holder.current.tables.scenarios?.find((row) => row.id === id)?.constants)
+      .toEqual({ ...DEFAULT_CONSTANTS, fastighetsavgiftCap: 10_824 }))
+  })
+
+  it('saved settings load exactly as saved: the defaults and a scenario of its own', async () => {
+    const saved = { ...DEFAULT_CONSTANTS, fastighetsavgiftCap: 10_425, lagfartPct: 2.5 }
+    holder.current.tables.tool_state = [{ tool: 'bostadskalkyl-global-constants', data: saved, revision: 1 }]
+    holder.current.tables.scenarios = [{
+      id: 's26', name: 'Villa', saved_at: '2026-07-01T00:00:00.000Z', inputs: DEFAULT_INPUTS,
+      constants: DEFAULT_CONSTANTS, revision: 1,
+    }]
+    await hydrateIn('2027-01-02T10:00:00+01:00')
+    expect(state().globalConstants).toEqual(saved)
+    state().openDraft()
+    expect(state().constants).toEqual(saved)
+    expect(state().openScenario('s26')).toBe(true)
+    expect(state().constants).toEqual(DEFAULT_CONSTANTS)
+  })
+})
+
 describe('duplicating a scenario keeps its own constants', () => {
   const OWN = { ...DEFAULT_CONSTANTS, lagfartPct: 3 }
   const inputs = { ...DEFAULT_INPUTS, newPrice: 6_000_000 }

@@ -3,7 +3,7 @@
 // copy; Swedish uses the UK-loan glossary terms (no CSN vocabulary).
 import { render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import StudentLoan from './StudentLoan'
 import { LanguageProvider } from '../components/LanguageProvider'
 import * as Store from '../lib/studentloan-store'
@@ -24,9 +24,13 @@ function renderPage(lang: Lang) {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.mocked(Store.load).mockResolvedValue(defaultStudentLoanInputs())
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-03-01T10:00:00+01:00'))
+  vi.mocked(Store.load).mockResolvedValue(defaultStudentLoanInputs('2026-03-01'))
   vi.mocked(Store.save).mockResolvedValue()
 })
+
+afterEach(() => { vi.useRealTimers() })
 
 describe('StudentLoan copy', () => {
   it('keeps the original English', async () => {

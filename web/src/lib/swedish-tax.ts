@@ -1,16 +1,19 @@
-// Shared Swedish 2026 personal-tax constants + math, used by both Konsultkalkyl
-// (contractor take-home) and Löneväxling (pension-sacrifice take-home). Both
-// files independently encoded the same grundavdrag/jobbskatteavdrag tables
-// before this extraction — see swedish-tax.test.ts for the characterization
-// test pinning the pre-extraction outputs.
+// Shared Swedish personal-tax math, used by both Konsultkalkyl (contractor
+// take-home) and Löneväxling (pension-sacrifice take-home). Both files
+// independently encoded the same grundavdrag/jobbskatteavdrag tables before this
+// extraction — see swedish-tax.test.ts for the characterization test pinning the
+// pre-extraction outputs.
+//
+// The amounts that change every year (prisbasbelopp, skiktgräns) are arguments;
+// they come from yearly-figures.ts. The steps below are the law's and are the
+// same for income years 2026 and 2027: checked 2026-12-25 against Skatteverket's
+// tax tables 32 and 34 for both years (plan 207).
 
-/** Prisbasbelopp 2026. */
-export const PBB_2026 = 59200
-export const STATE_TAX_SKIKTGRANS = 643000
+/** State income tax on taxable income above the skiktgräns. Set by law, not indexed. */
 export const STATE_TAX_RATE = 0.2
 
 /** Grundavdrag (basic deduction) for a given yearly income. */
-export function grundavdrag(income: number, pbb: number = PBB_2026): number {
+export function grundavdrag(income: number, pbb: number): number {
   const ff = Math.max(0, income)
   let g: number
   if (ff <= 0.99 * pbb) g = 0.423 * pbb
@@ -26,7 +29,7 @@ export function jobbskatteavdrag(
   arbetsinkomst: number,
   ga: number,
   kommunalRate: number,
-  pbb: number = PBB_2026,
+  pbb: number,
 ): number {
   const ai = Math.max(0, arbetsinkomst)
   const PLATEAU = 3.027

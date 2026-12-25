@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import StudentLoan from './StudentLoan'
 import { LanguageProvider } from '../components/LanguageProvider'
 import * as Store from '../lib/studentloan-store'
@@ -52,8 +52,12 @@ function openAdvanced(user: ReturnType<typeof userEvent.setup>) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-03-01T10:00:00+01:00'))
   vi.mocked(Store.save).mockResolvedValue()
 })
+
+afterEach(() => { vi.useRealTimers() })
 
 describe('StudentLoan hydration', () => {
   it('keeps fields blank and disabled while a delayed read is unresolved, then shows every saved value and matching figures without a write', async () => {
@@ -140,7 +144,7 @@ describe('StudentLoan hydration', () => {
     expect(screen.getByLabelText('Current balance')).toHaveValue('20 000')
     expect(screen.getByLabelText('Base interest rate')).toHaveValue('3,2')
     expect(Store.save).toHaveBeenCalledTimes(1)
-    expect(Store.save).toHaveBeenCalledWith(defaultStudentLoanInputs())
+    expect(Store.save).toHaveBeenCalledWith(defaultStudentLoanInputs('2026-03-01'))
   })
 
   it('does not update after a rejected late load once unmounted', async () => {

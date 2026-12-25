@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { classifyToItemFields, makeItem, buildSettlement, computeOwed, netBalance, personalSums, triageMonthKeys, defaultTriageMonth, stockholmTodayISO, merchantKey, buildTreatmentHistory, suggestTreatment, inferSpendSign, flagDuplicates } from './manadsavslut'
+import { classifyToItemFields, makeItem, buildSettlement, computeOwed, netBalance, personalSums, triageMonthKeys, defaultTriageMonth, merchantKey, buildTreatmentHistory, suggestTreatment, inferSpendSign, flagDuplicates } from './manadsavslut'
 import { normalizeItem } from './manadsavslut-store'
 import type { Item } from './manadsavslut'
 
@@ -220,10 +220,6 @@ describe('import triage month filter helpers', () => {
     expect(defaultTriageMonth(['2026-12'], '2026-12-03')).toBe('all')
     expect(defaultTriageMonth([], '2026-12-03')).toBe('all')
     expect(defaultTriageMonth(['2026-11'], 'garbage')).toBe('all')
-  })
-  it('reads today on the Stockholm calendar regardless of the device zone', () => {
-    expect(stockholmTodayISO(new Date('2026-11-30T23:30:00Z'))).toBe('2026-12-01')
-    expect(stockholmTodayISO(new Date('2026-06-30T21:59:00Z'))).toBe('2026-06-30')
   })
 })
 

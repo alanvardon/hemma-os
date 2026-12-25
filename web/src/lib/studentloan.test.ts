@@ -41,9 +41,15 @@ describe('derivations', () => {
   })
 
   it('defaults use the verified Plan 1 rate and Sweden threshold', () => {
-    const d = defaultStudentLoanInputs()
+    const d = defaultStudentLoanInputs('2026-03-01')
     expect(d.interest_rate).toBe(3.2)
     expect(d.se_threshold_gbp).toBe(26_065)
+  })
+
+  it('defaults follow the date: rate, threshold and year', () => {
+    expect(defaultStudentLoanInputs('2026-08-31')).toMatchObject({ interest_rate: 3.2, se_threshold_gbp: 26_900, current_year: 2026 })
+    expect(defaultStudentLoanInputs('2026-09-01')).toMatchObject({ interest_rate: 4.1, se_threshold_gbp: 26_900, current_year: 2026 })
+    expect(defaultStudentLoanInputs('2027-01-01')).toMatchObject({ interest_rate: 4.1, se_threshold_gbp: 26_900, current_year: 2027 })
   })
 })
 

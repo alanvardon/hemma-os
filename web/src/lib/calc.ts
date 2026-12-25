@@ -1,6 +1,7 @@
 // Pure house-purchase math — ported from the vanilla calc.js + the recalc()
 // body in app.js, now typed. `derive(inputs)` is the single source of truth:
 // it returns every figure the UI renders, so React components stay dumb.
+import type { SwedishFigures } from './yearly-figures'
 
 // ── Tunable statutory constants ─────────────────────────────────────
 // These change with Swedish law (yearly indexing, reforms), so they're editable
@@ -32,6 +33,8 @@ export interface Constants {
 // for new loans the same day (fi.se 2026-03-19), so the surcharge defaults to 0;
 // the fields stay because saved scenarios carry them. (riksdagen.se, SFS 2026:226,
 // consolidated up to SFS 2026:1028, checked 2026-12-22)
+// The cap here is the 2026 one and stays: old saved settings without a cap get it
+// (parseConstants). `constantsFor` gives the cap of another year.
 export const DEFAULT_CONSTANTS: Constants = {
   fastighetsavgiftCap: 10_425,
   minDownPaymentPct: 10,
@@ -39,6 +42,16 @@ export const DEFAULT_CONSTANTS: Constants = {
   pantbrevPct: 2,
   ranteavdrag: { thresholdKr: 100_000, lowPct: 30, highPct: 21 },
   amort: { highLtvPct: 70, midLtvPct: 50, highLtvRatePct: 2, midLtvRatePct: 1, incomeMultiple: 4.5, incomeSurchargePct: 0 },
+}
+
+/** The default settings with that income year's fastighetsavgift cap, as a new object. */
+export function constantsFor(figures: SwedishFigures): Constants {
+  return {
+    ...DEFAULT_CONSTANTS,
+    fastighetsavgiftCap: figures.fastighetsavgiftCap,
+    ranteavdrag: { ...DEFAULT_CONSTANTS.ranteavdrag },
+    amort: { ...DEFAULT_CONSTANTS.amort },
+  }
 }
 
 /** Statutory values that lag (2026:226) replaced on 1 April 2026. */
