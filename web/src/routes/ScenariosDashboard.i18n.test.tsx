@@ -4,7 +4,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import ScenariosDashboard from './ScenariosDashboard'
 import { LanguageProvider } from '../components/LanguageProvider'
 import { useStore } from '../store/useStore'
@@ -146,6 +146,14 @@ describe('ScenariosDashboard duplicate', () => {
 // Plan 201 — the cards follow the scenario's own limits, and settings saved
 // before 1 April 2026 are flagged but never changed without the user asking.
 describe('ScenariosDashboard and the rules of 1 April 2026', () => {
+  // Settings without their own cap carry 2026's, which a later year flags with a
+  // second notice (plan 207), so these tests run in 2026.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-01T10:00:00+01:00'))
+  })
+  afterEach(() => { vi.useRealTimers() })
+
   const OLD: Constants = {
     ...DEFAULT_CONSTANTS,
     minDownPaymentPct: 15,

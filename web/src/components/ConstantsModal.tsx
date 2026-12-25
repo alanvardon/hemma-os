@@ -61,6 +61,8 @@ function NumRow({
 export default function ConstantsModal({ open, onOpenChange, value: c, onChange, title, subtitle, notice }: Props) {
   const tm = useMessages(m)
   const t = tm.constants
+  // The amounts the reset button restores, and the year they belong to.
+  const { figures, year } = swedishFigures(stockholmYear())
   return (
     <AnimatedDialog open={open} onOpenChange={onOpenChange} contentClassName="modal">
       <div className="modal-header">
@@ -83,7 +85,7 @@ export default function ConstantsModal({ open, onOpenChange, value: c, onChange,
 
         <div className="const-group">
           <div className="const-group-title">{t.propertyFeeGroup}</div>
-          <NumRow label={t.smahusCap} hint={t.smahusCapHint} value={c.fastighetsavgiftCap} suffix="kr" step={1} onChange={(v) => onChange({ ...c, fastighetsavgiftCap: v })} />
+          <NumRow label={t.smahusCap} hint={t.smahusCapHint(year)} value={c.fastighetsavgiftCap} suffix="kr" step={1} onChange={(v) => onChange({ ...c, fastighetsavgiftCap: v })} />
         </div>
 
         <div className="const-group">
@@ -103,8 +105,8 @@ export default function ConstantsModal({ open, onOpenChange, value: c, onChange,
           <NumRow label={t.incomeSurcharge} hint={t.incomeSurchargeHint} value={c.amort.incomeSurchargePct} suffix="%" onChange={(v) => onChange({ ...c, amort: { ...c.amort, incomeSurchargePct: v } })} />
         </div>
 
-        <button type="button" className="btn btn-ghost const-reset" onClick={() => onChange(constantsFor(swedishFigures(stockholmYear()).figures))}>
-          {t.reset}
+        <button type="button" className="btn btn-ghost const-reset" onClick={() => onChange(constantsFor(figures))}>
+          {t.reset(year)}
         </button>
       </div>
     </AnimatedDialog>

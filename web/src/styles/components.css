@@ -883,3 +883,8 @@ input::placeholder { color: var(--ink-faint); }
 }
 .rules-notice-title { margin: 0; font-weight: 600; }
 .rules-notice ul { margin: 0.35rem 0 0.7rem; padding-left: 1.1rem; }
+/* The yearly figures (plan 207): one button per figure, under its own text. */
+.rules-notice.yearly-notice ul { margin: 0; padding: 0; list-style: none; }
+.yearly-notice li, .yearly-notice-missing { margin: 0.35rem 0 0; }
+.yearly-notice li + li { margin-top: 0.85rem; }
+.yearly-notice li p { margin: 0 0 0.5rem; }

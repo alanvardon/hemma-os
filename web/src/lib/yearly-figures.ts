@@ -91,3 +91,23 @@ export function outdatedFigures<K extends string>(
     (key) => saved[key] !== official[key].current && official[key].earlier.includes(saved[key]),
   )
 }
+
+/** The figure in use for `year`, and the ones of the years before it, newest first. */
+export function swedishHistory(key: keyof SwedishFigures, year: number) {
+  const current = swedishFigures(year)
+  const earlier = Object.keys(SWEDEN).map(Number)
+    .filter((y) => y < current.year)
+    .sort((a, b) => b - a)
+    .map((y) => ({ value: SWEDEN[y][key], year: y }))
+  return { current: { value: current.figures[key], year: current.year }, earlier }
+}
+
+/** The UK Plan 1 figure in use on `date`, and the ones of the periods before it, newest first. */
+export function ukPlan1History(key: 'ratePct' | 'thresholdGbp', date: string) {
+  const periods = key === 'ratePct'
+    ? data.ukPlan1Rate.map((p) => ({ value: p.pct, from: p.from, to: p.to }))
+    : data.ukPlan1Sweden.map((p) => ({ value: p.thresholdGbp, from: p.from, to: p.to }))
+  const current = periodAt(periods, date).period
+  const earlier = periods.filter((p) => p.from < current.from).sort((a, b) => b.from.localeCompare(a.from))
+  return { current, earlier }
+}

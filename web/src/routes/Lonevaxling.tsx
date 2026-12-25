@@ -5,6 +5,7 @@ import { useTheme } from '../App'
 import { useToolPageActive } from '../lib/toolTransition'
 import Collapse from '../components/Collapse'
 import PageHeader from '../components/PageHeader'
+import YearlyFiguresNotice from '../components/YearlyFiguresNotice'
 import ThemeToggle from '../components/ThemeToggle'
 import { useSaveFlash } from '../components/useSaveFlash'
 import { reportPersistenceError } from '../lib/persistence-error'
@@ -13,6 +14,7 @@ import {
   type LonevaxlingResult,
   computeLonevaxling,
   defaultInputs,
+  pensionCeilingYr,
 } from '../lib/lonevaxling'
 import * as lonevaxlingStore from '../lib/lonevaxling-store'
 import { parseFormatted } from '../lib/format'
@@ -63,7 +65,9 @@ export default function Lonevaxling() {
   const { theme } = useTheme()
   const t = useMessages(lonevaxlingMessages)
   const active = useToolPageActive('/lonevaxling')
-  const [{ figures }] = useState(() => swedishFigures(stockholmYear()))
+  const [thisYear] = useState(() => stockholmYear())
+  // `year` is the year whose amounts are used: an earlier one when `thisYear` is not in the file.
+  const [{ figures, year }] = useState(() => swedishFigures(thisYear))
   const [inputs, setInputs] = useState<LonevaxlingInputs>(defaultInputs)
   const { saveVisible, flashSaved } = useSaveFlash()
   const [resetKey, setResetKey] = useState(0)
@@ -166,7 +170,7 @@ export default function Lonevaxling() {
       <PageHeader
         backTo="/lonevaxling"
         title={t.title}
-        tagline={t.tagline}
+        tagline={t.tagline(year)}
         saveVisible={saveVisible}
         actions={<>
           <ThemeToggle />
@@ -179,6 +183,8 @@ export default function Lonevaxling() {
       <div className="konsult-layout">
         {/* ── INPUTS (left rail) ───────────────────────────────── */}
         <div className="inputs-col">
+
+          <YearlyFiguresNotice tool="salarySacrifice" year={thisYear} />
 
           <div className="section">
             <div className="section-label">
@@ -224,7 +230,7 @@ export default function Lonevaxling() {
           <div className={'section section-rates' + (ratesOpen ? ' is-open' : '')}>
             <button type="button" className="section-label section-label-summary rates-toggle" aria-expanded={ratesOpen} onClick={() => setRatesOpen(v => !v)}>
               <span className="section-num">3</span>
-              <span className="section-title">{t.s3Title}</span>
+              <span className="section-title">{t.s3Title(year)}</span>
               <motion.span
                 className="summary-caret"
                 aria-hidden="true"
@@ -234,8 +240,7 @@ export default function Lonevaxling() {
             </button>
             <Collapse open={ratesOpen}>
             <p className="section-note">
-              {/* TODO(owner): 643 000 kr is the skiktgräns, not the brytpunkt — wording pending owner decision */}
-              {t.s3NoteA}<strong>{t.s3NoteStrong}</strong>{t.s3NoteB}
+              {t.s3NoteA}<strong>{t.s3NoteStrong}</strong>{t.s3NoteB(formatWithSpaces(figures.skiktgrans), year)}
             </p>
             <div className="field-grid">
               {field('in-municipalTax', t.municipalTax, 'municipalTaxPct', 'num', '%')}
@@ -351,7 +356,7 @@ export default function Lonevaxling() {
           </div>
 
           <p className="ledger-foot">
-            {t.foot}
+            {t.foot(year, formatWithSpaces(pensionCeilingYr(figures) / 12))}
           </p>
 
         </div>

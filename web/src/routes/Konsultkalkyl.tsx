@@ -10,6 +10,7 @@ import { useToolPageActive } from '../lib/toolTransition'
 import { parseFormatted } from '../lib/format'
 import Collapse from '../components/Collapse'
 import PageHeader from '../components/PageHeader'
+import YearlyFiguresNotice from '../components/YearlyFiguresNotice'
 import ThemeToggle from '../components/ThemeToggle'
 import { useSaveFlash } from '../components/useSaveFlash'
 import { reportPersistenceError } from '../lib/persistence-error'
@@ -42,7 +43,9 @@ export default function Konsultkalkyl() {
   const { theme } = useTheme()
   const t = useMessages(konsultMessages)
   const active = useToolPageActive('/konsultkalkyl')
-  const [{ figures }] = useState(() => swedishFigures(stockholmYear()))
+  const [thisYear] = useState(() => stockholmYear())
+  // `year` is the year whose amounts are used: an earlier one when `thisYear` is not in the file.
+  const [{ figures, year }] = useState(() => swedishFigures(thisYear))
   const [inputs, setInputs] = useState<KonsultInputs>(() => defaultInputs(figures))
 
   // Load persisted inputs once on mount (async now — localStorage today, cloud
@@ -77,6 +80,14 @@ export default function Konsultkalkyl() {
   function handleChange(key: keyof KonsultInputs, value: string) {
     const next = { ...inputs, [key]: parseFormatted(value) }
     setInputs(next)
+    void konsultStore.save(next).then(flashSaved).catch(reportPersistenceError)
+  }
+
+  // The fields are uncontrolled, so resetKey remounts them with the new value.
+  function handleUpdateAllowance(dividendAllowance: number) {
+    const next = { ...inputs, dividendAllowance }
+    setInputs(next)
+    setResetKey((k) => k + 1)
     void konsultStore.save(next).then(flashSaved).catch(reportPersistenceError)
   }
 
@@ -127,7 +138,7 @@ export default function Konsultkalkyl() {
       <PageHeader
         backTo="/konsultkalkyl"
         title={t.title}
-        tagline={t.tagline}
+        tagline={t.tagline(year)}
         saveVisible={saveVisible}
         actions={<>
           <ThemeToggle />
@@ -139,6 +150,8 @@ export default function Konsultkalkyl() {
 
         {/* ── INPUTS (left rail) ─────────────────────── */}
         <div className="inputs-col">
+
+          <YearlyFiguresNotice tool="contracting" year={thisYear} dividendAllowance={inputs.dividendAllowance} onUpdate={handleUpdateAllowance} />
 
           <div className="section">
             <div className="section-label">
@@ -194,7 +207,7 @@ export default function Konsultkalkyl() {
           <div className={'section section-rates' + (ratesOpen ? ' is-open' : '')}>
             <button type="button" className="section-label section-label-summary rates-toggle" aria-expanded={ratesOpen} onClick={() => setRatesOpen(v => !v)}>
               <span className="section-num">4</span>
-              <span className="section-title">{t.s4Title}</span>
+              <span className="section-title">{t.s4Title(year)}</span>
               <motion.span
                 className="summary-caret"
                 aria-hidden="true"
@@ -204,7 +217,7 @@ export default function Konsultkalkyl() {
             </button>
             <Collapse open={ratesOpen}>
               <p className="section-note">
-                {t.ratesNoteA}<strong>{t.ratesNoteStrong}</strong>{t.ratesNoteB}
+                {t.ratesNoteA(year)}<strong>{t.ratesNoteStrong}</strong>{t.ratesNoteB}
               </p>
               <div className="field-grid">
                 {field('in-employerFee', t.employerFee, 'employerFeePct',       'num', '%')}
@@ -355,7 +368,7 @@ export default function Konsultkalkyl() {
               <span className="lr-num">{money(result.municipalTax)}</span>
             </div>
             <div className="lr">
-              <span className="lr-label">{t.stateTax} <span className="lr-en">{t.stateTaxGloss}</span></span>
+              <span className="lr-label">{t.stateTax} <span className="lr-en">{t.stateTaxGloss(formatWithSpaces(figures.skiktgrans))}</span></span>
               <span className="lr-num">{money(result.stateTax / 12)}</span>
               <span className="lr-num">{money(result.stateTax)}</span>
             </div>
@@ -378,7 +391,7 @@ export default function Konsultkalkyl() {
           </div>
 
           <p className="ledger-foot">
-            {t.foot}
+            {t.foot(year)}
           </p>
         </div>
       </div>

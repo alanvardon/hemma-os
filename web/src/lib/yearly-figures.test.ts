@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { outdatedFigures, swedishFigures, ukPlan1 } from './yearly-figures'
+import { outdatedFigures, swedishFigures, swedishHistory, ukPlan1, ukPlan1History } from './yearly-figures'
 
 describe('swedishFigures', () => {
   it('gives the official amounts for a known year', () => {
@@ -82,5 +82,40 @@ describe('outdatedFigures', () => {
 
   it('does not call a figure outdated when it did not change between the years', () => {
     expect(outdatedFigures({ cap: 10_824 }, { cap: { current: 10_824, earlier: [10_425, 10_824] } })).toEqual([])
+  })
+})
+
+describe('swedishHistory', () => {
+  it('gives the figure in use and the earlier ones with their years', () => {
+    expect(swedishHistory('grundbelopp', 2027)).toEqual({
+      current: { value: 333_600, year: 2027 },
+      earlier: [{ value: 322_400, year: 2026 }],
+    })
+    expect(swedishHistory('fastighetsavgiftCap', 2026)).toEqual({ current: { value: 10_425, year: 2026 }, earlier: [] })
+  })
+
+  it('never lists the year in use as an earlier one when the asked-for year is missing', () => {
+    const later = swedishHistory('grundbelopp', 2999)
+    expect(later.current.year).toBe(swedishFigures(2999).year)
+    expect(later.earlier.every((e) => e.year < later.current.year)).toBe(true)
+  })
+})
+
+describe('ukPlan1History', () => {
+  it('gives the rate in use and the earlier one with its period', () => {
+    expect(ukPlan1History('ratePct', '2026-12-25')).toEqual({
+      current: { value: 4.1, from: '2026-09-01', to: '2027-08-31' },
+      earlier: [{ value: 3.2, from: '2025-09-01', to: '2026-08-31' }],
+    })
+  })
+
+  it('follows the threshold periods, which change on another date than the rate', () => {
+    expect(ukPlan1History('thresholdGbp', '2026-04-05')).toEqual({
+      current: { value: 26_065, from: '2025-04-06', to: '2026-04-05' },
+      earlier: [],
+    })
+    expect(ukPlan1History('thresholdGbp', '2026-04-06').earlier).toEqual([
+      { value: 26_065, from: '2025-04-06', to: '2026-04-05' },
+    ])
   })
 })

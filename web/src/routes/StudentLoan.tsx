@@ -16,6 +16,7 @@ import { useToolPageActive } from '../lib/toolTransition'
 import { parseFormatted } from '../lib/format'
 import Collapse from '../components/Collapse'
 import PageHeader from '../components/PageHeader'
+import YearlyFiguresNotice from '../components/YearlyFiguresNotice'
 import ThemeToggle from '../components/ThemeToggle'
 import { useSaveFlash } from '../components/useSaveFlash'
 import { reportPersistenceError } from '../lib/persistence-error'
@@ -167,6 +168,12 @@ export default function StudentLoan() {
     saveToStorage(next)
   }
 
+  function handleUpdateFigures(patch: Partial<StudentLoanInputs>) {
+    const next = { ...inputs, ...patch }
+    setInputs(next)
+    saveToStorage(next)
+  }
+
   function handleReset() {
     const d = defaultStudentLoanInputs(today)
     setInputs(d)
@@ -249,6 +256,10 @@ export default function StudentLoan() {
 
         {/* ── INPUTS (left rail) ─────────────────────── */}
         <div className="inputs-col">
+
+          {hydrated && (
+            <YearlyFiguresNotice tool="studentLoan" today={today} saved={inputs} onUpdate={handleUpdateFigures} />
+          )}
 
           <div className="section">
             <div className="section-label">

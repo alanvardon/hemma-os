@@ -48,7 +48,7 @@ export const m = defineMessages({
       },
       konsultkalkyl: {
         name: 'Konsultkalkyl',
-        desc: 'Vad kan det löna sig att bli egen? Gör om ett timpris till lön, utdelning och skatten däremellan — Sverige, 2026.',
+        desc: 'Vad kan det löna sig att bli egen? Gör om ett timpris till lön, utdelning och skatten däremellan — Sverige.',
       },
       huskalendern: {
         name: 'Huskalendern',
@@ -64,7 +64,7 @@ export const m = defineMessages({
       },
       lonevaxling: {
         name: 'Löneväxling',
-        desc: 'Löneväxling till pension — vid vilken lön det lönar sig, skatten du sparar nu och vad det är värt netto vid utbetalning. Sverige, 2026.',
+        desc: 'Löneväxling till pension — vid vilken lön det lönar sig, skatten du sparar nu och vad det är värt netto vid utbetalning. Sverige.',
       },
       studielan: {
         name: 'Studielån',
@@ -137,7 +137,7 @@ export const m = defineMessages({
       },
       konsultkalkyl: {
         name: toolNames.Konsultkalkyl,
-        desc: 'What could it pay to go independent? Turn an hourly rate into salary, dividend and the tax in between — Sweden, 2026.',
+        desc: 'What could it pay to go independent? Turn an hourly rate into salary, dividend and the tax in between — Sweden.',
       },
       huskalendern: {
         name: toolNames.Huskalendern,
@@ -153,7 +153,7 @@ export const m = defineMessages({
       },
       lonevaxling: {
         name: toolNames.Löneväxling,
-        desc: "Salary sacrifice into pension — at what salary it pays off, the tax you save now and what it's worth net at payout. Sweden, 2026.",
+        desc: "Salary sacrifice into pension — at what salary it pays off, the tax you save now and what it's worth net at payout. Sweden.",
       },
       studielan: {
         name: toolNames.Studielån,
