@@ -63,9 +63,9 @@ export interface BankAccessEnd {
   userId: string
   /** The bank's name, or the card's own when the bank is not known. */
   bank: string
-  /** The moment the access expires, as stored. */
-  validUntil: string
-  /** The day of `validUntil` in Stockholm, YYYY-MM-DD. */
+  /** The moment the access expires, as stored. Null when only its end is known. */
+  validUntil: string | null
+  /** The day it expires in Stockholm, YYYY-MM-DD; today when the bank has ended it early. */
   date: string
   /** Rounded up, as in Månadsavslut; 0 once expired. */
   daysLeft: number
@@ -74,26 +74,33 @@ export interface BankAccessEnd {
 
 /**
  * One row per person and bank, not one per card, earliest first. When the cards
- * differ the earliest known expiry counts. A card without a known expiry never
- * makes a row: a date is not guessed.
+ * differ the earliest known expiry counts. A card without a known expiry makes
+ * no row: a date is not guessed.
+ *
+ * The bank can end an access before its date. Månadsavslut then shows it as
+ * expired, and so does this. When it ended is not recorded, so the row stands on
+ * today, the day to renew it, and not on a date that no longer holds.
  */
 export function bankAccessEnds(accounts: BankAccount[], nowMs: number): BankAccessEnd[] {
   const earliest = new Map<string, { ms: number; end: BankAccessEnd }>()
   for (const account of accounts) {
     const validUntil = account.consent_valid_until
-    const { state, daysLeft } = consentStatus(validUntil, nowMs)
-    if (!validUntil || daysLeft === null) continue
+    const consent = consentStatus(validUntil, nowMs)
+    const ended = account.last_sync_error === 'consent_expired'
+    if (!ended && consent.daysLeft === null) continue
 
     const bank = account.aspsp_name?.trim()
     const key = bank ? `bank:${account.user_id}:${account.aspsp_country ?? ''}:${bank}` : `card:${account.id}`
-    const ms = Date.parse(validUntil)
+    const passed = consent.state === 'expired'
+    const ms = ended && !passed ? nowMs : Date.parse(validUntil!)
     const known = earliest.get(key)
     if (known && known.ms <= ms) continue
     earliest.set(key, {
       ms,
       end: {
         key, userId: account.user_id, bank: bank || account.display_name,
-        validUntil, date: stockholmTodayISO(new Date(ms)), daysLeft, expired: state === 'expired',
+        validUntil, date: stockholmTodayISO(new Date(ms)),
+        daysLeft: ended ? 0 : consent.daysLeft!, expired: ended || passed,
       },
     })
   }

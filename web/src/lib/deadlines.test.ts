@@ -281,6 +281,38 @@ describe('bankAccessEnds', () => {
     expect(access(NOW - 5 * DAY)).toMatchObject({ expired: true, daysLeft: 0, date: '2026-11-28' })
   })
 
+  describe('when the bank has ended the access before its date', () => {
+    const ended = { last_sync_error: 'consent_expired' }
+
+    it('shows it as expired today, not on the date that no longer holds', () => {
+      // NOW is 3 December in Stockholm; the stored date is 20 May.
+      expect(bankAccessEnds([card('c1', ended)], NOW)).toMatchObject([{ expired: true, daysLeft: 0, date: '2026-12-03' }])
+      // 23:30 UTC is already the next day in Stockholm.
+      expect(bankAccessEnds([card('c1', ended)], Date.parse('2026-12-03T23:30:00Z'))).toMatchObject([{ date: '2026-12-04' }])
+    })
+
+    it('shows it also when no date is known: that it has ended is', () => {
+      expect(bankAccessEnds([card('c1', { ...ended, consent_valid_until: null })], NOW))
+        .toMatchObject([{ expired: true, daysLeft: 0, date: '2026-12-03', validUntil: null }])
+    })
+
+    it('keeps the real date once that has passed', () => {
+      expect(bankAccessEnds([card('c1', { ...ended, consent_valid_until: at(NOW - 5 * DAY) })], NOW))
+        .toMatchObject([{ expired: true, date: '2026-11-28' }])
+    })
+
+    it('counts before a card at the same bank that still works', () => {
+      const cards = [card('works', { consent_valid_until: at(NOW + 3 * DAY) }), card('ended', ended)]
+      for (const order of [cards, cards.toReversed()]) {
+        expect(bankAccessEnds(order, NOW)).toMatchObject([{ expired: true, date: '2026-12-03' }])
+      }
+    })
+
+    it.each(['bank_unavailable', 'server_error'])('is not the case for %s, which passes', (last_sync_error) => {
+      expect(bankAccessEnds([card('c1', { last_sync_error })], NOW)).toMatchObject([{ expired: false, date: '2027-05-20' }])
+    })
+  })
+
   it.each([
     // Winter is UTC+1: 23:30 is 00:30 the next day, and 22:59 is 23:59 the same day.
     ['2027-01-14T23:30:00+00:00', '2027-01-15'], ['2027-01-14T22:59:00+00:00', '2027-01-14'],
