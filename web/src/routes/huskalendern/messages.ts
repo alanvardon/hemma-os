@@ -3,7 +3,7 @@
 // enum strings and never change; only their display labels translate. The
 // example titles are seed text for a new post (editable before saving).
 import { defineMessages } from '../../lib/i18n/lang'
-import { toolNames } from '../../lib/i18n/terms'
+import { TERMS, toolNames } from '../../lib/i18n/terms'
 
 export const m = defineMessages({
   sv: {
@@ -28,6 +28,20 @@ export const m = defineMessages({
     confirmDeleteMessage: 'Det går inte att ångra.',
     loading: 'Laddar…',
     readFailed: 'Kunde inte hämta Huskalendern.',
+    // Rows worked out from another tool (plan 210).
+    auto: {
+      rateTitle: (parts: string) => `${TERMS.villkorsandringsdag.sv}: ${parts}`,
+      loanPart: TERMS.lanedel.sv as string,
+      bankExpires: (bank: string, who: string) => `Bankåtkomst går ut: ${bank} (${who})`,
+      bankExpired: (bank: string, who: string) => `Bankåtkomsten har gått ut: ${bank} (${who})`,
+      you: 'du',
+      partner: 'din partner',
+      unknownBank: 'okänd bank',
+      from: { 'rate-end': 'Från Bolånekoll', 'bank-access': 'Från Månadsavslut' },
+      open: { 'rate-end': 'Öppna Bolånekoll', 'bank-access': 'Öppna Månadsavslut' },
+      ratesReadFailed: 'Kunde inte läsa räntedatum från Bolånekoll.',
+      bankReadFailed: 'Kunde inte läsa bankåtkomst från Månadsavslut.',
+    },
     empty: {
       title: 'Husets minne, på ett ställe',
       leadBefore: 'Två sorters poster: ',
@@ -96,6 +110,20 @@ export const m = defineMessages({
     confirmDeleteMessage: 'This cannot be undone.',
     loading: 'Loading…',
     readFailed: `Could not fetch the ${toolNames.Huskalendern}.`,
+    auto: {
+      // Without the Swedish term in brackets: the row is narrow.
+      rateTitle: (parts: string) => `Rate reset date: ${parts}`,
+      loanPart: 'Loan part',
+      bankExpires: (bank: string, who: string) => `Bank access expires: ${bank} (${who})`,
+      bankExpired: (bank: string, who: string) => `Bank access has expired: ${bank} (${who})`,
+      you: 'you',
+      partner: 'your partner',
+      unknownBank: 'unknown bank',
+      from: { 'rate-end': `From ${toolNames.Bolånekoll}`, 'bank-access': `From ${toolNames.Månadsavslut}` },
+      open: { 'rate-end': `Open ${toolNames.Bolånekoll}`, 'bank-access': `Open ${toolNames.Månadsavslut}` },
+      ratesReadFailed: `Could not read rate dates from ${toolNames.Bolånekoll}.`,
+      bankReadFailed: `Could not read bank access from ${toolNames.Månadsavslut}.`,
+    },
     empty: {
       title: "The house's memory, in one place",
       leadBefore: 'Two kinds of entries: ',

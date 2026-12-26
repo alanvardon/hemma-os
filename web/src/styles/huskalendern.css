@@ -48,6 +48,7 @@
 }
 .hk-att-btn:hover { border-color: var(--warn-light); }
 .hk-att-item.is-overdue .hk-att-btn { border-color: var(--warn); }
+a.hk-att-btn { text-decoration: none; }
 .hk-att-title { font-weight: 550; }
 .hk-att-due { color: var(--warn); font-weight: 600; font-size: 12px; }
 
@@ -126,6 +127,15 @@
 /* .icon-btn base + :hover are in the shared tool shell (components.css). */
 .icon-btn[data-del]:hover { color: var(--warn); }
 
+/* A row from another tool (plan 210): a link there instead of edit and delete. */
+.hk-source-link {
+  display: inline-flex; align-items: center; min-height: 40px;
+  font-size: 13px; font-weight: 550; color: var(--accent);
+  text-decoration: underline; text-underline-offset: 2px;
+}
+.hk-source-link:hover { color: var(--accent-light); }
+.hk-source-failed { margin: 0; font-size: 13px; color: var(--ink-soft); }
+
 /* Past milestones: muted/ink, they're history. */
 .hk-node.is-past .hk-title { color: var(--ink-mid); }
 .hk-node.is-past .hk-dot { border-color: var(--ink-faint); color: var(--ink-faint); }
@@ -181,6 +191,8 @@
   .hk-dot { width: 28px; height: 28px; margin-left: 3px; }
   .hk-year-marker { padding-left: 2.4rem; }
   .hk-title { font-size: 14.5px; }
+  /* Below the card: beside it the link would squeeze the title. */
+  .hk-actions.is-source { grid-column: 2 / -1; }
 }
 
 /* ── Dialog (mirrors .ma-dialog chrome, scoped to .hk-dialog) ──────────────── */

@@ -4,7 +4,11 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { LanguageProvider } from '../components/LanguageProvider'
+import { LanguageProvider, useLang } from '../components/LanguageProvider'
+import type { BankAccount } from '../lib/bank-feed-store'
+import * as Bank from '../lib/bank-feed-store'
+import { addDaysISO, todayISO } from '../lib/date'
+import * as Mortgage from '../lib/mortgage-store'
 import type { Lang } from '../lib/i18n/lang'
 import { reportRead } from '../lib/read-status'
 import { reloadApp } from '../lib/version'
@@ -12,6 +16,15 @@ import * as Store from '../lib/huskalendern-store'
 import Huskalendern from './Huskalendern'
 
 vi.mock('../lib/huskalendern-store')
+vi.mock('../lib/mortgage-store', () => ({
+  listMortgages: vi.fn(), listLoanParts: vi.fn(), listRatePeriods: vi.fn(), listPayments: vi.fn(),
+}))
+vi.mock('../lib/bank-feed-store', () => ({ listBankAccounts: vi.fn(), currentUserId: vi.fn() }))
+// Mutable so a test can name the two people; reset in beforeEach.
+const identity = vi.hoisted(() => ({
+  value: { myPerson: null as { id: string; display_name: string } | null, people: [] as { id: string; display_name: string }[] },
+}))
+vi.mock('../components/usePersonIdentity', () => ({ usePersonIdentity: () => identity.value }))
 vi.mock('../lib/version', () => ({ reloadApp: vi.fn() }))
 vi.mock('../lib/toolTransition', () => ({ useToolPageActive: () => false }))
 vi.mock('../components/ThemeToggle', () => ({ default: () => null }))
@@ -19,6 +32,13 @@ vi.mock('../components/ThemeToggle', () => ({ default: () => null }))
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn()
   vi.mocked(Store.listItems).mockResolvedValue([])
+  vi.mocked(Mortgage.listMortgages).mockResolvedValue([])
+  vi.mocked(Mortgage.listLoanParts).mockResolvedValue([])
+  vi.mocked(Mortgage.listRatePeriods).mockResolvedValue([])
+  vi.mocked(Mortgage.listPayments).mockResolvedValue([])
+  vi.mocked(Bank.listBankAccounts).mockResolvedValue([])
+  vi.mocked(Bank.currentUserId).mockResolvedValue('user-a')
+  identity.value = { myPerson: null, people: [] }
 })
 
 const renderPage = (lang: Lang) =>
@@ -110,5 +130,243 @@ describe('Huskalendern when the household cannot be read (plan 204)', () => {
     expect(screen.getByText('Laddar…')).toBeTruthy()
     expect(screen.queryByText('Kunde inte hämta Huskalendern.')).toBeNull()
     expect(screen.queryByText('Husets minne, på ett ställe')).toBeNull()
+  })
+})
+
+// ── Rows from other tools (plan 210) ─────────────────────────────────────────
+// Dates are counted from today, so the tests don't go out of date.
+const inDays = (days: number) => addDaysISO(todayISO(), days)!
+const house = (over: Record<string, unknown> = {}) => ({
+  id: '1', created_at: '', type: 'contract', title: 'Elavtal', category: 'avtal', date: inDays(10),
+  cost: null, vendor: null, interval_years: null, remind_days: 60, notes: null, ...over,
+})
+function withRate(labels = ['Del 1'], days = 30) {
+  vi.mocked(Mortgage.listMortgages).mockResolvedValue([
+    { id: 'm', created_at: '', bank_id: 'b', label: 'Bolån', start_date: '2024-01-15', archived: false, end_date: null },
+  ])
+  vi.mocked(Mortgage.listLoanParts).mockResolvedValue(labels.map((label, i) => (
+    { id: 'p' + i, created_at: '', label, loan_number: '', start_balance: 1_000_000, start_date: '2024-01-15', archived: false, mortgage_id: 'm' }
+  )))
+  vi.mocked(Mortgage.listRatePeriods).mockResolvedValue(labels.map((_, i) => (
+    { id: 'r' + i, created_at: '', loan_part_id: 'p' + i, start_date: '2024-01-15', end_date: inDays(days), rate: 3.5, rate_type: 'bunden' as const }
+  )))
+}
+const account = (over: Partial<BankAccount> = {}): BankAccount => ({
+  id: 'c1', user_id: 'user-a', household_id: 'h', display_name: 'Kreditkort', masked_identifier: null,
+  currency: 'SEK', fronted_by: 'a', synced_through: null, last_sync_at: null, last_sync_error: null,
+  aspsp_name: 'Testbanken', aspsp_country: 'SE',
+  consent_valid_until: new Date(Date.now() + 10 * 86400000).toISOString(), ...over,
+})
+const withBank = (...accounts: BankAccount[]) =>
+  vi.mocked(Bank.listBankAccounts).mockResolvedValue(accounts.length ? accounts : [account()])
+
+const timeline = () => document.querySelector('.hk-timeline') as HTMLElement | null
+const strip = () => document.querySelector('.hk-attention') as HTMLElement | null
+const rowTitles = () => Array.from(document.querySelectorAll('.hk-title'), (el) => el.textContent)
+const dialogOpen = () => !!document.querySelector('dialog.hk-dialog[open]')
+const RATES_FAILED = 'Kunde inte läsa räntedatum från Bolånekoll.'
+const BANK_FAILED = 'Kunde inte läsa bankåtkomst från Månadsavslut.'
+const EMPTY = 'Husets minne, på ett ställe'
+
+describe('Huskalendern rows from other tools (plan 210)', () => {
+  beforeEach(() => {
+    HTMLDialogElement.prototype.showModal = function () { this.open = true }
+    HTMLDialogElement.prototype.close = function () { this.open = false }
+    vi.mocked(Store.addItem).mockReset()
+    vi.mocked(Store.updateItem).mockReset()
+    vi.mocked(Store.removeItem).mockReset()
+  })
+
+  it('gives an automatic row a source label and a link, and no edit or delete button', async () => {
+    withRate(['Del 1', 'Del 2'])
+    withBank()
+    renderPage('sv')
+    await screen.findByRole('link', { name: 'Öppna Månadsavslut' })
+    expect(rowTitles()).toEqual(['Bankåtkomst går ut: Testbanken (du)', 'Villkorsändringsdag: Del 1, Del 2'])
+    expect(screen.getByRole('link', { name: 'Öppna Bolånekoll' }).getAttribute('href')).toBe('/bolanekoll')
+    expect(screen.getByRole('link', { name: 'Öppna Månadsavslut' }).getAttribute('href')).toBe('/manadsavslut')
+    expect(screen.getByText('Från Bolånekoll')).toBeTruthy()
+    expect(screen.getByText('Från Månadsavslut')).toBeTruthy()
+    expect(screen.queryByText('Går ut')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Redigera' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Ta bort' })).toBeNull()
+  })
+
+  it('links from the attention strip to the tool and never opens the dialog', async () => {
+    withRate()
+    renderPage('sv')
+    await screen.findByText('Behöver ses över (1)')
+    const link = strip()!.querySelector('a') as HTMLAnchorElement
+    expect(link.getAttribute('href')).toBe('/bolanekoll')
+    expect(strip()!.querySelector('button')).toBeNull()
+    fireEvent.click(link)
+    fireEvent.click(screen.getByRole('link', { name: 'Öppna Bolånekoll' }))
+    expect(dialogOpen()).toBe(false)
+    expect(Store.updateItem).not.toHaveBeenCalled()
+    expect(Store.removeItem).not.toHaveBeenCalled()
+  })
+
+  it('counts saved and automatic rows together and keeps the buttons on the saved one', async () => {
+    withRate()
+    vi.mocked(Store.listItems).mockResolvedValue([house()] as never)
+    renderPage('sv')
+    expect(await screen.findByText('Behöver ses över (2)')).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: 'Redigera' }).length).toBe(1)
+    expect(screen.getAllByRole('button', { name: 'Ta bort' }).length).toBe(1)
+    fireEvent.click(strip()!.querySelector('button')!)
+    expect(dialogOpen()).toBe(true)
+  })
+
+  it('switches the titles with the language', async () => {
+    function ToEnglish() {
+      const { setLang } = useLang()
+      return <button type="button" onClick={() => setLang('en')}>to-en</button>
+    }
+    withRate([''])
+    withBank(account({ user_id: 'user-b' }))
+    render(<LanguageProvider initial="sv"><MemoryRouter><ToEnglish /><Huskalendern /></MemoryRouter></LanguageProvider>)
+    await screen.findByRole('link', { name: 'Öppna Månadsavslut' })
+    expect(rowTitles()).toEqual(['Bankåtkomst går ut: Testbanken (din partner)', 'Villkorsändringsdag: Lånedel'])
+    fireEvent.click(screen.getByRole('button', { name: 'to-en' }))
+    expect(rowTitles()).toEqual(['Bank access expires: Testbanken (your partner)', 'Rate reset date: Loan part'])
+    expect(screen.getByRole('link', { name: 'Open Mortgage tracker' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Open Month-end settlement' })).toBeTruthy()
+    expect(screen.getByText('From Mortgage tracker')).toBeTruthy()
+    expect(screen.getByText('From Month-end settlement')).toBeTruthy()
+  })
+
+  it('names the other person, but not on my own access', async () => {
+    identity.value = { myPerson: { id: 'me', display_name: 'Alex' }, people: [{ id: 'me', display_name: 'Alex' }, { id: 'you', display_name: 'Robin' }] }
+    withBank(account(), account({ id: 'c2', user_id: 'user-b', aspsp_name: null, display_name: '' }))
+    renderPage('sv')
+    await screen.findAllByRole('link', { name: 'Öppna Månadsavslut' })
+    expect(rowTitles().sort()).toEqual(['Bankåtkomst går ut: Testbanken (du)', 'Bankåtkomst går ut: okänd bank (Robin)'])
+  })
+
+  it.each([
+    ['its date has passed', { consent_valid_until: new Date(Date.now() - 3 * 86400000).toISOString() }],
+    ['the bank ended it early', { last_sync_error: 'consent_expired' }],
+  ])('says that the access has expired when %s', async (_, over) => {
+    withBank(account(over))
+    renderPage('sv')
+    await screen.findByRole('link', { name: 'Öppna Månadsavslut' })
+    expect(rowTitles()).toEqual(['Bankåtkomsten har gått ut: Testbanken (du)'])
+    expect(strip()).toBeTruthy()
+  })
+
+  it('does not wait for the bank read, and shows its row when it arrives', async () => {
+    let answer: (rows: BankAccount[]) => void = () => {}
+    vi.mocked(Bank.listBankAccounts).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    vi.mocked(Store.listItems).mockResolvedValue([house()] as never)
+    withRate()
+    renderPage('sv')
+    expect(await screen.findByRole('link', { name: 'Öppna Bolånekoll' })).toBeTruthy()
+    expect(screen.queryByText('Laddar…')).toBeNull()
+    expect(screen.queryByText(BANK_FAILED)).toBeNull()
+    await act(async () => { answer([account()]) })
+    expect(screen.getByRole('link', { name: 'Öppna Månadsavslut' })).toBeTruthy()
+    expect(screen.getByText('Behöver ses över (3)')).toBeTruthy()
+  })
+
+  it.each(['listBankAccounts', 'currentUserId'] as const)('says that the bank access could not be read when %s fails', async (which) => {
+    vi.mocked(Bank[which]).mockRejectedValue(new Error('offline'))
+    withRate()
+    renderPage('sv')
+    expect((await screen.findByText(BANK_FAILED)).getAttribute('role')).toBe('status')
+    expect(screen.getByRole('link', { name: 'Öppna Bolånekoll' })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Öppna Månadsavslut' })).toBeNull()
+  })
+
+  describe('when the mortgage cannot be read', () => {
+    const LISTS = ['mortgages', 'mortgage_loan_parts', 'mortgage_rate_periods']
+    const failed = () => {
+      const saved = vi.mocked(Mortgage.listMortgages).getMockImplementation()!
+      vi.mocked(Mortgage.listMortgages).mockImplementation(async () => {
+        LISTS.forEach((resource) => reportRead(resource, 'failed'))
+        return saved()
+      })
+    }
+    afterEach(() => LISTS.forEach((resource) => reportRead(resource, 'cloud')))
+
+    it('says so when there is no saved copy, and shows the rest', async () => {
+      vi.mocked(Store.listItems).mockResolvedValue([house()] as never)
+      failed()
+      renderPage('sv')
+      expect((await screen.findByText(RATES_FAILED)).getAttribute('role')).toBe('status')
+      expect(rowTitles()).toEqual(['Elavtal'])
+    })
+
+    it('says it in English', async () => {
+      failed()
+      renderPage('en')
+      expect(await screen.findByText('Could not read rate dates from Mortgage tracker.')).toBeTruthy()
+    })
+
+    it('shows the saved rate rows without the message', async () => {
+      withRate()
+      failed()
+      renderPage('sv')
+      expect(await screen.findByRole('link', { name: 'Öppna Bolånekoll' })).toBeTruthy()
+      expect(screen.queryByText(RATES_FAILED)).toBeNull()
+    })
+  })
+
+  it('shows the start screen and the timeline for an empty calendar with automatic rows, without scrolling', async () => {
+    withRate()
+    renderPage('sv')
+    const start = await screen.findByText(EMPTY)
+    expect(timeline()).toBeTruthy()
+    expect(start.compareDocumentPosition(timeline()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
+  })
+
+  it('shows only the start screen for an empty calendar without automatic rows', async () => {
+    renderPage('sv')
+    expect(await screen.findByText(EMPTY)).toBeTruthy()
+    expect(timeline()).toBeNull()
+    expect(document.querySelector('.hk-source-failed')).toBeNull()
+  })
+
+  it('shows automatic rows below the message when the calendar could not be read', async () => {
+    vi.mocked(Store.listItems).mockImplementation(async () => { reportRead('house_items', 'failed'); return [] })
+    withRate()
+    renderPage('sv')
+    expect(await screen.findByText('Kunde inte hämta Huskalendern.')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Öppna Bolånekoll' })).toBeTruthy()
+    expect(screen.queryByText(EMPTY)).toBeNull()
+    act(() => { reportRead('house_items', 'cloud') })
+  })
+
+  it('scrolls to today once when there are saved rows', async () => {
+    let answer: (rows: BankAccount[]) => void = () => {}
+    vi.mocked(Bank.listBankAccounts).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    vi.mocked(Store.listItems).mockResolvedValue([house()] as never)
+    renderPage('sv')
+    await screen.findByText('Behöver ses över (1)')
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1)
+    await act(async () => { answer([account()]) })
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1)
+  })
+
+  it('reloads only the saved rows after a save', async () => {
+    withRate()
+    renderPage('sv')
+    await screen.findByText(EMPTY)
+    for (const read of [Mortgage.listMortgages, Mortgage.listLoanParts, Mortgage.listRatePeriods, Mortgage.listPayments, Bank.listBankAccounts, Store.listItems]) {
+      vi.mocked(read).mockClear()
+    }
+    vi.mocked(Store.listItems).mockResolvedValue([house({ title: 'Nytt avtal' })] as never)
+    fireEvent.click(screen.getByRole('button', { name: 'Lägg till' }))
+    fireEvent.change(screen.getByPlaceholderText('t.ex. Avloppsspolning'), { target: { value: 'Nytt avtal' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Spara' }))
+    await waitFor(() => expect(rowTitles()).toContain('Nytt avtal'))
+    expect(Store.addItem).toHaveBeenCalledTimes(1)
+    expect(Store.listItems).toHaveBeenCalledTimes(1)
+    expect(Mortgage.listMortgages).not.toHaveBeenCalled()
+    expect(Mortgage.listLoanParts).not.toHaveBeenCalled()
+    expect(Mortgage.listRatePeriods).not.toHaveBeenCalled()
+    expect(Mortgage.listPayments).not.toHaveBeenCalled()
+    expect(Bank.listBankAccounts).not.toHaveBeenCalled()
+    expect(rowTitles()).toContain('Villkorsändringsdag: Del 1')
   })
 })

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, ClipboardCheck, FileText, House, Pencil, Plus, Wrench, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { useToolPageActive } from '../lib/toolTransition'
 import * as Store from '../lib/huskalendern-store'
 import {
@@ -8,6 +9,10 @@ import {
   type HouseItem, type TimelineEntry, type ItemStatus,
 } from '../lib/huskalendern'
 import { todayISO } from '../lib/date'
+import { autoItems, bankAccessEnds, rateEnds, type BankAccessEnd, type RateEndData } from '../lib/deadlines'
+import * as mortgageStore from '../lib/mortgage-store'
+import { currentUserId, listBankAccounts, type BankAccount } from '../lib/bank-feed-store'
+import { usePersonIdentity } from '../components/usePersonIdentity'
 import Icon from '../components/Icon'
 import PageHeader from '../components/PageHeader'
 import ReadFailed from '../components/ReadFailed'
@@ -45,6 +50,18 @@ function fmtKr(n: number): string {
 
 type T = Messages<typeof m.sv>
 
+const NO_MORTGAGE: RateEndData = { mortgages: [], parts: [], periods: [], payments: [] }
+
+async function readMortgage(): Promise<RateEndData> {
+  const [mortgages, parts, periods, payments] = await Promise.all([
+    mortgageStore.listMortgages(),
+    mortgageStore.listLoanParts(),
+    mortgageStore.listRatePeriods(),
+    mortgageStore.listPayments(),
+  ])
+  return { mortgages, parts, periods, payments }
+}
+
 // Relative phrasing for the attention strip / status pill.
 function dueLabel(item: HouseItem, today: string, t: T): string {
   const due = nextDue(item)
@@ -76,6 +93,10 @@ export default function Huskalendern() {
   useLayoutEffect(() => { document.documentElement.classList.remove('calc-layout') }, [])
 
   const [items, setItems] = useState<HouseItem[]>([])
+  // Only for the rows worked out from other tools (plan 210). Never saved.
+  const [mortgage, setMortgage] = useState<RateEndData>(NO_MORTGAGE)
+  const [bank, setBank] = useState<{ accounts: BankAccount[]; userId: string | null } | null>(null)
+  const [bankFailed, setBankFailed] = useState(false)
   const [loaded, setLoaded] = useState(false)
   // With nothing saved here either, we don't know that the calendar is empty.
   const unknown = useReadFailed('house_items') && !items.length
@@ -84,12 +105,40 @@ export default function Huskalendern() {
   const confirm = useConfirm()
   const { saveVisible: saved, flashSaved } = useSaveFlash()
 
-  const today = todayISO()
-  const buckets = useMemo(() => timelineEntries(items, today), [items, today])
-  const attention = useMemo(() => needsAttention(items, today), [items, today])
+  // Any of the three decides which rate dates there are.
+  const mortgagesFailed = useReadFailed('mortgages')
+  const partsFailed = useReadFailed('mortgage_loan_parts')
+  const periodsFailed = useReadFailed('mortgage_rate_periods')
 
-  const refresh = useCallback(async () => { setItems(await Store.listItems()); setLoaded(true) }, [])
-  useEffect(() => { refresh() }, [refresh])
+  const { myPerson, people } = usePersonIdentity()
+  const partnerName = (myPerson && people.find((p) => p.id !== myPerson.id)?.display_name) || t.auto.partner
+
+  // One clock for the whole page, so its parts agree.
+  const now = Date.now()
+  const today = todayISO()
+  const rates = rateEnds(mortgage, today)
+  const access = bank ? bankAccessEnds(bank.accounts, now) : []
+  // Titles are made here and not when read, so they follow the language.
+  const bankTitle = (end: BankAccessEnd) => (end.expired ? t.auto.bankExpired : t.auto.bankExpires)(
+    end.bank.trim() || t.auto.unknownBank, end.userId === bank?.userId ? t.auto.you : partnerName)
+  // Saved and automatic rows together: timeline, attention strip and counts.
+  const rows = loaded ? [...items, ...autoItems(rates, access, {
+    rateEnd: (rate) => t.auto.rateTitle(rate.partLabels.map((label) => label.trim() || t.auto.loanPart).join(', ')),
+    bankAccess: bankTitle,
+  })] : []
+  const buckets = timelineEntries(rows, today)
+  const attention = needsAttention(rows, today)
+
+  // Only the saved rows: a save or delete changes nothing in the other tools.
+  const refresh = useCallback(async () => { setItems(await Store.listItems()) }, [])
+  useEffect(() => {
+    void Promise.all([refresh(), readMortgage().then(setMortgage)]).then(() => setLoaded(true))
+    // Not waited for: it has no saved copy and must not hold up the calendar.
+    Promise.all([listBankAccounts(), currentUserId()]).then(
+      ([accounts, userId]) => setBank({ accounts, userId }),
+      () => setBankFailed(true),
+    )
+  }, [refresh])
   useEffect(() => { document.title = t.docTitle }, [t])
 
   // Auto-scroll so "Idag" sits in view once the timeline has data. Runs after
@@ -97,10 +146,11 @@ export default function Huskalendern() {
   const dividerRef = useRef<HTMLLIElement>(null)
   const scrolledRef = useRef(false)
   useEffect(() => {
-    if (scrolledRef.current || !items.length) return
+    // Without saved rows the page stays at the top, at "add your first".
+    if (scrolledRef.current || !loaded || !items.length) return
     const el = dividerRef.current
     if (el) { el.scrollIntoView({ block: 'center', behavior: 'auto' }); scrolledRef.current = true }
-  }, [items, buckets])
+  }, [items, loaded])
 
   function saveErr(err: unknown) { showToast(persistenceErrorMessage(err, lang)) }
 
@@ -153,10 +203,17 @@ export default function Huskalendern() {
             <ul className="hk-attention-list">
               {attention.map((it) => (
                 <li key={it.id} className={'hk-att-item is-' + status(it, today)}>
-                  <button type="button" className="hk-att-btn" onClick={() => setDlg({ open: true, item: it })}>
-                    <span className="hk-att-title">{it.title}</span>
-                    <span className="hk-att-due">{dueLabel(it, today, t)}</span>
-                  </button>
+                  {it.auto ? (
+                    <Link className="hk-att-btn" to={it.auto.path}>
+                      <span className="hk-att-title">{it.title}</span>
+                      <span className="hk-att-due">{dueLabel(it, today, t)}</span>
+                    </Link>
+                  ) : (
+                    <button type="button" className="hk-att-btn" onClick={() => setDlg({ open: true, item: it })}>
+                      <span className="hk-att-title">{it.title}</span>
+                      <span className="hk-att-due">{dueLabel(it, today, t)}</span>
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
@@ -167,53 +224,64 @@ export default function Huskalendern() {
           // Not the start screen: one tap on an example there saves it, and a
           // read that fails takes several seconds to do so.
           <p className="hk-empty-lead" role="status">{t.loading}</p>
-        ) : unknown ? (
-          <ReadFailed className="card hk-empty" text={t.readFailed} />
-        ) : items.length === 0 ? (
-          // ── Empty state (plan 62) ──
-          <section className="card hk-empty">
-            <h2>{t.empty.title}</h2>
-            <p className="hk-empty-lead">
-              {t.empty.leadBefore}<strong>{t.empty.logs}</strong>{t.empty.leadMid}<strong>{t.empty.contracts}</strong>{t.empty.leadAfter}
-            </p>
-            <p className="hk-empty-cta">{t.empty.cta}</p>
-            <div className="hk-example-row">
-              {EXAMPLES.map((ex) => (
-                <button key={ex.title} type="button" className="hk-example" onClick={() => seedExample(ex)}>
-                  <Icon icon={categoryIcon(ex.category)} size={15} />
-                  {ex.title}
+        ) : (<>
+          {unknown ? (
+            <ReadFailed className="card hk-empty" text={t.readFailed} />
+          ) : items.length === 0 && (
+            // ── Empty state (plan 62) ──
+            <section className="card hk-empty">
+              <h2>{t.empty.title}</h2>
+              <p className="hk-empty-lead">
+                {t.empty.leadBefore}<strong>{t.empty.logs}</strong>{t.empty.leadMid}<strong>{t.empty.contracts}</strong>{t.empty.leadAfter}
+              </p>
+              <p className="hk-empty-cta">{t.empty.cta}</p>
+              <div className="hk-example-row">
+                {EXAMPLES.map((ex) => (
+                  <button key={ex.title} type="button" className="hk-example" onClick={() => seedExample(ex)}>
+                    <Icon icon={categoryIcon(ex.category)} size={15} />
+                    {ex.title}
+                  </button>
+                ))}
+                <button type="button" className="btn btn-ghost hk-example-manual" onClick={() => setDlg({ open: true, item: null })}>
+                  {t.empty.manual}
                 </button>
-              ))}
-              <button type="button" className="btn btn-ghost hk-example-manual" onClick={() => setDlg({ open: true, item: null })}>
-                {t.empty.manual}
-              </button>
-            </div>
-          </section>
-        ) : (
-          // ── Timeline ──
-          <section className="hk-timeline" aria-label={t.timelineAria}>
-            {buckets.map((bucket) => (
-              <div key={bucket.year} className="hk-year">
-                <div className="hk-year-marker"><span>{bucket.year}</span></div>
-                <ul className="hk-nodes">
-                  {bucket.nodes.map((node) => {
-                    if (isDivider(node)) {
-                      return (
-                        <li key="today" ref={dividerRef} className="hk-node hk-today">
-                          <span className="hk-today-dot" aria-hidden />
-                          <span className="hk-today-label">{t.todayLabel(fmtDate(node.date, lang))}</span>
-                        </li>
-                      )
-                    }
-                    return <TimelineRow key={node.id} entry={node} today={today} t={t} lang={lang}
-                      onEdit={() => setDlg({ open: true, item: node.item })}
-                      onDelete={() => handleDelete(node.item)} />
-                  })}
-                </ul>
               </div>
-            ))}
-          </section>
-        )}
+            </section>
+          )}
+
+          {/* A source that could not be read (plan 210). Saved rate rows are
+              shown as they are; the offline banner says they may be old. */}
+          {(mortgagesFailed || partsFailed || periodsFailed) && !rates.length && (
+            <p className="hk-source-failed" role="status">{t.auto.ratesReadFailed}</p>
+          )}
+          {bankFailed && <p className="hk-source-failed" role="status">{t.auto.bankReadFailed}</p>}
+
+          {/* ── Timeline ── */}
+          {rows.length > 0 && (
+            <section className="hk-timeline" aria-label={t.timelineAria}>
+              {buckets.map((bucket) => (
+                <div key={bucket.year} className="hk-year">
+                  <div className="hk-year-marker"><span>{bucket.year}</span></div>
+                  <ul className="hk-nodes">
+                    {bucket.nodes.map((node) => {
+                      if (isDivider(node)) {
+                        return (
+                          <li key="today" ref={dividerRef} className="hk-node hk-today">
+                            <span className="hk-today-dot" aria-hidden />
+                            <span className="hk-today-label">{t.todayLabel(fmtDate(node.date, lang))}</span>
+                          </li>
+                        )
+                      }
+                      return <TimelineRow key={node.id} entry={node} today={today} t={t} lang={lang}
+                        onEdit={() => setDlg({ open: true, item: node.item })}
+                        onDelete={() => handleDelete(node.item)} />
+                    })}
+                  </ul>
+                </div>
+              ))}
+            </section>
+          )}
+        </>)}
       </main>
 
       <ItemDialog open={dlg.open} item={dlg.item} onSave={handleSave} onClose={() => setDlg({ open: false, item: null })} />
@@ -234,7 +302,11 @@ function TimelineRow({ entry, today, t, lang, onEdit, onDelete }: {
     + (entry.soft ? ' is-soft' : '')
     + (isFutureFlag ? ' is-' + st : '')
   const dateLabel = entry.soft ? '≈ ' + fmtMonth(entry.date, lang) : fmtDate(entry.date, lang)
-  const kindLabel = entry.kind === 'expiry' ? t.expires : entry.kind === 'interval' ? t.recurs : null
+  // A row from another tool says where it comes from instead of "Går ut", and
+  // links there: it can't be edited or deleted here.
+  const auto = entry.item.auto
+  const kindLabel = auto ? t.auto.from[auto.source]
+    : entry.kind === 'expiry' ? t.expires : entry.kind === 'interval' ? t.recurs : null
   return (
     <li className={cls}>
       <span className="hk-dot" aria-hidden><Icon icon={categoryIcon(entry.category)} size={13} /></span>
@@ -252,10 +324,16 @@ function TimelineRow({ entry, today, t, lang, onEdit, onDelete }: {
         </div>
         {entry.notes && <p className="hk-notes">{entry.notes}</p>}
       </div>
-      <div className="hk-actions">
-        <button type="button" className="icon-btn" title={t.edit} aria-label={t.edit} onClick={onEdit}><Icon icon={Pencil} /></button>
-        <button type="button" className="icon-btn" data-del title={t.remove} aria-label={t.remove} onClick={onDelete}><Icon icon={X} /></button>
-      </div>
+      {auto ? (
+        <div className="hk-actions is-source">
+          <Link className="hk-source-link" to={auto.path}>{t.auto.open[auto.source]}</Link>
+        </div>
+      ) : (
+        <div className="hk-actions">
+          <button type="button" className="icon-btn" title={t.edit} aria-label={t.edit} onClick={onEdit}><Icon icon={Pencil} /></button>
+          <button type="button" className="icon-btn" data-del title={t.remove} aria-label={t.remove} onClick={onDelete}><Icon icon={X} /></button>
+        </div>
+      )}
     </li>
   )
 }
