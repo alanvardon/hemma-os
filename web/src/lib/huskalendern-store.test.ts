@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createSupabaseMock } from './testSupabaseMock'
 
 const holder = vi.hoisted(() => ({ current: undefined as unknown as ReturnType<typeof createSupabaseMock> }))
@@ -94,6 +94,47 @@ describe('house items durable persistence', () => {
     sync.activateSyncIdentity({ userId: 'user-b', householdId: 'house-b' })
     expect(store.cachedSnapshot().items).toEqual([])
     expect(sync.syncCoordinator.getOutbox()).toEqual([])
+  })
+})
+
+// `auto` marks a row calculated from another tool (plan 210), which must never be saved.
+describe('the mark on calculated rows', () => {
+  const auto = { source: 'rate-end', path: '/bolanekoll' } as const
+  let sent: string[]
+  beforeEach(() => {
+    sent = []
+    mock().control.onRpc = (_name, args) => { sent.push(JSON.stringify(args)) }
+  })
+  afterEach(() => { mock().control.onRpc = null })
+
+  /** The row is in what was written, so a missing mark is not a missing write; the mark is not. */
+  function expectOnlyTheRow(written: string[], title: string) {
+    expect(written.filter((text) => text.includes(title))).not.toEqual([])
+    expect(written.filter((text) => /"auto"|rate-end|bolanekoll/.test(text))).toEqual([])
+  }
+
+  it('is neither sent nor kept on the device by addItem or updateItem', async () => {
+    const saved = await store.addItem({ ...draft, title: 'Ny rad', auto })
+    expect(saved).not.toHaveProperty('auto')
+    expectOnlyTheRow(sent, 'Ny rad')
+    expectOnlyTheRow([...mem.values()], 'Ny rad')
+
+    expect(await store.updateItem(saved.id, { title: 'Ändrad rad', auto })).not.toHaveProperty('auto')
+    expectOnlyTheRow(sent, 'Ändrad rad')
+    expectOnlyTheRow([...mem.values()], 'Ändrad rad')
+    expect(mock().tables.house_items).toHaveLength(1)
+    expect(mock().tables.house_items[0]).not.toHaveProperty('auto')
+  })
+
+  it('is not in the queue either, when the writes have to wait for the cloud', async () => {
+    const saved = await store.addItem(draft)
+    mock().control.failing.add('house_items')
+    await expect(store.addItem({ ...draft, title: 'Ny rad', auto })).rejects.toBeTruthy()
+    await expect(store.updateItem(saved.id, { title: 'Ändrad rad', auto })).rejects.toBeTruthy()
+    const queue = sync.syncCoordinator.getOutbox().map((operation) => JSON.stringify(operation))
+    expectOnlyTheRow(queue, 'Ny rad')
+    expectOnlyTheRow(queue, 'Ändrad rad')
+    expectOnlyTheRow([...mem.values()], 'Ändrad rad')
   })
 })
 

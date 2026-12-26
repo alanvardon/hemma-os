@@ -6,6 +6,7 @@ import { createHashRouter, MemoryRouter, Outlet, RouterProvider } from 'react-ro
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LanguageProvider } from '../components/LanguageProvider'
 import RouteProgress from '../components/RouteProgress'
+import { addDaysISO, todayISO } from '../lib/date'
 import { LAST_OPENED_PREFIX } from '../lib/hub-stats'
 import type { Lang } from '../lib/i18n/lang'
 import { reportRead } from '../lib/read-status'
@@ -46,9 +47,16 @@ vi.mock('../store/useStore', () => {
 })
 vi.mock('../lib/hushallsbudget-store', () => ({ loadBudget: () => Promise.resolve(null) }))
 // Mutable so a test can seed a loan; reset in beforeEach.
-const mortgage = vi.hoisted(() => ({ saved: { loan_parts: [] as unknown[], payments: [] as unknown[], valuations: [] as unknown[] }, read: () => {} }))
+const mortgage = vi.hoisted(() => ({
+  saved: { loan_parts: [] as unknown[], payments: [] as unknown[], valuations: [] as unknown[] } as {
+    loan_parts: unknown[]; payments: unknown[]; valuations: unknown[]; mortgages?: unknown[]; rate_periods?: unknown[]
+  },
+  read: () => {},
+}))
 vi.mock('../lib/mortgage-store', () => ({
-  cachedSnapshot: () => mortgage.saved,
+  cachedSnapshot: () => ({ mortgages: [], rate_periods: [], ...mortgage.saved }),
+  listMortgages: async () => mortgage.saved.mortgages ?? [],
+  listRatePeriods: async () => mortgage.saved.rate_periods ?? [],
   listLoanParts: async () => { mortgage.read(); return mortgage.saved.loan_parts },
   listPayments: async () => mortgage.saved.payments,
   listValuations: async () => mortgage.saved.valuations,
@@ -61,9 +69,11 @@ vi.mock('../lib/manadsavslut-store', () => ({
   listPayments: () => Promise.resolve([]),
   getSettings: () => Promise.resolve(null),
 }))
+// Mutable so a test can seed the calendar; reset in beforeEach.
+const calendar = vi.hoisted(() => ({ items: [] as unknown[], read: () => {} }))
 vi.mock('../lib/huskalendern-store', () => ({
-  cachedSnapshot: () => ({ items: [] }),
-  listItems: () => Promise.resolve([]),
+  cachedSnapshot: () => ({ items: calendar.items }),
+  listItems: async () => { calendar.read(); return calendar.items },
 }))
 
 beforeEach(() => {
@@ -75,6 +85,8 @@ beforeEach(() => {
   monthEnd.snapshot = { items: [], payments: [], settings: null }
   mortgage.saved = { loan_parts: [], payments: [], valuations: [] }
   mortgage.read = () => {}
+  calendar.items = []
+  calendar.read = () => {}
 })
 
 function renderHome(lang: Lang) {
@@ -178,6 +190,75 @@ describe('Mortgage card when the loans cannot be read (plan 204)', () => {
     renderHome('sv')
     await act(async () => {})
     expect(debt()).toContain('1 500 000')
+  })
+})
+
+describe('Huskalendern card with rate dates (plan 210)', () => {
+  const inDays = (days: number) => addDaysISO(todayISO(), days)!
+  const card = () => document.querySelector('a.app-card[href="/huskalendern"] .card-stat')?.textContent ?? null
+  const SOURCES = ['mortgages', 'mortgage_loan_parts', 'mortgage_rate_periods', 'house_items']
+  afterEach(() => SOURCES.forEach((resource) => reportRead(resource, 'cloud')))
+
+  const pastLog = { id: '1', created_at: '', type: 'log', title: 'Nytt tak', category: 'underhåll', date: '2025-01-01', cost: null, vendor: null, interval_years: null, remind_days: 60, notes: null }
+  function seedRate(days: number) {
+    mortgage.saved = {
+      mortgages: [{ id: 'm', created_at: '', bank_id: 'b', label: 'Bolån', start_date: '2024-01-15', archived: false, end_date: null }],
+      loan_parts: [{ id: 'p1', created_at: '', label: 'Del 1', loan_number: '', start_balance: 1_000_000, start_date: '2024-01-15', archived: false, mortgage_id: 'm' }],
+      rate_periods: [{ id: 'r1', created_at: '', loan_part_id: 'p1', start_date: '2024-01-15', end_date: inDays(days), rate: 3.5, rate_type: 'bunden' }],
+      payments: [], valuations: [],
+    }
+  }
+
+  it('counts a rate date that is close, already from the saved copy', () => {
+    seedRate(30)
+    renderHome('sv')
+    expect(card()).toContain('Behöver ses över')
+    expect(card()).toContain('1 sak')
+  })
+
+  it.each([
+    ['sv', 'Villkorsändringsdag · om 100 dagar'],
+    ['en', 'Rate reset date · in 100 days'],
+  ] as const)('shows the short title as the next date (%s)', async (lang, text) => {
+    seedRate(100)
+    renderHome(lang)
+    await act(async () => {})
+    expect(card()).toContain(text)
+    expect(card()).not.toContain('Del 1')
+  })
+
+  it('says that nothing is planned after a good read', async () => {
+    calendar.items = [pastLog]
+    renderHome('sv')
+    await act(async () => {})
+    expect(card()).toContain('Inget planerat')
+  })
+
+  it.each(['mortgages', 'mortgage_loan_parts', 'mortgage_rate_periods'])('shows no stat when %s could not be read and is not saved', async (resource) => {
+    calendar.items = [pastLog]
+    mortgage.read = () => reportRead(resource, 'failed')
+    renderHome('sv')
+    await act(async () => {})
+    expect(card()).toBeNull()
+  })
+
+  it('shows no stat when nothing at all could be read', async () => {
+    mortgage.read = () => SOURCES.slice(0, 3).forEach((resource) => reportRead(resource, 'failed'))
+    calendar.read = () => reportRead('house_items', 'failed')
+    renderHome('sv')
+    await act(async () => {})
+    expect(card()).toBeNull()
+  })
+
+  it('still says that nothing is planned from saved copies after a failed read', async () => {
+    calendar.items = [pastLog]
+    // A saved agreement and part, without an end date.
+    seedRate(30)
+    mortgage.saved.rate_periods = [{ id: 'r1', created_at: '', loan_part_id: 'p1', start_date: '2024-01-15', end_date: null, rate: 3.5, rate_type: 'rörlig' }]
+    mortgage.read = () => SOURCES.slice(0, 3).forEach((resource) => reportRead(resource, 'failed'))
+    renderHome('sv')
+    await act(async () => {})
+    expect(card()).toContain('Inget planerat')
   })
 })
 

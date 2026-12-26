@@ -22,6 +22,9 @@ import { loadBudget } from '../lib/hushallsbudget-store'
 import * as houseStore from '../lib/huskalendern-store'
 import { fetchPolicyRate, nextDecision, currentPoint, type PolicyRateData } from '../lib/riksbank'
 import { todayISO } from '../lib/date'
+import { rateEnds, rateItems, type RateEnd, type RateEndData } from '../lib/deadlines'
+import type { HouseItem } from '../lib/huskalendern'
+import { useReadFailed } from '../components/useReadFailed'
 import {
   mortgageStat,
   monthEndStat,
@@ -206,7 +209,24 @@ interface HubStats {
   mortgage: MortgageStat | null
   monthEnd: MonthEndStat | null
   budget: BudgetStat | null
-  house: HouseStat | null
+  calendar: Calendar | null
+}
+
+/** What the Huskalendern card is worked out from. The stat itself is made when
+ *  shown, so its title follows the language. */
+interface Calendar {
+  items: HouseItem[]
+  rates: RateEnd[]
+  /** How many rows each mortgage list had: after a failed read, none means unknown. */
+  mortgageRows: { mortgages: number; parts: number; periods: number }
+}
+
+function calendarOf(items: HouseItem[], data: RateEndData): Calendar {
+  return {
+    items,
+    rates: rateEnds(data, todayISO()),
+    mortgageRows: { mortgages: data.mortgages.length, parts: data.parts.length, periods: data.periods.length },
+  }
 }
 
 /** No debt when the payments could not be read and none are saved here: the
@@ -381,10 +401,12 @@ export default function Home() {
         mortgage: knownMortgageStat(m.loan_parts, m.payments, m.valuations),
         monthEnd: monthEndStat(me.items, me.payments, me.settings, new Date()),
         budget: null,
-        house: houseStat(houseStore.cachedSnapshot().items, todayISO()),
+        calendar: calendarOf(houseStore.cachedSnapshot().items, {
+          mortgages: m.mortgages, parts: m.loan_parts, periods: m.rate_periods, payments: m.payments,
+        }),
       }
     } catch {
-      return { mortgage: null, monthEnd: null, budget: null, house: null }
+      return { mortgage: null, monthEnd: null, budget: null, calendar: null }
     }
   })
   useEffect(() => {
@@ -399,13 +421,16 @@ export default function Home() {
       monthEndStore.listPayments(),
       monthEndStore.getSettings(),
       houseStore.listItems(),
-    ]).then(([budget, parts, mortgagePays, valuations, items, monthEndPays, maSettings, houseItems]) => {
+      // For the rate dates on the Huskalendern card (plan 210).
+      mortgageStore.listMortgages(),
+      mortgageStore.listRatePeriods(),
+    ]).then(([budget, parts, mortgagePays, valuations, items, monthEndPays, maSettings, houseItems, mortgages, periods]) => {
       if (!alive) return
       setStats({
         mortgage: knownMortgageStat(parts, mortgagePays, valuations),
         monthEnd: monthEndStat(items, monthEndPays, maSettings, new Date()),
         budget: budgetStat(budget),
-        house: houseStat(houseItems, todayISO()),
+        calendar: calendarOf(houseItems, { mortgages, parts, periods, payments: mortgagePays }),
       })
     })
     return () => { alive = false }
@@ -426,6 +451,25 @@ export default function Home() {
   const scenarios = useStore((s) => s.scenarios)
   const globalConstants = useStore((s) => s.globalConstants)
   const scStat = useMemo(() => scenarioStat(scenarios, globalConstants), [scenarios, globalConstants])
+
+  // The Huskalendern card: saved items and rate dates together (plan 210).
+  const calendarUnread = {
+    items: useReadFailed('house_items'),
+    mortgages: useReadFailed('mortgages'),
+    parts: useReadFailed('mortgage_loan_parts'),
+    periods: useReadFailed('mortgage_rate_periods'),
+  }
+  const houseCard = ((): HouseStat | null => {
+    const c = stats.calendar
+    if (!c) return null
+    const stat = houseStat([...c.items, ...rateItems(c.rates, () => t.stat.rateDate)], todayISO())
+    // "Nothing planned" is not known when a source could not be read and has no saved copy.
+    const unknown = (calendarUnread.items && !c.items.length)
+      || (calendarUnread.mortgages && !c.mortgageRows.mortgages)
+      || (calendarUnread.parts && !c.mortgageRows.parts)
+      || (calendarUnread.periods && !c.mortgageRows.periods)
+    return stat && !stat.attention && !stat.next && unknown ? null : stat
+  })()
 
   // Standard cards sort by last-opened recency, frozen once per mount so the
   // grid never reshuffles under the pointer. Wide slots follow DATA, not names:
@@ -581,8 +625,8 @@ export default function Home() {
         </div>
       )
     }
-    if (path === '/huskalendern' && stats.house) {
-      const h = stats.house
+    if (path === '/huskalendern' && houseCard) {
+      const h = houseCard
       if (h.attention > 0) {
         return (
           <div className="card-stat">

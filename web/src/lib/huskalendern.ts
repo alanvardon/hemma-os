@@ -27,6 +27,15 @@ export interface HouseItem {
   /** contracts: flag when within this many days of `date`. */
   remind_days: number
   notes: string | null
+  /** Set on rows calculated from another tool (plan 210: deadlines.ts and
+   * bank-deadlines.ts). Never stored: the store sends and caches its listed
+   * columns only. */
+  auto?: {
+    source: 'rate-end' | 'bank-access'
+    path: '/bolanekoll' | '/manadsavslut'
+    /** It has already run out, whatever the time of day. */
+    expired?: boolean
+  }
 }
 
 export type ItemStatus = 'overdue' | 'soon' | 'ok' | 'none'
@@ -91,14 +100,15 @@ export function nextDue(item: HouseItem): string | null {
  *  - 'soon'    — within the reminder window (contract: `remind_days`;
  *                interval hint: INTERVAL_SOON_DAYS).
  *  - 'ok'      — a future due date beyond the window.
- * Expiry/next-due falling exactly ON today counts as 'soon', not 'overdue'.
+ * Expiry/next-due falling exactly ON today counts as 'soon', not 'overdue',
+ * unless the row is known to have run out already (`auto.expired`).
  */
 export function status(item: HouseItem, today: string): ItemStatus {
   const due = nextDue(item)
   if (!due) return 'none'
   const days = daysUntil(due, today)
   if (days == null) return 'none'
-  if (days < 0) return 'overdue'
+  if (days < 0 || item.auto?.expired) return 'overdue'
   const window = item.type === 'contract'
     ? (isFinite(Number(item.remind_days)) ? Number(item.remind_days) : 60)
     : INTERVAL_SOON_DAYS
