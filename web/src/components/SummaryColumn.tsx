@@ -1,4 +1,4 @@
-import type { Inputs, Figures, Constants } from '../lib/calc'
+import { HOME_SALE_TAX_PCT, isBeforeTax, type Inputs, type Figures, type Constants } from '../lib/calc'
 import { Money, Percent } from './AnimatedNumber'
 import ExpandableChartCard from './charts/ExpandableChartCard'
 import ChartLegend from './charts/ChartLegend'
@@ -19,7 +19,8 @@ interface Props {
 export default function SummaryColumn({ inputs: i, setField, figures: f, constants: c, savingsTotal, onOpenSavings }: Props) {
   // Phase 7: savings entries augment the cash surplus / shortfall.
   const totalBalance = f.cashBalance + savingsTotal
-  const t = useMessages(m).summary
+  const { summary: t, common } = useMessages(m)
+  const beforeTax = isBeforeTax(i, f.sale)
   const pnlClass =
     totalBalance > 0
       ? 'sum-card sum-card-clickable pnl-positive'
@@ -59,6 +60,7 @@ export default function SummaryColumn({ inputs: i, setField, figures: f, constan
         <div className={`sum-big ${totalBalance >= 0 ? 'positive' : 'negative'}`}>
           <Money value={totalBalance} signed rollIn />
         </div>
+        {beforeTax && <div className="sum-card-subtitle">{common.beforeTax}</div>}
         <div className="sum-rows">
           <div className="sum-row">
             <span className="sum-row-label">{t.netFromSale}</span>
@@ -84,11 +86,12 @@ export default function SummaryColumn({ inputs: i, setField, figures: f, constan
       </div>
 
       {/* Net from sale */}
-      <div className="sum-card">
+      <div className="sum-card" data-testid="net-from-sale">
         <div className="sum-card-title">{t.netFromSale}</div>
-        <div className="sum-big positive">
+        <div className={`sum-big ${f.netProceeds >= 0 ? 'positive' : 'negative'}`}>
           <Money value={f.netProceeds} />
         </div>
+        {beforeTax && <div className="sum-card-subtitle">{common.beforeTax}</div>}
         <div className="sum-rows">
           <div className="sum-row">
             <span className="sum-row-label">{t.totalTakeaway}</span>
@@ -102,6 +105,14 @@ export default function SummaryColumn({ inputs: i, setField, figures: f, constan
               <Money value={i.agentCost + i.movingCost} prefix="−" />
             </span>
           </div>
+          {f.sale.kind === 'gain' && (
+            <div className="sum-row">
+              <span className="sum-row-label">{t.saleTax(HOME_SALE_TAX_PCT)}</span>
+              <span className="sum-row-val">
+                <Money value={f.sale.tax} prefix={f.sale.tax > 0 ? '−' : undefined} />
+              </span>
+            </div>
+          )}
         </div>
       </div>
 

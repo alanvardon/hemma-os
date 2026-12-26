@@ -25,6 +25,10 @@ export const TERMS = {
   belaningsgrad: { sv: 'Belåningsgrad', en: 'Loan-to-value (belåningsgrad)' },
   styrranta: { sv: 'Styrränta', en: 'Policy rate (styrränta)' },
   // Tax and savings
+  // Deferred tax on the gain from a home sale, and a bostadsrätt's capital
+  // contributions, which count like improvements (plan 208).
+  uppskov: { sv: 'Uppskov', en: 'Deferral (uppskov)' },
+  kapitaltillskott: { sv: 'Kapitaltillskott', en: 'Capital contributions (kapitaltillskott)' },
   isk: { sv: 'ISK', en: 'Investment savings account (ISK)' },
   skatteverket: { sv: 'Skatteverket', en: 'Swedish Tax Agency (Skatteverket)' },
   // Value provenance — keep these distinct in every language.

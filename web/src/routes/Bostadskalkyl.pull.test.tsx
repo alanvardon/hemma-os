@@ -22,7 +22,7 @@ import * as MortgageStore from '../lib/mortgage-store'
 import * as BudgetStore from '../lib/hushallsbudget-store'
 import * as storage from '../lib/storage'
 import type { Scenario } from '../lib/storage'
-import type { LoanPart, Payment, Mortgage, RatePeriod } from '../lib/mortgage'
+import type { LoanPart, Payment, Mortgage, RatePeriod, Valuation } from '../lib/mortgage'
 import type { ActiveMortgageBalanceSnapshot, ActiveMortgageCostSnapshot } from '../lib/mortgage-store'
 import { defaultState } from '../lib/hushallsbudget'
 
@@ -320,6 +320,98 @@ describe('Bostadskalkyl — Hämta från Bolånekoll (plan 118)', () => {
     await screen.findByText(/saknar aktuellt saldo/)
     expect(screen.queryByRole('button', { name: /^Använd/ })).toBeNull()
     expect(useStore.getState().scenarios[0].inputs.currentMortgage).toBe(1_000_000) // never overwritten with 0
+  })
+})
+
+// Plan 208 — the same two steps for what the home was bought for.
+describe('Bostadskalkyl — fetch the purchase price from Bolånekoll (plan 208)', () => {
+  const valuation = (over: Partial<Valuation> = {}): Valuation => ({ id: 'v1', created_at: '', date: '2020-01-01', value: 4_000_000, note: '', is_purchase: true, ...over })
+  const fetchButton = () => screen.findByRole('button', { name: /Hämta inköpspris från Bolånekoll/ })
+  const field = () => screen.getByRole('textbox', { name: /Inköpspris/ })
+  const useButton = () => screen.findByRole('button', { name: 'Använd inköpspriset' })
+  const stored = () => useStore.getState().scenarios[0].inputs.purchasePrice
+
+  beforeEach(() => {
+    vi.mocked(storage.loadScenarios).mockResolvedValue([scenario()])
+  })
+
+  async function open() {
+    const user = userEvent.setup()
+    renderRoute('/bostadskalkyl/sc1')
+    await user.click(await fetchButton())
+    return user
+  }
+
+  it('shows the purchase price first, then Använd updates and PERSISTS the active scenario', async () => {
+    vi.mocked(MortgageStore.loadPurchasePriceSnapshot).mockResolvedValue([
+      valuation({ id: 'later', value: 5_000_000, is_purchase: false }), valuation(),
+    ])
+    const user = await open()
+    const apply = await useButton()
+    expect(screen.getByText(/Bolånekoll: 4\s?000\s?000 kr/)).toBeTruthy()
+    expect(stored()).toBe(0)
+    expect(storage.saveScenarios).not.toHaveBeenCalled()
+
+    await user.click(apply)
+
+    expect(stored()).toBe(4_000_000)
+    flushScenarioSave()
+    expect(vi.mocked(storage.saveScenarios).mock.calls.at(-1)![0][0].inputs.purchasePrice).toBe(4_000_000)
+    expect(useStore.getState().scenarios).toHaveLength(1)
+  })
+
+  it('Avbryt leaves the field alone', async () => {
+    vi.mocked(MortgageStore.loadPurchasePriceSnapshot).mockResolvedValue([valuation()])
+    const user = await open()
+    await user.click(await screen.findByRole('button', { name: 'Avbryt hämtningen av inköpspriset' }))
+
+    expect(stored()).toBe(0)
+    expect(field()).toHaveValue('0')
+    expect(await fetchButton()).toBeTruthy()
+    expect(storage.saveScenarios).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['answers null', () => Promise.resolve(null)],
+    ['rejects', () => Promise.reject(new Error('offline'))],
+  ])('a failed read (%s) shows a retryable error and leaves the field untouched', async (_, read) => {
+    vi.mocked(MortgageStore.loadPurchasePriceSnapshot).mockImplementationOnce(read)
+    const user = await open()
+    expect((await screen.findByText('Kunde inte hämta – försök igen')).closest('[role="alert"]')).not.toBeNull()
+    expect(stored()).toBe(0)
+
+    vi.mocked(MortgageStore.loadPurchasePriceSnapshot).mockResolvedValueOnce([valuation()])
+    await user.click(screen.getByRole('button', { name: 'Försök igen med inköpspriset' }))
+    expect(await useButton()).toBeTruthy()
+    expect(stored()).toBe(0)
+  })
+
+  it.each([
+    ['no valuations', []],
+    ['no purchase among them', [valuation({ is_purchase: false })]],
+  ])('nothing to fetch (%s) says so and leaves the field untouched', async (_, rows) => {
+    vi.mocked(MortgageStore.loadPurchasePriceSnapshot).mockResolvedValue(rows)
+    await open()
+    expect(await screen.findByText('Bolånekoll saknar köpeskilling')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Använd/ })).toBeNull()
+    expect(stored()).toBe(0)
+  })
+
+  it('the two fetches do not disturb each other', async () => {
+    const purchase = deferred<Valuation[] | null>()
+    vi.mocked(MortgageStore.loadPurchasePriceSnapshot).mockReturnValueOnce(purchase.promise)
+    vi.mocked(MortgageStore.loadMortgageBalanceSnapshot).mockResolvedValue(snapshotWithBalance())
+    const user = await open()
+
+    await user.click(screen.getByRole('button', { name: /Hämta från Bolånekoll/ }))
+    const applyMortgage = await screen.findByRole('button', { name: /^Använd ›/ })
+    await act(async () => purchase.resolve([valuation()]))
+    await user.click(applyMortgage)
+
+    // The other preview is still waiting for its own answer.
+    expect(stored()).toBe(0)
+    await user.click(await useButton())
+    expect(useStore.getState().scenarios[0].inputs).toMatchObject({ currentMortgage: PULLED, purchasePrice: 4_000_000 })
   })
 })
 

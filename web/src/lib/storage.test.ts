@@ -99,6 +99,20 @@ describe('scenarios cloud mapping (savedAt ↔ saved_at)', () => {
   })
 })
 
+describe('scenarios saved before the tax on the sale (plan 208)', () => {
+  it('loads them with zeros and writes nothing back to the cloud', async () => {
+    const { purchasePrice: _price, purchaseCosts: _costs, improvements: _improvements, previousDeferral: _deferral, ...legacy } = DEFAULT_INPUTS
+    cloud().push({ id: 'old', name: 'Old', saved_at: '2026-01-02T00:00:00.000Z', inputs: legacy })
+
+    const [loaded] = await loadScenarios()
+
+    expect(loaded.inputs).toMatchObject({ purchasePrice: 0, purchaseCosts: 0, improvements: 0, previousDeferral: 0 })
+    expect(holder.rpcCalls.filter((call) => WRITES.includes(call.name))).toEqual([])
+    expect(syncCoordinator.getOutbox()).toEqual([])
+    expect(cloud()[0].inputs).toEqual(legacy)
+  })
+})
+
 describe('saveScenarios is changed-row upsert-only (plan 43 — never deletes)', () => {
   it('upserts every row when the cache is initially empty', async () => {
     await saveScenarios([

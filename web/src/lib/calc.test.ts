@@ -17,6 +17,7 @@ import {
   withCurrentRules,
   type Constants,
   type Inputs,
+  isBeforeTax,
 } from './calc'
 
 // The statutory values in force until 31 March 2026, written out here so they do
@@ -500,4 +501,19 @@ describe('golden figures — default inputs match the live vanilla app', () => {
   it('equity at 5y 1 235 000', () => expect(r(f.equity.y5)).toBe(1_235_000))
   it('equity at 10y 1 820 000', () => expect(r(f.equity.y10)).toBe(1_820_000))
   it('equity at 20y 2 990 000', () => expect(r(f.equity.y20)).toBe(2_990_000))
+})
+
+describe('isBeforeTax', () => {
+  const inputs = { ...DEFAULT_INPUTS, salePrice: 5_500_000, agentCost: 80_000 }
+  const beforeTax = (over: Partial<Inputs>) => {
+    const i = { ...inputs, ...over }
+    return isBeforeTax(i, derive(i).sale)
+  }
+
+  it('is true only when a home is sold and its purchase price is missing', () => {
+    expect(beforeTax({ purchasePrice: 0 })).toBe(true)
+    expect(beforeTax({ purchasePrice: 4_000_000 })).toBe(false) // gain
+    expect(beforeTax({ purchasePrice: 6_000_000 })).toBe(false) // loss
+    expect(beforeTax({ salePrice: 0 })).toBe(false) // no sale
+  })
 })

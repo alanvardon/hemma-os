@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { Popover } from 'radix-ui'
 import { Info } from 'lucide-react'
-import { mortgageComparisonDeltas, mortgageComparisonLeg, stressAt, type Inputs, type Figures, type BankFigures, type Constants, type MortgageComparisonLeg } from '../lib/calc'
+import { HOME_SALE_TAX_PCT, isBeforeTax, mortgageComparisonDeltas, mortgageComparisonLeg, stressAt, type Inputs, type Figures, type BankFigures, type Constants, type MortgageComparisonLeg } from '../lib/calc'
 import { fmt } from '../lib/format'
+import Collapse from './Collapse'
+import type { Pull } from './useBolanekollPull'
 import type { ActiveAgreementMonthlyCost } from '../lib/mortgage'
 import Icon from './Icon'
 import { CurrencyInput, NumberInput, Field, DerivedRow } from './fields'
@@ -12,8 +14,6 @@ import ChartLegend from './charts/ChartLegend'
 import StressChart from './charts/StressChart'
 import { useMessages } from './LanguageProvider'
 import { m } from './messages'
-
-export type PullStatus = 'idle' | 'loading' | 'error' | 'empty'
 
 // Route-owned ephemeral state for Plan 125's live, read-only comparison. It is
 // deliberately not part of Inputs, a draft, or a persisted scenario.
@@ -41,20 +41,19 @@ interface Props {
   figures: Figures
   constants: Constants
   onOpenDrift: () => void
-  // Plan 118 — explicit pull of Bolånekoll's current balance (route owns state).
-  onPullMortgage: () => void
-  pullStatus: PullStatus
-  pullPreview: number | null
-  onApplyPull: () => void
-  onDismissPull: () => void
+  // Explicit fetches from Bolånekoll (route owns state).
+  mortgagePull: Pull
+  purchasePull: Pull
+  /** Names the scenario or draft on screen, so each one decides for itself whether the deductions start open. */
+  deductionsKey: string
   currentComparator: CurrentMortgageComparatorState
   onRefreshCurrentComparator: () => void
   currentSharedCosts: CurrentSharedCostState
 }
 
-export default function InputsColumn({ notice, inputs: i, setField, figures: f, constants: c, onOpenDrift, onPullMortgage, pullStatus, pullPreview, onApplyPull, onDismissPull, currentComparator, onRefreshCurrentComparator, currentSharedCosts }: Props) {
+export default function InputsColumn({ notice, inputs: i, setField, figures: f, constants: c, onOpenDrift, mortgagePull, purchasePull, deductionsKey, currentComparator, onRefreshCurrentComparator, currentSharedCosts }: Props) {
   const [listingUrl, setListingUrl] = useState('')
-  const t = useMessages(m).inputs
+  const { inputs: t, common } = useMessages(m)
 
   const bankAName = i.bankAName.trim() || 'Bank A'
   const bankBName = i.bankBName.trim() || 'Bank B'
@@ -86,15 +85,18 @@ export default function InputsColumn({ notice, inputs: i, setField, figures: f, 
           <Field label={t.salePrice}>
             <CurrencyInput value={i.salePrice} onChange={(v) => setField('salePrice', v)} id="salePrice" ariaLabel={t.salePriceAria} />
           </Field>
+          <Field label={t.purchasePrice}>
+            <CurrencyInput value={i.purchasePrice} onChange={(v) => setField('purchasePrice', v)} id="purchasePrice" ariaLabel={t.purchasePrice} />
+            <BolanekollPull
+              {...purchasePull}
+              pullLabel={t.pullPurchase}
+              emptyText={t.noPurchasePrice}
+              aria={{ use: t.usePurchaseAria, cancel: t.cancelPurchaseAria, retry: t.retryPurchaseAria }}
+            />
+          </Field>
           <Field label={t.currentMortgage}>
             <CurrencyInput value={i.currentMortgage} onChange={(v) => setField('currentMortgage', v)} id="currentMortgage" ariaLabel={t.currentMortgage} />
-            <MortgagePull
-              status={pullStatus}
-              preview={pullPreview}
-              onPull={onPullMortgage}
-              onApply={onApplyPull}
-              onDismiss={onDismissPull}
-            />
+            <BolanekollPull {...mortgagePull} pullLabel={t.pull} emptyText={t.noBalance} />
           </Field>
           <Field label={t.agentCost}>
             <CurrencyInput value={i.agentCost} onChange={(v) => setField('agentCost', v)} id="agentCost" ariaLabel={t.agentCostAria} />
@@ -109,10 +111,8 @@ export default function InputsColumn({ notice, inputs: i, setField, figures: f, 
             <NumberInput value={i.currentAmortRate} onChange={(v) => setField('currentAmortRate', v)} suffix="%" min={0} max={10} step={0.1} id="currentAmortRate" ariaLabel={t.currentAmortRate} />
           </Field>
         </div>
-        <div className="derived-box">
-          <DerivedRow label={t.totalTakeaway} value={<Money value={f.totalTakeaway} />} cls={f.totalTakeaway >= 0 ? 'positive' : 'negative'} />
-          <DerivedRow label={t.netProceeds} value={<Money value={f.netProceeds} />} cls={f.netProceeds >= 0 ? 'positive' : 'negative'} />
-        </div>
+        <SaleDeductions key={deductionsKey} inputs={i} setField={setField} />
+        <SaleResult inputs={i} figures={f} />
       </div>
 
       {/* Section 2 — buying */}
@@ -145,7 +145,10 @@ export default function InputsColumn({ notice, inputs: i, setField, figures: f, 
           <DerivedRow label={t.newPantbrevCost(c.pantbrevPct)} value={<Money value={f.pantbrevCost} />} />
           <DerivedRow rowClass="derived-total" label={t.totalUpfront} value={<Money value={f.totalUpfront} />} />
           <DerivedRow
-            label={<span style={{ fontWeight: 550, color: 'var(--ink)' }}>{t.cashBalance}</span>}
+            label={<>
+              <span style={{ fontWeight: 550, color: 'var(--ink)' }}>{t.cashBalance}</span>
+              {isBeforeTax(i, f.sale) && <span className="derived-sublabel">{common.beforeTax}</span>}
+            </>}
             value={<Money value={f.cashBalance} signed />}
             cls={f.cashBalance >= 0 ? 'positive' : 'negative'}
           />
@@ -206,23 +209,87 @@ export default function InputsColumn({ notice, inputs: i, setField, figures: f, 
   )
 }
 
-// Plan 118 — inline control beside "Current mortgage balance" that pulls the
-// authoritative current debt from Bolånekoll. Two-step (fetch → preview →
-// "Använd") so the overwrite of a manual value is never a surprise, and never
-// auto-runs. Copy lives in messages.inputs (plan 155). Kept narrow so it wraps cleanly at
-// 320/390 px without page-level horizontal overflow.
-function MortgagePull({
+// The deductions few people have. They start open when one of them holds a
+// value, so that nothing hidden changes the tax unseen.
+function SaleDeductions({ inputs: i, setField }: Pick<Props, 'inputs' | 'setField'>) {
+  const t = useMessages(m).inputs
+  const [choice, setChoice] = useState<boolean | null>(null)
+  const hasValue = i.purchaseCosts !== 0 || i.improvements !== 0 || i.previousDeferral !== 0
+  // Remembered, so that clearing the last value doesn't close the section while typing.
+  if (choice === null && hasValue) setChoice(true)
+  const open = choice ?? hasValue
+  return (
+    <>
+      <button type="button" className="field-breakdown-btn sale-more-toggle" aria-expanded={open} onClick={() => setChoice(!open)}>
+        {t.moreDeductions} <span className="sale-more-caret" aria-hidden="true">▾</span>
+      </button>
+      <Collapse open={open}>
+        <div className="sale-more-fields">
+          <div className="field-grid">
+            <Field label={t.purchaseCosts} hint={t.purchaseCostsHint}>
+              <CurrencyInput value={i.purchaseCosts} onChange={(v) => setField('purchaseCosts', v)} id="purchaseCosts" ariaLabel={t.purchaseCosts} />
+            </Field>
+            <Field label={t.improvements} hint={t.improvementsHint}>
+              <CurrencyInput value={i.improvements} onChange={(v) => setField('improvements', v)} id="improvements" ariaLabel={t.improvements} />
+            </Field>
+            <Field label={t.previousDeferral} hint={t.previousDeferralHint}>
+              <CurrencyInput value={i.previousDeferral} onChange={(v) => setField('previousDeferral', v)} id="previousDeferral" ariaLabel={t.previousDeferral} />
+            </Field>
+          </div>
+        </div>
+      </Collapse>
+    </>
+  )
+}
+
+function SaleResult({ inputs: i, figures: f }: Pick<Props, 'inputs' | 'figures'>) {
+  const t = useMessages(m).inputs
+  const beforeTax = isBeforeTax(i, f.sale)
+  const netLabel = beforeTax ? t.netBeforeTax : f.sale.kind === 'gain' ? t.netAfterTax : t.netProceeds
+  const help = beforeTax
+    ? t.saleHelpUnknown
+    : f.sale.kind === 'loss'
+      ? t.saleHelpLoss
+      : f.sale.kind === 'gain' && f.sale.tax > 0
+        ? t.saleHelpDeferral
+        : null
+  return (
+    <div className="derived-box" data-testid="sale-result">
+      <DerivedRow label={t.totalTakeaway} value={<Money value={f.totalTakeaway} />} cls={f.totalTakeaway >= 0 ? 'positive' : 'negative'} />
+      {f.sale.kind === 'gain' && (
+        <DerivedRow label={t.saleTax(HOME_SALE_TAX_PCT)} value={<Money value={f.sale.tax} prefix={f.sale.tax > 0 ? '−' : undefined} />} />
+      )}
+      <DerivedRow
+        label={<>
+          {netLabel}
+          <span className="derived-sublabel">{t.afterAgentMoving}</span>
+        </>}
+        value={<Money value={f.netProceeds} />}
+        cls={f.netProceeds >= 0 ? 'positive' : 'negative'}
+      />
+      {help && <p className="derived-note">{help}</p>}
+    </div>
+  )
+}
+
+// Plan 118 — inline control under a field that fetches its value from
+// Bolånekoll. Two-step (fetch → preview → "Använd") so the overwrite of a manual
+// value is never a surprise, and never auto-runs. Kept narrow so it wraps cleanly
+// at 320/390 px without page-level horizontal overflow. `aria` names the second
+// control's buttons apart from the first one's.
+function BolanekollPull({
   status,
   preview,
-  onPull,
-  onApply,
-  onDismiss,
-}: {
-  status: PullStatus
-  preview: number | null
-  onPull: () => void
-  onApply: () => void
-  onDismiss: () => void
+  pull,
+  apply,
+  dismiss,
+  pullLabel,
+  emptyText,
+  aria,
+}: Pull & {
+  pullLabel: string
+  emptyText: string
+  aria?: { use: string; cancel: string; retry: string }
 }) {
   const tm = useMessages(m)
   const t = tm.inputs
@@ -233,16 +300,16 @@ function MortgagePull({
     return (
       <div className="mortgage-pull-preview" aria-live="polite">
         <span className="mortgage-pull-note">{t.pulled(fmt(preview))}</span>
-        <button type="button" className="field-breakdown-btn" onClick={onApply}>{t.use}</button>
-        <button type="button" className="field-breakdown-btn mortgage-pull-dismiss" onClick={onDismiss} aria-label={tm.common.cancel}>{tm.common.cancel}</button>
+        <button type="button" className="field-breakdown-btn" onClick={apply} aria-label={aria?.use}>{t.use}</button>
+        <button type="button" className="field-breakdown-btn mortgage-pull-dismiss" onClick={dismiss} aria-label={aria?.cancel ?? tm.common.cancel}>{tm.common.cancel}</button>
       </div>
     )
   }
   if (status === 'empty') {
     return (
       <div className="mortgage-pull-preview" aria-live="polite">
-        <span className="mortgage-pull-note">{t.noBalance}</span>
-        <button type="button" className="field-breakdown-btn" onClick={onPull}>{t.retryArrow}</button>
+        <span className="mortgage-pull-note">{emptyText}</span>
+        <button type="button" className="field-breakdown-btn" onClick={pull} aria-label={aria?.retry}>{t.retryArrow}</button>
       </div>
     )
   }
@@ -250,13 +317,13 @@ function MortgagePull({
     return (
       <div className="mortgage-pull-preview" role="alert">
         <span className="mortgage-pull-note mortgage-pull-error">{t.fetchFailed}</span>
-        <button type="button" className="field-breakdown-btn" onClick={onPull}>{t.retryArrow}</button>
+        <button type="button" className="field-breakdown-btn" onClick={pull} aria-label={aria?.retry}>{t.retryArrow}</button>
       </div>
     )
   }
   return (
-    <button type="button" className="field-breakdown-btn" onClick={onPull}>
-      {t.pull}
+    <button type="button" className="field-breakdown-btn" onClick={pull}>
+      {pullLabel}
     </button>
   )
 }

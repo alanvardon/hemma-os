@@ -175,6 +175,32 @@ describe('loadMortgageBalanceSnapshot (plan 118)', () => {
   })
 })
 
+describe('loadPurchasePriceSnapshot (plan 208)', () => {
+  const purchase = { id: 'v1', created_at: '2026-01-01T00:00:00.000Z', date: '2020-01-01', value: 4_000_000, note: '', is_purchase: true }
+
+  it('returns the live valuations', async () => {
+    mem.set(IMPORT_FLAG, '1')
+    mock().tables.mortgage_valuations = [{ ...purchase }]
+    await expect(store.loadPurchasePriceSnapshot()).resolves.toMatchObject([{ id: 'v1', value: 4_000_000, is_purchase: true }])
+  })
+
+  it('returns an empty list when Bolånekoll holds none', async () => {
+    mem.set(IMPORT_FLAG, '1')
+    await expect(store.loadPurchasePriceSnapshot()).resolves.toEqual([])
+  })
+
+  it('answers null after a failed read, although the local copy has a purchase price', async () => {
+    mem.set(IMPORT_FLAG, '1')
+    mock().tables.mortgage_valuations = [{ ...purchase }]
+    await store.listValuations() // fills the local copy
+    mock().control.failing.add('mortgage_valuations')
+
+    await expect(store.loadPurchasePriceSnapshot()).resolves.toBeNull()
+    // The list still falls back to the copy.
+    await expect(store.listValuations()).resolves.toMatchObject([{ id: 'v1' }])
+  })
+})
+
 describe('loadActiveMortgageCostSnapshot (plan 125)', () => {
   it('returns all four live resources together and writes one coherent cache snapshot', async () => {
     mem.set(IMPORT_FLAG, '1')

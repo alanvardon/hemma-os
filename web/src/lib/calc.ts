@@ -308,6 +308,11 @@ export function saleTax(
   return gain < 0 ? { kind: 'loss', gain, tax: 0 } : { kind: 'gain', gain, tax: gain * (HOME_SALE_TAX_PCT / 100) }
 }
 
+/** A home is being sold but its tax is not known, so figures built on the proceeds are before tax. */
+export function isBeforeTax(i: Pick<Inputs, 'salePrice'>, sale: SaleTax): boolean {
+  return sale.kind === 'unknown' && i.salePrice > 0
+}
+
 export interface BankFigures {
   interest: number // monthly
   amort: number // monthly
