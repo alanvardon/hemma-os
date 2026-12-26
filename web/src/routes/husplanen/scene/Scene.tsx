@@ -33,7 +33,7 @@ import type { Item, PlanV2, ViewPrefs } from '../../../lib/husplanen/plan'
 import { applyDoorSwings, applyHallwayLamp, buildBelow, disposeBelow, syncHallwayEnv } from './belowScene'
 import { buildSwings } from './swingsScene'
 import type { SceneLabels } from './labels'
-import { aimAside, createItemBoxes, isShown, OWN_FOV, screenBox, stepAside, type ScreenBox, type WorldBox } from './lens'
+import { aimAside, createItemBoxes, easeFlight, isShown, OWN_FOV, screenBox, stepAside, type ScreenBox, type WorldBox } from './lens'
 import { createSnapshots } from './snapshots'
 import { buildDims, buildHighlights, isFocus, type MeasureHighlight } from './dims'
 import { buildItem } from './itemsScene'
@@ -101,7 +101,7 @@ export interface SceneHandle {
   itemBox(id: string): WorldBox | null
   /** The same box on screen, as in the last frame. It may reach outside the canvas; null when not drawn or behind the camera. */
   itemScreenBox(id: string): ScreenBox | null
-  /** Ease the picture to the left and slightly smaller, clear of an open drawer on the right. Walk and photo mode ignore it. */
+  /** Ease the picture clear of an open drawer: to the left and slightly smaller, or up in a narrow window. Walk and photo mode ignore it. */
   setAside(on: boolean): void
   /** The field of view in degrees, null for the scene's own. A frame hook's owner (walk mode) sets the camera's itself. */
   setFov(fov: number | null): void
@@ -126,6 +126,8 @@ export interface SceneHandle {
 export interface FlyOptions {
   instant?: boolean
   ms?: number
+  /** Nearly even speed all the way, for a long slow move. */
+  drift?: boolean
   onDone?: () => void
 }
 
@@ -619,7 +621,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   // ----- camera: presets, tween, OrbitControls, picking and dragging
   const ctl = useRef<{
     controls: OrbitControls | null
-    tween: { p0: THREE.Vector3; t0: THREE.Vector3; p: THREE.Vector3; t: THREE.Vector3; start: number; dur: number; done?: () => void } | null
+    tween: { p0: THREE.Vector3; t0: THREE.Vector3; p: THREE.Vector3; t: THREE.Vector3; start: number; dur: number; drift?: boolean; done?: () => void } | null
     hook: ((dt: number, camera: THREE.PerspectiveCamera) => void) | null
     orbit: boolean
     /** asked for by `setFov`; null = the scene's own */
@@ -750,7 +752,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
       opts.onDone?.()
       return
     }
-    ctl.current.tween = { p0: camera.position.clone(), t0: controls.target.clone(), p, t, start: performance.now(), dur: Math.max(1, opts.ms ?? 650), done: opts.onDone }
+    ctl.current.tween = { p0: camera.position.clone(), t0: controls.target.clone(), p, t, start: performance.now(), dur: Math.max(1, opts.ms ?? 650), drift: opts.drift, done: opts.onDone }
   }
   const flyRef = useRef(flyTo)
   useEffect(() => {
@@ -1054,7 +1056,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
       const tw = c.tween
       if (tw) {
         const kk = Math.min(1, (performance.now() - tw.start) / tw.dur)
-        const e = kk < 0.5 ? 2 * kk * kk : 1 - Math.pow(-2 * kk + 2, 2) / 2
+        const e = easeFlight(kk, tw.drift)
         camera.position.lerpVectors(tw.p0, tw.p, e)
         c.controls?.target.lerpVectors(tw.t0, tw.t, e)
         if (kk >= 1) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { issuesOf, nextIndexAfter } from './issues'
+import { indexOfSame, issuesOf, nextIndexAfter } from './issues'
 import { FIXTURE_NAMES, goldPlan } from './testkit'
 import { planWarnings, realWarnings, type Warning, type WarningCode } from './warnings'
 
@@ -80,5 +80,24 @@ describe('nextIndexAfter', () => {
   it('the same warning twice on one item is two problems', () => {
     const twice = issuesOf(items('sky'), { sky: [w('sky-overlap'), w('sky-overlap')] })
     expect(nextIndexAfter(twice, twice, 1)).toBe(1)
+  })
+})
+
+describe('indexOfSame', () => {
+  const [low, knee, out] = [w('up-low-head', { head: 172 }), w('up-knee-wall'), w('furn-outside')]
+  const old = issuesOf(items('stairs', 'bed'), { stairs: [low, knee], bed: [out] })
+
+  it('follows a problem to its new place, whatever its numbers say now', () => {
+    expect(indexOfSame(old, old, 1)).toBe(1)
+    expect(indexOfSame(old, issuesOf(items('stairs', 'bed'), { stairs: [knee], bed: [out] }), 2)).toBe(1)
+    expect(indexOfSame(old, issuesOf(items('stairs'), { stairs: [w('up-low-head', { head: 180 })] }), 0)).toBe(0)
+  })
+
+  it('−1 once it is solved, when its item is gone, and for a place that never was', () => {
+    expect(indexOfSame(old, issuesOf(items('stairs', 'bed'), { stairs: [low], bed: [out] }), 1)).toBe(-1)
+    expect(indexOfSame(old, issuesOf(items('stairs'), { stairs: [low, knee] }), 2)).toBe(-1)
+    expect(indexOfSame(old, [], 0)).toBe(-1)
+    expect(indexOfSame(old, old, 7)).toBe(-1)
+    expect(indexOfSame([], old, 0)).toBe(-1)
   })
 })

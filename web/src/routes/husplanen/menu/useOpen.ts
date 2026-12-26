@@ -42,8 +42,11 @@ export function useOpen(sceneRef: RefObject<SceneHandle | null>) {
   const show = useCallback((thing: OpenThing, by?: HTMLElement | null) => {
     settle()
     if (by) opener.current = by
-    from.current = thing.kind === 'drawer' ? sceneRef.current?.getPose() ?? null : null
-    flown.current = false
+    // from one drawer to another after a flight: closing the last still leads back to where the first was opened
+    if (thing.kind !== 'drawer' || !flown.current || !from.current) {
+      from.current = thing.kind === 'drawer' ? sceneRef.current?.getPose() ?? null : null
+      flown.current = false
+    }
     setOpen(thing)
   }, [sceneRef])
 
@@ -64,5 +67,8 @@ export function useOpen(sceneRef: RefObject<SceneHandle | null>) {
   /** Whether it was, since this was opened. */
   const wasFlown = useCallback(() => flown.current, [])
 
-  return { open, show, close, noteFlown, wasFlown }
+  /** Where closing would fly the camera back to; null when it was not flown. */
+  const home = useCallback(() => (flown.current ? from.current : null), [])
+
+  return { open, show, close, noteFlown, wasFlown, home }
 }

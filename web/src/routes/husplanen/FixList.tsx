@@ -1,9 +1,9 @@
 // Suggested fixes for the warning shown with "Show where" (plan 152): up to
 // three, each a plain description with its effect, Preview (a ghost in the 3D
-// view; the camera stays) and Apply (one undo step). Shown under the warning
-// in the item editor (or the rules row), and in the pill over the 3D view on
-// a phone.
+// view; the camera stays) and Apply (one undo step). Shown under the problem
+// in its card, under the warning in Adjust, or under the row in the rules.
 
+import { useId } from 'react'
 import type { Fix } from '../../lib/husplanen/fixes'
 import type { PlanV2 } from '../../lib/husplanen/plan'
 import { useMessages } from '../../components/LanguageProvider'
@@ -20,15 +20,14 @@ export interface FixListProps {
   previewKey: string | null
   onPreview(fix: Fix | null): void
   onApply(fix: Fix): void
-  /** Distinguishes the two lists' ids (editor and pill). */
-  idPrefix: string
 }
 
-export default function FixList({ state, plan, previewKey, onPreview, onApply, idPrefix }: FixListProps) {
+export default function FixList({ state, plan, previewKey, onPreview, onApply }: FixListProps) {
   const t = useMessages(m).fixList
   const tt = useMessages(mt)
+  const ids = useId()
   if (state.status === 'idle' || (state.status === 'done' && !state.present)) return null
-  const head = `${idPrefix}-fixes-h`
+  const head = `${ids}-fixes-h`
   return (
     <section className="vp-fixes" aria-labelledby={head}>
       <h4 id={head} className="vp-fixes-title">{t.title}</h4>
@@ -42,7 +41,7 @@ export default function FixList({ state, plan, previewKey, onPreview, onApply, i
             const text = fixDescription(f, plan, tt)
             const effect = fixEffect(f, tt)
             const on = previewKey === f.key
-            const id = `${idPrefix}-fix-${i}`
+            const id = `${ids}-fix-${i}`
             return (
               <li key={f.key} className={'vp-fix' + (on ? ' is-preview' : '')}>
                 <p className="vp-fix-text" id={id}>{text}</p>

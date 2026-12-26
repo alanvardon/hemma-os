@@ -19,9 +19,9 @@ import { useConfirm } from '../components/useConfirm'
 import { useSaveFlash } from '../components/useSaveFlash'
 import { deriveGeometry } from '../lib/husplanen/attic'
 import { removeDoor } from '../lib/husplanen/doorEdits'
-import { issuesOf } from '../lib/husplanen/issues'
-import { skyHolesOk } from '../lib/husplanen/items'
-import { measureProgress, measureSteps } from '../lib/husplanen/measure'
+import { indexOfSame, issuesOf, nextIndexAfter, type Issue } from '../lib/husplanen/issues'
+import { skyHolesOk, type SunId } from '../lib/husplanen/items'
+import { measureProgress, measureSteps, type Camera } from '../lib/husplanen/measure'
 import { examplePlan, type PlanV2, type ViewPrefs } from '../lib/husplanen/plan'
 import { applyFixAll, fixPreview, type Fix } from '../lib/husplanen/fixes'
 import { checkRules, type RuleResult } from '../lib/husplanen/rules'
@@ -37,7 +37,6 @@ import PageStates from './husplanen/PageStates'
 import PhotoBar from './husplanen/PhotoBar'
 import SceneHost from './husplanen/SceneHost'
 import SunControl from './husplanen/SunControl'
-import WherePill from './husplanen/WherePill'
 import { fmt } from './husplanen/fmt'
 import { typeLabel } from './husplanen/itemText'
 import { stepText } from './husplanen/measureText'
@@ -54,17 +53,21 @@ import { MEASURE_END } from './husplanen/menu/measure/measureView'
 import MoreMenu from './husplanen/menu/MoreMenu'
 import { afterSelect, closesOnView, isOpen, keepsItem, showsItemBar, type DrawerId, type OpenThing } from './husplanen/menu/open'
 import PlanMenu from './husplanen/menu/PlanMenu'
+import ProblemsCard from './husplanen/menu/ProblemsCard'
 import RulesDrawer from './husplanen/menu/RulesDrawer'
 import SiteDrawer from './husplanen/menu/SiteDrawer'
+import SpotNote from './husplanen/menu/SpotNote'
 import { Drawer } from './husplanen/menu/Surface'
 import TopBar from './husplanen/menu/TopBar'
-import { useOpen, type CloseOptions } from './husplanen/menu/useOpen'
+import { OPEN_ID, useOpen, type CloseOptions } from './husplanen/menu/useOpen'
 import ViewTray from './husplanen/menu/ViewTray'
 import { mu } from './husplanen/menuMessages'
 import { m } from './husplanen/messages'
 import { addItem, duplicateItem, newItemId, patchItem, removeItem } from './husplanen/planOps'
 import RoomFilePanel from './husplanen/realistic/RoomFilePanel'
 import { useRealisticRoom } from './husplanen/realistic/useRealisticRoom'
+import PartBoundary from './husplanen/show/PartBoundary'
+import ShowMode from './husplanen/show/ShowMode'
 import { mt } from './husplanen/textMessages'
 import { useBedroomPack } from './husplanen/useBedroomPack'
 import { fixTarget, useFixes } from './husplanen/useFixes'
@@ -74,12 +77,15 @@ import { usePhoto } from './husplanen/usePhoto'
 import { usePlanEditor } from './husplanen/usePlanEditor'
 import { useWarningFocus } from './husplanen/useWarningFocus'
 import { loadViewPrefs, saveViewPrefs } from './husplanen/viewPrefs'
+import { warningText } from './husplanen/warningText'
 
 // walk mode is its own small chunk, loaded the first time someone walks
 const WalkMode = lazy(() => import('./husplanen/WalkMode'))
 // so is the realistic room, which only exists for someone who imported one
 const RealisticView = lazy(() => import('./husplanen/realistic/RealisticView'))
 
+const PROBLEMS: OpenThing = { kind: 'drawer', id: 'problems' }
+const NO_ISSUES: readonly Issue[] = []
 const NO_WARNINGS: Record<string, Warning[]> = {}
 const NO_RULES: readonly RuleResult[] = []
 /** From here up the 3D view makes room for an open drawer; below it the drawer lies over the view. */
@@ -98,13 +104,16 @@ export default function Husplanen() {
   useEffect(() => { document.title = t.page.documentTitle }, [t.page.documentTitle])
 
   const { toast, showToast } = useToast(4200)
-  /** The plan just after a door was taken away: while it is still that one, the toast's Undo brings the door back. */
-  const [doorGone, setDoorGone] = useState<PlanV2 | null>(null)
+  /** The plan just after a fix, or after a door was taken away: while it is still that one, Undo beside the news takes back just that. */
+  const [justDone, setJustDone] = useState<PlanV2 | null>(null)
+  /** "Show" is on, with the light it has the room in. */
+  const [showOn, setShowOn] = useState(false)
+  const [showLight, setShowLight] = useState<SunId>('morning')
   const { saveVisible: saved, flashSaved } = useSaveFlash()
   const confirm = useConfirm()
   const bedroom = useBedroomPack()
   const room = useRealisticRoom()
-  const editor = usePlanEditor({ onSaved: flashSaved, onError: showToast })
+  const editor = usePlanEditor({ onSaved: flashSaved, onError: showToast, keysOff: showOn })
   const { phase, plan, update } = editor
 
   const [view, setViewState] = useState<ViewPrefs>(loadViewPrefs)
@@ -118,8 +127,9 @@ export default function Husplanen() {
   const [realistic, setRealistic] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
   const full = useFullScreen()
-  /** The realistic room opens full screen; closing it goes back to how the view was. */
+  /** The realistic room opens full screen; closing it goes back to how the view was. So does closing the show. */
   const fullBefore = useRef(false)
+  const fullAtShow = useRef(false)
 
   const sceneRef = useRef<SceneHandle>(null)
   const [sceneUp, setSceneUp] = useState(false)
@@ -130,10 +140,10 @@ export default function Husplanen() {
   const moreRef = useRef<HTMLButtonElement>(null)
   const showRef = useRef<HTMLButtonElement>(null)
   const { photo, start: beginPhoto, exit: exitPhoto, save: savePhoto } = usePhoto(sceneRef, showToast)
-  const { open: openState, show, close, noteFlown, wasFlown } = useOpen(sceneRef)
+  const { open: openState, show, close, noteFlown, wasFlown, home } = useOpen(sceneRef)
   const photoOn = !!photo
-  /** Walk mode, the realistic room and a photo have the whole window to themselves. */
-  const away = walking || realistic || photoOn
+  /** The show has the whole window, and so has what is opened from it: walk mode, the realistic room, a photo. */
+  const away = walking || realistic || photoOn || showOn
 
   // Everything derived comes from the pure core. The heavy parts follow a
   // deferred copy so dragging stays smooth.
@@ -156,6 +166,15 @@ export default function Husplanen() {
   const measuring = isOpen(open, { kind: 'drawer', id: 'measure' }) && !!activeStep
   const step = measuring && activeStep !== MEASURE_END ? steps.find((s) => s.code === activeStep) ?? null : null
 
+  // The problems, one at a time (plan 212): which one the card is at, in the list as it was when it came there
+  const [issueAt, setIssueAt] = useState<{ list: readonly Issue[]; at: number; home: string | null } | null>(null)
+  const issues = derived?.issues ?? NO_ISSUES
+  const problemsOpen = isOpen(open, PROBLEMS)
+  /** The one the card is at. */
+  const issue = issueAt?.list[issueAt.at] ?? null
+  /** Where it is now; −1 once it is solved. */
+  const issueNow = issueAt ? indexOfSame(issueAt.list, issues, issueAt.at) : -1
+
   // "Show where": a warning's spot, highlighted in 3D (never together with a Measure step)
   const where = useWarningFocus({
     geo: lagGeo,
@@ -167,7 +186,8 @@ export default function Husplanen() {
     select: setSelectedId,
     showBelow: () => update(showBelowIn),
     beforeShow: () => { setActiveStep(null); setAtCam(null); noteFlown() },
-    escBusy: away || measuring,
+    escBusy: away || measuring || problemsOpen,
+    keep: problemsOpen,
   })
   const hideWhere = where.hide
 
@@ -175,14 +195,12 @@ export default function Husplanen() {
   const located = where.located
   const fixState = useFixes(lagGeo, lag, fixTarget(located, derived?.rules ?? NO_RULES))
   const [previewKey, setPreviewKey] = useState<string | null>(null)
-  const [pillFixes, setPillFixes] = useState(false)
   const shownKey = located ? `${located.itemId}|${located.code ?? ''}|${located.ruleKey ?? ''}` : ''
   const [lastShown, setLastShown] = useState(shownKey)
   if (lastShown !== shownKey) {
-    // another issue (or none): no ghost from the last one, and the pill's list starts closed
+    // another issue (or none): no ghost from the last one
     setLastShown(shownKey)
     setPreviewKey(null)
-    setPillFixes(false)
   }
   const previewFix = previewKey && fixState.status === 'done' ? fixState.fixes.find((f) => f.key === previewKey) ?? null : null
   const ghost = useMemo(() => (previewFix && lagGeo ? fixPreview(lagGeo, previewFix) : null), [previewFix, lagGeo])
@@ -196,40 +214,26 @@ export default function Husplanen() {
   const focusUndo = useRef(false)
   const fixedNow = where.fixed
   useEffect(() => {
-    // after Apply the fix's buttons are gone: keyboard focus goes to the pill's Undo
+    // after Apply the fix's buttons are gone: keyboard focus goes to Undo
     if (fixedNow && focusUndo.current) {
       focusUndo.current = false
       undoFixRef.current?.focus()
     }
   }, [fixedNow])
   function applyFix(fix: Fix) {
-    editor.editStep((p) => applyFixAll(p, fix))
+    setJustDone(editor.editStep((p) => applyFixAll(p, fix)))
     setPreviewKey(null)
-    setPillFixes(false)
     focusUndo.current = true
     where.noteApplied()
     showToast(t.toast.fixApplied)
   }
-  function undoFix(fromPill: boolean) {
+  /** `inDrawer`: pressed on the line in the drawer, which then has Hide again, or is the card of the problem that is back. */
+  function undoFix(inDrawer: boolean) {
     editor.undo()
     showToast(t.toast.fixUndone)
-    if (fromPill) requestAnimationFrame(() => hideRef.current?.focus())
+    if (inDrawer) requestAnimationFrame(() => (hideRef.current ?? document.getElementById(OPEN_ID))?.focus())
   }
-  const fixList = (idPrefix: string) =>
-    lag && (
-      <FixList
-        state={fixState}
-        plan={lag}
-        previewKey={previewKey}
-        onPreview={(f) => {
-          setPreviewKey(f ? f.key : null)
-          // on a phone the pill's list covers the 3D view: close it so the ghost shows
-          if (f && idPrefix === 'vp-pill') setPillFixes(false)
-        }}
-        onApply={applyFix}
-        idPrefix={idPrefix}
-      />
-    )
+  const fixList = lag && located ? <FixList state={fixState} plan={lag} previewKey={previewKey} onPreview={(f) => setPreviewKey(f ? f.key : null)} onApply={applyFix} /> : null
 
   // ----- opening and closing: one thing at a time, through these two
   const phone = useMedia(PHONE)
@@ -237,6 +241,7 @@ export default function Husplanen() {
   function leave() {
     hideWhere()
     setActiveStep(null)
+    setIssueAt(null)
   }
   function openThing(thing: OpenThing, by?: HTMLElement | null) {
     leave()
@@ -244,16 +249,54 @@ export default function Husplanen() {
     show(thing, by)
   }
   function closeThing(options?: CloseOptions) {
-    // the rules picked the item, on the way to a spot: let go of it again
+    // the rules picked the item, on the way to a spot: let go of it again. So did the problems, unless they were opened from it
     if (options?.fly !== false && wasFlown() && isOpen(open, { kind: 'drawer', id: 'rules' })) setSelectedId(null)
+    if (options?.fly !== false && problemsOpen) setSelectedId(issueAt?.home ?? null)
     leave()
     close(options)
+    landing.current = options?.focus !== false
   }
+  // what opened it can be gone by now (the last problem was solved, the item bar is a new one): focus lands on the next best thing
+  const landing = useRef(false)
+  const itemProblemsRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (open || !landing.current) return
+    landing.current = false
+    if (document.activeElement !== document.body) return
+    ;(itemProblemsRef.current ?? (undoRef.current?.disabled ? moreRef : undoRef).current)?.focus()
+  }, [open])
   const toggle = (thing: OpenThing, by: HTMLElement) => (isOpen(open, thing) ? closeThing() : openThing(thing, by))
   const openDrawer = (id: DrawerId, by?: HTMLElement | null) => openThing({ kind: 'drawer', id }, by)
 
+  // ----- the problems card
+  function goToIssue(at: number, homeItem: string | null) {
+    const next = issues[at]
+    if (!next) return
+    setIssueAt({ list: issues, at, home: homeItem })
+    where.goToWarning(next.itemId, next.warning)
+  }
+  /** `itemId`: opened from that item's bar, at its first problem. */
+  function openProblems(by: HTMLElement | null, itemId: string | null) {
+    openThing(PROBLEMS, by)
+    goToIssue(Math.max(0, itemId ? issues.findIndex((x) => x.itemId === itemId) : 0), itemId)
+  }
+  function stepIssue(by: 1 | -1) {
+    if (!issueAt || !issues.length) return
+    const n = issues.length
+    // solved: the next one that is left has taken its place
+    const next = issueNow >= 0 ? issueNow + by : nextIndexAfter(issueAt.list, issues, issueAt.at) + Math.min(0, by)
+    goToIssue((next + n) % n, issueAt.home)
+  }
+  /** Adjust the thing the card is about, with its spot still shown. */
+  function adjustIssue() {
+    show({ kind: 'drawer', id: 'adjust' })
+    setIssueAt(null)
+  }
+
   /** Picking an item, in the 3D view or the list, hides the spot shown for another one. */
   function selectItem(id: string | null) {
+    // the card stays with its thing, which can be dragged to where it fits
+    if (problemsOpen && issue && (id === null || id === issue.itemId)) return
     const next = afterSelect(open, id)
     if (open && !next) closeThing({ focus: false, fly: false })
     else if (where.focus && where.itemId !== id) hideWhere()
@@ -285,7 +328,7 @@ export default function Husplanen() {
 
   // Esc closes the top thing: a measuring step, then what is open. A shown spot (useWarningFocus), walk mode,
   // a photo, the realistic room, the drawing sheet and dialogs have their own Esc.
-  const escElsewhere = away || sheetOpen || !!where.focus || !!where.fixed
+  const escElsewhere = away || sheetOpen || (!problemsOpen && (!!where.focus || !!where.fixed))
   useEffect(() => {
     if (escElsewhere || !open) return
     const onKey = (e: KeyboardEvent) => {
@@ -297,39 +340,41 @@ export default function Husplanen() {
     return () => document.removeEventListener('keydown', onKey)
   })
 
-  // The 3D view makes room for a drawer
-  const beside = useMedia(ROOM_FOR_BOTH) && open?.kind === 'drawer' && !away
+  // The 3D view makes room for a drawer; for one that shows a spot in any window, as nothing may cover the spot
+  const showing = !!where.focus || !!where.fixed || problemsOpen
+  const roomy = useMedia(ROOM_FOR_BOTH)
+  const beside = (roomy || showing) && open?.kind === 'drawer' && !away
   useEffect(() => {
     if (sceneUp) sceneRef.current?.setAside(beside)
   }, [beside, sceneUp])
 
-  // ----- the modes that take the whole window; leaving one gives focus back to the button it began with
-  const cameFrom = useRef<'show' | 'more' | null>(null)
+  // ----- the show, and what is opened from it. The plan is only looked at: its undo keys are off, nothing in the 3D
+  // view can be picked or moved, and the view is drawn with settings of the show's own that are never saved.
+  const [showHome, setShowHome] = useState<Camera | null>(null)
+  const sceneView = useMemo<ViewPrefs>(
+    () => (showOn ? { ...view, zones: false, dims: false, doorSwings: false, cutaway: true, locked: true, sunMode: 'preset', sun: showLight } : view),
+    [showOn, view, showLight],
+  )
+  const wasShowing = useRef(false)
   useEffect(() => {
-    if (away || !cameFrom.current) return
-    ;(cameFrom.current === 'show' ? showRef : moreRef).current?.focus()
-    cameFrom.current = null
-  }, [away])
-  function goAway(from: 'show' | 'more') {
-    closeThing({ fly: false })
-    cameFrom.current = from
-  }
-  function startWalk() {
-    goAway('show')
+    // the button is back on the page: focus where the show began
+    if (wasShowing.current && !showOn) showRef.current?.focus()
+    wasShowing.current = showOn
+  }, [showOn])
+  function startShow() {
+    setShowHome(home() ?? sceneRef.current?.getPose() ?? null)
+    closeThing({ focus: false, fly: false })
     setSelectedId(null)
     setCam(null)
-    setAtCam(null)
-    setWalking(true)
+    setShowLight(view.sun)
+    fullAtShow.current = full.on
+    setShowOn(true)
   }
-  function startPhoto() {
-    goAway('more')
-    beginPhoto()
+  function endShow() {
+    setShowOn(false)
+    if (!fullAtShow.current) full.exit()
   }
   function startRealistic() {
-    goAway('more')
-    setSelectedId(null)
-    setCam(null)
-    setAtCam('overview') // the 3D view is built again afterwards, where it starts
     setRealistic(true)
     fullBefore.current = full.on
     full.enter()
@@ -337,6 +382,12 @@ export default function Husplanen() {
   function exitRealistic() {
     setRealistic(false)
     if (!fullBefore.current) full.exit()
+  }
+  /** A part that is loaded when first used did not come: back to the show, and say so. */
+  function partFailed() {
+    setWalking(false)
+    if (realistic) exitRealistic()
+    showToast(tu.show.partFailed)
   }
 
   function addNew(type: Parameters<typeof addItem>[1]) {
@@ -358,11 +409,7 @@ export default function Husplanen() {
     requestAnimationFrame(() => undoRef.current?.focus())
   }
   function takeDoorAway(index: number) {
-    editor.editStep((p) => {
-      const without = removeDoor(p, index)
-      setDoorGone(without)
-      return without
-    })
+    setJustDone(editor.editStep((p) => removeDoor(p, index)))
     openStep(null)
     showToast(t.toast.doorRemoved)
   }
@@ -424,8 +471,10 @@ export default function Husplanen() {
 
   // two toasts carry an Undo button (a fix, plan 152, and a door taken away); matched in either language so a switch mid-toast keeps it
   const isToast = (key: 'fixApplied' | 'doorRemoved') => toast.msg === m.sv.toast[key] || toast.msg === m.en.toast[key]
-  const undoable = isToast('fixApplied') ? { lead: t.toast.fixAppliedLead, undo: () => undoFix(false) }
-    : isToast('doorRemoved') && doorGone === plan ? { lead: t.toast.doorRemovedLead, undo: () => { editor.undo(); showToast(t.toast.doorBack) } } : null
+  const canTakeBack = !!justDone && justDone === plan
+  const undoable = !canTakeBack ? null
+    : isToast('fixApplied') ? { lead: t.toast.fixAppliedLead, undo: () => undoFix(false) }
+    : isToast('doorRemoved') ? { lead: t.toast.doorRemovedLead, undo: () => { editor.undo(); showToast(t.toast.doorBack) } } : null
   const toastBox = (
     <div className={'vp-toast' + (toast.show ? ' show' : '') + (undoable ? ' has-action' : '')} role="status" aria-live="polite">
       {undoable ? (
@@ -451,12 +500,43 @@ export default function Husplanen() {
 
   const z = derived.zones
   const area = (n: number) => fmt(n * z.cellArea, 1)
-  const showing = !!where.focus || !!where.fixed
+  const issueItem = issue && plan.items.find((i) => i.id === issue.itemId)
+  const spotNote = (where.fixed || (where.focus && !problemsOpen)) && (
+    <SpotNote
+      caption={where.caption}
+      fixed={where.fixed}
+      onUndo={canTakeBack ? () => undoFix(true) : undefined}
+      undoRef={undoFixRef}
+      onHide={problemsOpen ? undefined : () => hideWhere(true)}
+      hideRef={hideRef}
+    />
+  )
+  const trouble = editor.saveState === 'failed' ? t.stats.saveFailed : editor.saveState === 'conflict' ? t.stats.saveConflict : null
   const sun = view.sunMode === 'real' && !away ? <SunControl view={view} site={plan.options.site} onView={setView} /> : null
   const measured = measureProgress(steps, plan.options.measured)
 
-  const drawer = (id: DrawerId): { title: string; body: ReactNode; own?: boolean } => {
+  const drawer = (id: DrawerId): { title: string; count?: string; body: ReactNode; own?: boolean } => {
     switch (id) {
+      case 'problems': {
+        const name = issueItem ? typeLabel(issueItem.type, tt) : ''
+        return {
+          title: name || tu.bar.problems(issues.length),
+          count: issueNow >= 0 ? tu.problems.of(issueNow + 1, issues.length) : undefined,
+          own: true,
+          body: (
+            <ProblemsCard
+              name={name}
+              text={issueNow >= 0 ? warningText(issues[issueNow].warning, tt) : null}
+              left={issues.length}
+              fixList={fixList}
+              onStep={stepIssue}
+              onAdjust={issueItem ? adjustIssue : undefined}
+              onList={() => openDrawer('list')}
+              onRules={() => openDrawer('rules')}
+            />
+          ),
+        }
+      }
       case 'adjust':
         return {
           title: selected ? typeLabel(selected.type, tt) : tu.drawers.adjust,
@@ -475,7 +555,7 @@ export default function Husplanen() {
               onDelete={() => remove(selected.id)}
               onLocate={(w) => where.locateWarning(selected.id, w)}
               locatedCode={located?.itemId === selected.id ? located.code ?? null : null}
-              fixList={located?.code ? fixList('vp-ed') : undefined}
+              fixList={located?.code ? fixList : undefined}
             />
           ),
         }
@@ -495,7 +575,7 @@ export default function Husplanen() {
               onSelect={selectItem}
               onLocate={where.locateRule}
               locatedKey={located?.ruleKey ?? null}
-              fixList={located?.ruleKey ? fixList('vp-ed') : undefined}
+              fixList={located?.ruleKey ? fixList : undefined}
             />
           ),
         }
@@ -531,10 +611,10 @@ export default function Husplanen() {
                 onBedroomPackError={bedroom.onRenderError}
                 sceneRef={attachScene}
                 plan={plan}
-                view={view}
+                view={sceneView}
                 selectedId={selectedId}
-                onSelect={(id) => { if (!walking) selectItem(id) }}
-                onMoveItem={(id, patch: MovePatch) => { if (!view.locked) update((p) => patchItem(p, id, patch)) }}
+                onSelect={(id) => { if (!away) selectItem(id) }}
+                onMoveItem={(id, patch: MovePatch) => { if (!sceneView.locked) update((p) => patchItem(p, id, patch)) }}
                 onDragEnd={editor.commit}
                 camera={cam}
                 onCameraDone={() => setCam(null)}
@@ -545,15 +625,41 @@ export default function Husplanen() {
               />
             </div>
           )}
+          {showOn && (
+            <ShowMode
+              geo={geo}
+              plan={plan}
+              planName={editor.openRow?.name ?? t.page.title}
+              zones={z}
+              sceneRef={sceneRef}
+              viewRef={viewRef}
+              sceneUp={sceneUp}
+              away={walking ? 'walk' : realistic ? 'room' : photoOn ? 'photo' : null}
+              home={showHome}
+              ownLight={view.sun}
+              light={showLight}
+              onLight={setShowLight}
+              trouble={trouble}
+              fullScreen={full.supported ? { on: full.on, toggle: full.on ? full.exit : full.enter } : undefined}
+              onWalk={() => setWalking(true)}
+              onRealistic={room.stored ? startRealistic : undefined}
+              onPhoto={beginPhoto}
+              onLeave={endShow}
+            />
+          )}
           {realistic && (
-            <Suspense fallback={null}>
-              <RealisticView load={room.load} plan={plan} onExit={exitRealistic} />
-            </Suspense>
+            <PartBoundary onFail={partFailed}>
+              <Suspense fallback={null}>
+                <RealisticView load={room.load} plan={plan} back={tu.show.back} onExit={exitRealistic} />
+              </Suspense>
+            </PartBoundary>
           )}
           {walking && (
-            <Suspense fallback={null}>
-              <WalkMode sceneRef={sceneRef} geo={geo} plan={plan} onExit={() => setWalking(false)} />
-            </Suspense>
+            <PartBoundary onFail={partFailed}>
+              <Suspense fallback={null}>
+                <WalkMode sceneRef={sceneRef} geo={geo} plan={plan} back={tu.show.back} onExit={() => setWalking(false)} />
+              </Suspense>
+            </PartBoundary>
           )}
           {photo && <PhotoBar photo={photo} onSave={savePhoto} onExit={exitPhoto} />}
           {(walking || realistic) && full.supported && (
@@ -571,7 +677,8 @@ export default function Husplanen() {
             saved={saved}
             onRetry={editor.retrySave}
             problems={derived.issues.length}
-            onProblems={(by) => toggle({ kind: 'drawer', id: 'list' }, by)}
+            problemsOpen={problemsOpen}
+            onProblems={(by) => (problemsOpen ? closeThing() : openProblems(by, null))}
             canUndo={editor.canUndo}
             canRedo={editor.canRedo}
             onUndo={editor.undo}
@@ -580,19 +687,6 @@ export default function Husplanen() {
             onMenu={(id, by) => toggle({ kind: 'menu', id }, by)}
             undoRef={undoRef}
             moreRef={moreRef}
-            middle={showing && (
-              <WherePill
-                caption={where.caption}
-                fixed={where.fixed}
-                fixCount={fixState.status === 'done' && fixState.present ? fixState.fixes.length : null}
-                fixes={where.focus && pillFixes ? fixList('vp-pill') : null}
-                onFixes={() => setPillFixes((v) => !v)}
-                undoRef={undoFixRef}
-                hideRef={hideRef}
-                onUndo={() => undoFix(true)}
-                onHide={() => hideWhere(true)}
-              />
-            )}
           >
             {isOpen(open, { kind: 'menu', id: 'plan' }) && (
               <PlanMenu
@@ -614,8 +708,6 @@ export default function Husplanen() {
               <MoreMenu
                 onDrawer={(id) => openDrawer(id)}
                 onPrint={() => { closeThing(); setSheetOpen(true) }}
-                onPhoto={startPhoto}
-                onRealistic={room.stored ? startRealistic : undefined}
                 fullScreen={full.supported ? { on: full.on, toggle: () => { closeThing(); if (full.on) full.exit(); else full.enter() } } : undefined}
               />
             )}
@@ -640,7 +732,8 @@ export default function Husplanen() {
                 sceneRef={sceneRef}
                 viewRef={viewRef}
                 onPatch={(patch) => update((p) => patchItem(p, selected.id, patch))}
-                onProblems={(by) => openDrawer('adjust', by)}
+                problemsRef={itemProblemsRef}
+                onProblems={() => openProblems(null, selected.id)}
                 onUnlock={() => setView({ ...view, locked: false })}
                 onAdjust={(by) => toggle({ kind: 'drawer', id: 'adjust' }, by)}
                 onDuplicate={() => duplicate(selected.id)}
@@ -666,12 +759,12 @@ export default function Husplanen() {
             />
           )}
           {open?.kind === 'drawer' && openDrawerNow && (
-            <Drawer key={open.id} title={openDrawerNow.title} own={openDrawerNow.own} again={activeStep ?? 'list'} onClose={() => closeThing()}>
+            <Drawer key={open.id} title={openDrawerNow.title} count={openDrawerNow.count} own={openDrawerNow.own} note={spotNote} again={activeStep ?? 'list'} onClose={() => closeThing()}>
               {openDrawerNow.body}
             </Drawer>
           )}
 
-          <Dock open={open} measured={measured} onShow={startWalk} onToggle={toggle} showRef={showRef} />
+          <Dock open={open} measured={measured} onShow={startShow} onToggle={toggle} showRef={showRef} />
         </div>
         {sheetOpen && <DrawingView geo={geo} plan={plan} title={editor.openRow?.name} onClose={() => setSheetOpen(false)} />}
       </main>

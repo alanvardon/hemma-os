@@ -12,7 +12,7 @@ import { fixEffect } from './fixText'
 import { describeItem, itemFacts, typeLabel } from './itemText'
 import { doorLabel, stepText } from './measureText'
 import { m } from './messages'
-import { mu } from './menuMessages'
+import { mu, type MenuMessages } from './menuMessages'
 import { photoStatus } from './photoMode'
 import { parsePlanText } from './importPlan'
 import { ruleText } from './rulesText'
@@ -22,6 +22,8 @@ import { headText, whereText } from './walkText'
 import { focusCaption, warningText } from './warningText'
 import { makeLabels } from './scene/labels'
 import { measureSteps } from '../../lib/husplanen/measure'
+import { tour } from '../../lib/husplanen/tour'
+import { shotText } from './show/shotText'
 
 const geo = deriveGeometry(ATTIC_DEF)
 const plan = examplePlan()
@@ -155,6 +157,27 @@ describe('Husplanen text helpers, sv and en', () => {
     expect(makeLabels(md.en.scene).focus('head', 190)).toBe('headroom 190 cm')
     expect(makeLabels(md.sv.scene).focus('head', 190)).toBe('fri höjd 190 cm')
     expect(makeLabels(md.sv.scene).a1(850)).toBe('A1 · 850 cm lång')
+  })
+
+  it('the words over the show', () => {
+    const shots = tour(geo, plan)
+    const say = (t: MenuMessages, tt: TextMessages) => shots.map((x) => Object.values(shotText(x, 'Huset', geo, plan, t, tt)))
+    expect(say(mu.sv, mt.sv)).toEqual([
+      ['Huset', '23,2 m² under taket'],
+      ['Sovrummet', '11,4 m², 5,7 m² med ståhöjd'],
+      ['Takfönstren', '3 fönster, 78 × 118 cm'],
+      ['Trappan', 'Svänger höger efter 4 steg'],
+      ['Kväll', 'Lamporna tända'],
+      ['Ovanifrån', 'Golvet är 8,5 × 2,9 m'],
+    ])
+    expect(say(mu.en, mt.en)[2]).toEqual(['The roof windows', '3 windows, 78 × 118 cm'])
+    // one window, and rooms with no bed in them
+    const other = { ...plan, items: plan.items.filter((i) => i.type === 'wall' || i.id === 's1') }
+    const titles = (t: MenuMessages, tt: TextMessages) => tour(geo, other).map((x) => shotText(x, 'Huset', geo, other, t, tt).title)
+    expect(titles(mu.sv, mt.sv)).toEqual(['Huset', 'Rum 1', 'Takfönstret', 'Rum 2', 'Kväll', 'Ovanifrån'])
+    expect(titles(mu.en, mt.en)).toEqual(['Huset', 'Room 1', 'The roof window', 'Room 2', 'Evening', 'From above'])
+    const empty = { ...plan, items: [] }
+    expect(shotText(tour(geo, empty)[1], 'Huset', geo, empty, mu.sv, mt.sv).title).toBe('Rummet')
   })
 
   it('Swedish has no English left in the key chrome', () => {

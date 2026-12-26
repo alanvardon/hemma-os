@@ -1,5 +1,6 @@
 // What the 3D view shows besides the camera's pose: the room left for an open
-// drawer, the angle of a small picture, and where a drawn item is on screen.
+// drawer, the pace of a flight, the angle of a small picture, and where a drawn
+// item is on screen.
 
 import * as THREE from 'three'
 import type { Pt3 } from '../../../lib/husplanen/measure'
@@ -26,11 +27,24 @@ export function stepAside(k: number, want: 0 | 1, dt: number): number {
   return Math.abs(want - next) < 0.004 ? want : next
 }
 
-/** At `k` = 1 the picture is smaller and to the left, clear of a 26rem drawer on the right; 0 undoes it. */
+/** Up to this wide a drawer is a sheet at the bottom of the window; husplanen.css has the same width. */
+const SHEET_BELOW = 860
+
+/**
+ * At `k` = 1 the picture is clear of an open drawer: smaller and to the left of
+ * one on the right (27rem), moved up over a sheet at the bottom. 0 undoes it.
+ */
 export function aimAside(camera: THREE.PerspectiveCamera, k: number, w: number, h: number) {
-  camera.zoom = 1 - 0.23 * k
-  if (k) camera.setViewOffset(w, h, 238 * k, 0, w, h)
+  const sheet = w <= SHEET_BELOW
+  camera.zoom = sheet ? 1 : 1 - 0.23 * k
+  if (k) camera.setViewOffset(w, h, sheet ? 0 : 238 * k, sheet ? 0.18 * h * k : 0, w, h)
   else camera.clearViewOffset() // updates the projection too
+}
+
+/** How far along a flight is at `k` of its time: a move with a start and a stop, or for a slow one (`drift`) nearly even speed all the way. */
+export function easeFlight(k: number, drift = false): number {
+  if (drift) return k - Math.sin(2 * Math.PI * k) * 0.06
+  return k < 0.5 ? 2 * k * k : 1 - (2 - 2 * k) ** 2 / 2
 }
 
 /** The camera poses are composed for a wide window: a narrower picture opens the angle to keep its sides. */

@@ -14,7 +14,13 @@ import type { RoomFiles } from './pack'
 
 const KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'])
 
-export default function RealisticView({ load, plan, onExit }: { load: () => Promise<RoomFiles>; plan: PlanV2; onExit: () => void }) {
+export default function RealisticView({ load, plan, back, onExit }: {
+  load: () => Promise<RoomFiles>
+  plan: PlanV2
+  /** What leaving leads back to, on the button. */
+  back: string
+  onExit: () => void
+}) {
   const t = useMessages(m).realistic
   const host = useRef<HTMLDivElement>(null)
   const room = useRef<RealisticRoom | null>(null)
@@ -140,7 +146,7 @@ export default function RealisticView({ load, plan, onExit }: { load: () => Prom
             />
           </div>
         )}
-        <button ref={exit} type="button" className="btn btn-primary" onClick={onExit} title="Esc">{t.exit}</button>
+        <button ref={exit} type="button" className="btn btn-primary" onClick={onExit} title="Esc">{back}</button>
       </div>
       {phase === 'ready' && (
         <>

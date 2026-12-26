@@ -81,7 +81,13 @@ export function isTextEntry(el: EventTarget | null): boolean {
 
 const fitted = (p: PlanV2): PlanV2 => withFittedClosets(deriveGeometry(p.options.attic), p)
 
-export function usePlanEditor(cb: { onSaved(): void; onError(message: string): void }) {
+export function usePlanEditor(cb: {
+  onSaved(): void
+  onError(message: string): void
+  /** Cmd/Ctrl-Z does nothing now: the plan is only being shown. */
+  keysOff?: boolean
+}) {
+  const { keysOff } = cb
   const [phase, setPhaseState] = useState<Phase>({ kind: 'loading' })
   const [hist, setHistState] = useState<H.History<PlanV2> | null>(null)
   const [saveState, setSaveState] = useState<SaveState>('idle')
@@ -261,16 +267,17 @@ export function usePlanEditor(cb: { onSaved(): void; onError(message: string): v
    * Saved on the usual debounce.
    */
   const editStep = useCallback(
-    (fn: (p: PlanV2) => PlanV2) => {
+    (fn: (p: PlanV2) => PlanV2): PlanV2 | null => {
       const h = histRef.current
-      if (!h) return
+      if (!h) return null
       clearTimer(commitTimer)
       const next = H.editStep(h, fitted(fn(H.commit(h).present)))
-      if (next === h) return
+      if (next === h) return null
       setHist(next)
       dirty.current = true
       rev.current++
       scheduleSave()
+      return next.present
     },
     [scheduleSave, setHist],
   )
@@ -552,6 +559,7 @@ export function usePlanEditor(cb: { onSaved(): void; onError(message: string): v
 
   // Cmd/Ctrl-Z, Shift-Cmd/Ctrl-Z (not while typing in a field).
   useEffect(() => {
+    if (keysOff) return
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== 'z') return
       if (isTextEntry(e.target)) return
@@ -561,7 +569,7 @@ export function usePlanEditor(cb: { onSaved(): void; onError(message: string): v
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [undo, redo])
+  }, [undo, redo, keysOff])
 
   return {
     phase,

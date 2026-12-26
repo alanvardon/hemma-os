@@ -38,19 +38,32 @@ export function Tray({ label, className = '', children }: { label: string; class
   )
 }
 
-/** `own`: what is in it brings its own scrolling body and the row of buttons under it. */
-export function Drawer({ title, onClose, again, own, children }: { title: string; onClose: () => void; again?: string; own?: boolean; children: ReactNode }) {
+export interface DrawerProps {
+  title: string
+  /** Which of how many, after the title. */
+  count?: string
+  onClose: () => void
+  again?: string
+  /** What is in it brings its own scrolling body and the row of buttons under it. */
+  own?: boolean
+  /** A line under the title that stays put while the rest scrolls. */
+  note?: ReactNode
+  children: ReactNode
+}
+
+export function Drawer({ title, count, onClose, again, own, note, children }: DrawerProps) {
   const t = useMessages(mu).bar
   const ref = useOpeningFocus(again)
   const id = useId()
   return (
     <section ref={ref} id={OPEN_ID} className="vp-drawer vp-glass" aria-labelledby={id} tabIndex={-1}>
       <header>
-        <h2 id={id}>{title}</h2>
+        <h2 id={id}>{title}{count && <> <small>{count}</small></>}</h2>
         <button type="button" className="vp-ic" aria-label={t.close} title={t.close} onClick={onClose}>
           <X size={20} strokeWidth={1.6} aria-hidden />
         </button>
       </header>
+      {note}
       {own ? children : <div className="vp-body">{children}</div>}
     </section>
   )

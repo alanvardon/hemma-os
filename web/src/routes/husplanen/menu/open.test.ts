@@ -13,14 +13,14 @@ describe('one thing open over the 3D view', () => {
   })
 
   it('picking an item closes menus, trays and what is about the whole house', () => {
-    for (const open of [menu, tray, drawer('cost'), drawer('measure'), drawer('site'), drawer('compare')]) expect(afterSelect(open, 'b1')).toBeNull()
+    for (const open of [menu, tray, drawer('cost'), drawer('measure'), drawer('site'), drawer('compare'), drawer('problems')]) expect(afterSelect(open, 'b1')).toBeNull()
     for (const open of [drawer('adjust'), drawer('list'), drawer('rules')]) expect(afterSelect(open, 'b1')).toBe(open)
     expect(afterSelect(null, 'b1')).toBeNull()
   })
 
   it('letting go of the item closes only Adjust', () => {
     expect(afterSelect(drawer('adjust'), null)).toBeNull()
-    for (const open of [menu, tray, drawer('list'), drawer('measure')]) expect(afterSelect(open, null)).toBe(open)
+    for (const open of [menu, tray, drawer('list'), drawer('measure'), drawer('problems')]) expect(afterSelect(open, null)).toBe(open)
   })
 
   it('trays and drawers about the house let go of the item; menus, the list, the rules and Adjust keep it', () => {
@@ -30,7 +30,7 @@ describe('one thing open over the 3D view', () => {
 
   it('the item bar shows alone, and beside the list and Adjust', () => {
     expect([null, drawer('list'), drawer('adjust')].map(showsItemBar)).toEqual([true, true, true])
-    expect([menu, tray, drawer('rules'), drawer('cost')].map(showsItemBar)).toEqual([false, false, false, false])
+    expect([menu, tray, drawer('rules'), drawer('cost'), drawer('problems')].map(showsItemBar)).toEqual([false, false, false, false, false])
   })
 
   it('a click on the view closes menus and trays, never a drawer', () => {

@@ -25,6 +25,8 @@ export interface TopBarProps {
   saved: boolean
   onRetry: () => void
   problems: number
+  /** The card that goes through them is open. */
+  problemsOpen: boolean
   onProblems: (by: HTMLElement) => void
   canUndo: boolean
   canRedo: boolean
@@ -34,8 +36,6 @@ export interface TopBarProps {
   onMenu: (id: MenuId, by: HTMLElement) => void
   undoRef: Ref<HTMLButtonElement>
   moreRef: Ref<HTMLButtonElement>
-  /** What stands in the middle of the row (the spot being shown). */
-  middle?: ReactNode
   /** The open menu. */
   children?: ReactNode
 }
@@ -70,11 +70,10 @@ export default function TopBar(p: TopBarProps) {
           {p.saveState === 'failed' && <button type="button" onClick={p.onRetry}>{stats.retry}</button>}
         </div>
       )}
-      {p.middle}
       <div className="vp-corner is-right vp-glass" role="group" aria-label={t.tools}>
         {p.problems > 0 && (
           <>
-            <button type="button" className="vp-problems" aria-label={t.problems(p.problems)} title={t.problems(p.problems)} onClick={(e) => p.onProblems(by(e))}>
+            <button type="button" className="vp-problems" aria-expanded={p.problemsOpen} aria-label={t.problems(p.problems)} title={t.problems(p.problems)} onClick={(e) => p.onProblems(by(e))}>
               <TriangleAlert size={18} strokeWidth={1.6} aria-hidden />
               {p.problems}
               <span>{t.problemWord(p.problems)}</span>

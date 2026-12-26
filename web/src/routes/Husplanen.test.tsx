@@ -319,21 +319,22 @@ describe('Husplanen route', () => {
     await waitFor(() => expect(savePlan).toHaveBeenCalledTimes(1))
   })
 
-  it('lists things with how many problems each has, and Adjust says what they are', async () => {
+  it('lists things with how many problems each has, and the item’s own bar opens them at its first', async () => {
     const r = ownerLike.input
     loadPlans.mockResolvedValue({ rows: [row(importOwnerLike(r))], fromCache: false, invalid: [] })
     renderRoute()
     await screen.findByTestId('scene')
-    // the button counts what the list shows, thing by thing
+    // the button in the corner counts what the list shows, thing by thing
     const all = parseInt(screen.getByRole('button', { name: /^\d+ problems$/ }).textContent!, 10)
-    await userEvent.click(screen.getByRole('button', { name: /^\d+ problems$/ }))
+    await dock(/^Add/)
+    await userEvent.click(screen.getByRole('button', { name: /^See all/ }))
     const list = within(screen.getByRole('region', { name: 'In the plan' }))
     const counts = Array.from(document.querySelectorAll('.vp-listrow em')).map((e) => parseInt(e.textContent!, 10))
     expect(all).toBeGreaterThan(0)
     expect(counts.reduce((a, b) => a + b, 0)).toBe(all)
     await userEvent.click(list.getAllByRole('button', { name: /^Bed.*problem/ })[0])
-    // the problems on its bar open Adjust, where they are written out
     await userEvent.click(within(screen.getByRole('toolbar', { name: 'Bed, selected' })).getByRole('button', { name: /problem/ }))
+    expect(screen.getByRole('region', { name: /^Bed \d+ of \d+$/ })).toBeTruthy()
     expect(screen.getByText('Sticks out behind a knee wall or through a gable.')).toBeTruthy()
   })
 
@@ -630,7 +631,7 @@ describe('Suggested fixes (plan 152)', () => {
     expect(h.props!.ghost ?? null).toBeNull()
   })
 
-  it('Apply makes one undo step: the toast offers Undo, the pill says Fixed, one Undo restores the plan', async () => {
+  it('Apply makes one undo step: the toast offers Undo, the drawer says Fixed, one Undo restores the plan', async () => {
     const ed = await showRoofClash()
     const before = JSON.stringify(h.props!.plan)
     await userEvent.click(await ed.findByRole('button', { name: 'Apply fix 1' }))
@@ -638,7 +639,7 @@ describe('Suggested fixes (plan 152)', () => {
     expect(h.props!.ghost ?? null).toBeNull()
     expect(await screen.findByText(/^Fixed: Where it hits the roof/)).toBeTruthy()
     expect(document.querySelector('.vp-toast')?.textContent).toContain('Fix applied')
-    // keyboard focus lands on the pill's Undo; the warning is gone
+    // keyboard focus lands on Undo beside it; the warning is gone
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Undo the fix' })))
     expect(screen.queryByRole('button', { name: ROOF })).toBeNull()
     // exactly one history step: one undo restores the plan and leaves nothing to undo

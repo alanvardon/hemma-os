@@ -1,6 +1,6 @@
 import { Box3, BoxGeometry, Group, Mesh, Object3D, PerspectiveCamera, Raycaster, Vector2, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
-import { aimAside, createItemBoxes, fitFov, OWN_FOV, screenBox, stepAside } from './lens'
+import { aimAside, createItemBoxes, easeFlight, fitFov, OWN_FOV, screenBox, stepAside } from './lens'
 
 const W = 1440
 const H = 900
@@ -13,6 +13,26 @@ function lookingAtOrigin() {
 }
 const around = (x: number, y: number, z: number, size = 1) =>
   new Box3().setFromCenterAndSize(new Vector3(x, y, z), new Vector3(size, size, size))
+
+describe('the pace of a flight', () => {
+  const steps = Array.from({ length: 101 }, (_, i) => i / 100)
+
+  it.each([['ordinary', false], ['slow', true]])('%s: from start to end, never backwards, the same both ways', (_, drift) => {
+    const at = steps.map((k) => easeFlight(k, drift))
+    expect(at[0]).toBe(0)
+    expect(at[100]).toBeCloseTo(1, 12)
+    expect(at[50]).toBeCloseTo(0.5, 12)
+    for (let i = 1; i <= 100; i++) expect(at[i]).toBeGreaterThan(at[i - 1])
+    for (let i = 0; i <= 100; i++) expect(at[i] + at[100 - i]).toBeCloseTo(1, 12)
+  })
+
+  it('a slow one keeps nearly the same speed; an ordinary one starts and stops', () => {
+    const speed = (k: number, drift: boolean) => (easeFlight(k + 0.01, drift) - easeFlight(k, drift)) / 0.01
+    expect(speed(0, true)).toBeGreaterThan(0.6)
+    expect(speed(0.5, true)).toBeLessThan(1.4)
+    expect(speed(0, false)).toBeLessThan(0.05)
+  })
+})
 
 describe('room for a drawer', () => {
   const run = (fps: number, seconds: number) => {
@@ -40,6 +60,22 @@ describe('room for a drawer', () => {
     expect((aside.y0 + aside.y1) / 2).toBeCloseTo(H / 2)
     expect((aside.x1 - aside.x0) / (plain.x1 - plain.x0)).toBeCloseTo(0.77)
     aimAside(camera, 0, W, H)
+    expect(camera.projectionMatrix.equals(before)).toBe(true)
+  })
+
+  it.each([[390, 844], [320, 700]])('in a narrow window (%i × %i) moves it up, between the menu bar and the sheet at the bottom', (w, h) => {
+    const camera = new PerspectiveCamera(OWN_FOV, w / h, 0.05, 200)
+    camera.position.set(0, 0, 5)
+    camera.updateMatrixWorld()
+    const before = camera.projectionMatrix.clone()
+    const plain = screenBox(around(0, 0, 0), camera, w, h)!
+    aimAside(camera, 1, w, h)
+    const aside = screenBox(around(0, 0, 0), camera, w, h)!
+    expect((aside.x0 + aside.x1) / 2).toBeCloseTo(w / 2)
+    expect(aside.x1 - aside.x0).toBeCloseTo(plain.x1 - plain.x0)
+    const free = (70 + h - 88 - 0.34 * h) / 2 // .vp-corner above, .vp-dock and .is-looking .vp-drawer below
+    expect(Math.abs((aside.y0 + aside.y1) / 2 - free)).toBeLessThan(10)
+    aimAside(camera, 0, w, h)
     expect(camera.projectionMatrix.equals(before)).toBe(true)
   })
 

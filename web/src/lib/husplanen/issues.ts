@@ -30,6 +30,12 @@ function keysOf(list: readonly Issue[]): string[] {
   })
 }
 
+/** Where the problem at `at` in the old list is in the new one; −1 once it is solved. */
+export function indexOfSame(oldList: readonly Issue[], newList: readonly Issue[], at: number): number {
+  const key = keysOf(oldList)[at]
+  return key === undefined ? -1 : keysOf(newList).indexOf(key)
+}
+
 /**
  * Where to be in the new list after the plan changed, having been at `at` in
  * the old one: the same problem while it is there, else the next one that is

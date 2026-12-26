@@ -11,6 +11,7 @@ import type { PlanV2 } from '../../lib/husplanen/plan'
 import type { RuleResult } from '../../lib/husplanen/rules'
 import { ruleFocus, warningFocus, type Focus } from '../../lib/husplanen/warningFocus'
 import type { Warning, WarningCode } from '../../lib/husplanen/warnings'
+import { OPEN_ID } from './menu/useOpen'
 import { ruleKey } from './rulesText'
 import type { SceneHandle } from './scene/Scene'
 import { useMessages } from '../../components/LanguageProvider'
@@ -48,26 +49,28 @@ export interface WarningFocusOptions {
   showBelow(): void
   /** About to show a spot: close what cannot be open with it (a Measure step, walk mode). */
   beforeShow(): void
-  /** Esc belongs to something else right now (walk mode, photo mode, a Measure step). */
+  /** Esc belongs to something else right now (walk mode, photo mode, a Measure step, the problems card). */
   escBusy: boolean
+  /** Whoever asked stays with the problem: it is shown again if it comes back (an undo, the item dragged on). */
+  keep?: boolean
 }
 
 export function useWarningFocus(o: WarningFocusOptions) {
-  const { geo, plan, warnings, rules, escBusy } = o
+  const { geo, plan, warnings, rules, escBusy, keep = false } = o
   const tt = useMessages(mt)
   const [req, setReq] = useState<FocusRequest | null>(null)
   /**
    * A suggested fix was applied to what is shown (plan 152): when the warning
-   * then goes, the request is kept and the pill says "Fixed" (so Undo brings
+   * then goes, the request is kept and the drawer says "Fixed" (so Undo brings
    * the warning, and its highlight, straight back) instead of hiding.
    */
   const [applied, setApplied] = useState<{ caption: string; gone: boolean } | null>(null)
   const origin = useRef<HTMLElement | null>(null)
   const focus = useMemo(() => (req && geo && plan ? resolve(req, geo, plan, warnings, rules) : null), [req, geo, plan, warnings, rules])
-  // an edit that removes the warning (or its item) hides the focus for good — unless a fix did it
+  // an edit that removes the warning (or its item) hides the focus for good, unless a fix did it or `keep`
   useEffect(() => {
-    if (req && !focus && !applied) setReq(null)
-  }, [req, focus, applied])
+    if (req && !focus && !applied && !keep) setReq(null)
+  }, [req, focus, applied, keep])
   // after a fix: note when the warning has gone; if it comes back (undo, or an edit), it is shown as before
   useEffect(() => {
     if (!applied) return
@@ -78,7 +81,7 @@ export function useWarningFocus(o: WarningFocusOptions) {
   const hide = useCallback((restoreFocus = false) => {
     setReq(null)
     setApplied(null)
-    if (restoreFocus && origin.current?.isConnected) origin.current.focus()
+    if (restoreFocus) (origin.current?.isConnected ? origin.current : document.getElementById(OPEN_ID))?.focus()
   }, [])
 
   const opts = useRef(o)
@@ -86,15 +89,16 @@ export function useWarningFocus(o: WarningFocusOptions) {
     opts.current = o
   })
   const show = useCallback(
-    (next: FocusRequest) => {
+    (next: FocusRequest, toggles = true) => {
       const { geo: g, plan: p, warnings: ws, rules: rs, sceneRef, stageRef, select, showBelow, beforeShow } = opts.current
       if (!g || !p) return
-      if (req && same(req, next)) {
+      if (toggles && req && same(req, next)) {
         hide()
         return
       }
       setApplied(null)
-      origin.current = typeof document !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null
+      // stepped to: nothing in particular to give focus back to
+      origin.current = toggles && document.activeElement instanceof HTMLElement ? document.activeElement : null
       if (next.itemId) select(next.itemId)
       const f = resolve(next, g, p, ws, rs)
       if (!f) {
@@ -115,7 +119,7 @@ export function useWarningFocus(o: WarningFocusOptions) {
     [req, hide],
   )
 
-  // Esc hides the highlight (or the "Fixed" pill)
+  // Esc hides the highlight (or the "Fixed" line)
   const fixed = !!req && !focus && !!applied
   const on = !!focus || fixed
   useEffect(() => {
@@ -128,6 +132,8 @@ export function useWarningFocus(o: WarningFocusOptions) {
   }, [on, escBusy, hide])
 
   const locateWarning = useCallback((itemId: string, w: Warning) => show({ itemId, code: w.code }), [show])
+  /** The same without the second press that hides it, for stepping from one to the next. */
+  const goToWarning = useCallback((itemId: string, w: Warning) => show({ itemId, code: w.code }, false), [show])
   const locateRule = useCallback((r: RuleResult) => show({ itemId: r.itemId, ruleKey: ruleKey(r) }), [show])
 
   const caption = focus ? focusCaption(focus.code, tt) : ''
@@ -135,17 +141,18 @@ export function useWarningFocus(o: WarningFocusOptions) {
   return {
     /** The highlight to draw (null: nothing shown). */
     focus,
-    /** A fix applied to what was shown removed it: the pill says "Fixed" (with this caption). */
+    /** A fix applied to what was shown removed it: the drawer says "Fixed" (with this caption). */
     fixed: fixed && applied ? applied.caption : null,
     /** Call right after applying a fix to the issue shown. */
     noteApplied,
-    /** The caption for the pill over the 3D view. */
+    /** What the spot is, in a few words. */
     caption,
     /** For the panels: which warning or row is shown. */
     located: focus && req ? { itemId: req.itemId, code: req.code, ruleKey: req.ruleKey } : null,
     /** The item the shown warning or row belongs to. */
     itemId: focus && req ? req.itemId ?? null : null,
     locateWarning,
+    goToWarning,
     locateRule,
     hide,
   }

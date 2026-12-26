@@ -77,6 +77,11 @@ const item = (id: string) => plan().items.find((i) => i.id === id) as Item & { r
 const dock = (name: RegExp) => within(screen.getByRole('navigation', { name: 'Menu' })).getByRole('button', { name })
 const tool = (name: string) => within(screen.getByRole('group', { name: 'Tools' })).getByRole('button', { name }) as HTMLButtonElement
 const problems = () => screen.getByRole('button', { name: /^\d+ problems?$/ })
+/** The list of what is in the plan, from the Add tray. */
+async function openList() {
+  await userEvent.click(dock(/^Add/))
+  await userEvent.click(screen.getByRole('button', { name: /^See all \d+ items in the plan/ }))
+}
 const planButton = () => screen.getByRole('button', { name: /^Plan:/ })
 const region = (name: string) => screen.queryByRole('region', { name })
 const bar = (name: string) => screen.queryByRole('toolbar', { name: `${name}, selected` })
@@ -104,7 +109,7 @@ describe('Opening and closing', () => {
     const all: [() => HTMLElement, string][] = [
       [planButton, 'Plan variants'],
       [() => tool('More'), 'More'],
-      [problems, 'In the plan'],
+      [problems, 'Turning stairs 1 of 5'],
       [() => dock(/^Add/), 'Add'],
       [() => dock(/^Finishes/), 'Finishes'],
       [() => dock(/^View/), 'View'],
@@ -152,7 +157,7 @@ describe('Opening and closing', () => {
       fireEvent.pointerDown(view)
       expect(opened()).toEqual([])
     }
-    await userEvent.click(problems())
+    await openList()
     fireEvent.pointerDown(view)
     expect(opened()).toEqual([region('In the plan')])
   })
@@ -202,7 +207,7 @@ describe('Opening and closing', () => {
       await open()
       await userEvent.click(dock(/^Add/))
       expect(h.aside.at(-1)).toBe(false)
-      await userEvent.click(problems())
+      await userEvent.click(screen.getByRole('button', { name: /^See all/ }))
       expect(h.aside.at(-1)).toBe(true)
       await userEvent.keyboard('{Escape}')
       expect(h.aside.at(-1)).toBe(false)
@@ -349,7 +354,9 @@ describe('The bar beside the selected item', () => {
   it('steps aside for what is about the whole house, which also lets go of the item', async () => {
     await open()
     select('b1')
-    await userEvent.click(problems())
+    await openList()
+    expect(bar('Bed')).toBeNull() // Add let go of it
+    await userEvent.click(within(region('In the plan')!).getByRole('button', { name: /^Bed/ }))
     expect(bar('Bed')).toBeVisible() // the list and the bar go together
     await userEvent.click(dock(/^Finishes/))
     expect(bar('Bed')).toBeNull()
@@ -361,7 +368,7 @@ describe('The bar beside the selected item', () => {
     window.matchMedia = ((q: string) => ({ ...real(q), matches: q.includes('max-width: 860px') })) as never
     try {
       await open()
-      await userEvent.click(problems())
+      await openList()
       await userEvent.click(within(region('In the plan')!).getByRole('button', { name: /^Bed/ }))
       expect(opened()).toEqual([])
       expect(bar('Bed')).toBeVisible()

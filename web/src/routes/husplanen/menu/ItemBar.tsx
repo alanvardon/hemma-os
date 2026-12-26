@@ -4,7 +4,7 @@
 // phone it stands over the dock instead (husplanen.css).
 
 import { Check, Copy, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
-import { useEffect, useRef, type RefObject } from 'react'
+import { useEffect, useRef, type Ref, type RefObject } from 'react'
 import { useMessages } from '../../../components/LanguageProvider'
 import { BED_SIZES, SKY_SIZES } from '../../../lib/husplanen/items'
 import { isFurniture } from '../../../lib/husplanen/placement'
@@ -27,7 +27,7 @@ const EASE = 0.35
 const sizesOf = (it: Item): { value: string; all: string[] } | null =>
   it.type === 'bed' ? { value: it.size, all: Object.keys(BED_SIZES) } : it.type === 'skylight' ? { value: it.size, all: Object.keys(SKY_SIZES) } : null
 
-export default function ItemBar({ item, problems, locked, besideDrawer, hidden, sceneRef, viewRef, onPatch, onProblems, onUnlock, onAdjust, onDuplicate, onDelete }: {
+export default function ItemBar({ item, problems, locked, besideDrawer, hidden, sceneRef, viewRef, problemsRef, onPatch, onProblems, onUnlock, onAdjust, onDuplicate, onDelete }: {
   item: Item
   problems: number
   locked: boolean
@@ -37,8 +37,9 @@ export default function ItemBar({ item, problems, locked, besideDrawer, hidden, 
   sceneRef: RefObject<SceneHandle | null>
   /** The 3D view: the bar fades while it is dragged. */
   viewRef: RefObject<HTMLElement | null>
+  problemsRef: Ref<HTMLButtonElement>
   onPatch: (patch: Record<string, unknown>) => void
-  onProblems: (by: HTMLElement) => void
+  onProblems: () => void
   onUnlock: () => void
   onAdjust: (by: HTMLElement) => void
   onDuplicate: () => void
@@ -95,7 +96,7 @@ export default function ItemBar({ item, problems, locked, besideDrawer, hidden, 
         {locked ? (
           <button type="button" onClick={onUnlock}>{t.item.locked}</button>
         ) : problems ? (
-          <button type="button" onClick={(e) => onProblems(e.currentTarget)}>{t.bar.problems(problems)}</button>
+          <button ref={problemsRef} type="button" onClick={onProblems}>{t.bar.problems(problems)}</button>
         ) : (
           <small><Check size={14} strokeWidth={2} aria-hidden />{t.item.fits}</small>
         )}

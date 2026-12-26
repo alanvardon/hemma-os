@@ -88,7 +88,7 @@ describe('Realistic view', () => {
   }
   it('walks with the keys, changes light, and frees the room on exit', async () => {
     const r = room(), exit = vi.fn()
-    const view = render(<RealisticView load={load(baked)} plan={plan} onExit={exit} />)
+    const view = render(<RealisticView load={load(baked)} plan={plan} back="Back to the tour" onExit={exit} />)
     fireEvent.click(await screen.findByRole('radio', { name: 'Overcast' }))
     expect(r.setLight).toHaveBeenCalledWith('overcast')
     fireEvent.keyDown(document, { code: 'KeyW' })
@@ -103,26 +103,26 @@ describe('Realistic view', () => {
   })
   it('says when the open plan differs from the baked layout', async () => {
     room()
-    render(<RealisticView load={load({ ...baked, furniture: [] })} plan={plan} onExit={vi.fn()} />)
+    render(<RealisticView load={load({ ...baked, furniture: [] })} plan={plan} back="Back to the tour" onExit={vi.fn()} />)
     expect(await screen.findByText(/open plan is different/)).toBeInTheDocument()
   })
   it('says so when only the hallway below has changed', async () => {
     room()
     const files = (hallway: unknown) => async () => ({ names: ['midday/light.json', 'hallway/room.json'], json: async (n: string) => (n === 'hallway/room.json' ? hallway : baked), bytes: vi.fn() }) as unknown as RoomFiles
-    const same = render(<RealisticView load={files(baked)} plan={plan} onExit={vi.fn()} />)
+    const same = render(<RealisticView load={files(baked)} plan={plan} back="Back to the tour" onExit={vi.fn()} />)
     await screen.findByText(/Walk with/)
     expect(screen.queryByText(/open plan is different/)).toBeNull()
     same.unmount()
-    render(<RealisticView load={files({ ...baked, below: { ...baked.below, y0: baked.below.y0 - 0.1 } })} plan={plan} onExit={vi.fn()} />)
+    render(<RealisticView load={files({ ...baked, below: { ...baked.below, y0: baked.below.y0 - 0.1 } })} plan={plan} back="Back to the tour" onExit={vi.fn()} />)
     expect(await screen.findByText(/open plan is different/)).toBeInTheDocument()
   })
   it('reports a room it cannot read, and one it cannot draw', async () => {
-    const view = render(<RealisticView load={() => Promise.reject(new Error('gone'))} plan={plan} onExit={vi.fn()} />)
+    const view = render(<RealisticView load={() => Promise.reject(new Error('gone'))} plan={plan} back="Back to the tour" onExit={vi.fn()} />)
     expect(await screen.findByText(/Could not load the room/)).toBeInTheDocument()
     view.unmount()
     vi.mocked(createRoom).mockRejectedValue(new Error('no webgl'))
-    render(<RealisticView load={load(baked)} plan={plan} onExit={vi.fn()} />)
+    render(<RealisticView load={load(baked)} plan={plan} back="Back to the tour" onExit={vi.fn()} />)
     expect(await screen.findByText(/could not show the room/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Back to the tour' })).toBeEnabled()
   })
 })

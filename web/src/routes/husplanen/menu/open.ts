@@ -5,7 +5,7 @@
 
 export type MenuId = 'plan' | 'more'
 export type TrayId = 'add' | 'finishes' | 'view'
-export type DrawerId = 'list' | 'rules' | 'cost' | 'copies' | 'files' | 'site' | 'compare' | 'measure' | 'adjust'
+export type DrawerId = 'problems' | 'list' | 'rules' | 'cost' | 'copies' | 'files' | 'site' | 'compare' | 'measure' | 'adjust'
 
 export type OpenThing =
   | { kind: 'menu'; id: MenuId }
