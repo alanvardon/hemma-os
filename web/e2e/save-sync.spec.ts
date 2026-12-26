@@ -888,6 +888,44 @@ test('Bostadskalkyl: typing a seven-digit price sends one save', async ({ page }
 
 // ── Plan 109c — bank change / Ångra bankbyte / history (acceptance criteria) ──
 
+// ── The calculators keep one set of saved values each, in tool_state ──
+for (const [tool, label, saved, edited] of [
+  ['konsultkalkyl', 'Timpris', { rate: 1_250, hoursPerWeek: 37.5 }, { rate: 1_300 }],
+  ['lonevaxling', 'Bruttolön / mån', { grossSalaryMonthly: 72_500, sacrificeMonthly: 4_500 }, { grossSalaryMonthly: 73_000 }],
+] as const) {
+  test(`${tool}: a slow read locks the fields, which then show the saved values, and an edit survives a reload`, async ({ page }) => {
+    const errors = trackPageErrors(page)
+    await mockBackend(page)
+    const row = { tool, data: { ...saved } as Record<string, number>, revision: 3 }
+    let answer = () => {}
+    const waiting = new Promise<void>((resolve) => { answer = resolve })
+    await page.route(`${SUPABASE}/rest/v1/tool_state?*`, async (route) => {
+      await waiting
+      await route.fulfill(list([row]))
+    })
+    await page.route(`${SUPABASE}/rest/v1/rpc/sync_apply_tool_state`, async (route) => {
+      row.data = (route.request().postDataJSON() as { p_data: Record<string, number> }).p_data
+      row.revision++
+      await route.fulfill({ json: { status: 'applied', revisions: { [`tool_state:${tool}`]: row.revision } } })
+    })
+    const [before, after] = [Object.values(saved)[0], Object.values(edited)[0]].map((n) => new RegExp(`^${n.toLocaleString('sv-SE').replace(/\s/g, '\\s')}$`))
+
+    await page.goto(`/#/${tool}`)
+    const field = page.getByLabel(label, { exact: true })
+    await expect(field).toBeDisabled()
+    await expect(field).toHaveValue('')
+    answer()
+    await expect(field).toHaveValue(before)
+
+    await field.focus()
+    await field.fill(String(Object.values(edited)[0]))
+    await expect.poll(() => row.data).toMatchObject({ ...saved, ...edited })
+    await page.reload()
+    await expect(field).toHaveValue(after)
+    expect(errors).toEqual([])
+  })
+}
+
 test('a bank switch survives reload with clean parts and a missing-rate prompt', async ({ page }) => {
   const errors = trackPageErrors(page)
   await mockBackend(page)

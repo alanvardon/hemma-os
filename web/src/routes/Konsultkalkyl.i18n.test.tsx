@@ -2,7 +2,7 @@
 // Plan 158 — Konsultkalkyl renders one language at a time. Swedish is the page's
 // original Swedish (English glosses gone); English renders statutory terms as
 // "English (svenska)" from the glossary.
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import Konsultkalkyl from './Konsultkalkyl'
@@ -15,10 +15,9 @@ vi.mock('../App', () => ({ useTheme: () => ({ theme: 'light', toggleTheme: () =>
 vi.mock('../lib/toolTransition', () => ({ useToolPageActive: () => false }))
 vi.mock('@number-flow/react', () => ({ default: ({ value }: { value: number }) => <span>{value}</span> }))
 
-function renderPage(lang: Lang) {
-  return render(
-    <LanguageProvider initial={lang}><MemoryRouter><Konsultkalkyl /></MemoryRouter></LanguageProvider>,
-  )
+async function renderPage(lang: Lang) {
+  render(<LanguageProvider initial={lang}><MemoryRouter><Konsultkalkyl /></MemoryRouter></LanguageProvider>)
+  await act(async () => {}) // the results show once the saved values are read
 }
 
 beforeEach(() => {
@@ -33,7 +32,7 @@ afterEach(() => { vi.useRealTimers() })
 
 describe('Konsultkalkyl copy', () => {
   it('renders statutory terms as "English (svenska)" in English', async () => {
-    renderPage('en')
+    await renderPage('en')
     expect(screen.getByRole('heading', { name: 'Contractor calculator' })).toBeTruthy()
     expect(screen.getByLabelText('Hourly rate')).toBeTruthy()
     expect(screen.getAllByText('Municipal income tax (kommunalskatt)').length).toBeGreaterThan(0)
@@ -47,7 +46,7 @@ describe('Konsultkalkyl copy', () => {
   })
 
   it('renders the original Swedish with no English glosses in Swedish', async () => {
-    renderPage('sv')
+    await renderPage('sv')
     expect(screen.getByRole('heading', { name: 'Konsultkalkyl' })).toBeTruthy()
     expect(screen.getByLabelText('Timpris')).toBeTruthy()
     expect(screen.getAllByText('Jobbskatteavdrag').length).toBeGreaterThan(0)

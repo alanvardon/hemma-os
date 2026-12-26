@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Plan 158 — Löneväxling renders one language at a time, including the
 // warnings built by the pure `buildWarnings` helper.
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
@@ -15,10 +15,9 @@ vi.mock('../App', () => ({ useTheme: () => ({ theme: 'light', toggleTheme: () =>
 vi.mock('../lib/toolTransition', () => ({ useToolPageActive: () => false }))
 vi.mock('@number-flow/react', () => ({ default: ({ value }: { value: number }) => <span>{value}</span> }))
 
-function renderPage(lang: Lang) {
-  return render(
-    <LanguageProvider initial={lang}><MemoryRouter><Lonevaxling /></MemoryRouter></LanguageProvider>,
-  )
+async function renderPage(lang: Lang) {
+  render(<LanguageProvider initial={lang}><MemoryRouter><Lonevaxling /></MemoryRouter></LanguageProvider>)
+  await act(async () => {}) // the results show once the saved values are read
 }
 
 beforeEach(() => {
@@ -33,7 +32,7 @@ afterEach(() => { vi.useRealTimers() })
 
 describe('Lonevaxling copy', () => {
   it('renders statutory terms as "English (svenska)" in English', async () => {
-    renderPage('en')
+    await renderPage('en')
     expect(screen.getByRole('heading', { name: 'Salary sacrifice' })).toBeTruthy()
     expect(screen.getByLabelText('Salary sacrifice (löneväxling) / month')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: /Tax rate 2026/ }))
@@ -46,7 +45,7 @@ describe('Lonevaxling copy', () => {
   })
 
   it('renders the original Swedish with no English glosses in Swedish', async () => {
-    renderPage('sv')
+    await renderPage('sv')
     expect(screen.getByRole('heading', { name: 'Löneväxling' })).toBeTruthy()
     expect(screen.getByLabelText('Löneväxling / mån')).toBeTruthy()
     expect(screen.getByText('Föreslå optimalt belopp')).toBeTruthy()
