@@ -148,7 +148,8 @@ describe('Show (walk mode)', () => {
     renderRoute()
     await screen.findByTestId('scene')
     await userEvent.click(dock(/^Measure/)!)
-    await userEvent.click(screen.getByRole('button', { name: /^B1, / }))
+    await userEvent.click(screen.getByRole('tab', { name: /^Floor below/ }))
+    await userEvent.click(within(screen.getByRole('list')).getByRole('button', { name: /^B1, / }))
     expect(h.props!.highlights).toMatchObject({ code: 'B1' })
     await userEvent.click(dock(/^Show/)!)
     await screen.findByRole('region', { name: 'Walk around' })
@@ -164,19 +165,19 @@ describe('Measure: the measuring walkthrough', () => {
     renderRoute()
     await screen.findByTestId('scene')
     await userEvent.click(dock(/^Measure/)!)
-    await userEvent.click(screen.getByRole('button', { name: 'Measure next' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Measure next: attic length' }))
 
     const last = () => h.flights[h.flights.length - 1]
     expect(screen.getByText(`1 of ${steps.length}`)).toBeTruthy()
     expect(last()).toMatchObject(steps[0].cam)
     expect(h.props!.shellToday).toBe(true)
     expect(h.props!.highlights).toMatchObject({ code: 'A1' })
-    expect((screen.getByRole('button', { name: 'Back' }) as HTMLButtonElement).disabled).toBe(true)
 
     await userEvent.click(screen.getByRole('button', { name: 'Skip' }))
     expect(screen.getByText(`2 of ${steps.length}`)).toBeTruthy()
     expect(last()).toMatchObject(steps[1].cam)
-    await userEvent.click(screen.getByRole('button', { name: 'Back' }))
+    // back to an earlier one: it is a mark on the drawing
+    await userEvent.click(within(screen.getByRole('toolbar')).getByRole('button', { name: /^A1, / }))
     expect(screen.getByText(`1 of ${steps.length}`)).toBeTruthy()
     expect(last()).toMatchObject(steps[0].cam)
 
@@ -190,20 +191,20 @@ describe('Measure: the measuring walkthrough', () => {
 
     // past the last step: the end card, no highlights
     for (let i = b1; i < steps.length; i++) await userEvent.click(screen.getByRole('button', { name: 'Skip' }))
-    expect(screen.getByText('End of the list')).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'End of the list' })).toBeTruthy()
     expect(screen.getByText(`${steps.length} left to measure`)).toBeTruthy()
     expect(h.props!.highlights).toBeNull()
-    // the card's own Close goes back to the list; the one in the corner closes Measure
-    await userEvent.click(within(document.querySelector<HTMLElement>('.vp-body')!).getByRole('button', { name: 'Close' }))
-    expect(screen.getByRole('button', { name: 'Measure next' })).toBeTruthy()
+    // the card's button goes back to the list; the one in the corner closes Measure
+    await userEvent.click(screen.getByRole('button', { name: 'To the list' }))
+    expect(screen.getByRole('button', { name: /^Measure next: / })).toBeTruthy()
   })
 
   it('saving an attic step stays in the walkthrough on the next step (no reload), and Esc closes it', async () => {
     renderRoute()
     await screen.findByTestId('scene')
     await userEvent.click(dock(/^Measure/)!)
-    await userEvent.click(screen.getByRole('button', { name: /^A1, / }))
-    const input = screen.getByRole('spinbutton')
+    await userEvent.click(within(screen.getByRole('list')).getByRole('button', { name: /^A1, / }))
+    const input = screen.getByLabelText('West gable to east gable')
     await userEvent.clear(input)
     await userEvent.type(input, '900')
     await userEvent.click(screen.getByRole('button', { name: 'Save and continue' }))
@@ -215,6 +216,6 @@ describe('Measure: the measuring walkthrough', () => {
     expect(h.flights[h.flights.length - 1]).toMatchObject(A2.cam)
 
     fireEvent.keyDown(document, { key: 'Escape' })
-    expect(screen.getByRole('button', { name: 'Measure next' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /^Measure next: / })).toBeTruthy()
   })
 })

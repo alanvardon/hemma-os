@@ -1,48 +1,24 @@
-// A number in a box with its unit (plan 212). Saved on leaving the box or
-// Enter, kept inside the range the plan itself allows; text that is not a
-// number changes nothing and the old value comes back.
+// A number in a box with its unit (plan 212), saved as useNumberInput.ts says.
+// While the text in it is not a number, a message says so.
 
-import { useId, useState } from 'react'
-import { clamp } from '../../../lib/husplanen/attic'
+import { useId } from 'react'
+import { useMessages } from '../../../components/LanguageProvider'
+import { mu } from '../menuMessages'
+import { useNumberInput, type NumberProps } from './useNumberInput'
 
-export default function NumBox({ label, value, min, max, decimals = 0, unit, onChange }: {
-  label: string
-  value: number
-  min: number
-  max: number
-  decimals?: number
-  unit: string
-  onChange: (v: number) => void
-}) {
+/** `wide`: the name in front of the box instead of over it. */
+export default function NumBox({ label, unit, wide, ...number }: NumberProps & { label: string; unit: string; wide?: boolean }) {
   const id = useId()
-  const [draft, setDraft] = useState<string | null>(null)
-  const commit = () => {
-    if (draft === null) return
-    const v = parseFloat(draft.replace(/\s/g, '').replace(',', '.'))
-    setDraft(null)
-    if (!Number.isFinite(v)) return
-    const f = 10 ** decimals
-    const c = Math.round(clamp(v, min, max) * f) / f
-    if (c !== value) onChange(c)
-  }
+  const { invalid, input } = useNumberInput(number)
+  const t = useMessages(mu).fields
   return (
-    <div className="vp-num">
+    <div className={'vp-num' + (wide ? ' is-wide' : '')}>
       <label htmlFor={id}>{label}</label>
       <span className="vp-box">
-        <input
-          id={id}
-          type="text"
-          inputMode="decimal"
-          autoComplete="off"
-          value={draft ?? String(value).replace('.', ',')}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') commit()
-          }}
-        />
+        <input id={id} {...input} aria-describedby={invalid ? `${id}-err` : undefined} />
         <span className="vp-unit" aria-hidden="true">{unit}</span>
       </span>
+      {invalid && <p id={`${id}-err`} role="alert">{t.notNumber}</p>}
     </div>
   )
 }

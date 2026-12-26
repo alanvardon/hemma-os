@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// "Show where" (Owner 2026-11-29): a warning in the item editor, or a rules
+// "Show where" (Owner 2026-11-29): a warning in Adjust, or a rules
 // row that points at a place, is a button. Clicking it selects the item, flies
 // the 3D view to the spot (the scene's flyTo with warningFocus's camera) and
 // sets the highlight; Esc, Hide, clicking it again or selecting another item
@@ -16,7 +16,7 @@ import { checkRules } from '../../lib/husplanen/rules'
 import { ruleFocus, warningFocus } from '../../lib/husplanen/warningFocus'
 import { planWarnings } from '../../lib/husplanen/warnings'
 import { computeZones } from '../../lib/husplanen/zones'
-import ItemEditor from './ItemEditor'
+import AdjustDrawer from './menu/adjust/AdjustDrawer'
 import ListDrawer from './menu/ListDrawer'
 import RulesDrawer from './menu/RulesDrawer'
 import type { SceneHandle } from './scene/Scene'
@@ -52,18 +52,18 @@ function Harness({ plan, flyTo, showBelow = () => {} }: { plan: PlanV2; flyTo: S
       </section>
       <output data-testid="hl">{where.focus ? JSON.stringify(where.focus) : ''}</output>
       {item && (
-        <ItemEditor
+        <AdjustDrawer
           geo={geo}
           plan={plan}
           item={item}
           warnings={warnings[item.id] ?? []}
           holesOk={new Set()}
           onPatch={() => {}}
-          onDone={() => {}}
+          onSlide={() => {}}
           onDuplicate={() => {}}
           onDelete={() => {}}
           onLocate={(w) => where.locateWarning(item.id, w)}
-          locatedCode={where.located?.itemId === item.id ? where.located.code : null}
+          locatedCode={where.located?.itemId === item.id ? where.located.code ?? null : null}
         />
       )}
       <RulesDrawer rules={rules} items={plan.items} selectedId={sel} onSelect={select} onLocate={where.locateRule} locatedKey={where.located?.ruleKey ?? null} />

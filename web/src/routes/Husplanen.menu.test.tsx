@@ -160,7 +160,7 @@ describe('Opening and closing', () => {
   it('Esc closes the top thing only: the measuring step before Measure, and a dialog before anything', async () => {
     await open()
     await userEvent.click(dock(/^Measure/))
-    await userEvent.click(screen.getByRole('button', { name: /^A1, / }))
+    await userEvent.click(within(screen.getByRole('list')).getByRole('button', { name: /^A1, / }))
     expect(h.props!.highlights).toMatchObject({ code: 'A1' })
     await userEvent.keyboard('{Escape}')
     expect(h.props!.highlights).toBeNull()

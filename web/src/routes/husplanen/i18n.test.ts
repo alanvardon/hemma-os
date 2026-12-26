@@ -9,8 +9,8 @@ import { planDrawing } from '../../lib/husplanen/drawing'
 import { SITE_DEF } from '../../lib/husplanen/plan'
 import { md } from './drawingMessages'
 import { fixEffect } from './fixText'
-import { describeItem, infoLines, typeLabel } from './itemText'
-import { doorLabel, groups, stepText } from './measureText'
+import { describeItem, itemFacts, typeLabel } from './itemText'
+import { doorLabel, stepText } from './measureText'
 import { m } from './messages'
 import { mu } from './menuMessages'
 import { photoStatus } from './photoMode'
@@ -43,13 +43,14 @@ describe('Husplanen text helpers, sv and en', () => {
     expect(fixEffect(fix, mt.sv)).toBe('Fri höjd 163 → 209 cm')
   })
 
-  it('item labels and info lines', () => {
+  it('item labels and what is good to know about one', () => {
     expect(typeLabel('skylight', mt.en)).toBe('Roof window')
     expect(typeLabel('skylight', mt.sv)).toBe('Takfönster')
     const sky = plan.items.find((i) => i.type === 'skylight')!
     expect(describeItem(geo, plan, sky, mt.en)).toMatch(/slope · bay \d/)
     expect(describeItem(geo, plan, sky, mt.sv)).toMatch(/takfallet · fack \d/)
-    expect(infoLines(geo, plan, sky, new Set(), mt.sv)[0]).toMatch(/^Avstånd mellan sparrarna här: /)
+    expect(itemFacts(geo, plan, sky, new Set(), mt.sv)[0]).toEqual({ name: 'Avstånd mellan sparrarna här', value: '117,5 cm' })
+    expect(itemFacts(geo, plan, sky, new Set(), mt.en)[0]).toEqual({ name: 'Gap between rafters here', value: '117,5 cm' })
   })
 
   it('measure steps', () => {
@@ -63,7 +64,6 @@ describe('Husplanen text helpers, sv and en', () => {
     expect(stepText(b5, 'S', mt.sv).how).toContain('från södra väggen')
     const d = steps.find((s) => s.code[0] === 'D')
     if (d) expect(stepText(d, 'S', mt.sv).fields).toHaveLength(2)
-    expect(groups(mt.sv).map((g) => g.title)).toEqual(['A · Vinden', 'B · Våningen under', 'W · Fönster', 'D · Dörrar på våningen under'])
   })
 
   it('a door is called by its name, else by its number and wall', () => {
@@ -94,8 +94,8 @@ describe('Husplanen text helpers, sv and en', () => {
     expect(warningText(over, mt.sv)).toContain('(Mät → Våningen under)')
     expect(warningText(over, mt.en)).toContain('(Measure → Floor below)')
     const w2 = measureSteps(geo, plan).find((s) => s.code === 'W2')!
-    expect(stepText(w2, 'S', mt.sv).how).toMatch(/Finns det inget fönster där: hoppa över steget och stäng av det under Mät → Fönster\.$/)
-    expect(stepText(w2, 'S', mt.en).how).toMatch(/If there is no window there, skip this and turn it off under Measure → Windows\.$/)
+    // turning the window off is a switch in this very step
+    expect(stepText(w2, 'S', mt.sv).how + stepText(w2, 'S', mt.en).how).not.toMatch(/inget fönster|no window/)
     // every text, in both languages, the ones with numbers included
     const texts = (v: unknown): string[] => {
       if (typeof v === 'string') return [v]

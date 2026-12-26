@@ -9,7 +9,6 @@ import type { TextMessages } from './textMessages'
 
 export interface StepText {
   title: string
-  sub: string
   how: string
   /** One label per field, in the registry's order. */
   fields: string[]
@@ -30,10 +29,10 @@ export function stepText(st: MeasureStep, side: 'N' | 'S', t: TextMessages): Ste
   const M = t.measure
   const longWall = side === 'S' ? M.southWall : M.northWall
   const farWall = side === 'S' ? M.northWall : M.southWall
-  const s = (M.steps as Record<string, { title: string; sub: string; how: (a: string) => string; fields: string }>)[st.code]
+  const s = (M.steps as Record<string, { title: string; how: (a: string) => string; fields: string }>)[st.code]
   if (s) {
     const arg = st.code === 'B5' ? longWall : st.code === 'B6' ? farWall : M.today
-    return { title: s.title, sub: s.sub, how: s.how(arg), fields: s.fields.split('\n') }
+    return { title: s.title, how: s.how(arg), fields: s.fields.split('\n') }
   }
   // D steps: the door being measured.
   const D = M.door
@@ -42,18 +41,10 @@ export function stepText(st: MeasureStep, side: 'N' | 'S', t: TextMessages): Ste
   const ref = d?.wall === 'W' ? D.refNorth : D.refEast
   return {
     title: d ? doorLabel(d, d.index, t) : st.code,
-    sub: D.sub(cap(ref)),
     how: D.how(ref, what),
     fields: [D.fromTo(ref), D.width],
   }
 }
-
-export const groups = (t: TextMessages): { code: 'A' | 'B' | 'W' | 'D'; title: string; note: string }[] => [
-  { code: 'A', ...t.measure.groups.A },
-  { code: 'B', ...t.measure.groups.B },
-  { code: 'W', ...t.measure.groups.W },
-  { code: 'D', ...t.measure.groups.D },
-]
 
 /** v41 `valText`: the step's current values. */
 export const valueText = (st: MeasureStep): string =>

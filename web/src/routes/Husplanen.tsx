@@ -18,6 +18,7 @@ import { useToast } from '../components/useToast'
 import { useConfirm } from '../components/useConfirm'
 import { useSaveFlash } from '../components/useSaveFlash'
 import { deriveGeometry } from '../lib/husplanen/attic'
+import { removeDoor } from '../lib/husplanen/doorEdits'
 import { issuesOf } from '../lib/husplanen/issues'
 import { skyHolesOk } from '../lib/husplanen/items'
 import { measureProgress, measureSteps } from '../lib/husplanen/measure'
@@ -32,23 +33,24 @@ import BedroomModels from './husplanen/BedroomModels'
 import ComparePanel from './husplanen/ComparePanel'
 import DrawingView from './husplanen/DrawingSheet'
 import FixList from './husplanen/FixList'
-import ItemEditor from './husplanen/ItemEditor'
-import MeasurePanel, { MEASURE_END } from './husplanen/MeasurePanel'
 import PageStates from './husplanen/PageStates'
 import PhotoBar from './husplanen/PhotoBar'
-import RoomPanel from './husplanen/RoomPanel'
 import SceneHost from './husplanen/SceneHost'
 import SunControl from './husplanen/SunControl'
 import WherePill from './husplanen/WherePill'
 import { fmt } from './husplanen/fmt'
 import { typeLabel } from './husplanen/itemText'
+import { stepText } from './husplanen/measureText'
 import AddTray from './husplanen/menu/AddTray'
+import AdjustDrawer from './husplanen/menu/adjust/AdjustDrawer'
 import CopiesDrawer from './husplanen/menu/CopiesDrawer'
 import CostDrawer from './husplanen/menu/CostDrawer'
 import Dock from './husplanen/menu/Dock'
 import FinishesTray from './husplanen/menu/FinishesTray'
 import ItemBar from './husplanen/menu/ItemBar'
 import ListDrawer from './husplanen/menu/ListDrawer'
+import MeasureDrawer from './husplanen/menu/measure/MeasureDrawer'
+import { MEASURE_END } from './husplanen/menu/measure/measureView'
 import MoreMenu from './husplanen/menu/MoreMenu'
 import { afterSelect, closesOnView, isOpen, keepsItem, showsItemBar, type DrawerId, type OpenThing } from './husplanen/menu/open'
 import PlanMenu from './husplanen/menu/PlanMenu'
@@ -96,6 +98,8 @@ export default function Husplanen() {
   useEffect(() => { document.title = t.page.documentTitle }, [t.page.documentTitle])
 
   const { toast, showToast } = useToast(4200)
+  /** The plan just after a door was taken away: while it is still that one, the toast's Undo brings the door back. */
+  const [doorGone, setDoorGone] = useState<PlanV2 | null>(null)
   const { saveVisible: saved, flashSaved } = useSaveFlash()
   const confirm = useConfirm()
   const bedroom = useBedroomPack()
@@ -353,6 +357,15 @@ export default function Husplanen() {
     // the button that was pressed is gone with the item; the way back is Undo
     requestAnimationFrame(() => undoRef.current?.focus())
   }
+  function takeDoorAway(index: number) {
+    editor.editStep((p) => {
+      const without = removeDoor(p, index)
+      setDoorGone(without)
+      return without
+    })
+    openStep(null)
+    showToast(t.toast.doorRemoved)
+  }
   /** Another plan is open now: nothing of the last one stays selected or shown. */
   function startAfresh() {
     setSelectedId(null)
@@ -409,14 +422,16 @@ export default function Husplanen() {
     showToast(t.toast.exampleLoaded)
   }
 
-  // the fix-applied toast carries an Undo button (plan 152); matched in either language so a switch mid-toast keeps it
-  const isFixToast = toast.msg === m.sv.toast.fixApplied || toast.msg === m.en.toast.fixApplied
+  // two toasts carry an Undo button (a fix, plan 152, and a door taken away); matched in either language so a switch mid-toast keeps it
+  const isToast = (key: 'fixApplied' | 'doorRemoved') => toast.msg === m.sv.toast[key] || toast.msg === m.en.toast[key]
+  const undoable = isToast('fixApplied') ? { lead: t.toast.fixAppliedLead, undo: () => undoFix(false) }
+    : isToast('doorRemoved') && doorGone === plan ? { lead: t.toast.doorRemovedLead, undo: () => { editor.undo(); showToast(t.toast.doorBack) } } : null
   const toastBox = (
-    <div className={'vp-toast' + (toast.show ? ' show' : '') + (isFixToast ? ' has-action' : '')} role="status" aria-live="polite">
-      {isFixToast ? (
+    <div className={'vp-toast' + (toast.show ? ' show' : '') + (undoable ? ' has-action' : '')} role="status" aria-live="polite">
+      {undoable ? (
         <>
-          <span>{t.toast.fixAppliedLead}</span>
-          {toast.show && <button type="button" className="vp-toast-act" onClick={() => undoFix(false)}>{t.toast.undo}</button>}
+          <span>{undoable.lead}</span>
+          {toast.show && <button type="button" className="vp-toast-act" onClick={undoable.undo}>{t.toast.undo}</button>}
         </>
       ) : (
         toast.msg
@@ -440,26 +455,26 @@ export default function Husplanen() {
   const sun = view.sunMode === 'real' && !away ? <SunControl view={view} site={plan.options.site} onView={setView} /> : null
   const measured = measureProgress(steps, plan.options.measured)
 
-  const drawer = (id: DrawerId): { title: string; body: ReactNode; className?: string } => {
+  const drawer = (id: DrawerId): { title: string; body: ReactNode; own?: boolean } => {
     switch (id) {
       case 'adjust':
         return {
           title: selected ? typeLabel(selected.type, tt) : tu.drawers.adjust,
-          className: 'is-adjust',
+          own: true,
           body: selected && (
-            <ItemEditor
+            <AdjustDrawer
               key={selected.id}
               geo={geo}
               plan={plan}
               item={selected}
               warnings={derived.warnings[selected.id] ?? []}
               holesOk={derived.holesOk}
-              onPatch={(patch) => update((p) => patchItem(p, selected.id, patch))}
-              onDone={() => closeThing()}
+              onPatch={(patch) => editor.editStep((p) => patchItem(p, selected.id, patch))}
+              onSlide={(patch) => update((p) => patchItem(p, selected.id, patch))}
               onDuplicate={() => duplicate(selected.id)}
               onDelete={() => remove(selected.id)}
               onLocate={(w) => where.locateWarning(selected.id, w)}
-              locatedCode={located?.itemId === selected.id ? located.code : null}
+              locatedCode={located?.itemId === selected.id ? located.code ?? null : null}
               fixList={located?.code ? fixList('vp-ed') : undefined}
             />
           ),
@@ -489,20 +504,16 @@ export default function Husplanen() {
       case 'copies':
         return { title: tu.drawers.copies, body: <CopiesDrawer plan={plan} onImport={(p) => void importPlan(p)} onReset={() => void resetToExample()} /> }
       case 'files':
-        return { title: tu.drawers.files, className: 'is-files', body: <><RoomFilePanel room={room} /><BedroomModels bedroom={bedroom} /></> }
+        return { title: tu.drawers.files, body: <div className="vp-files"><RoomFilePanel room={room} /><BedroomModels bedroom={bedroom} /></div> }
       case 'site':
         return { title: tu.drawers.site, body: <SiteDrawer plan={plan} onChange={editor.edit} /> }
       case 'compare':
         return { title: tu.drawers.compare, body: <ComparePanel variants={editor.variants.rows} openId={editor.openId} /> }
       case 'measure':
         return {
-          title: tu.drawers.measure,
-          body: (
-            <>
-              <MeasurePanel geo={geo} plan={plan} steps={steps} activeCode={activeStep} onOpen={openStep} onChange={editor.edit} onToast={showToast} />
-              {!activeStep && <RoomPanel geo={geo} plan={plan} onChange={editor.edit} />}
-            </>
-          ),
+          title: step ? stepText(step, plan.options.below.side, tt).title : activeStep === MEASURE_END ? t.measure.endOfList : tu.drawers.measure,
+          own: true,
+          body: <MeasureDrawer geo={geo} plan={plan} steps={steps} activeCode={activeStep} onOpen={openStep} onEdit={editor.editStep} onRemoveDoor={takeDoorAway} onToast={showToast} />,
         }
     }
   }
@@ -655,7 +666,7 @@ export default function Husplanen() {
             />
           )}
           {open?.kind === 'drawer' && openDrawerNow && (
-            <Drawer key={open.id} title={openDrawerNow.title} className={openDrawerNow.className} again={activeStep ? 'step' : 'list'} onClose={() => closeThing()}>
+            <Drawer key={open.id} title={openDrawerNow.title} own={openDrawerNow.own} again={activeStep ?? 'list'} onClose={() => closeThing()}>
               {openDrawerNow.body}
             </Drawer>
           )}

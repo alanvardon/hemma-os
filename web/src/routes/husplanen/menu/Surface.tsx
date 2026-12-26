@@ -8,11 +8,14 @@ import { useMessages } from '../../../components/LanguageProvider'
 import { mu } from '../menuMessages'
 import { OPEN_ID } from './useOpen'
 
-/** Focus on opening, and again when `again` changes (a page inside it was replaced). */
+/**
+ * Focus on opening, and again when `again` changes (a page inside it was
+ * replaced), unless something in it has taken the focus itself.
+ */
 function useOpeningFocus(again?: string): RefObject<HTMLElement | null> {
   const ref = useRef<HTMLElement>(null)
   useEffect(() => {
-    ref.current?.focus({ preventScroll: true })
+    if (!ref.current?.contains(document.activeElement)) ref.current?.focus({ preventScroll: true })
   }, [again])
   return ref
 }
@@ -35,19 +38,20 @@ export function Tray({ label, className = '', children }: { label: string; class
   )
 }
 
-export function Drawer({ title, onClose, again, className = '', children }: { title: string; onClose: () => void; again?: string; className?: string; children: ReactNode }) {
+/** `own`: what is in it brings its own scrolling body and the row of buttons under it. */
+export function Drawer({ title, onClose, again, own, children }: { title: string; onClose: () => void; again?: string; own?: boolean; children: ReactNode }) {
   const t = useMessages(mu).bar
   const ref = useOpeningFocus(again)
   const id = useId()
   return (
-    <section ref={ref} id={OPEN_ID} className={`vp-drawer vp-glass ${className}`} aria-labelledby={id} tabIndex={-1}>
+    <section ref={ref} id={OPEN_ID} className="vp-drawer vp-glass" aria-labelledby={id} tabIndex={-1}>
       <header>
         <h2 id={id}>{title}</h2>
         <button type="button" className="vp-ic" aria-label={t.close} title={t.close} onClick={onClose}>
           <X size={20} strokeWidth={1.6} aria-hidden />
         </button>
       </header>
-      <div className="vp-body">{children}</div>
+      {own ? children : <div className="vp-body">{children}</div>}
     </section>
   )
 }

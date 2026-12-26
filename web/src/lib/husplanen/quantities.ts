@@ -60,7 +60,7 @@
 //         roofY(ext.zn) exactly as the scene draws it
 //       The back (knee wall, or eaves) is not a new wall.
 //   − the storage door opening dw × dh — for every door type: 'none' is an
-//     open doorway (ItemEditor "Open doorway"), and the scene cuts the same
+//     open doorway ("Open doorway" in Adjust), and the scene cuts the same
 //     opening for it (buildStorage always passes the door to frontWall)
 //   + closets, as buildCloset builds them from `closetGeom`: the long side at
 //     xi from zd back to zb (∫ roofY dz) and the door end x0..x1 at zd, hD

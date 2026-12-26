@@ -151,7 +151,7 @@ describe('Photo mode', () => {
     renderRoute()
     await screen.findByTestId('scene')
     await userEvent.click(within(screen.getByRole('navigation', { name: 'Menu' })).getByRole('button', { name: /^Measure/ }))
-    await userEvent.click(screen.getByRole('button', { name: /^A1, / }))
+    await userEvent.click(within(screen.getByRole('list')).getByRole('button', { name: /^A1, / }))
     expect(screen.getByRole('button', { name: 'Save and continue' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /^Photo/ })).toBeNull()
     await userEvent.click(more())
