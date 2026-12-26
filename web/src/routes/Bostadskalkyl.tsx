@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Moon, Settings2, Sun } from 'lucide-react'
+import { Copy, Moon, Settings2, Sun } from 'lucide-react'
 import { derive, isBeforeTax, withCurrentRules, type Constants } from '../lib/calc'
 import { flushScenarioSave, useStore } from '../store/useStore'
 import { useTheme } from '../App'
@@ -229,7 +229,7 @@ export default function Bostadskalkyl() {
       <div className="bostad-root">
         <header className="page-header">
           <div className="header-brand">
-            <Link className="hub-link" to="/bostadskalkyl">‹<span className="hide-sm">{t.back}</span></Link>
+            <Link className="hub-link" to="/bostadskalkyl" aria-label={t.backLabel}>‹<span className="hide-sm">{t.back}</span></Link>
             <h1>{listTitle}</h1>
           </div>
           <div className="header-actions">
@@ -255,7 +255,7 @@ export default function Bostadskalkyl() {
     <div className="bostad-root">
       <header className="page-header">
         <div className="header-brand">
-          <Link className="hub-link" to="/bostadskalkyl">‹<span className="hide-sm">{t.back}</span></Link>
+          <Link className="hub-link" to="/bostadskalkyl" aria-label={t.backLabel}>‹<span className="hide-sm">{t.back}</span></Link>
           <div>
             {isBound ? (
               <input
@@ -279,7 +279,7 @@ export default function Bostadskalkyl() {
         </div>
         <div className="header-actions">
           <button
-            className="btn btn-ghost"
+            className="btn btn-ghost icon-sm"
             title={t.settings}
             aria-label={t.settings}
             onClick={() => setSettingsOpen(true)}
@@ -297,14 +297,16 @@ export default function Bostadskalkyl() {
           <LanguageToggle />
           {isBound ? (
             <button
-              className="btn btn-ghost"
+              className="btn btn-ghost icon-sm"
+              aria-label={t.duplicate}
               onClick={() => {
                 const copyName = (active.name.trim() || shared.scenarioCard.untitled) + shared.scenarioCard.copySuffix
                 const copyId = duplicateScenario(active.id, copyName)
                 if (copyId) navigate(`/bostadskalkyl/${copyId}`)
               }}
             >
-              {t.duplicate}
+              <span className="show-sm"><Icon icon={Copy} size={18} /></span>
+              <span className="hide-sm">{t.duplicate}</span>
             </button>
           ) : (
             <button className="btn btn-primary" onClick={() => setSavePromptOpen(true)}>

@@ -22,7 +22,9 @@ export default function PageHeader({ backTo, title, tagline, saveVisible = false
   return (
     <header className="page-header">
       <div className="header-brand">
-        <Link className="hub-link" to="/" viewTransition onClick={() => markVtTransition(backTo, 'back')}>{t.back}</Link>
+        <Link className="hub-link" to="/" viewTransition aria-label={t.backLabel} onClick={() => markVtTransition(backTo, 'back')}>
+          ‹<span className="hide-sm"> {t.back}</span>
+        </Link>
         <div>
           <h1>{title}</h1>
           <p className="tagline">{tagline}</p>

@@ -49,6 +49,7 @@ describe('Lonevaxling copy', () => {
     expect(screen.getByRole('heading', { name: 'Löneväxling' })).toBeTruthy()
     expect(screen.getByLabelText('Löneväxling / mån')).toBeTruthy()
     expect(screen.getByText('Föreslå optimalt belopp')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Återställ' })).toBeTruthy()
     expect(screen.getByText(/Lönen efter växling håller sig över pensionstaket/)).toBeTruthy()
     expect(screen.queryByText('Net salary given up')).toBeNull()
     expect(document.querySelector('.field-en')).toBeNull()

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ClipboardCheck, FileText, House, Pencil, Wrench, X } from 'lucide-react'
+import { AlertTriangle, ClipboardCheck, FileText, House, Pencil, Plus, Wrench, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useToolPageActive } from '../lib/toolTransition'
 import * as Store from '../lib/huskalendern-store'
@@ -134,7 +134,10 @@ export default function Huskalendern() {
         tagline={t.tagline}
         saveVisible={saved}
         actions={<>
-          <button className="btn btn-primary" onClick={() => setDlg({ open: true, item: null })}>{t.add}</button>
+          <button className="btn btn-primary icon-sm" aria-label={t.add} onClick={() => setDlg({ open: true, item: null })}>
+            <span className="show-sm"><Icon icon={Plus} size={18} /></span>
+            <span className="hide-sm">+ {t.add}</span>
+          </button>
           <ThemeToggle />
         </>}
       />

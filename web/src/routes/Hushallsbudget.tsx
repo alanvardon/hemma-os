@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Maximize2 } from 'lucide-react'
+import { Maximize2, RotateCcw } from 'lucide-react'
 import { useToolPageActive } from '../lib/toolTransition'
 import {
   applyMortgageSync, defaultState, computeBudget, formatWithSpaces, parseFormatted, money as fmt,
@@ -419,7 +419,10 @@ export default function Hushallsbudget() {
         saveVisible={saveVisible}
         actions={<>
           <ThemeToggle />
-          <button className="btn btn-ghost" title={t.resetTitle} onClick={reset}>{t.reset}</button>
+          <button className="btn btn-ghost icon-sm" aria-label={t.reset} title={t.resetTitle} onClick={reset}>
+            <span className="show-sm"><Icon icon={RotateCcw} size={18} /></span>
+            <span className="hide-sm">{t.reset}</span>
+          </button>
         </>}
       />
 

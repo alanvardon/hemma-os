@@ -59,5 +59,10 @@
 /* ── Responsive ─────────────────────────────────────────────── */
 @media (max-width: 480px) {
   .toggle-row { align-items: flex-start; }
+  /* At 320 px the ledger's fixed number columns plus a one-word column heading
+     were wider than the screen (plan 209). */
+  .ledger-col .ledger { padding-inline: 0.75rem; }
+  .ledger-col .ledger-head,
+  .ledger-col .lr { gap: 0.3rem; }
 }
 }

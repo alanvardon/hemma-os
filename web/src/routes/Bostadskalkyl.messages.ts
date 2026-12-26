@@ -12,6 +12,7 @@ export const bostadMessages = defineMessages({
   sv: {
     documentTitle: 'Bostadskalkyl — Hemma·OS',
     back: ' Scenarier',
+    backLabel: 'Till scenarierna',
     scenarioName: 'Scenarionamn',
     untitledPlaceholder: 'Namnlöst scenario',
     newScenario: 'Nytt scenario',
@@ -31,6 +32,7 @@ export const bostadMessages = defineMessages({
   en: {
     documentTitle: `${toolNames.Bostadskalkyl} — Hemma·OS`,
     back: ' Scenarios',
+    backLabel: 'Back to scenarios',
     scenarioName: 'Scenario name',
     untitledPlaceholder: 'Untitled scenario',
     newScenario: 'New scenario',
@@ -56,7 +58,7 @@ export const dashboardMessages = defineMessages({
     tagline: 'Dina sparade scenarier — öppna ett för att redigera, eller starta en ny beräkning',
     defaultSettings: 'Standardinställningar för beräkning',
     defaultSettingsSubtitle: 'Används som startvärden för nya scenarier — befintliga behåller sina egna värden',
-    newPrefix: '+ Nytt',
+    newPrefix: 'Nytt',
     newSuffix: ' scenario',
     newScenario: 'Nytt scenario',
     searchPlaceholder: 'Sök scenarier…',
@@ -88,7 +90,7 @@ export const dashboardMessages = defineMessages({
     tagline: 'Your saved scenarios — open one to edit, or start a new calculation',
     defaultSettings: 'Default calculation settings',
     defaultSettingsSubtitle: 'Seeds new scenarios — existing ones keep their own values',
-    newPrefix: '+ New',
+    newPrefix: 'New',
     newSuffix: ' scenario',
     newScenario: 'New scenario',
     searchPlaceholder: 'Search scenarios…',

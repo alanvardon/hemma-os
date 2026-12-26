@@ -29,7 +29,8 @@ export const m = defineMessages({
       label: 'Växla mörkt läge',
     },
     pageHeader: {
-      back: '‹ Hemma',
+      back: 'Hemma',
+      backLabel: 'Till Hemma',
       saved: 'Sparat ✓',
     },
     undoToast: {
@@ -538,7 +539,8 @@ export const m = defineMessages({
       label: 'Toggle dark mode',
     },
     pageHeader: {
-      back: '‹ Hemma',
+      back: 'Hemma',
+      backLabel: 'Back to Hemma',
       saved: 'Saved ✓',
     },
     undoToast: {

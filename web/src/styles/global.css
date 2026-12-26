@@ -224,6 +224,10 @@ html.calc-layout #root {
   text-overflow: ellipsis;
 }
 
+/* The icon that stands in for a header button's word on phones — the
+   counterpart of .hide-sm. */
+.page-header .show-sm { display: none; }
+
 /* ── Header container queries (Phase 6 — fixes the 390px collision) ──
    The active-scenario label collided with the title on a phone; the Save /
    Update button already signals the active + dirty state, so drop the label
@@ -237,13 +241,52 @@ html.calc-layout #root {
      to a second row, but the title never collapses below a readable stub. */
   .page-header { flex-wrap: nowrap; }
   .header-brand { flex: 1 1 0; }
-  .header-brand > div { min-width: 4.5rem; }
+  .header-brand > div { min-width: 4rem; }
   /* Verbose words inside header buttons/links yield their space to the
      title on phones ("Save scenario" → "Save", "‹ Scenarios" → "‹"). */
   .page-header .hide-sm { display: none; }
-  /* The save flash keeps its layout slot otherwise — too dear on one row. */
-  .save-state { display: none; }
-  .save-state.show { display: inline; }
+  .page-header .show-sm { display: inline-flex; }
+  /* The title wins: smaller, and free to wrap between words (plan 209). */
+  .page-header h1 { font-size: 1.2rem; white-space: normal; line-height: 1.05; }
+  .page-header .scenario-title-input { font-size: 1.2rem; }
+  /* With the tagline hidden a baseline would leave the title sitting high. */
+  .page-header .header-brand { align-items: center; }
+  .header-actions { gap: 6px; }
+  .page-header .header-actions button.btn.btn-primary:not(.icon-sm) { padding-inline: 9px; }
+  /* Icon-only buttons take the round shape of the theme toggle. */
+  .page-header .header-actions button.btn.icon-sm {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  /* At least 40×40 to press, without enlarging what is seen. The language
+     toggle already has its own, larger area. */
+  .page-header .hub-link,
+  .page-header .header-actions .btn:not(.lang-toggle-btn) { position: relative; }
+  .page-header .hub-link::after,
+  .page-header .header-actions .btn:not(.lang-toggle-btn)::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 40px);
+    height: max(100%, 40px);
+    transform: translate(-50%, -50%);
+  }
+  /* The save flash sits in the header's bottom padding: it takes no room in
+     the row and covers neither the title nor a button. */
+  .page-header .save-state {
+    position: absolute;
+    right: 1rem;
+    bottom: 0;
+    font-size: 10px;
+    line-height: 13px;
+    pointer-events: none;
+  }
 }
 
 .page-header .tagline {
@@ -258,6 +301,18 @@ html.calc-layout #root {
   align-items: center;
   gap: 10px;
   flex-shrink: 0;
+}
+
+/* A container query cannot style its own container, so the header's own
+   spacing on phones takes a media query. */
+@media (max-width: 480px) {
+  header.page-header { padding-inline: 0.75rem; gap: 0.25rem; }
+  .page-header .header-brand { gap: 0.35rem; }
+}
+
+/* Below 340 px the longest one-word titles need a smaller size still. */
+@media (max-width: 339.98px) {
+  .page-header h1 { font-size: 1.1rem; }
 }
 
 /* ── Buttons ────────────────────────────────────────────────── */
