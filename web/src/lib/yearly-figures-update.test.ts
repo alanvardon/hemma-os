@@ -282,11 +282,11 @@ describe('next year not there yet', () => {
     ['the short version, with a link to the old one', { 'skatteverket-2027.html': swap('/2027/', '/2026/') }, ['prisbasbelopp', 'inkomstbasbelopp', 'skiktgräns', 'fastighetsavgift']],
   ]
 
-  it.each(incomplete)('leaves the year out until 14 December, and refuses from the 15th: without %s', async (_, pages, missing) => {
-    const log = await noChange({ file: WITHOUT_2027, today: '2026-12-14', pages })
+  it.each(incomplete)('leaves the year out until 21 December, and refuses from the 22nd: without %s', async (_, pages, missing) => {
+    const log = await noChange({ file: WITHOUT_2027, today: '2026-12-21', pages })
     expect(log).toContain('2027 is not complete.')
     expect(log).toContain('Left out for now.')
-    const reason = await refusal({ file: WITHOUT_2027, today: '2026-12-15', pages })
+    const reason = await refusal({ file: WITHOUT_2027, today: '2026-12-22', pages })
     for (const what of missing) {
       expect(log).toContain(what)
       expect(reason).toContain(what)
@@ -294,9 +294,32 @@ describe('next year not there yet', () => {
   })
 
   it('always refuses an incomplete current year', async () => {
-    const pages = { 'riksdagen-skiktgrans.json': swap('beskattningsåret 2026', 'något annat') }
-    expect(await refusal({ today: '2026-03-02', pages }))
-      .toBe('2026 is not complete. Missing or not readable: the regulation for State tax threshold (skiktgräns) at Riksdagen.')
+    const amount = { 'skatteverket-2026-kortversion.html': swap('643 000 kronor', 'Kommer senare') }
+    expect(await refusal({ today: '2026-03-02', pages: amount }))
+      .toBe('2026 is not complete. Missing or not readable: State tax threshold (skiktgräns) at Skatteverket.')
+    const regulation = { 'riksdagen-skiktgrans.json': swap('beskattningsåret 2027', 'något annat') }
+    expect(await refusal({ file: WITHOUT_2027, today: '2027-03-01', pages: regulation }))
+      .toBe('2027 is not complete. Missing or not readable: the regulation for State tax threshold (skiktgräns) at Riksdagen.')
+  })
+})
+
+describe('a year without one of the regulations, like the skiktgräns of 2024', () => {
+  const pages = { 'riksdagen-skiktgrans.json': swap('beskattningsåret 2026', 'något annat') }
+
+  it('is accepted when a person has put the year in the file and Skatteverket has the same amounts', async () => {
+    const log = await noChange({ pages })
+    expect(log).toContain('2026: Skatteverket has the same amounts as the file. Not found: the regulation for State tax threshold (skiktgräns) at Riksdagen.')
+  })
+
+  it('does not hold back the next year', async () => {
+    const { error, written } = await attempt({ file: WITHOUT_2027, pages })
+    expect(error).toBeNull()
+    expect(written).toBe(COMMITTED)
+  })
+
+  it('is refused when Skatteverket has another amount than the file', async () => {
+    const file = without((data) => { data.sweden[2026].skiktgrans = 642_000 })
+    expect(await refusal({ file, pages })).toContain('2026 is not complete.')
   })
 })
 
@@ -376,11 +399,25 @@ describe('the UK figures', () => {
     expect(await refusal({ pages: { [RATE_PAGE]: swap('4.1%', '13.1%') } })).toBe('UK Plan 1 interest rate is 13.1 %. Expected 0–13 %.')
   })
 
-  it('refuses a page that says the rate in two ways, or in words it does not know', async () => {
-    expect(await refusal({ pages: { [RATE_PAGE]: swap('set at RPI 4.1%', 'set at RPI 3.9%') } })).toContain('gives both 4.1% and 3.9%')
-    // The wording of August 2023, when the Bank of England's rate decided.
-    const capped = swap('the interest rate will be set at RPI 4.1%', 'the low interest rate cap is in effect, therefore the interest rate is currently 6%')
-    expect(await refusal({ pages: { [RATE_PAGE]: capped } })).toContain('Read the page and set the rate by hand.')
+  // The wording of August 2023, when the Bank of England's rate decided.
+  const capped = swap('the interest rate will be set at RPI 4.1%', 'the low interest rate cap is in effect, therefore the interest rate is currently 6%')
+
+  it('refuses a page that says the rate in two ways, or in words it does not know, when the file has no rate for today', async () => {
+    const file = without((data) => { data.ukPlan1Rate.pop() })
+    expect(await refusal({ file, pages: { [RATE_PAGE]: swap('set at RPI 4.1%', 'set at RPI 3.9%') } })).toContain('gives both 4.1% and 3.9%')
+    expect(await refusal({ file, pages: { [RATE_PAGE]: capped } })).toContain('Read the page and set the rate by hand.')
+  })
+
+  it('keeps the rate in the file on such a page, up to its last day, and still updates the rest', async () => {
+    const log = await noChange({ pages: { [RATE_PAGE]: capped } })
+    expect(log).toContain('The rate in the file is kept. It applies to 2027-08-31.')
+    const { error, written } = await attempt({ file: WITHOUT_2027, pages: { [RATE_PAGE]: capped } })
+    expect(error).toBeNull()
+    expect(written).toBe(COMMITTED)
+
+    const endsToday = without((data) => { data.ukPlan1Rate.pop() })
+    expect((await attempt({ file: endsToday, today: '2026-08-31', pages: { [RATE_PAGE]: capped } })).error).toBeNull()
+    expect(await refusal({ file: endsToday, today: '2026-09-01', pages: { [RATE_PAGE]: capped } })).toContain('set the rate by hand')
   })
 
   it('does not take a rate from the section about another plan', () => {

@@ -36,7 +36,8 @@ const MAX_RATE_PCT = 13
 const MAX_TABLE_SHIFT_KR = 30 // per month, between two income years
 const MAX_DAYS_AFTER_UK_PERIOD = 30
 // From this day (MM-DD) an incomplete next year is a failure and not a "not yet".
-const NEXT_YEAR_DUE = '12-15'
+// Skatteverket published the pages for 2026 and 2027 on 16 and 17 December.
+const NEXT_YEAR_DUE = '12-22'
 
 const SKATTEVERKET = 'https://www.skatteverket.se'
 const K10_URL = `${SKATTEVERKET}/foretag/drivaforetag/foretagsformer/famansforetag/beloppochprocentsatser.4.34f3b0b713e2cf5455b7288.html`
@@ -302,8 +303,11 @@ const yearFrom = (from) => addDays(`${Number(from.slice(0, 4)) + 1}${from.slice(
 
 /**
  * The stored periods with `found` put in: as a new last period, or in place of the
- * last one when it has the same dates. GOV.UK may lower the rate in the middle of a
- * period, so a changed value is allowed.
+ * last one when it has the same dates, because GOV.UK may correct a figure.
+ *
+ * Not covered: a rate that is lowered in the middle of a period. GOV.UK leaves the
+ * yearly announcement as it is and lists such a change on another page, which lags
+ * months behind (gov.uk/guidance/how-interest-is-calculated-plan-1).
  */
 export function mergePeriod(periods, found, what) {
   const last = periods.at(-1)
@@ -440,8 +444,8 @@ ${sources.map(({ name, url }) => `- [${name}](${url})`).join('\n')}
 
 // --- One run ----------------------------------------------------------------
 
-/** One Swedish year: its figures, or why it is left out for now. */
-async function readSwedishYear({ year, required, previous, get, k10, searches }) {
+/** One Swedish year: its figures, or why it is left out for now. `stored` is what the file has for it. */
+async function readSwedishYear({ year, required, previous, stored, get, k10, searches }) {
   const index = await get(yearPageUrl(year), { allow404: !required })
   if (index === null) return { skipped: `Skatteverket has not published ${year} yet (404).` }
 
@@ -457,18 +461,19 @@ async function readSwedishYear({ year, required, previous, get, k10, searches })
   }
   checkSourcesAgree(year, skatteverket, regulations, previous)
 
-  const missing = [
-    ...Object.keys(SWEDISH).filter((figure) => skatteverket[figure] === null).map((figure) => `${SWEDISH[figure]} at Skatteverket`),
-    ...Object.keys(REGULATIONS).filter((figure) => regulations[figure].amount === null).map((figure) => `the regulation for ${SWEDISH[figure]} at Riksdagen`),
-  ]
-  if (missing.length) return { missing }
+  const amounts = Object.keys(SWEDISH).filter((figure) => skatteverket[figure] === null).map((figure) => `${SWEDISH[figure]} at Skatteverket`)
+  const unconfirmed = Object.keys(REGULATIONS).filter((figure) => regulations[figure].amount === null).map((figure) => `the regulation for ${SWEDISH[figure]} at Riksdagen`)
+  // Some years have no regulation for an amount, like the skiktgräns of 2024. A person
+  // then puts the year in the file, and Skatteverket alone is enough to confirm it.
+  const inFile = stored && Object.keys(SWEDISH).every((figure) => skatteverket[figure] === stored[figure])
+  if (amounts.length || (unconfirmed.length && !inFile)) return { missing: [...amounts, ...unconfirmed] }
 
   // In the order of the file, and nothing else from the page.
   const figures = Object.fromEntries(Object.keys(SWEDISH).map((figure) => [figure, skatteverket[figure]]))
   if (previous) {
     for (const [figure, label] of Object.entries(SWEDISH)) checkGrowth(`${label} ${year}`, figures[figure], previous[figure], kr)
   }
-  return { figures, numbers: Object.values(regulations).map((r) => r.number) }
+  return { figures, unconfirmed, numbers: Object.values(regulations).filter((r) => r.amount !== null).map((r) => r.number) }
 }
 
 /**
@@ -491,7 +496,7 @@ export async function updateFigures({ existing, today, get, log = () => {} }) {
     const isOldest = Number(Object.keys(existing.sweden)[0]) === year
     if (!previous && !isOldest) refuse(`The file has no amounts for ${year - 1}, so those for ${year} cannot be checked.`)
     const required = year === thisYear
-    const { figures, numbers, skipped, missing } = await readSwedishYear({ year, required, previous, get, k10, searches })
+    const { figures, numbers, unconfirmed, skipped, missing } = await readSwedishYear({ year, required, previous, stored: existing.sweden[year], get, k10, searches })
     if (missing) {
       const what = `${year} is not complete. Missing or not readable: ${missing.join('; ')}.`
       if (required) refuse(what)
@@ -501,7 +506,9 @@ export async function updateFigures({ existing, today, get, log = () => {} }) {
       note(`${skipped} Left out for now.`)
     } else {
       sweden[year] = figures
-      note(`${year}: Skatteverket and the regulations ${numbers.join(', ')} agree.`)
+      note(unconfirmed.length
+        ? `${year}: Skatteverket has the same amounts as the file. Not found: ${unconfirmed.join('; ')}.`
+        : `${year}: Skatteverket and the regulations ${numbers.join(', ')} agree.`)
       log(`  ${Object.entries(figures).map(([figure, amount]) => `${figure} ${spaced(amount)}`).join(', ')}`)
       sources.push({ name: `Skatteverket, amounts for ${year}`, url: yearPageUrl(year) })
       for (const number of numbers) sources.push({ name: `Riksdagen, regulation ${number}`, url: regulationUrl(number) })
@@ -536,11 +543,24 @@ export async function updateFigures({ existing, today, get, log = () => {} }) {
 
   // The UK.
   const announcement = parseAnnouncementPath(await get(ANNOUNCEMENT_SEARCH_URL))
-  const rate = parsePlan1Rate(await get(`${GOVUK}/api/content${announcement}`))
-  if (!(rate.pct >= 0 && rate.pct <= MAX_RATE_PCT)) refuse(`UK Plan 1 interest rate is ${rate.pct} %. Expected 0–${MAX_RATE_PCT} %.`)
-  const ukPlan1Rate = mergePeriod(existing.ukPlan1Rate, rate, 'UK Plan 1 interest rate')
-  checkNotOverdue(ukPlan1Rate, 'UK Plan 1 interest rate', today)
-  note(`UK Plan 1 interest rate: ${rate.pct} % from ${rate.from} to ${rate.to}. Only GOV.UK gives it, so it is checked against a range and not against a second source.`)
+  const announcementPage = await get(`${GOVUK}/api/content${announcement}`)
+  let { ukPlan1Rate } = existing
+  let rate = null
+  try {
+    rate = parsePlan1Rate(announcementPage)
+  } catch (err) {
+    // The file has a rate for today, perhaps set by a person who has read the page. Then
+    // the wording must not hold back the other figures. Without one, a person has to look.
+    const { to } = ukPlan1Rate.at(-1)
+    if (!(err instanceof Refused) || today > to) throw err
+    note(`${err.message} The rate in the file is kept. It applies to ${to}.`)
+  }
+  if (rate) {
+    if (!(rate.pct >= 0 && rate.pct <= MAX_RATE_PCT)) refuse(`UK Plan 1 interest rate is ${rate.pct} %. Expected 0–${MAX_RATE_PCT} %.`)
+    ukPlan1Rate = mergePeriod(ukPlan1Rate, rate, 'UK Plan 1 interest rate')
+    checkNotOverdue(ukPlan1Rate, 'UK Plan 1 interest rate', today)
+    note(`UK Plan 1 interest rate: ${rate.pct} % from ${rate.from} to ${rate.to}. Only GOV.UK gives it, so it is checked against a range and not against a second source.`)
+  }
   sources.push({ name: 'GOV.UK, student loan interest rates', url: GOVUK + announcement })
 
   const newest = parseNewestThresholds(await get(`${GOVUK}/api/content${OVERSEAS}`))
