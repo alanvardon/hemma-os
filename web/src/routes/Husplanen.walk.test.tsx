@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 // Plan 140, Stage 5 — walk mode and the measuring walkthrough, through the
-// route with the 3D scene mocked down to its SceneHandle: "Walk around" takes the
+// route with the 3D scene mocked down to its SceneHandle: "Show" takes the
 // camera (orbit off, a frame hook driving it from the pure walker) and Esc
 // gives it back; the Measure steps fly the camera to each step, forwards and back.
-import { act, fireEvent, screen } from '@testing-library/react'
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import { render } from './husplanen/renderEn'
 import userEvent from '@testing-library/user-event'
 import { useImperativeHandle, type Ref } from 'react'
@@ -67,6 +67,12 @@ function renderRoute() {
   return render(<ConfirmProvider><RouterProvider router={router} /></ConfirmProvider>)
 }
 
+/** A button in the bar at the bottom; null while it is not on the page. */
+const dock = (name: RegExp) => {
+  const bar = screen.queryByRole('navigation', { name: 'Menu' })
+  return bar && within(bar).getByRole('button', { name })
+}
+
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function () { this.open = true }
   HTMLDialogElement.prototype.close = function () { this.open = false }
@@ -81,11 +87,11 @@ beforeEach(() => {
   vi.mocked(store.savePlan).mockResolvedValue(undefined)
 })
 
-describe('Walk around (walk mode)', () => {
+describe('Show (walk mode)', () => {
   it('takes the camera with orbit off, walks with the keys, and Esc gives the orbit camera back', async () => {
     renderRoute()
     await screen.findByTestId('scene')
-    await userEvent.click(screen.getByRole('button', { name: 'Walk around' }))
+    await userEvent.click(dock(/^Show/)!)
     await screen.findByRole('region', { name: 'Walk around' })
 
     expect(h.orbit).toEqual([false])
@@ -96,8 +102,9 @@ describe('Walk around (walk mode)', () => {
     expect(h.camera!.position.y).toBeLessThan(0)
     expect(screen.getByText('Floor below · hallway')).toBeTruthy()
     expect(screen.getByText(/^Headroom \d+ cm/)).toBeTruthy()
-    // the camera buttons give way to the walk's own controls
-    expect(screen.queryByRole('button', { name: 'Overview' })).toBeNull()
+    // the menus give way to the walk's own controls
+    expect(dock(/^Show/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull()
 
     // W for a few frames walks forward (east, along the hallway)
     const x0 = h.camera!.position.x
@@ -115,13 +122,14 @@ describe('Walk around (walk mode)', () => {
     const exit = h.flights[h.flights.length - 1]
     expect(exit.instant).toBe(true)
     expect(exit.p[0]).toBeCloseTo(h.camera!.position.x, 6)
-    expect(screen.getByRole('button', { name: 'Overview' })).toBeTruthy()
+    // and come back, with focus where the walk began
+    expect(document.activeElement).toBe(dock(/^Show/))
   })
 
   it('keys typed into a field do not walk, and "Stop walking" leaves too', async () => {
     renderRoute()
     await screen.findByTestId('scene')
-    await userEvent.click(screen.getByRole('button', { name: 'Walk around' }))
+    await userEvent.click(dock(/^Show/)!)
     await screen.findByRole('region', { name: 'Walk around' })
     act(() => h.hook!(0.016, h.camera!))
     const x0 = h.camera!.position.x
@@ -136,15 +144,16 @@ describe('Walk around (walk mode)', () => {
     expect(h.orbit).toEqual([false, true])
   })
 
-  it('opening a measuring step leaves walk mode', async () => {
+  it('closes a measuring step on the way in: no highlight and no form while walking', async () => {
     renderRoute()
     await screen.findByTestId('scene')
-    await userEvent.click(screen.getByRole('button', { name: 'Walk around' }))
-    await screen.findByRole('region', { name: 'Walk around' })
-    await userEvent.click(screen.getByRole('radio', { name: 'Measure' }))
+    await userEvent.click(dock(/^Measure/)!)
     await userEvent.click(screen.getByRole('button', { name: /^B1, / }))
-    expect(screen.queryByRole('region', { name: 'Walk around' })).toBeNull()
-    expect(h.orbit).toEqual([false, true])
+    expect(h.props!.highlights).toMatchObject({ code: 'B1' })
+    await userEvent.click(dock(/^Show/)!)
+    await screen.findByRole('region', { name: 'Walk around' })
+    expect(h.props!.highlights).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Save and continue' })).toBeNull()
   })
 })
 
@@ -154,7 +163,7 @@ describe('Measure: the measuring walkthrough', () => {
   it('flies to each step, back and forth, with the attic as it is today on A steps only, and ends with the end card', async () => {
     renderRoute()
     await screen.findByTestId('scene')
-    await userEvent.click(screen.getByRole('radio', { name: 'Measure' }))
+    await userEvent.click(dock(/^Measure/)!)
     await userEvent.click(screen.getByRole('button', { name: 'Measure next' }))
 
     const last = () => h.flights[h.flights.length - 1]
@@ -184,14 +193,15 @@ describe('Measure: the measuring walkthrough', () => {
     expect(screen.getByText('End of the list')).toBeTruthy()
     expect(screen.getByText(`${steps.length} left to measure`)).toBeTruthy()
     expect(h.props!.highlights).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    // the card's own Close goes back to the list; the one in the corner closes Measure
+    await userEvent.click(within(document.querySelector<HTMLElement>('.vp-body')!).getByRole('button', { name: 'Close' }))
     expect(screen.getByRole('button', { name: 'Measure next' })).toBeTruthy()
   })
 
   it('saving an attic step stays in the walkthrough on the next step (no reload), and Esc closes it', async () => {
     renderRoute()
     await screen.findByTestId('scene')
-    await userEvent.click(screen.getByRole('radio', { name: 'Measure' }))
+    await userEvent.click(dock(/^Measure/)!)
     await userEvent.click(screen.getByRole('button', { name: /^A1, / }))
     const input = screen.getByRole('spinbutton')
     await userEvent.clear(input)

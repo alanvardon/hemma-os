@@ -1,17 +1,17 @@
 // @vitest-environment jsdom
-// Plan 150: the Material tab's "Quantities and cost" group. Prices are typed in
+// Plan 150: "Quantities and cost", a drawer since plan 212. Prices are typed in
 // kr/m² (sv-SE comma accepted), commit on blur / Enter, and are never clamped:
 // an invalid entry shows a message and leaves the plan untouched.
 import { useState } from 'react'
 import { cleanup, fireEvent, screen } from '@testing-library/react'
-import { render } from './renderEn'
+import { render } from '../renderEn'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { deriveGeometry } from '../../lib/husplanen/attic'
-import { examplePlan, PRICES_NONE, type PlanV2 } from '../../lib/husplanen/plan'
-import { costLines, quantities } from '../../lib/husplanen/quantities'
-import MaterialsPanel from './MaterialsPanel'
-import { fmtKr } from './fmt'
+import { deriveGeometry } from '../../../lib/husplanen/attic'
+import { examplePlan, PRICES_NONE, type PlanV2 } from '../../../lib/husplanen/plan'
+import { costLines, quantities } from '../../../lib/husplanen/quantities'
+import { fmt, fmtKr } from '../fmt'
+import CostDrawer from './CostDrawer'
 
 afterEach(cleanup)
 
@@ -22,7 +22,7 @@ const q = quantities(geo, base)
 function Harness({ initial, onPlan }: { initial?: PlanV2; onPlan?: (p: PlanV2) => void }) {
   const [plan, setPlan] = useState(initial ?? { ...base, prices: { ...PRICES_NONE } })
   return (
-    <MaterialsPanel
+    <CostDrawer
       geo={geo}
       plan={plan}
       onChange={(p) => {
@@ -38,17 +38,26 @@ const priceInput = (key: string) => line(key).querySelector('input') as HTMLInpu
 const amount = (key: string) => line(key).querySelector('output')!.textContent
 
 describe('Quantities and cost', () => {
-  it('the example plan has a 0 m² insulation line (nothing boarded) and area on the others', () => {
+  it('has a line with its area for each finish in the plan, and none for the insulation nobody chose', () => {
     expect(q.insulation).toBe(0)
-    expect(q.floor).toBeGreaterThan(0)
+    render(<Harness />)
+    expect(Array.from(document.querySelectorAll('[data-line]')).map((l) => l.getAttribute('data-line'))).toEqual(['floor', 'panel', 'walls'])
+    for (const k of ['floor', 'panel', 'walls'] as const) expect(line(k).querySelector('small')).toHaveTextContent(`${fmt(q[k], 1)} m²`)
   })
 
-  it('shows no estimate and "Price missing" while nothing is entered', () => {
+  it('has the insulation line once a bay is insulated, and counts it', () => {
+    const plan = { ...base, options: { ...base.options, board: [0, 1] }, prices: { ...PRICES_NONE, insulation: 200 } }
+    render(<Harness initial={plan} />)
+    const m2 = quantities(geo, plan).insulation
+    expect(m2).toBeGreaterThan(0)
+    expect(amount('insulation')).toBe(fmtKr(m2 * 200))
+  })
+
+  it('shows no estimate and "No price yet" while nothing is entered', () => {
     render(<Harness />)
-    expect(screen.getByText('Enter prices to see an estimate.')).toBeInTheDocument()
-    expect(screen.queryByText(/Estimated material cost/)).toBeNull()
-    expect(amount('floor')).toBe('Price missing')
-    expect(amount('insulation')).toBe('0 kr') // 0 m²: never "missing"
+    expect(screen.getByText('Type a price per m² to see what the finishes cost.')).toBeInTheDocument()
+    expect(screen.queryByText('Estimate')).toBeNull()
+    expect(amount('floor')).toBe('No price yet')
   })
 
   it('saves "450,5" as 450.5 and shows the line amount rounded to whole kronor', async () => {
@@ -66,9 +75,9 @@ describe('Quantities and cost', () => {
     render(<Harness />)
     await userEvent.type(priceInput('floor'), '1 000{Enter}')
     const lines = costLines(q, { ...PRICES_NONE, floor: 1000 })
-    expect(screen.getByText(/Estimated material cost/)).toHaveTextContent(('Estimated material cost: ' + fmtKr(lines[0].kr!)).replace(/\s/g, ' '))
-    expect(screen.getByText('Price missing for: ceiling panel, walls.')).toBeInTheDocument()
-    expect(screen.getByText('Estimate incl. VAT, excluding waste, labour and delivery.')).toBeInTheDocument()
+    expect(screen.getByText('Estimate').parentElement).toHaveTextContent(`Estimate${fmtKr(lines[0].kr!)}`.replace(/\s/g, ' '))
+    expect(screen.getByText('Not counted yet: ceiling panel, walls.')).toBeInTheDocument()
+    expect(screen.getByText('Includes VAT. Waste, labour and delivery are extra.')).toBeInTheDocument()
   })
 
   it('an invalid entry shows the message and leaves the stored price alone', async () => {
@@ -86,13 +95,13 @@ describe('Quantities and cost', () => {
     expect(screen.getByRole('alert')).toBeInTheDocument()
   })
 
-  it('clearing a price stores null and the line shows "Price missing"', async () => {
+  it('clearing a price stores null and the line shows "No price yet"', async () => {
     const onPlan = vi.fn()
     render(<Harness initial={{ ...base, prices: { ...PRICES_NONE, floor: 300 } }} onPlan={onPlan} />)
     await userEvent.clear(priceInput('floor'))
     await userEvent.tab()
     expect(onPlan.mock.calls[0][0].prices.floor).toBeNull()
-    expect(amount('floor')).toBe('Price missing')
+    expect(amount('floor')).toBe('No price yet')
   })
 
   it('a price of 0 is kept and gives 0 kr', async () => {
@@ -105,9 +114,8 @@ describe('Quantities and cost', () => {
 
   it('a 0 m² insulation line without a price does not block the total', () => {
     render(<Harness initial={{ ...base, prices: { floor: 100, panel: 100, walls: 100, insulation: null } }} />)
-    expect(screen.getByText(/Estimated material cost/)).toBeInTheDocument()
-    expect(screen.queryByText(/Price missing for/)).toBeNull()
-    expect(amount('insulation')).toBe('0 kr')
+    expect(screen.getByText('Estimate')).toBeInTheDocument()
+    expect(screen.queryByText(/Not counted yet/)).toBeNull()
   })
 
   it('lists what each line counts in a disclosure', () => {

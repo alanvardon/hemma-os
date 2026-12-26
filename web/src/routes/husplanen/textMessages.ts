@@ -15,7 +15,7 @@
 import { defineMessages, type Messages } from '../../lib/i18n/lang'
 import type { FixMetric } from '../../lib/husplanen/fixes'
 import type { ItemType } from '../../lib/husplanen/plan'
-import type { RuleId, RuleResult, RuleStatus } from '../../lib/husplanen/rules'
+import type { RuleId, RuleResult } from '../../lib/husplanen/rules'
 import type { Where } from '../../lib/husplanen/walk'
 import type { WarningCode } from '../../lib/husplanen/warnings'
 
@@ -290,7 +290,6 @@ export const mt = defineMessages({
     },
 
     rules: {
-      status: { ok: 'OK', fail: 'Ej OK', unknown: 'Går inte att avgöra', info: 'Info' } satisfies Record<RuleStatus, string>,
       heightLimit: {
         roof: 'under taket',
         landing: 'under det övre vilplanet',
@@ -326,14 +325,10 @@ export const mt = defineMessages({
         return `Ingen fast minsta rumshöjd: den ska passa hur rummet används. ${f.m2(p.standArea)} av ${f.m2(p.floorArea)} m² golv har ståhöjd (minst ${f.cm(p.standHeight)} cm).`
       }) as RuleFn,
       alterations: 'En ändrad del ska uppfylla nybyggnadsreglerna, men de kan anpassas med en dokumenterad riskbedömning. Om en vindsinredning räknas som ändrad användning avgör kommunen.',
-      notOk: (n: number) => `${n} ej OK`,
-      cantTell: (n: number) => `${n} går inte att avgöra`,
-      allOk: 'Alla kontroller OK',
     },
 
     sun: {
       months: L('jan', 'feb', 'mar', 'apr', 'maj', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'),
-      compass: L('N', 'NÖ', 'Ö', 'SÖ', 'S', 'SV', 'V', 'NV'),
       high: (alt: number) => `solen ${alt}° hög`,
       down: 'Solen är nere',
       rise: (a: string, b: string) => `Soluppgång ${a} · Solnedgång ${b}`,
@@ -604,7 +599,6 @@ export const mt = defineMessages({
     },
 
     rules: {
-      status: { ok: 'OK', fail: 'Not OK', unknown: 'Can’t tell', info: 'Info' },
       heightLimit: {
         roof: 'under the ceiling',
         landing: 'under the top landing',
@@ -640,14 +634,10 @@ export const mt = defineMessages({
         return `No fixed minimum room height: it must suit how the room is used. ${f.m2(p.standArea)} of ${f.m2(p.floorArea)} m² floor has standing height (at least ${f.cm(p.standHeight)} cm).`
       }) as RuleFn,
       alterations: 'An altered part must meet the new-build rules, but they can be adapted with a documented risk assessment. Whether converting the attic counts as a change of use is for the kommun to decide.',
-      notOk: (n: number) => `${n} not OK`,
-      cantTell: (n: number) => `${n} can’t tell`,
-      allOk: 'All checks OK',
     },
 
     sun: {
       months: L('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'),
-      compass: L('N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'),
       high: (alt: number) => `sun ${alt}° high`,
       down: 'The sun is down',
       rise: (a: string, b: string) => `Sunrise ${a} · Sunset ${b}`,

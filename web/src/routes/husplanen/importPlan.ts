@@ -1,6 +1,6 @@
 // Parsing pasted plan text: a v41 artifact "Copy plan" export (through
-// legacy.ts) or this tool's own export (a PlanV2, `v: 2`). Pure; the Save tab
-// shows the message for a failure.
+// legacy.ts) or this tool's own export (a PlanV2, `v: 2`). Pure;
+// ImportBox.tsx shows the message for a failure.
 
 import { importV1Text } from '../../lib/husplanen/legacy'
 import { sanitizePlan, type PlanV2 } from '../../lib/husplanen/plan'

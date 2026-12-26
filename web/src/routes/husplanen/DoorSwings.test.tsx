@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
-// Door swings: the Room tab's "Show door swings" view toggle, the floor-below
-// door editor's "Opens into" select (with its warning when a swing hits the
-// stairwell), and the partition wall's "Door opens toward" / "Hinge on".
+// Door swings: the floor-below doors' "Opens into" select under Measure (with
+// its warning when a swing hits the stairwell), and the partition wall's "Door
+// opens toward" / "Hinge on". Showing the swings in 3D is a switch in the View
+// tray (menu/ViewTray.test.tsx).
 import { useState } from 'react'
 import { cleanup, screen } from '@testing-library/react'
 import { render } from './renderEn'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { deriveGeometry } from '../../lib/husplanen/attic'
-import { defaultViewPrefs, examplePlan, type PlanV2, type ViewPrefs, type WallItem } from '../../lib/husplanen/plan'
+import { examplePlan, type PlanV2, type WallItem } from '../../lib/husplanen/plan'
 import ItemEditor from './ItemEditor'
 import RoomPanel from './RoomPanel'
 
@@ -16,41 +17,21 @@ afterEach(cleanup)
 
 const geo = deriveGeometry(examplePlan().options.attic)
 
-function RoomHarness({ start = examplePlan(), seen }: { start?: PlanV2; seen: { plan?: PlanV2; view?: ViewPrefs } }) {
+function RoomHarness({ start = examplePlan(), seen }: { start?: PlanV2; seen: { plan?: PlanV2 } }) {
   const [plan, setPlan] = useState(start)
-  const [view, setView] = useState<ViewPrefs>(defaultViewPrefs())
   return (
     <RoomPanel
       geo={geo}
       plan={plan}
-      view={view}
-      onView={(v) => {
-        setView(v)
-        seen.view = v
-      }}
       onChange={(p) => {
         setPlan(p)
         seen.plan = p
       }}
-      onMeasure={() => {}}
     />
   )
 }
 
-describe('Room tab: door swings', () => {
-  it('"Show door swings" is off by default and turns the view preference on and off', async () => {
-    const seen: { view?: ViewPrefs } = {}
-    render(<RoomHarness seen={seen} />)
-    const box = screen.getByLabelText('Show door swings') as HTMLInputElement
-    expect(box.checked).toBe(false)
-    await userEvent.click(box)
-    expect(seen.view?.doorSwings).toBe(true)
-    expect(box.checked).toBe(true)
-    expect(screen.getByText(/Swings that hit something are orange/)).toBeInTheDocument()
-    await userEvent.click(box)
-    expect(seen.view?.doorSwings).toBe(false)
-  })
-
+describe('Doors on the floor below: which way they open', () => {
   it('each door has "Opens into"; the defaults are the room for doors and the hallway for the cupboard', async () => {
     const seen: { plan?: PlanV2 } = {}
     render(<RoomHarness seen={seen} />)

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Plan 145: the builder's drawing sheet. The Save tab's "Print drawing" opens a
+// Plan 145: the builder's drawing sheet. "Print drawing" in the "…" menu opens a
 // full-screen sheet with the example plan's dimensions and a title block; Close
 // and Esc return focus to the button.
 import { useState } from 'react'
@@ -11,7 +11,6 @@ import { deriveGeometry } from '../../lib/husplanen/attic'
 import { examplePlan } from '../../lib/husplanen/plan'
 import { dimText } from '../../lib/husplanen/drawing'
 import DrawingView from './DrawingSheet'
-import SavePanel from './SavePanel'
 
 afterEach(cleanup)
 
@@ -22,7 +21,7 @@ function Harness() {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <SavePanel plan={plan} saveState="idle" onImport={() => {}} onReset={() => {}} onRetry={() => {}} onPrint={() => setOpen(true)} />
+      <button type="button" onClick={() => setOpen(true)}>Print drawing</button>
       {open && <DrawingView geo={geo} plan={plan} date={new Date('2026-11-26T12:00:00')} onClose={() => setOpen(false)} />}
     </>
   )

@@ -12,10 +12,11 @@ import { fixEffect } from './fixText'
 import { describeItem, infoLines, typeLabel } from './itemText'
 import { doorLabel, groups, stepText } from './measureText'
 import { m } from './messages'
+import { mu } from './menuMessages'
 import { photoStatus } from './photoMode'
 import { parsePlanText } from './importPlan'
-import { rulesSummary, ruleText } from './rulesText'
-import { compassLabel, sunReadout } from './sunText'
+import { ruleText } from './rulesText'
+import { sunReadout } from './sunText'
 import { mt, type TextMessages } from './textMessages'
 import { headText, whereText } from './walkText'
 import { focusCaption, warningText } from './warningText'
@@ -120,15 +121,9 @@ describe('Husplanen text helpers, sv and en', () => {
     const r = { id: 'stair-free-height', ref: 'x', status: 'fail', have: 1.965, need: 2, params: { limit: 'roof' } } as never
     expect(ruleText(r, mt.en)).toBe('Free height 196 cm under the ceiling — at least 200 cm needed.')
     expect(ruleText(r, mt.sv)).toBe('Fri höjd 196 cm under taket — minst 200 cm behövs.')
-    const rows = [{ status: 'fail' }, { status: 'unknown' }] as never
-    expect(rulesSummary(rows, mt.en)).toBe('1 not OK · 1 can’t tell')
-    expect(rulesSummary(rows, mt.sv)).toBe('1 ej OK · 1 går inte att avgöra')
-    expect(rulesSummary([], mt.sv)).toBe('Alla kontroller OK')
   })
 
-  it('sun and compass', () => {
-    expect(compassLabel(225, mt.en)).toBe('SW')
-    expect(compassLabel(225, mt.sv)).toBe('SV')
+  it('sun', () => {
     expect(sunReadout(2026, '06-21', 780, SITE_DEF, mt.en).label).toMatch(/^21 Jun 13:00 · sun \d+° high$/)
     expect(sunReadout(2026, '06-21', 780, SITE_DEF, mt.sv).label).toMatch(/^21 jun 13:00 · solen \d+° hög$/)
     expect(sunReadout(2026, '12-21', 1320, SITE_DEF, mt.sv).label).toBe('21 dec 22:00 · Solen är nere')
@@ -163,7 +158,26 @@ describe('Husplanen text helpers, sv and en', () => {
   })
 
   it('Swedish has no English left in the key chrome', () => {
-    expect(m.sv.tabs).toEqual({ aria: 'Avsnitt', plan: 'Plan', material: 'Material', room: 'Rum', measure: 'Mät', save: 'Spara' })
+    const { dock } = mu.sv
+    expect([dock.show, dock.add, dock.finishes, dock.view, dock.measure]).toEqual(['Visa', 'Lägg till', 'Ytskikt', 'Vy', 'Mät'])
     expect(m.en.page.title).toBe('House plan')
+  })
+
+  it('the menus say something else in each language, and leave nothing empty', () => {
+    /** Every text of one language by its path; a text that takes values is written with 2 for each. */
+    const texts = (o: object, path = ''): [string, string][] =>
+      Object.entries(o).flatMap(([k, v]): [string, string][] => {
+        const at = `${path}/${k}`
+        if (typeof v === 'string') return [[at, v]]
+        if (typeof v === 'function') return [[at, String((v as (...a: unknown[]) => unknown)(2, 2, 2, 2))]]
+        return texts(v as object, at)
+      })
+    const en = new Map(texts(mu.en))
+    const sv = texts(mu.sv)
+    expect(sv.map(([at]) => at)).toEqual([...en.keys()])
+    for (const [at, text] of sv) expect(text.trim(), at).not.toBe('')
+    const same = sv.filter(([at, text]) => en.get(at) === text).map(([, text]) => text)
+    // what is the same in both, and nothing else
+    expect(same).toEqual(['Plan: ', mu.en.list.size(2, 2), 'OK', mu.en.cost.perM2, 'N', 'S'])
   })
 })

@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 // Plan 143 — photo mode through the route, with the 3D scene mocked down to
-// its SceneHandle: "Photo mode" shows the status pill as the scene reports
-// its phase and samples, Exit / Esc / the scene ending it give the camera
-// buttons back, and a failed save tells the user.
-import { act, fireEvent, screen } from '@testing-library/react'
+// its SceneHandle: "Photo" in the "…" menu shows the status pill as the scene
+// reports its phase and samples, Exit / Esc / the scene ending it give the
+// menus back, and a failed save tells the user.
+import { act, fireEvent, screen, within } from '@testing-library/react'
 import { render } from './husplanen/renderEn'
 import userEvent from '@testing-library/user-event'
 import { useImperativeHandle, type Ref } from 'react'
@@ -62,10 +62,15 @@ function renderRoute() {
   return render(<ConfirmProvider><RouterProvider router={router} /></ConfirmProvider>)
 }
 
+const more = () => screen.getByRole('button', { name: 'More' })
+async function photo() {
+  await userEvent.click(more())
+  await userEvent.click(screen.getByRole('button', { name: /^Photo/ }))
+}
 async function enter() {
   renderRoute()
   await screen.findByTestId('scene')
-  await userEvent.click(screen.getByRole('button', { name: 'Photo mode' }))
+  await photo()
 }
 
 beforeAll(() => {
@@ -83,14 +88,14 @@ beforeEach(() => {
 })
 
 describe('Photo mode', () => {
-  it('shows the phase and samples in place of the camera buttons, and Exit gives them back', async () => {
+  it('shows the phase and samples in place of the menus, and Exit gives them back', async () => {
     await enter()
     expect(h.starts).toBe(1)
     const pill = screen.getByRole('group', { name: 'Photo mode' })
     expect(pill.textContent).toContain('Preparing…')
     expect((screen.getByRole('button', { name: 'Save image' }) as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.queryByRole('button', { name: 'Overview' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Photo mode' })).toBeNull()
+    expect(screen.queryByRole('navigation', { name: 'Menu' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Exit' }))
 
     act(() => { h.opts!.onPhase('rendering'); h.opts!.onSamples(120, 400) })
@@ -103,8 +108,8 @@ describe('Photo mode', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Exit' }))
     expect(h.stops).toBe(1)
     expect(screen.queryByRole('group', { name: 'Photo mode' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Overview' })).toBeTruthy()
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Photo mode' }))
+    expect(screen.getByRole('navigation', { name: 'Menu' })).toBeTruthy()
+    expect(document.activeElement).toBe(more())
   })
 
   it('Esc exits, and so does the scene ending it (a press on the view, a plan change)', async () => {
@@ -113,11 +118,11 @@ describe('Photo mode', () => {
     expect(h.stops).toBe(1)
     expect(screen.queryByRole('group', { name: 'Photo mode' })).toBeNull()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Photo mode' }))
+    await photo()
     expect(screen.getByRole('group', { name: 'Photo mode' })).toBeTruthy()
     act(() => h.opts!.onPhase('off'))
     expect(screen.queryByRole('group', { name: 'Photo mode' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Overview' })).toBeTruthy()
+    expect(screen.getByRole('navigation', { name: 'Menu' })).toBeTruthy()
   })
 
   it('a tracer that cannot start leaves photo mode with a notice', async () => {
@@ -142,12 +147,15 @@ describe('Photo mode', () => {
     expect(screen.getByRole('group', { name: 'Photo mode' })).toBeTruthy()
   })
 
-  it('is not offered while a measuring step is open', async () => {
+  it('is never taken with a measuring step open: the menu it is in closes the step', async () => {
     renderRoute()
     await screen.findByTestId('scene')
-    await userEvent.click(screen.getByRole('radio', { name: 'Measure' }))
+    await userEvent.click(within(screen.getByRole('navigation', { name: 'Menu' })).getByRole('button', { name: /^Measure/ }))
     await userEvent.click(screen.getByRole('button', { name: /^A1, / }))
-    expect(screen.queryByRole('button', { name: 'Photo mode' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Overview' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Save and continue' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Photo/ })).toBeNull()
+    await userEvent.click(more())
+    expect(screen.queryByRole('button', { name: 'Save and continue' })).toBeNull()
+    expect(screen.getByRole('button', { name: /^Photo/ })).toBeTruthy()
   })
 })

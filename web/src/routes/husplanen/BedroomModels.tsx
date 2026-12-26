@@ -50,7 +50,7 @@ export default function BedroomModels({ bedroom }: { bedroom: BedroomPack }) {
         receive(e.dataTransfer.files)
       }}
     >
-      <h2 id="vp-bedroom-title">{t.title}</h2>
+      <h3 id="vp-bedroom-title">{t.title}</h3>
       <p className="vp-note" id="vp-pack-hint" role="status">{bedroom.busy ? t[bedroom.busy] : bedroom.pack ? t.saved : hint}</p>
       {error && <p className="vp-note vp-danger" role="alert">{error}</p>}
       <div className="vp-actions">

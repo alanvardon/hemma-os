@@ -11,7 +11,7 @@ export default function RoomFilePanel({ room }: { room: RealisticRoomFile }) {
   if (!room.user) return null
   return (
     <div className="vp-group" role="group" aria-labelledby="vp-room-title">
-      <h2 id="vp-room-title">{t.title}</h2>
+      <h3 id="vp-room-title">{t.title}</h3>
       <p className="vp-note" id="vp-room-hint" role="status">{room.busy ? t[room.busy] : room.stored ? t.saved : t.hint}</p>
       {room.error && <p className="vp-note vp-danger" role="alert">{t[room.error]}</p>}
       <div className="vp-actions">

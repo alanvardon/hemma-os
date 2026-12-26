@@ -1,6 +1,5 @@
 // Plan 144: the real sun's text and inputs, pure. The time control's readout
-// ("21 Dec 12:00 · sun 7° high", sunrise and sunset) and the compass label of
-// the house orientation. Copy from ./textMessages.ts (sv + en), Swedish clock time (Europe/Stockholm).
+// ("21 Dec 12:00 · sun 7° high", sunrise and sunset). Copy from ./textMessages.ts (sv + en), Swedish clock time (Europe/Stockholm).
 
 import type { Site } from '../../lib/husplanen/plan'
 import { daylight, solarPosition, stockholmWallTimeToUtc } from '../../lib/husplanen/sun'
@@ -9,12 +8,6 @@ import type { TextMessages } from './textMessages'
 const DEG = 180 / Math.PI
 
 const pad = (n: number): string => String(n).padStart(2, '0')
-
-/** Compass label (N, NE, E, SE, S, SW, W, NW; N, NÖ, Ö, SÖ, S, SV, V, NV in Swedish) for a bearing in degrees; 8 sectors of 45° centred on each point. */
-export function compassLabel(bearing: number, t: TextMessages): string {
-  const b = ((bearing % 360) + 360) % 360
-  return t.sun.compass.split('\n')[Math.round(b / 45) % 8]
-}
 
 /** The current year on Swedish clocks. */
 export function stockholmYear(now: Date = new Date()): number {
