@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Moon, Settings2, Sun } from 'lucide-react'
-import { derive, withCurrentRules, type Constants } from '../lib/calc'
+import { derive, isBeforeTax, withCurrentRules, type Constants } from '../lib/calc'
 import { flushScenarioSave, useStore } from '../store/useStore'
 import { useTheme } from '../App'
 import Icon from '../components/Icon'
@@ -23,12 +23,11 @@ import YearlyFiguresNotice from '../components/YearlyFiguresNotice'
 import { stockholmYear } from '../lib/date'
 import UndoToast from '../components/UndoToast'
 import { Money } from '../components/AnimatedNumber'
-import { loadActiveMortgageCostSnapshot, loadMortgageBalanceSnapshot } from '../lib/mortgage-store'
-import { activeAgreementBalance, activeAgreementMonthlyCost, activeAgreementMortgage } from '../lib/mortgage'
+import { loadActiveMortgageCostSnapshot, loadMortgageBalanceSnapshot, loadPurchasePriceSnapshot } from '../lib/mortgage-store'
+import { activeAgreementBalance, activeAgreementMonthlyCost, activeAgreementMortgage, purchasePrice } from '../lib/mortgage'
+import { useBolanekollPull } from '../components/useBolanekollPull'
 import { loadBudget } from '../lib/hushallsbudget-store'
 import { computeBudget } from '../lib/hushallsbudget'
-
-export type PullStatus = 'idle' | 'loading' | 'error' | 'empty'
 
 export default function Bostadskalkyl() {
   const { theme, toggleTheme } = useTheme()
@@ -140,12 +139,19 @@ export default function Bostadskalkyl() {
   }
 
   // Plan 118 — explicit pull of Bolånekoll's current mortgage balance into this
-  // scenario/draft. The store read guards household scope internally; the
-  // request id below discards a stale result from a rapid re-click or a
-  // household switch so it can never apply an outdated amount.
-  const [pullStatus, setPullStatus] = useState<PullStatus>('idle')
-  const [pullPreview, setPullPreview] = useState<number | null>(null)
-  const pullReqRef = useRef(0)
+  // scenario/draft, and plan 208 the same for what the home was bought for. The
+  // store reads guard household scope internally.
+  const mortgagePull = useBolanekollPull(async () => {
+    const snap = await loadMortgageBalanceSnapshot()
+    if (!snap) return null
+    // A genuine "no debt to pull" (no active agreement or no scoped parts).
+    if (activeAgreementMortgage(snap.mortgages) == null || snap.parts.length === 0) return 0
+    return activeAgreementBalance(snap.mortgages, snap.parts, snap.payments)
+  }, (amount) => setField('currentMortgage', amount))
+  const purchasePull = useBolanekollPull(async () => {
+    const valuations = await loadPurchasePriceSnapshot()
+    return valuations && purchasePrice(valuations)
+  }, (amount) => setField('purchasePrice', amount))
 
   // Plan 125 — this is deliberately a second, live read-only view. It never
   // touches inputs.currentMortgage: that field remains Plan 118's explicit
@@ -209,54 +215,14 @@ export default function Bostadskalkyl() {
   // household scope and returns either all four resources or no live result.
   useEffect(() => {
     const comparatorRequests = comparatorReqRef
-    const pullRequests = pullReqRef
     const sharedCostRequests = sharedCostsReqRef
     void refreshCurrentComparator()
     void loadCurrentSharedCosts()
     return () => {
       comparatorRequests.current++
-      pullRequests.current++
       sharedCostRequests.current++
     }
   }, [loadCurrentSharedCosts, refreshCurrentComparator])
-
-  const handlePullMortgage = async () => {
-    const reqId = ++pullReqRef.current
-    setPullStatus('loading')
-    setPullPreview(null)
-    let snap: Awaited<ReturnType<typeof loadMortgageBalanceSnapshot>>
-    try {
-      snap = await loadMortgageBalanceSnapshot()
-    } catch {
-      snap = null
-    }
-    if (reqId !== pullReqRef.current) return // superseded — discard stale result
-    if (!snap) { setPullStatus('error'); return }
-    // Distinguish a genuine "no debt to pull" (no active agreement or no scoped
-    // parts) from a positive balance. Never write 0 into the field.
-    const hasAgreement = activeAgreementMortgage(snap.mortgages) != null
-    const amount = activeAgreementBalance(snap.mortgages, snap.parts, snap.payments)
-    if (!hasAgreement || snap.parts.length === 0 || amount <= 0) {
-      setPullStatus('empty')
-      setPullPreview(null)
-      return
-    }
-    setPullStatus('idle')
-    setPullPreview(amount)
-  }
-
-  const handleApplyPull = () => {
-    if (pullPreview == null) return
-    setField('currentMortgage', pullPreview)
-    setPullPreview(null)
-    setPullStatus('idle')
-  }
-
-  const handleDismissPull = () => {
-    pullReqRef.current++ // cancel any in-flight read
-    setPullPreview(null)
-    setPullStatus('idle')
-  }
 
   if (unfetched) {
     return (
@@ -367,11 +333,9 @@ export default function Bostadskalkyl() {
           figures={figures}
           constants={constants}
           onOpenDrift={() => setDriftOpen(true)}
-          onPullMortgage={handlePullMortgage}
-          pullStatus={pullStatus}
-          pullPreview={pullPreview}
-          onApplyPull={handleApplyPull}
-          onDismissPull={handleDismissPull}
+          mortgagePull={mortgagePull}
+          purchasePull={purchasePull}
+          deductionsKey={activeScenarioId ?? 'draft'}
           currentComparator={currentComparator}
           onRefreshCurrentComparator={refreshCurrentComparator}
           currentSharedCosts={currentSharedCosts}
@@ -400,6 +364,7 @@ export default function Bostadskalkyl() {
             <span className={`mobile-stat-val ${totalBalance >= 0 ? 'positive' : 'negative'}`}>
               <Money value={totalBalance} signed />
             </span>
+            {isBeforeTax(inputs, figures.sale) && <span className="mobile-stat-note">{shared.common.beforeTax}</span>}
           </div>
         </div>
       </div>

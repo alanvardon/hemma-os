@@ -17,13 +17,14 @@ const withSurcharge: Constants = {
 }
 
 const noop = () => {}
+const idlePull = { status: 'idle', preview: null, pull: noop, apply: noop, dismiss: noop } as const
 
 function renderInputs(lang: Lang, constants: Constants) {
   render(
     <LanguageProvider initial={lang}>
       <InputsColumn
         inputs={DEFAULT_INPUTS} setField={noop} figures={derive(DEFAULT_INPUTS, constants)} constants={constants}
-        onOpenDrift={noop} onPullMortgage={noop} pullStatus="idle" pullPreview={null} onApplyPull={noop} onDismissPull={noop}
+        onOpenDrift={noop} mortgagePull={idlePull} purchasePull={idlePull} deductionsKey="draft"
         currentComparator={{ status: 'empty' }} onRefreshCurrentComparator={noop} currentSharedCosts={{ status: 'empty' }}
       />
     </LanguageProvider>,

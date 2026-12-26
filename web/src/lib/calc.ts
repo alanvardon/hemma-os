@@ -258,6 +258,11 @@ export interface Inputs {
   movingCost: number
   currentTerm: number // remaining years (used by the amort chart, Phase 5)
   currentAmortRate: number // % (used by the amort chart, Phase 5)
+  // The tax on the gain. 0 = not entered, also in scenarios saved before these fields.
+  purchasePrice: number // what the current home cost; without it the tax is unknown
+  purchaseCosts: number // lagfart, pantbrev and similar at that purchase
+  improvements: number // the improvements that are deductible
+  previousDeferral: number // earlier uppskov that this sale brings back into taxation
   // Section 2 — buying the new property
   newPrice: number
   deposit: number
@@ -276,6 +281,38 @@ export interface Inputs {
   grossAnnualIncome: number // household gross income — only used by the amort income surcharge (0 by default since 1 April 2026)
 }
 
+/**
+ * Tax on the gain from selling a private home, in %: 30 % of 22/30 of the gain.
+ * Skatteverket, "Räkna ut vinst, förlust och skatt" (the rate, and the example
+ * 150 000 kr gain → 33 000 kr tax) and "Försäljning av småhus eller ägarlägenhet"
+ * (the formula in `saleTax`). 22/30 applies to income years 2026 and 2027
+ * ("Belopp och procent"). All checked 2026-12-26.
+ */
+export const HOME_SALE_TAX_PCT = 22
+
+export type SaleTax =
+  | { kind: 'unknown' } // no purchase price entered, or no home to sell
+  | { kind: 'loss'; gain: number; tax: 0 } // the deduction comes with the tax return, not with the sale
+  | { kind: 'gain'; gain: number; tax: number } // also a gain of exactly 0
+
+/**
+ * Sale price − selling costs − purchase price with its costs − improvements +
+ * earlier uppskov. Moving costs are not deductible, so they are not an argument here.
+ */
+export function saleTax(
+  i: Pick<Inputs, 'salePrice' | 'agentCost' | 'purchasePrice' | 'purchaseCosts' | 'improvements' | 'previousDeferral'>,
+): SaleTax {
+  if (!(i.purchasePrice > 0) || !(i.salePrice > 0)) return { kind: 'unknown' }
+  const gain = i.salePrice - i.agentCost - i.purchasePrice - i.purchaseCosts - i.improvements + i.previousDeferral
+  // Asked this way round, a gain that is not a number stays visible instead of reading as a loss with 0 kr tax.
+  return gain < 0 ? { kind: 'loss', gain, tax: 0 } : { kind: 'gain', gain, tax: gain * (HOME_SALE_TAX_PCT / 100) }
+}
+
+/** A home is being sold but its tax is not known, so figures built on the proceeds are before tax. */
+export function isBeforeTax(i: Pick<Inputs, 'salePrice'>, sale: SaleTax): boolean {
+  return sale.kind === 'unknown' && i.salePrice > 0
+}
+
 export interface BankFigures {
   interest: number // monthly
   amort: number // monthly
@@ -291,7 +328,8 @@ export interface BankFigures {
 export interface Figures {
   // Section 1
   totalTakeaway: number
-  netProceeds: number
+  sale: SaleTax
+  netProceeds: number // after the tax on the sale, or before it while `sale` is unknown
   // Section 2
   loanAmount: number
   lagfart: number
@@ -347,7 +385,8 @@ function bankFigures(
 /** Consolidates the legacy recalc() into one pure function. */
 export function derive(i: Inputs, c: Constants = DEFAULT_CONSTANTS): Figures {
   const totalTakeaway = i.salePrice - i.currentMortgage
-  const netProceeds = totalTakeaway - i.agentCost - i.movingCost
+  const sale = saleTax(i)
+  const netProceeds = totalTakeaway - i.agentCost - i.movingCost - (sale.kind === 'gain' ? sale.tax : 0)
 
   const loanAmount = i.newPrice - i.deposit
   const lagfartAmt = lagfart(i.newPrice, c.lagfartPct)
@@ -377,6 +416,7 @@ export function derive(i: Inputs, c: Constants = DEFAULT_CONSTANTS): Figures {
 
   return {
     totalTakeaway,
+    sale,
     netProceeds,
     loanAmount,
     lagfart: lagfartAmt,
@@ -427,6 +467,10 @@ export const DEFAULT_INPUTS: Inputs = {
   movingCost: 20_000,
   currentTerm: 48,
   currentAmortRate: 2,
+  purchasePrice: 0,
+  purchaseCosts: 0,
+  improvements: 0,
+  previousDeferral: 0,
   newPrice: 6_500_000,
   deposit: 650_000,
   existingPantbrev: 2_000_000,

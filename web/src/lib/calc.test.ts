@@ -7,6 +7,8 @@ import {
   equityPct,
   requiredAmortRate,
   derive,
+  saleTax,
+  HOME_SALE_TAX_PCT,
   DEFAULT_INPUTS,
   DEFAULT_CONSTANTS,
   mortgageComparisonDeltas,
@@ -15,6 +17,7 @@ import {
   withCurrentRules,
   type Constants,
   type Inputs,
+  isBeforeTax,
 } from './calc'
 
 // The statutory values in force until 31 March 2026, written out here so they do
@@ -320,6 +323,160 @@ describe('derive', () => {
   })
 })
 
+// ── Tax on the gain from selling the current home ───────────────────
+// Skatteverket, sources at HOME_SALE_TAX_PCT: sale price − selling costs −
+// purchase price with lagfart and pantbrev − improvements + earlier uppskov that is
+// brought back = gain or loss, and 22 % tax on a gain. Every expected value below is
+// worked out by hand from that rule. All amounts are fictional.
+describe('saleTax', () => {
+  const SALE = {
+    salePrice: 5_500_000, agentCost: 80_000, purchasePrice: 4_000_000,
+    purchaseCosts: 0, improvements: 0, previousDeferral: 0,
+  }
+
+  it('is 22 %', () => expect(HOME_SALE_TAX_PCT).toBe(22))
+
+  it('GOLDEN: price, agent and purchase price only', () => {
+    // 5 500 000 − 80 000 − 4 000 000 = 1 420 000
+    // 1 420 000 × 0.22 = 284 000 (20 %) + 28 400 (2 %) = 312 400
+    expect(saleTax(SALE)).toEqual({ kind: 'gain', gain: 1_420_000, tax: 312_400 })
+  })
+
+  it('GOLDEN: purchase costs and improvements lower the gain', () => {
+    // 1 420 000 − 60 000 − 200 000 = 1 160 000
+    // 1 160 000 × 0.22 = 232 000 + 23 200 = 255 200
+    expect(saleTax({ ...SALE, purchaseCosts: 60_000, improvements: 200_000 }))
+      .toEqual({ kind: 'gain', gain: 1_160_000, tax: 255_200 })
+  })
+
+  it('GOLDEN: an earlier uppskov is added to the gain', () => {
+    // 1 420 000 + 300 000 = 1 720 000
+    // 1 720 000 × 0.22 = 344 000 + 34 400 = 378 400
+    expect(saleTax({ ...SALE, previousDeferral: 300_000 }))
+      .toEqual({ kind: 'gain', gain: 1_720_000, tax: 378_400 })
+  })
+
+  it("GOLDEN: Skatteverket's own example, 150 000 kr gain → 33 000 kr", () => {
+    // 2 150 000 − 2 000 000 = 150 000; 22/30 of it is 110 000, and 30 % of that is 33 000
+    expect(saleTax({ ...SALE, salePrice: 2_150_000, agentCost: 0, purchasePrice: 2_000_000 }))
+      .toEqual({ kind: 'gain', gain: 150_000, tax: 33_000 })
+  })
+
+  it('GOLDEN: a home owned for decades', () => {
+    // 25 000 000 − 500 000 − 1 500 000 = 23 000 000; × 0.22 = 4 600 000 + 460 000 = 5 060 000
+    expect(saleTax({ ...SALE, salePrice: 25_000_000, agentCost: 500_000, purchasePrice: 1_500_000 }))
+      .toEqual({ kind: 'gain', gain: 23_000_000, tax: 5_060_000 })
+  })
+
+  it('keeps the öre instead of rounding', () => {
+    // 5 314 567 − 80 000 − 4 000 000 = 1 234 567; × 0.22 = 246 913.40 + 24 691.34 = 271 604.74
+    const sale = saleTax({ ...SALE, salePrice: 5_314_567 })
+    expect(sale).toMatchObject({ kind: 'gain', gain: 1_234_567 })
+    expect(sale.kind === 'gain' && sale.tax).toBeCloseTo(271_604.74, 6)
+  })
+
+  it('one krona below, at and above a gain of zero', () => {
+    // 1 420 000 − 60 000 = 1 360 000 left to deduct before the gain is gone
+    const improved = (improvements: number) => saleTax({ ...SALE, purchaseCosts: 60_000, improvements })
+    expect(improved(1_360_001)).toEqual({ kind: 'loss', gain: -1, tax: 0 })
+    expect(improved(1_360_000)).toEqual({ kind: 'gain', gain: 0, tax: 0 }) // no gain, but not a loss
+    expect(improved(1_359_999)).toEqual({ kind: 'gain', gain: 1, tax: 0.22 })
+  })
+
+  it('a loss gives no tax, and no money back either', () => {
+    // 3 800 000 − 80 000 − 4 000 000 = −280 000
+    expect(saleTax({ ...SALE, salePrice: 3_800_000 })).toEqual({ kind: 'loss', gain: -280_000, tax: 0 })
+  })
+
+  it('an earlier uppskov can turn a loss into a taxed gain', () => {
+    const withDeferral = (previousDeferral: number) => saleTax({ ...SALE, salePrice: 3_800_000, previousDeferral })
+    // −280 000 + 100 000 = −180 000, still a loss
+    expect(withDeferral(100_000)).toEqual({ kind: 'loss', gain: -180_000, tax: 0 })
+    // −280 000 + 280 000 = 0
+    expect(withDeferral(280_000)).toEqual({ kind: 'gain', gain: 0, tax: 0 })
+    // −280 000 + 500 000 = 220 000; × 0.22 = 44 000 + 4 400 = 48 400
+    expect(withDeferral(500_000)).toEqual({ kind: 'gain', gain: 220_000, tax: 48_400 })
+  })
+
+  it.each([
+    ['no purchase price', { purchasePrice: 0 }],
+    ['no purchase price, but the other fields are filled in', { purchasePrice: 0, purchaseCosts: 60_000, improvements: 200_000, previousDeferral: 300_000 }],
+    ['no home to sell', { salePrice: 0 }],
+    ['no home to sell, but an earlier uppskov', { salePrice: 0, previousDeferral: 300_000 }],
+    ['a purchase price that is not a number', { purchasePrice: Number.NaN }],
+    ['a sale price that is not a number', { salePrice: Number.NaN }],
+  ])('is unknown with %s', (_case, change) => {
+    expect(saleTax({ ...SALE, ...change })).toEqual({ kind: 'unknown' })
+  })
+
+  // Storage refuses such values, but a loss of "not a number" would read as 0 kr tax.
+  it.each(['agentCost', 'purchaseCosts', 'improvements', 'previousDeferral'] as const)(
+    'never calls it a loss when %s is not a number', (field) => {
+      expect(saleTax({ ...SALE, [field]: Number.NaN })).toEqual({ kind: 'gain', gain: Number.NaN, tax: Number.NaN })
+    })
+})
+
+describe('derive with the tax on the sale', () => {
+  // The default purchase, so the cash needed is 650 000 + 97 500 + 77 000 = 824 500.
+  const BEFORE_TAX: Inputs = { ...DEFAULT_INPUTS, salePrice: 5_500_000, currentMortgage: 2_000_000, agentCost: 80_000, movingCost: 20_000 }
+  const WITH_TAX: Inputs = { ...BEFORE_TAX, purchasePrice: 4_000_000 }
+
+  it('GOLDEN: the tax lowers the net proceeds and the cash balance', () => {
+    const f = derive(WITH_TAX)
+    expect(f.sale).toEqual({ kind: 'gain', gain: 1_420_000, tax: 312_400 })
+    expect(f.totalTakeaway).toBe(3_500_000) // 5 500 000 − 2 000 000: price minus mortgage, before tax
+    expect(f.netProceeds).toBe(3_087_600) // 3 500 000 − 80 000 − 20 000 − 312 400
+    expect(f.cashBalance).toBe(2_263_100) // 3 087 600 − 824 500
+  })
+
+  it('without a purchase price the figures are the ones before tax', () => {
+    const f = derive(BEFORE_TAX)
+    expect(f.sale).toEqual({ kind: 'unknown' })
+    expect(f.netProceeds).toBe(3_400_000) // 3 500 000 − 80 000 − 20 000
+    expect(f.cashBalance).toBe(2_575_500) // 3 400 000 − 824 500
+    // The other three fields say nothing without a purchase price.
+    expect(derive({ ...BEFORE_TAX, purchaseCosts: 60_000, improvements: 200_000, previousDeferral: 300_000 })).toEqual(f)
+  })
+
+  it('changes nothing but the sale, the net proceeds and the cash balance', () => {
+    const { sale: _s1, netProceeds: _n1, cashBalance: _c1, ...before } = derive(BEFORE_TAX)
+    const { sale: _s2, netProceeds: _n2, cashBalance: _c2, ...after } = derive(WITH_TAX)
+    expect(after).toEqual(before)
+  })
+
+  it('a loss leaves the figures as they were before tax', () => {
+    // Sold for 3 800 000: 3 800 000 − 2 000 000 − 80 000 − 20 000 = 1 700 000; − 824 500 = 875 500
+    const f = derive({ ...WITH_TAX, salePrice: 3_800_000 })
+    expect(f.sale).toEqual({ kind: 'loss', gain: -280_000, tax: 0 })
+    expect(f.netProceeds).toBe(1_700_000)
+    expect(f.cashBalance).toBe(875_500)
+  })
+
+  it('an earlier uppskov is taxed but is never money in hand', () => {
+    // Same sale + 500 000 uppskov: gain 220 000, tax 48 400; 1 700 000 − 48 400 = 1 651 600
+    const f = derive({ ...WITH_TAX, salePrice: 3_800_000, previousDeferral: 500_000 })
+    expect(f.netProceeds).toBe(1_651_600)
+    expect(f.cashBalance).toBe(827_100) // 1 651 600 − 824 500
+  })
+
+  it('moving costs lower the net proceeds but not the tax', () => {
+    const f = derive({ ...WITH_TAX, movingCost: 95_000 }) // 75 000 more than 20 000
+    expect(f.sale).toEqual({ kind: 'gain', gain: 1_420_000, tax: 312_400 })
+    expect(f.netProceeds).toBe(3_012_600) // 3 087 600 − 75 000
+  })
+
+  it('a dearer agent lowers both', () => {
+    // 100 000 more in agent fee: gain 1 320 000, tax 264 000 + 26 400 = 290 400
+    const f = derive({ ...WITH_TAX, agentCost: 180_000 })
+    expect(f.sale).toEqual({ kind: 'gain', gain: 1_320_000, tax: 290_400 })
+    expect(f.netProceeds).toBe(3_009_600) // 3 500 000 − 180 000 − 20 000 − 290 400
+  })
+
+  it('the default inputs do not know the tax', () => {
+    expect(derive(DEFAULT_INPUTS).sale).toEqual({ kind: 'unknown' })
+  })
+})
+
 // ── GOLDEN regression ───────────────────────────────────────────────
 // Exact figures shown for the default inputs, captured from the live vanilla
 // app on 2026-06-23. If derive() ever drifts from the legacy recalc() math,
@@ -344,4 +501,19 @@ describe('golden figures — default inputs match the live vanilla app', () => {
   it('equity at 5y 1 235 000', () => expect(r(f.equity.y5)).toBe(1_235_000))
   it('equity at 10y 1 820 000', () => expect(r(f.equity.y10)).toBe(1_820_000))
   it('equity at 20y 2 990 000', () => expect(r(f.equity.y20)).toBe(2_990_000))
+})
+
+describe('isBeforeTax', () => {
+  const inputs = { ...DEFAULT_INPUTS, salePrice: 5_500_000, agentCost: 80_000 }
+  const beforeTax = (over: Partial<Inputs>) => {
+    const i = { ...inputs, ...over }
+    return isBeforeTax(i, derive(i).sale)
+  }
+
+  it('is true only when a home is sold and its purchase price is missing', () => {
+    expect(beforeTax({ purchasePrice: 0 })).toBe(true)
+    expect(beforeTax({ purchasePrice: 4_000_000 })).toBe(false) // gain
+    expect(beforeTax({ purchasePrice: 6_000_000 })).toBe(false) // loss
+    expect(beforeTax({ salePrice: 0 })).toBe(false) // no sale
+  })
 })

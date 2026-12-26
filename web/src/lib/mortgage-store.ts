@@ -16,7 +16,7 @@
 import { bankForPart, defaultSettings, fitBankProfile, legacyContributionPayment, makeRatePeriod, migrateOwnershipSettings } from './mortgage'
 import type { LoanPart, RatePeriod, Payment, Valuation, Contribution, MortgageSettings, ColNameMapping, Bank, Mortgage, CatalogBank, ProfileFit } from './mortgage'
 import { supabase } from './supabase'
-import { fetchAllRows, readTable, readTables, type GroupRead, type ParsedRows, type Row } from './cloud-read'
+import { fetchAllRows, readTable, readTables, type GroupRead, type ParsedRows, type Row, type TableRead } from './cloud-read'
 import { reportRead } from './read-status'
 import { makeImportOnce, materializeImport, sortedAsc, stamp } from './store-helpers'
 import type { MutationInput } from './sync-coordinator'
@@ -1127,10 +1127,10 @@ export async function removePayments(ids: string[]): Promise<number> {
 }
 
 // ── Valuations ───────────────────────────────────────────────────────────────
-export async function listValuations(): Promise<Valuation[]> {
+async function readValuations(): Promise<TableRead<Valuation>> {
   const scope = syncCoordinator.captureScope()
   await _importLocalOnce()
-  const { rows, rejected } = await readTable<Valuation>({
+  const read = await readTable<Valuation>({
     table: T.valuations,
     resource: RESOURCES.valuations,
     dirty: [RESOURCES.valuations],
@@ -1140,8 +1140,20 @@ export async function listValuations(): Promise<Valuation[]> {
     parse: parseRows('valuations'),
     sort: byDateDesc,
   })
-  if (rejected.length) warning('cloud')
-  return rows
+  if (read.rejected.length) warning('cloud')
+  return read
+}
+
+export async function listValuations(): Promise<Valuation[]> {
+  return (await readValuations()).rows
+}
+
+// For Bostadskalkyl's "fetch purchase price" (plan 208). RAW rows, for
+// purchasePrice(). `null` when the live read failed, as for the balance above:
+// the saved copy must not pass for what Bolånekoll holds now.
+export async function loadPurchasePriceSnapshot(): Promise<Valuation[] | null> {
+  const { rows, source } = await readValuations()
+  return source === 'failed' ? null : rows
 }
 
 export async function addValuation(record: Omit<Valuation, 'id' | 'created_at'>): Promise<Valuation> {

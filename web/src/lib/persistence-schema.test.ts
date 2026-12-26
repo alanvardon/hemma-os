@@ -56,6 +56,63 @@ describe('Bostadskalkyl persistence schema', () => {
     expect(parseInputs(raw).ok).toBe(false)
   })
 
+  // The four fields for the tax on the sale came with plan 208. What was saved
+  // before is never migrated: a missing field means "not entered", which is 0.
+  describe('fields for the tax on the sale', () => {
+    // Every field a scenario had before, written out as it lies in storage.
+    const stored = {
+      salePrice: 5_500_000, currentMortgage: 3_000_000, agentCost: 80_000, movingCost: 25_000,
+      currentTerm: 40, currentAmortRate: 1,
+      newPrice: 7_000_000, deposit: 1_400_000, existingPantbrev: 3_600_000,
+      amortRate: 2, propertyTax: 9_600, driftkostnad: 3_200, interestRateA: 3, interestRateB: 3.6,
+      bankAName: 'Bank A', bankBName: 'Bank B',
+      ranteavdrag: true, affordThreshold: 30, grossAnnualIncome: 1_100_000,
+    }
+    const NOT_ENTERED = { purchasePrice: 0, purchaseCosts: 0, improvements: 0, previousDeferral: 0 }
+    const ENTERED = { purchasePrice: 4_000_000, purchaseCosts: 60_000, improvements: 200_000, previousDeferral: 300_000 }
+    const saved = (inputs: object): unknown => JSON.parse(JSON.stringify({ ...scenario, inputs }))
+
+    it('a scenario saved without them loads with zeros and the same figures as before', () => {
+      const result = parseBostadScenario(saved(stored))
+      expect(result).toMatchObject({ ok: true })
+      if (!result.ok) return
+      expect(result.value.inputs).toEqual({ ...stored, ...NOT_ENTERED })
+      expect(salvageBostadScenarios([saved(stored)])).toEqual({ value: [result.value], rejected: [] })
+
+      // Worked out by hand from the rules before plan 208.
+      const f = derive(result.value.inputs, result.value.constants)
+      expect(f.sale).toEqual({ kind: 'unknown' })
+      expect(f.totalTakeaway).toBe(2_500_000) // 5 500 000 − 3 000 000
+      expect(f.netProceeds).toBe(2_395_000) // 2 500 000 − 80 000 − 25 000
+      expect(f.totalUpfront).toBe(1_545_000) // 1 400 000 + 1.5 % × 7 000 000 + 2 % × (5 600 000 − 3 600 000)
+      expect(f.cashBalance).toBe(850_000) // 2 395 000 − 1 545 000
+      // Interest 14 000 + amortisation 9 333.33 + fee 800 + running costs 3 200
+      expect(f.totalMonthly).toBeCloseTo(27_333.3333, 4)
+    })
+
+    it('a scenario with them survives a save and a load', () => {
+      const first = parseBostadScenario(saved({ ...stored, ...ENTERED }))
+      expect(first).toMatchObject({ ok: true })
+      if (!first.ok) return
+      expect(first.value.inputs).toEqual({ ...stored, ...ENTERED })
+      expect(parseBostadScenario(JSON.parse(JSON.stringify(first.value)))).toEqual(first)
+      // 5 500 000 − 80 000 − 4 000 000 − 60 000 − 200 000 + 300 000 = 1 460 000; × 0.22 = 321 200
+      expect(derive(first.value.inputs).sale).toEqual({ kind: 'gain', gain: 1_460_000, tax: 321_200 })
+    })
+
+    it.each(Object.keys(NOT_ENTERED).flatMap((field) =>
+      [['text', '4000000'], ['NaN', Number.NaN], ['Infinity', Number.POSITIVE_INFINITY], ['null', null]]
+        .map(([kind, value]) => [field, kind, value] as const)))(
+      'rejects %s stored as %s, like any other amount', (field, _kind, value) => {
+        const issues = (key: string) => {
+          const result = parseInputs({ ...stored, ...ENTERED, [key]: value })
+          return result.ok ? null : result.issues
+        }
+        expect(issues(field)).toEqual([{ path: `inputs.${field}`, reason: 'must be a finite number' }])
+        expect(issues('salePrice')).toEqual([{ path: 'inputs.salePrice', reason: 'must be a finite number' }])
+      })
+  })
+
   it('validates dates and month keys, while preserving blank legacy timestamps as unknown', () => {
     expect(parseISODate('2026-02-29').ok).toBe(false)
     expect(parseISODate('2024-02-29').ok).toBe(true)

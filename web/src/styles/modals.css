@@ -352,6 +352,16 @@
 .mortgage-pull-error { color: var(--warn); }
 .mortgage-pull-dismiss { color: var(--ink-soft); }
 
+/* Plan 208 — the tax on the sale. The inner padding keeps the inputs' focus ring
+   inside the collapsing box, which clips what sticks out. */
+.sale-more-toggle { margin-top: 0.9rem; }
+.sale-more-caret { display: inline-block; transition: transform 0.2s; }
+.sale-more-toggle[aria-expanded="true"] .sale-more-caret { transform: rotate(180deg); }
+.sale-more-fields { padding: 0.75rem 3px 3px; margin: 0 -3px; }
+.derived-sublabel { display: block; font-size: 11px; font-weight: 400; color: var(--ink-soft); }
+.derived-note { margin: 6px 0 0; font-size: 11px; line-height: 1.45; color: var(--ink-soft); }
+.mobile-stat-note { font-size: 10px; line-height: 1.2; color: var(--ink-soft); }
+
 /* ── Constants / settings modal ─────────────────────────────────── */
 .modal-subtitle {
   font-size: 12px;

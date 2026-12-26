@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { DropdownMenu } from 'radix-ui'
 import { motion, type Variants } from 'motion/react'
-import type { Inputs, Figures } from '../lib/calc'
+import { isBeforeTax, type Inputs, type Figures } from '../lib/calc'
 import { fmt } from '../lib/format'
 import { Money, MoneyCompact } from './AnimatedNumber'
 import { useMessages } from './LanguageProvider'
@@ -90,7 +90,7 @@ export default function ScenarioCard({
   onRename,
 }: Props) {
   const open = draft ? onContinue ?? onOpen : onOpen
-  const t = useMessages(m).scenarioCard
+  const { scenarioCard: t, common } = useMessages(m)
   const tone = ltvTone(figures.ltv, limits)
   const ltvTitle = { good: t.ltvGood(limits.high), warn: t.ltvWarn(limits.high, limits.max), bad: t.ltvBad(limits.max) }
 
@@ -187,6 +187,7 @@ export default function ScenarioCard({
         <div className="row-stats-detail">
           <Stat label={t.cash} k="cash" tone={figures.cashBalance >= 0 ? 'good' : 'bad'}>
             <MoneyCompact value={figures.cashBalance} signed rollIn={countUp && !reduce} />
+            {isBeforeTax(inputs, figures.sale) && <span className="row-stat-sub">{common.beforeTax}</span>}
           </Stat>
           <Stat label={t.ltv} k="ltv" tone={tone} title={ltvTitle[tone]}>
             {Math.round(figures.ltv)}%
