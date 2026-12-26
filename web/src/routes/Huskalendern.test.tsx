@@ -251,7 +251,8 @@ describe('Huskalendern rows from other tools (plan 210)', () => {
     renderPage('sv')
     await screen.findByRole('link', { name: 'Öppna Månadsavslut' })
     expect(rowTitles()).toEqual(['Bankåtkomsten har gått ut: Testbanken (du)'])
-    expect(strip()).toBeTruthy()
+    expect(strip()!.querySelector('.is-overdue')).toBeTruthy()
+    expect(screen.queryByText('Snart')).toBeNull()
   })
 
   it('does not wait for the bank read, and shows its row when it arrives', async () => {
@@ -294,6 +295,15 @@ describe('Huskalendern rows from other tools (plan 210)', () => {
       renderPage('sv')
       expect((await screen.findByText(RATES_FAILED)).getAttribute('role')).toBe('status')
       expect(rowTitles()).toEqual(['Elavtal'])
+    })
+
+    it('says so and shows the rest when the read breaks altogether', async () => {
+      vi.mocked(Store.listItems).mockResolvedValue([house()] as never)
+      vi.mocked(Mortgage.listRatePeriods).mockRejectedValue(new Error('broken'))
+      renderPage('sv')
+      expect(await screen.findByText(RATES_FAILED)).toBeTruthy()
+      expect(rowTitles()).toEqual(['Elavtal'])
+      expect(screen.queryByText('Laddar…')).toBeNull()
     })
 
     it('says it in English', async () => {

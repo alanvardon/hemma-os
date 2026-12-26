@@ -345,7 +345,12 @@ describe('autoItems', () => {
       vendor: null, interval_years: null, remind_days: CONSENT_WARNING_DAYS, notes: null,
       auto: { source: 'bank-access', path: '/manadsavslut' },
     }])
-    expect(autoItems([], [access({ expired: true })], titles)[0].title).toBe('Bankåtkomsten har gått ut: SEB Kort (user-a)')
+    const [expired] = autoItems([], [access({ expired: true })], titles)
+    expect(expired.title).toBe('Bankåtkomsten har gått ut: SEB Kort (user-a)')
+    expect(expired.auto).toEqual({ source: 'bank-access', path: '/manadsavslut', expired: true })
+    // Ended early by the bank: it stands on today, and is overdue there.
+    const ended = bankAccessEnds([card('c1', { last_sync_error: 'consent_expired' })], NOW)
+    expect(status(autoItems([], ended, titles)[0], '2026-12-03')).toBe('overdue')
   })
 
   it('gives every row its own id, the same one each time', () => {
@@ -377,7 +382,7 @@ describe('autoItems', () => {
     expect(on(END)).toBe('soon') // 0 days
   })
 
-  it('flags a bank access from 14 days before, and as overdue once the day has passed', () => {
+  it('flags a bank access from 14 days before, and as overdue from the moment it expires', () => {
     const on = (validMs: number) => {
       const ends = bankAccessEnds([card('c1', { consent_valid_until: at(validMs) })], NOW)
       return status(autoItems([], ends, titles)[0], stockholmTodayISO(new Date(NOW)))
@@ -389,7 +394,8 @@ describe('autoItems', () => {
     expect(consentStatus(at(NOW + 14 * DAY + 4 * HOUR), NOW).warn).toBe(false)
     expect(on(NOW + 14 * DAY + 4 * HOUR)).toBe('soon')
     expect(on(NOW + 15 * DAY)).toBe('ok')
-    expect(on(NOW - HOUR)).toBe('soon') // expired, but earlier today
+    expect(on(NOW + HOUR)).toBe('soon') // later today
+    expect(on(NOW - HOUR)).toBe('overdue') // earlier today: it has expired, so "soon" would be wrong
     expect(on(NOW - DAY)).toBe('overdue')
   })
 

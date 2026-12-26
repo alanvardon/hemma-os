@@ -95,6 +95,7 @@ export default function Huskalendern() {
   const [items, setItems] = useState<HouseItem[]>([])
   // Only for the rows worked out from other tools (plan 210). Never saved.
   const [mortgage, setMortgage] = useState<RateEndData>(NO_MORTGAGE)
+  const [mortgageBroken, setMortgageBroken] = useState(false)
   const [bank, setBank] = useState<{ accounts: BankAccount[]; userId: string | null } | null>(null)
   const [bankFailed, setBankFailed] = useState(false)
   const [loaded, setLoaded] = useState(false)
@@ -132,7 +133,10 @@ export default function Huskalendern() {
   // Only the saved rows: a save or delete changes nothing in the other tools.
   const refresh = useCallback(async () => { setItems(await Store.listItems()) }, [])
   useEffect(() => {
-    void Promise.all([refresh(), readMortgage().then(setMortgage)]).then(() => setLoaded(true))
+    // A failed read gives the saved copy. Should it break altogether, the
+    // calendar is still shown, and says what is missing.
+    const rateDates = readMortgage().then(setMortgage, () => setMortgageBroken(true))
+    void Promise.all([refresh(), rateDates]).then(() => setLoaded(true))
     // Not waited for: it has no saved copy and must not hold up the calendar.
     Promise.all([listBankAccounts(), currentUserId()]).then(
       ([accounts, userId]) => setBank({ accounts, userId }),
@@ -251,7 +255,7 @@ export default function Huskalendern() {
 
           {/* A source that could not be read (plan 210). Saved rate rows are
               shown as they are; the offline banner says they may be old. */}
-          {(mortgagesFailed || partsFailed || periodsFailed) && !rates.length && (
+          {(mortgageBroken || mortgagesFailed || partsFailed || periodsFailed) && !rates.length && (
             <p className="hk-source-failed" role="status">{t.auto.ratesReadFailed}</p>
           )}
           {bankFailed && <p className="hk-source-failed" role="status">{t.auto.bankReadFailed}</p>}

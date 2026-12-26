@@ -131,7 +131,7 @@ export function autoItems(rates: RateEnd[], access: BankAccessEnd[], titles: Dea
     })),
     ...access.map((end): HouseItem => ({
       ...AUTO_ROW, id: `auto:bank-access:${end.key}`, title: titles.bankAccess(end), date: end.date,
-      remind_days: CONSENT_WARNING_DAYS, auto: { source: 'bank-access', path: '/manadsavslut' },
+      remind_days: CONSENT_WARNING_DAYS, auto: { source: 'bank-access', path: '/manadsavslut', ...(end.expired && { expired: true }) },
     })),
   ]
 }
