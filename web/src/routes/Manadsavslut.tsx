@@ -6,12 +6,12 @@ import { useToolPageActive } from '../lib/toolTransition'
 import {
   defaultSettings, otherPerson, parseCsv, autoMapColumns,
   computeOwed, personalSums, classifyToItemFields, makeItem, netBalance,
-  monthKey, monthLabel, triageMonthKeys, defaultTriageMonth, stockholmTodayISO, buildTreatmentHistory,
+  monthKey, monthLabel, triageMonthKeys, defaultTriageMonth, buildTreatmentHistory,
   spendByCategory, grocerySpendByMonth, fillMonthGaps,
 } from '../lib/manadsavslut'
 import type { Item, Payment, MonthEndSettings, Person, Treatment, ColMapping, TreatmentHistory } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
-import { todayISO } from '../lib/date'
+import { stockholmTodayISO, todayISO } from '../lib/date'
 import Segmented from '../components/Segmented'
 import Collapse from '../components/Collapse'
 import FileDropzone from '../components/FileDropzone'

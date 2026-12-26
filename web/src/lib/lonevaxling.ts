@@ -1,11 +1,13 @@
-import { PBB_2026, STATE_TAX_SKIKTGRANS, STATE_TAX_RATE, grundavdrag, jobbskatteavdrag } from './swedish-tax'
+import { STATE_TAX_RATE, grundavdrag, jobbskatteavdrag } from './swedish-tax'
+import type { SwedishFigures } from './yearly-figures'
 
-const IBB_2026 = 83400
 const EMPLOYER_FEE = 31.42
 const SARSKILD_LONESKATT = 24.26
 
-export const PENSION_CEILING_YR = 8.07 * IBB_2026
-export const SGI_CEILING_YR = 10 * PBB_2026
+/** Salary above this earns no more public pension, kr a year. */
+export const pensionCeilingYr = (figures: SwedishFigures): number => 8.07 * figures.inkomstbasbelopp
+/** Salary above this gives no more sickness and parental benefit, kr a year. */
+export const sgiCeilingYr = (figures: SwedishFigures): number => 10 * figures.prisbasbelopp
 export const DEFAULT_UPLIFT =
   ((1 + EMPLOYER_FEE / 100) / (1 + SARSKILD_LONESKATT / 100) - 1) * 100 // ≈ 5.76
 
@@ -58,18 +60,18 @@ export function defaultInputs(): LonevaxlingInputs {
   }
 }
 
-function netEmploymentSalary(grossAnnual: number, kommunalRate: number): { net: number } {
+function netEmploymentSalary(grossAnnual: number, kommunalRate: number, figures: SwedishFigures): { net: number } {
   const gross = Math.max(0, grossAnnual)
-  const ga = grundavdrag(gross)
+  const ga = grundavdrag(gross, figures.prisbasbelopp)
   const taxable = Math.max(0, gross - ga)
   const municipalTax = taxable * kommunalRate
-  const stateTax = Math.max(0, taxable - STATE_TAX_SKIKTGRANS) * STATE_TAX_RATE
-  const jsaRaw = jobbskatteavdrag(gross, ga, kommunalRate)
+  const stateTax = Math.max(0, taxable - figures.skiktgrans) * STATE_TAX_RATE
+  const jsaRaw = jobbskatteavdrag(gross, ga, kommunalRate, figures.prisbasbelopp)
   const workTaxCredit = Math.min(jsaRaw, municipalTax + stateTax)
   return { net: gross - municipalTax - stateTax + workTaxCredit }
 }
 
-export function computeLonevaxling(input?: Partial<LonevaxlingInputs>): LonevaxlingResult {
+export function computeLonevaxling(input: Partial<LonevaxlingInputs>, figures: SwedishFigures): LonevaxlingResult {
   const d = { ...defaultInputs(), ...input }
   const kommunalRate = d.municipalTaxPct / 100
 
@@ -80,8 +82,8 @@ export function computeLonevaxling(input?: Partial<LonevaxlingInputs>): Lonevaxl
   const cashAfterYr = grossYr - sacrificeYr
   const cashAfterMo = cashAfterYr / 12
 
-  const before = netEmploymentSalary(grossYr, kommunalRate)
-  const after = netEmploymentSalary(cashAfterYr, kommunalRate)
+  const before = netEmploymentSalary(grossYr, kommunalRate, figures)
+  const after = netEmploymentSalary(cashAfterYr, kommunalRate, figures)
   const takeHomeReduction = before.net - after.net
   const taxSavedNow = sacrificeYr - takeHomeReduction
   const marginalRateNow = sacrificeYr > 0 ? taxSavedNow / sacrificeYr : 0
@@ -94,9 +96,9 @@ export function computeLonevaxling(input?: Partial<LonevaxlingInputs>): Lonevaxl
   const leverage = takeHomeReduction > 0 ? netPensionValue / takeHomeReduction : 0
   const netBenefit = sacrificeYr > 0 ? netPensionValue - takeHomeReduction : 0
 
-  const ceilingMo = PENSION_CEILING_YR / 12
-  const sgiCeilingMo = SGI_CEILING_YR / 12
-  const brytpunktYr = STATE_TAX_SKIKTGRANS + grundavdrag(STATE_TAX_SKIKTGRANS)
+  const ceilingMo = pensionCeilingYr(figures) / 12
+  const sgiCeilingMo = sgiCeilingYr(figures) / 12
+  const brytpunktYr = figures.skiktgrans + grundavdrag(figures.skiktgrans, figures.prisbasbelopp)
   const brytpunktMo = brytpunktYr / 12
 
   const eligible = grossMo > ceilingMo

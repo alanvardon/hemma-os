@@ -19,6 +19,8 @@ import DriftModal from '../components/DriftModal'
 import SavingsModal from '../components/SavingsModal'
 import ConstantsModal from '../components/ConstantsModal'
 import RulesNotice from '../components/RulesNotice'
+import YearlyFiguresNotice from '../components/YearlyFiguresNotice'
+import { stockholmYear } from '../lib/date'
 import UndoToast from '../components/UndoToast'
 import { Money } from '../components/AnimatedNumber'
 import { loadActiveMortgageCostSnapshot, loadMortgageBalanceSnapshot } from '../lib/mortgage-store'
@@ -36,6 +38,8 @@ export default function Bostadskalkyl() {
   const shared = useMessages(sharedMessages)
   const { id } = useParams() // present on /bostadskalkyl/:id; absent on /new
   const isNew = !id
+
+  const [thisYear] = useState(() => stockholmYear())
 
   // Lock viewport scroll for the two-column calculator layout
   useLayoutEffect(() => {
@@ -346,7 +350,18 @@ export default function Bostadskalkyl() {
 
       <main className="layout">
         <InputsColumn
-          notice={<RulesNotice constants={constants} onUpdate={handleUpdateRules} />}
+          notice={<>
+            <RulesNotice constants={constants} onUpdate={handleUpdateRules} />
+            {/* Not before the load: the settings shown until then are not the saved ones. */}
+            {hydrated && (
+              <YearlyFiguresNotice
+                tool="housing"
+                year={thisYear}
+                fastighetsavgiftCap={constants.fastighetsavgiftCap}
+                onUpdate={(fastighetsavgiftCap) => setConstants({ ...constants, fastighetsavgiftCap })}
+              />
+            )}
+          </>}
           inputs={inputs}
           setField={setField}
           figures={figures}

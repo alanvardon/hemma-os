@@ -4,7 +4,7 @@
 // "English (svenska)" from the glossary.
 import { render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import Konsultkalkyl from './Konsultkalkyl'
 import { LanguageProvider } from '../components/LanguageProvider'
 import * as Store from '../lib/konsult-store'
@@ -23,9 +23,13 @@ function renderPage(lang: Lang) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-01T10:00:00+01:00'))
   vi.mocked(Store.load).mockResolvedValue(null)
   vi.mocked(Store.save).mockResolvedValue()
 })
+
+afterEach(() => { vi.useRealTimers() })
 
 describe('Konsultkalkyl copy', () => {
   it('renders statutory terms as "English (svenska)" in English', async () => {

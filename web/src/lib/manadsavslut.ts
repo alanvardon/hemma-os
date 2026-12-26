@@ -392,11 +392,6 @@ export function triageMonthKeys(dates: (string | null | undefined)[]): string[] 
   return Array.from(set).sort().reverse()
 }
 
-/** Today's date (YYYY-MM-DD) on the Europe/Stockholm calendar, whatever the device zone. */
-export function stockholmTodayISO(now: Date = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Stockholm', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
-}
-
 /** The month the import triage opens on: the calendar month before `todayISO`
     when any row falls in it, otherwise 'all'. */
 export function defaultTriageMonth(monthKeys: string[], todayISO: string): string {

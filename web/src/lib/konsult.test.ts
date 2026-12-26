@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { computeContracting, defaultInputs } from './konsult'
+import { swedishFigures } from './yearly-figures'
+
+const FIGURES_2026 = swedishFigures(2026).figures
+const FIGURES_2027 = swedishFigures(2027).figures
 
 // Golden values below are hand-derived from the 2026 constants + the formula
 // in konsult.ts (revenue -> salary split -> corp tax -> dividend, and
@@ -8,7 +12,7 @@ import { computeContracting, defaultInputs } from './konsult'
 // A regression here produces confidently wrong kronor, so treat any diff as
 // a bug in the code, not the test.
 describe('computeContracting: defaults', () => {
-  const r = computeContracting()
+  const r = computeContracting({}, FIGURES_2026)
 
   it('billable time and revenue', () => {
     // 52 - 6 holiday - 6 sick = 40 billable weeks * 40h * 1000kr
@@ -54,7 +58,7 @@ describe('computeContracting: defaults', () => {
 
 describe('computeContracting: edge cases', () => {
   it('zero billable hours: no revenue but salary/tax cost still runs', () => {
-    const r = computeContracting({ holidayWeeks: 26, sickWeeks: 26 })
+    const r = computeContracting({ holidayWeeks: 26, sickWeeks: 26 }, FIGURES_2026)
     expect(r.billableWeeks).toBe(0)
     expect(r.revenue).toBe(0)
     expect(r.profitBeforeTax).toBeCloseTo(-923_076, 4)
@@ -66,7 +70,7 @@ describe('computeContracting: edge cases', () => {
 
   it('lönevaxling above the salary counts as the whole salary, never more', () => {
     // 20 000 x 12 = 240 000 salary; 25 000 x 12 = 300 000 asked for -> 240 000
-    const r = computeContracting({ grossSalaryMonthly: 20_000, lonevaxlingMonthly: 25_000 })
+    const r = computeContracting({ grossSalaryMonthly: 20_000, lonevaxlingMonthly: 25_000 }, FIGURES_2026)
     expect(r.lonevaxling).toBe(240_000)
     expect(r.cashSalary).toBe(0)
     expect(r.employerFee).toBe(0)
@@ -77,25 +81,94 @@ describe('computeContracting: edge cases', () => {
   })
 
   it('dividend above the allowance is capped, excess stays retained', () => {
-    const r = computeContracting({ rate: 3000 })
+    const r = computeContracting({ rate: 3000 }, FIGURES_2026)
     expect(r.profitAfterTax).toBeCloseTo(3_078_277.656, 4)
     expect(r.dividend).toBe(322_400)
     expect(r.retainedProfit).toBeCloseTo(2_755_877.656, 4)
   })
 
   it('dividend below the allowance passes through profitAfterTax uncapped', () => {
-    const r = computeContracting({ rate: 700 })
+    const r = computeContracting({ rate: 700 }, FIGURES_2026)
     expect(r.profitAfterTax).toBeCloseTo(156_357.656, 3)
     expect(r.dividend).toBeCloseTo(156_357.656, 3) // under 322,400 -> not capped
     expect(r.retainedProfit).toBeCloseTo(0, 6)
   })
 })
 
+// Worked out by hand from the 2027 figures: prisbasbelopp 59 600, skiktgräns 660 300.
+//   Grundavdrag above 7.88 × 59 600 = 469 648 kr: 0.293 × 59 600 = 17 462.80,
+//   rounded up to 17 500. So taxable income is exactly 660 300 at a cash salary of
+//   660 300 + 17 500 = 677 800.
+//   Jobbskatteavdrag between 8.08 and 13.54 × 59 600 (481 568 to 806 984 kr) does
+//   not depend on the salary: (3.027 × 59 600 − 17 500) × 32.38 % = 162 909.20 ×
+//   0.3238 = 52 749.99896.
+describe('computeContracting: 2027, around the skiktgräns', () => {
+  const at = (grossSalaryMonthly: number, figures = FIGURES_2027) =>
+    computeContracting({ grossSalaryMonthly, lonevaxlingMonthly: 0 }, figures)
+
+  it('4 kr below: no state tax', () => {
+    const r = at(56_483) // × 12 = 677 796
+    expect(r.grundavdrag).toBe(17_500)
+    expect(r.taxableIncome).toBe(660_296)
+    expect(r.municipalTax).toBeCloseTo(213_803.8448, 6) // 660 296 × 0.3238
+    expect(r.stateTax).toBe(0)
+    expect(r.workTaxCredit).toBeCloseTo(52_749.99896, 6)
+    expect(r.netSalary).toBeCloseTo(516_742.15416, 6) // 677 796 − 213 803.8448 + 52 749.99896
+  })
+
+  it('exactly at it: still no state tax', () => {
+    const r = at(677_800 / 12)
+    expect(r.taxableIncome).toBe(660_300)
+    expect(r.municipalTax).toBeCloseTo(213_805.14, 6) // 660 300 × 0.3238
+    expect(r.stateTax).toBe(0)
+    expect(r.netSalary).toBeCloseTo(516_744.85896, 6) // 677 800 − 213 805.14 + 52 749.99896
+  })
+
+  it('8 kr above: 20% state tax on those 8 kr', () => {
+    const r = at(56_484) // × 12 = 677 808
+    expect(r.taxableIncome).toBe(660_308)
+    expect(r.municipalTax).toBeCloseTo(213_807.7304, 6) // 660 308 × 0.3238
+    expect(r.stateTax).toBeCloseTo(1.6, 6) // 8 × 0.20
+    expect(r.netSalary).toBeCloseTo(516_748.66856, 6) // 677 808 − 213 807.7304 − 1.60 + 52 749.99896
+  })
+
+  it('the same salary still pays state tax with the 2026 figures', () => {
+    // 677 808 − 17 400 = 660 408; (660 408 − 643 000) × 0.20 = 3 481.60
+    expect(at(56_484, FIGURES_2026).stateTax).toBeCloseTo(3_481.6, 6)
+  })
+})
+
+describe('computeContracting: defaults with the 2027 figures', () => {
+  const r = computeContracting({}, FIGURES_2027)
+
+  it('caps the dividend at the 333,600 allowance', () => {
+    expect(r.profitAfterTax).toBeCloseTo(537_477.656, 6) // company side: no yearly figure in it
+    expect(r.dividend).toBe(333_600)
+    expect(r.netDividend).toBe(266_880) // 333 600 × 0.80
+    expect(r.retainedProfit).toBeCloseTo(203_877.656, 6)
+  })
+
+  it('taxes the 600,000 cash salary', () => {
+    expect(r.taxableIncome).toBe(582_500) // 600 000 − 17 500
+    expect(r.municipalTax).toBeCloseTo(188_613.5, 6)
+    expect(r.netSalary).toBeCloseTo(464_136.49896, 6) // 600 000 − 188 613.50 + 52 749.99896
+    expect(r.totalNetIncome).toBeCloseTo(731_016.49896, 6)
+  })
+
+  it('keeps an allowance the user has saved', () => {
+    expect(computeContracting({ dividendAllowance: 322_400 }, FIGURES_2027).dividend).toBe(322_400)
+  })
+})
+
 describe('defaultInputs', () => {
   it('encodes the verified 2026 constants', () => {
-    const d = defaultInputs()
+    const d = defaultInputs(FIGURES_2026)
     expect(d.dividendAllowance).toBe(322_400)
     expect(d.employerFeePct).toBe(31.42)
     expect(d.sarskildLoneskattPct).toBe(24.26)
+  })
+
+  it('takes the dividend allowance of the given year', () => {
+    expect(defaultInputs(FIGURES_2027)).toEqual({ ...defaultInputs(FIGURES_2026), dividendAllowance: 333_600 })
   })
 })

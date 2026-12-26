@@ -13,7 +13,7 @@ export const lonevaxlingMessages = defineMessages({
   sv: {
     documentTitle: 'Löneväxling — Hemma·OS',
     title: 'Löneväxling',
-    tagline: 'Lönar det sig att byta lön mot pension — och hur mycket? Sverige, 2026',
+    tagline: (year: number) => `Lönar det sig att byta lön mot pension — och hur mycket? Sverige, ${year}`,
     reset: 'Återställ',
     resetTitle: 'Återställ till exemplet',
     s1Title: 'Lön',
@@ -32,11 +32,10 @@ export const lonevaxlingMessages = defineMessages({
     s2NoteB: ' som bra arbetsgivare lägger på din premie. Skatt vid uttag är oftast din framtida kommunalskatt som pensionär.',
     uplift: T.upprakning.sv,
     withdrawalTax: T.skattVidUttag.sv,
-    s3Title: 'Skattesats 2026',
-    // TODO(owner): 643 000 kr is the skiktgräns, not the brytpunkt — wording pending owner decision
+    s3Title: (year: number) => `Skattesats ${year}`,
     s3NoteA: 'Ange din ',
     s3NoteStrong: 'kommunalskatt',
-    s3NoteB: ` för din kommun. Den statliga skatten (20${NN}% över brytpunkten på 643${NN}000${NN}kr) är fast för 2026.`,
+    s3NoteB: (limit: string, year: number) => ` för din kommun. Den statliga skatten (20${NN}% över skiktgränsen på ${limit}${NN}kr) är fast för ${year}.`,
     municipalTax: T.kommunalskatt.sv,
     verdictOk: (max: string) => `Du är över pensionstaket — du kan växla upp till ${max}/mån.`,
     verdictNo: (ceiling: string) => `Du behöver tjäna minst ${ceiling}/mån innan löneväxling lönar sig.`,
@@ -66,7 +65,7 @@ export const lonevaxlingMessages = defineMessages({
     netGain: 'Nettovinst vs kontant lön',
     netGainGloss: 'i dagens kronor',
     warnLabel: 'Att tänka på · innan du bestämmer dig',
-    foot: `Uppskattning för en anställd under 66 år, inkomståret 2026. Den nedre gränsen för att kunna växla är pensionstaket (8,07 × inkomstbasbelopp ÷ 12 ≈ 56${NN}087${NN}kr/mån). Siffrorna under "Vid uttag" är i dagens kronor — ingen avkastning på sparandet antas. Ingen skatterådgivning.`,
+    foot: (year: number, ceiling: string) => `Uppskattning för en anställd under 66 år, inkomståret ${year}. Den nedre gränsen för att kunna växla är pensionstaket (8,07 × inkomstbasbelopp ÷ 12 ≈ ${ceiling}${NN}kr/mån). Siffrorna under "Vid uttag" är i dagens kronor — ingen avkastning på sparandet antas. Ingen skatterådgivning.`,
     mobileGive: 'Avstår netto/mån',
     mobileLeverage: T.havstang.sv,
     warnings: {
@@ -86,7 +85,7 @@ export const lonevaxlingMessages = defineMessages({
   en: {
     documentTitle: `${toolNames.Löneväxling} — Hemma·OS`,
     title: toolNames.Löneväxling,
-    tagline: 'Is it worth swapping salary for pension — and how much? Sweden, 2026',
+    tagline: (year: number) => `Is it worth swapping salary for pension — and how much? Sweden, ${year}`,
     reset: 'Reset',
     resetTitle: 'Reset to the example',
     s1Title: 'Salary',
@@ -105,11 +104,10 @@ export const lonevaxlingMessages = defineMessages({
     s2NoteB: ' good employers add to your premium. Tax at withdrawal is usually your future municipal income tax (kommunalskatt) as a pensioner.',
     uplift: T.upprakning.en,
     withdrawalTax: T.skattVidUttag.en,
-    s3Title: 'Tax rate 2026',
-    // TODO(owner): 643 000 kr is the skiktgräns, not the brytpunkt — wording pending owner decision
+    s3Title: (year: number) => `Tax rate ${year}`,
     s3NoteA: 'Set your ',
     s3NoteStrong: 'municipal income tax (kommunalskatt)',
-    s3NoteB: ` to your municipality. The state tax (20${NN}% over the 643${NN}000${NN}kr brytpunkt) is fixed for 2026.`,
+    s3NoteB: (limit: string, year: number) => ` to your municipality. The state tax, 20${NN}% above the state tax threshold (skiktgräns) of ${limit}${NN}kr, is fixed for ${year}.`,
     municipalTax: T.kommunalskatt.en,
     verdictOk: (max: string) => `You are above the income pension ceiling (pensionstak) — you can sacrifice up to ${max}/month.`,
     verdictNo: (ceiling: string) => `You need to earn at least ${ceiling}/month before salary sacrifice pays off.`,
@@ -139,7 +137,7 @@ export const lonevaxlingMessages = defineMessages({
     netGain: 'Net gain vs cash salary',
     netGainGloss: "today's kronor",
     warnLabel: 'Things to consider · before you decide',
-    foot: `Estimate for an employee under 66, income year 2026. The eligibility floor is the income pension ceiling (pensionstak) (8,07 × income base amount (inkomstbasbelopp) ÷ 12 ≈ 56${NN}087${NN}kr/month). "At withdrawal" figures are in today's kronor — no investment growth is assumed. Not tax advice.`,
+    foot: (year: number, ceiling: string) => `Estimate for an employee under 66, income year ${year}. The eligibility floor is the income pension ceiling (pensionstak) (8,07 × income base amount (inkomstbasbelopp) ÷ 12 ≈ ${ceiling}${NN}kr/month). "At withdrawal" figures are in today's kronor — no investment growth is assumed. Not tax advice.`,
     mobileGive: 'Give up net/mo',
     mobileLeverage: T.havstang.en,
     warnings: {

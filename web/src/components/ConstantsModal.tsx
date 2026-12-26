@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import { Dialog } from 'radix-ui'
-import { DEFAULT_CONSTANTS, type Constants } from '../lib/calc'
+import { constantsFor, type Constants } from '../lib/calc'
+import { stockholmYear } from '../lib/date'
+import { swedishFigures } from '../lib/yearly-figures'
 import AnimatedDialog from './AnimatedDialog'
 import { useMessages } from './LanguageProvider'
 import { m } from './messages'
@@ -8,7 +10,7 @@ import { m } from './messages'
 // Editor for the tunable statutory constants. Same component backs the global
 // defaults (from the dashboard) and a single scenario's override (from the
 // calculator) — the parent passes the value + an onChange that writes to the
-// right place. Edits apply live; the reset button restores the 2026 defaults.
+// right place. Edits apply live; the reset button restores this year's defaults.
 
 interface Props {
   open: boolean
@@ -59,6 +61,8 @@ function NumRow({
 export default function ConstantsModal({ open, onOpenChange, value: c, onChange, title, subtitle, notice }: Props) {
   const tm = useMessages(m)
   const t = tm.constants
+  // The amounts the reset button restores, and the year they belong to.
+  const { figures, year } = swedishFigures(stockholmYear())
   return (
     <AnimatedDialog open={open} onOpenChange={onOpenChange} contentClassName="modal">
       <div className="modal-header">
@@ -81,7 +85,7 @@ export default function ConstantsModal({ open, onOpenChange, value: c, onChange,
 
         <div className="const-group">
           <div className="const-group-title">{t.propertyFeeGroup}</div>
-          <NumRow label={t.smahusCap} hint={t.smahusCapHint} value={c.fastighetsavgiftCap} suffix="kr" step={1} onChange={(v) => onChange({ ...c, fastighetsavgiftCap: v })} />
+          <NumRow label={t.smahusCap} hint={t.smahusCapHint(year)} value={c.fastighetsavgiftCap} suffix="kr" step={1} onChange={(v) => onChange({ ...c, fastighetsavgiftCap: v })} />
         </div>
 
         <div className="const-group">
@@ -101,8 +105,8 @@ export default function ConstantsModal({ open, onOpenChange, value: c, onChange,
           <NumRow label={t.incomeSurcharge} hint={t.incomeSurchargeHint} value={c.amort.incomeSurchargePct} suffix="%" onChange={(v) => onChange({ ...c, amort: { ...c.amort, incomeSurchargePct: v } })} />
         </div>
 
-        <button type="button" className="btn btn-ghost const-reset" onClick={() => onChange(DEFAULT_CONSTANTS)}>
-          {t.reset}
+        <button type="button" className="btn btn-ghost const-reset" onClick={() => onChange(constantsFor(figures))}>
+          {t.reset(year)}
         </button>
       </div>
     </AnimatedDialog>

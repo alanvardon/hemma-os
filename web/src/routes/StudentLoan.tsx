@@ -6,6 +6,7 @@ import {
   type StudentLoanInputs,
 } from '../lib/studentloan'
 import * as studentLoanStore from '../lib/studentloan-store'
+import { stockholmTodayISO } from '../lib/date'
 import { Money, Num } from '../components/AnimatedNumber'
 import ExpandableChartCard from '../components/charts/ExpandableChartCard'
 import ChartLegend from '../components/charts/ChartLegend'
@@ -15,6 +16,7 @@ import { useToolPageActive } from '../lib/toolTransition'
 import { parseFormatted } from '../lib/format'
 import Collapse from '../components/Collapse'
 import PageHeader from '../components/PageHeader'
+import YearlyFiguresNotice from '../components/YearlyFiguresNotice'
 import ThemeToggle from '../components/ThemeToggle'
 import { useSaveFlash } from '../components/useSaveFlash'
 import { reportPersistenceError } from '../lib/persistence-error'
@@ -96,7 +98,8 @@ export default function StudentLoan() {
   const { theme } = useTheme()
   const t = useMessages(studentLoanMessages)
   const active = useToolPageActive('/student-loan')
-  const [inputs, setInputs] = useState<StudentLoanInputs>(defaultStudentLoanInputs)
+  const [today] = useState(() => stockholmTodayISO())
+  const [inputs, setInputs] = useState<StudentLoanInputs>(() => defaultStudentLoanInputs(today))
   const [hydrated, setHydrated] = useState(false)
 
   // Load persisted inputs once on mount (async — localStorage today, cloud
@@ -165,8 +168,14 @@ export default function StudentLoan() {
     saveToStorage(next)
   }
 
+  function handleUpdateFigures(patch: Partial<StudentLoanInputs>) {
+    const next = { ...inputs, ...patch }
+    setInputs(next)
+    saveToStorage(next)
+  }
+
   function handleReset() {
-    const d = defaultStudentLoanInputs()
+    const d = defaultStudentLoanInputs(today)
     setInputs(d)
     saveToStorage(d)
   }
@@ -247,6 +256,10 @@ export default function StudentLoan() {
 
         {/* ── INPUTS (left rail) ─────────────────────── */}
         <div className="inputs-col">
+
+          {hydrated && (
+            <YearlyFiguresNotice tool="studentLoan" today={today} saved={inputs} onUpdate={handleUpdateFigures} />
+          )}
 
           <div className="section">
             <div className="section-label">

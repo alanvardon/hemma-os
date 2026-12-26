@@ -12,7 +12,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import Bostadskalkyl from './Bostadskalkyl'
 import { flushScenarioSave, useStore } from '../store/useStore'
 import { DEFAULT_INPUTS, DEFAULT_CONSTANTS, type Constants } from '../lib/calc'
@@ -327,6 +327,14 @@ describe('Bostadskalkyl — Hämta från Bolånekoll (plan 118)', () => {
 // writes/failures gate: cloud write, visible failure, and an undo that can only
 // ever write back to the scenario or draft it came from.
 describe('Bostadskalkyl — update to today’s rules', () => {
+  // Settings without their own cap carry 2026's, which a later year flags with a
+  // second notice (plan 207), so these tests run in 2026.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-01T10:00:00+01:00'))
+  })
+  afterEach(() => { vi.useRealTimers() })
+
   const OLD: Constants = {
     ...DEFAULT_CONSTANTS,
     minDownPaymentPct: 15,

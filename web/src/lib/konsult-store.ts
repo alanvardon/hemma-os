@@ -6,8 +6,10 @@
    strings are tool-specific. Exported signatures unchanged, so Konsultkalkyl.tsx
    is untouched. */
 
+import { stockholmYear } from './date'
 import { defaultInputs, type KonsultInputs } from './konsult'
 import { createToolStateStore } from './tool-store'
+import { swedishFigures } from './yearly-figures'
 
 export const STORAGE_KEY = 'bostadskalkyl_konsult_v1'
 
@@ -17,7 +19,7 @@ export const STORAGE_KEY = 'bostadskalkyl_konsult_v1'
 function _merge(saved: unknown): KonsultInputs | null {
   if (!saved || typeof saved !== 'object') return null
   const s = saved as Record<string, unknown>
-  const d = defaultInputs()
+  const d = defaultInputs(swedishFigures(stockholmYear()).figures)
   for (const k of Object.keys(d) as (keyof KonsultInputs)[]) {
     const v = s[k]
     if (v === undefined) continue // absent legacy field → current default

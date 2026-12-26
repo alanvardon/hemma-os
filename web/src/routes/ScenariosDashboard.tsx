@@ -15,6 +15,8 @@ import ScenarioCard from '../components/ScenarioCard'
 import UndoToast from '../components/UndoToast'
 import ConstantsModal from '../components/ConstantsModal'
 import RulesNotice from '../components/RulesNotice'
+import YearlyFiguresNotice from '../components/YearlyFiguresNotice'
+import { stockholmYear } from '../lib/date'
 import ReadFailed from '../components/ReadFailed'
 import { useReadFailed } from '../components/useReadFailed'
 import { markVtTransition } from '../lib/viewTransition'
@@ -54,6 +56,7 @@ export default function ScenariosDashboard() {
   const setGlobalConstants = useStore((s) => s.setGlobalConstants)
   const hydrate = useStore((s) => s.hydrate)
   const hydrated = useStore((s) => s.hydrated)
+  const [thisYear] = useState(() => stockholmYear())
   const readFailed = useReadFailed('scenarios')
   const duplicateScenario = useStore((s) => s.duplicateScenario)
   const renameScenario = useStore((s) => s.renameScenario)
@@ -283,7 +286,18 @@ export default function ScenariosDashboard() {
         onChange={setGlobalConstants}
         title={t.defaultSettings}
         subtitle={t.defaultSettingsSubtitle}
-        notice={<RulesNotice constants={globalConstants} onUpdate={() => setGlobalConstants(withCurrentRules(globalConstants))} />}
+        notice={<>
+          <RulesNotice constants={globalConstants} onUpdate={() => setGlobalConstants(withCurrentRules(globalConstants))} />
+          {/* Not before the load: the settings shown until then are not the saved ones. */}
+          {hydrated && (
+            <YearlyFiguresNotice
+              tool="housing"
+              year={thisYear}
+              fastighetsavgiftCap={globalConstants.fastighetsavgiftCap}
+              onUpdate={(fastighetsavgiftCap) => setGlobalConstants({ ...globalConstants, fastighetsavgiftCap })}
+            />
+          )}
+        </>}
       />
     </>
   )
