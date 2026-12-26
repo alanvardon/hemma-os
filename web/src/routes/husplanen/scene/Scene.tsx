@@ -33,6 +33,8 @@ import type { Item, PlanV2, ViewPrefs } from '../../../lib/husplanen/plan'
 import { applyDoorSwings, applyHallwayLamp, buildBelow, disposeBelow, syncHallwayEnv } from './belowScene'
 import { buildSwings } from './swingsScene'
 import type { SceneLabels } from './labels'
+import { aimAside, createItemBoxes, isShown, OWN_FOV, screenBox, stepAside, type ScreenBox, type WorldBox } from './lens'
+import { createSnapshots } from './snapshots'
 import { buildDims, buildHighlights, isFocus, type MeasureHighlight } from './dims'
 import { buildItem } from './itemsScene'
 import { daylightPass, drawInteractive } from './daylight'
@@ -53,6 +55,7 @@ import { buildBoard, buildEast, buildEastLabel, buildFloors, buildKnee, buildRaf
 import { disposeBuilt, disposeObject, type Built, type LabelData } from './util'
 
 export type { MeasureHighlight } from './dims'
+export type { ScreenBox, WorldBox } from './lens'
 export type CameraPresetId = keyof ReturnType<typeof cameraPresets>
 
 /** The fields a drag changes: x, and z for everything but partition walls and storage rooms. */
@@ -90,8 +93,20 @@ export interface SceneProps {
 export interface SceneHandle {
   getCamera(): THREE.PerspectiveCamera | null
   getCanvas(): HTMLCanvasElement | null
-  /** Fly (or jump, with reduced motion or `instant`) to a camera pose. */
-  flyTo(cam: Camera, opts?: { instant?: boolean; onDone?: () => void }): void
+  /** The pose now, to fly back to later; null while a frame hook has the camera (walk mode). */
+  getPose(): Camera | null
+  /** Fly (or jump, with reduced motion or `instant`) to a camera pose, in `ms` (650). */
+  flyTo(cam: Camera, opts?: FlyOptions): void
+  /** Where a drawn item is, in world metres; null when it is not drawn, as while a fix's preview stands in for it. */
+  itemBox(id: string): WorldBox | null
+  /** The same box on screen, as in the last frame. It may reach outside the canvas; null when not drawn or behind the camera. */
+  itemScreenBox(id: string): ScreenBox | null
+  /** Ease the picture to the left and slightly smaller, clear of an open drawer on the right. Walk and photo mode ignore it. */
+  setAside(on: boolean): void
+  /** The field of view in degrees, null for the scene's own. A frame hook's owner (walk mode) sets the camera's itself. */
+  setFov(fov: number | null): void
+  /** Draw the plan from another pose into a small 2D canvas, at that canvas's size. False when it cannot now (walking, photo mode, no WebGL). */
+  snapshot(pose: Camera, target: HTMLCanvasElement): boolean
   /** Suspend or resume orbiting and item picking/dragging. */
   setOrbitEnabled(on: boolean): void
   /** Called every frame before rendering, instead of the camera tween and OrbitControls. */
@@ -106,6 +121,12 @@ export interface SceneHandle {
   stopPhoto(): void
   /** Save the image on screen as a PNG download. Rejects when there is no image or it cannot be read. */
   savePhoto(): Promise<void>
+}
+
+export interface FlyOptions {
+  instant?: boolean
+  ms?: number
+  onDone?: () => void
 }
 
 export interface PhotoStartOptions {
@@ -133,7 +154,13 @@ export default function Scene(props: SceneProps) {
     () => ({
       getCamera: () => api.current?.getCamera() ?? null,
       getCanvas: () => api.current?.getCanvas() ?? null,
+      getPose: () => api.current?.getPose() ?? null,
       flyTo: (c, o) => api.current?.flyTo(c, o),
+      itemBox: (id) => api.current?.itemBox(id) ?? null,
+      itemScreenBox: (id) => api.current?.itemScreenBox(id) ?? null,
+      setAside: (on) => api.current?.setAside(on),
+      setFov: (fov) => api.current?.setFov(fov),
+      snapshot: (pose, target) => api.current?.snapshot(pose, target) ?? false,
       setOrbitEnabled: (on) => api.current?.setOrbitEnabled(on),
       setFrameHook: (fn) => api.current?.setFrameHook(fn),
       startPhoto: (o) => api.current?.startPhoto(o),
@@ -152,7 +179,7 @@ export default function Scene(props: SceneProps) {
       <Canvas
         dpr={nice ? [1, 2] : [1, 1.25]}
         shadows="percentage"
-        camera={{ fov: 48, near: 0.05, far: 200 }}
+        camera={{ fov: OWN_FOV, near: 0.05, far: 200 }}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
         onCreated={({ gl }) => {
           gl.toneMapping = THREE.NeutralToneMapping
@@ -238,6 +265,10 @@ interface CutLayer {
   hidden: boolean
 }
 
+/** The camera is on the outside of the surface. */
+const isOutside = ({ p, n }: CutLayer, eye: THREE.Vector3) => (eye.x - p.x) * n.x + (eye.y - p.y) * n.y + (eye.z - p.z) * n.z >= 0
+const putOnLayer = ({ g }: CutLayer, hidden: boolean) => g.traverse((ob) => ob.layers.set(hidden ? 1 : 0))
+
 const LABEL_STYLE: Record<LabelData['kind'], Partial<CSSStyleDeclaration>> = {
   dim: { font: '600 11px ui-monospace, Menlo, Consolas, monospace', color: '#7c2d12', background: 'rgba(255,250,245,.94)', border: '1px solid #e8762b', borderRadius: '6px', padding: '1px 6px' },
   big: { font: '600 13px ui-monospace, Menlo, Consolas, monospace', color: '#7c2d12', background: 'rgba(255,250,245,.94)', border: '1px solid #e8762b', borderRadius: '6px', padding: '2px 8px' },
@@ -297,6 +328,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera
   const size = useThree((s) => s.size)
   const dpr = useThree((s) => s.viewport.dpr)
+  const getThree = useThree((s) => s.get)
   const today = shellToday
   const bedroom = useBedroom(props.bedroomPack, gl.capabilities.getMaxAnisotropy(), props.onBedroomPackError)
 
@@ -338,6 +370,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   const [graph] = useState(makeGraph)
   const dirty = useRef(true)
   const groups = useRef(new Map<string, THREE.Object3D>()).current
+  const [boxOf] = useState(() => createItemBoxes(groups))
   const nice = view.quality === 'nice'
   // 2k textures only where they pay off: 'nice' quality on a fine pointer (desktop)
   const texRes: TexRes = nice && !coarsePointer() ? '2k' : '1k'
@@ -589,8 +622,11 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     tween: { p0: THREE.Vector3; t0: THREE.Vector3; p: THREE.Vector3; t: THREE.Vector3; start: number; dur: number; done?: () => void } | null
     hook: ((dt: number, camera: THREE.PerspectiveCamera) => void) | null
     orbit: boolean
-    last: number
-  }>({ controls: null, tween: null, hook: null, orbit: true, last: 0 })
+    /** asked for by `setFov`; null = the scene's own */
+    fov: number | null
+    /** `k` eases to 1 while the picture makes room for a drawer */
+    aside: { on: boolean; k: number }
+  }>({ controls: null, tween: null, hook: null, orbit: true, fov: null, aside: { on: false, k: 0 } })
 
   useEffect(() => {
     const el = gl.domElement
@@ -605,12 +641,8 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
       ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1)
       ray.setFromCamera(ndc, camera)
     }
-    const shown = (o: THREE.Object3D | null) => {
-      for (let p = o; p; p = p.parent) if (!p.visible) return false
-      return true
-    }
     const pick = (): string | null => {
-      const hits = ray.intersectObjects([...groups.values()], true).filter((h) => !h.object.userData.overlay && shown(h.object))
+      const hits = ray.intersectObjects([...groups.values()], true).filter((h) => !h.object.userData.overlay && isShown(h.object))
       for (const h of hits) {
         let ob: THREE.Object3D | null = h.object
         while (ob && !ob.userData.itemId) ob = ob.parent
@@ -705,7 +737,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     }
   }, [gl, camera, groups])
 
-  const flyTo = (c: Camera, opts: { instant?: boolean; onDone?: () => void } = {}) => {
+  const flyTo = (c: Camera, opts: FlyOptions = {}) => {
     const controls = ctl.current.controls
     const p = new THREE.Vector3(...c.p)
     const t = new THREE.Vector3(...c.t)
@@ -718,7 +750,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
       opts.onDone?.()
       return
     }
-    ctl.current.tween = { p0: camera.position.clone(), t0: controls.target.clone(), p, t, start: performance.now(), dur: 650, done: opts.onDone }
+    ctl.current.tween = { p0: camera.position.clone(), t0: controls.target.clone(), p, t, start: performance.now(), dur: Math.max(1, opts.ms ?? 650), done: opts.onDone }
   }
   const flyRef = useRef(flyTo)
   useEffect(() => {
@@ -828,7 +860,27 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     apiRef.current = {
       getCamera: () => camera,
       getCanvas: () => gl.domElement,
+      getPose: () => {
+        const { controls, hook } = ctl.current
+        return controls && !hook ? { p: camera.position.toArray(), t: controls.target.toArray() } : null
+      },
       flyTo: (c, opts) => flyRef.current(c, opts),
+      itemBox: (id) => {
+        const box = boxOf(id)
+        return box && { min: box.min.toArray(), max: box.max.toArray() }
+      },
+      itemScreenBox: (id) => {
+        const box = boxOf(id)
+        const { width, height } = getThree().size
+        return box && screenBox(box, camera, width, height)
+      },
+      setAside: (on) => {
+        ctl.current.aside.on = on
+      },
+      setFov: (fov) => {
+        ctl.current.fov = fov
+      },
+      snapshot: (pose, target) => snapshotRef.current(pose, target),
       setOrbitEnabled: (on) => {
         ctl.current.orbit = on
         if (ctl.current.controls) ctl.current.controls.enabled = on
@@ -844,7 +896,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     return () => {
       apiRef.current = null
     }
-  }, [apiRef, camera, gl])
+  }, [apiRef, camera, gl, boxOf, getThree])
 
   // ----- post-processing, 'nice' quality only
   const composerRef = useRef<EffectComposer | null>(null)
@@ -922,10 +974,73 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     })
   }
 
+  // ----- the light and tone every picture of the plan is drawn with
+  const drawLit = (draw: () => void) => {
+    if (lamplight && !photo.current) lamplight(draw)
+    else drawInteractive(gl, scene, lights.sun, darkSky, graph.winLights.children, scene.background !== gradient,
+      draw, { sash: mats.M.sash, sky: mood.env, soft: !!roomLight })
+  }
+
+  // ----- small pictures from other poses: drawn between two frames, which find the scene as they left it
+  const snapshots = useRef<ReturnType<typeof createSnapshots> | null>(null)
+  useEffect(() => () => {
+    snapshots.current?.dispose()
+    snapshots.current = null
+  }, [gl])
+  const snapshot = (pose: Camera, target: HTMLCanvasElement) => {
+    const ctx = target.getContext('2d')
+    if (!ctx || !target.width || !target.height) return false
+    if (walking || photo.current || gl.getContext().isContextLost()) return false
+    const shots = (snapshots.current ??= createSnapshots(gl))
+    shots.aim(pose, target.width, target.height)
+    const eye = shots.camera.position
+    // a previewed fix shows a ghost instead of the item: the plan itself still has the item
+    const faded = fadeId ? groups.get(fadeId) : undefined
+    const extras = [helper, graph.dims, graph.walk, ghostBuilt?.group].filter((o) => o?.visible)
+    const { background: sky } = scene
+    const { autoUpdate, needsUpdate } = gl.shadowMap
+    try {
+      extras.forEach((o) => o!.visible = false)
+      if (faded) faded.visible = true
+      cuts.forEach((cut) => putOnLayer(cut, view.cutaway && isOutside(cut, eye)))
+      scene.background = windowSky.loaded(geo, eye, skyLight) ?? gradient
+      // no light has moved: the last frame's shadows still hold unless something was rebuilt since
+      if (!dirty.current) gl.shadowMap.autoUpdate = gl.shadowMap.needsUpdate = false
+      drawLit(() => shots.draw(scene, nice))
+      shots.copyTo(ctx)
+      return true
+    } finally {
+      extras.forEach((o) => o!.visible = true)
+      if (faded) faded.visible = false
+      cuts.forEach((cut) => putOnLayer(cut, cut.hidden))
+      scene.background = sky
+      Object.assign(gl.shadowMap, { autoUpdate, needsUpdate })
+    }
+  }
+  const snapshotRef = useRef(snapshot)
+  useEffect(() => {
+    snapshotRef.current = snapshot
+  })
+
+  // ----- the lens: `setFov` and `setAside`, on top of whatever moves the camera
+  const aimLens = (dt: number, { width, height }: { width: number; height: number }) => {
+    const { hook, fov: asked, aside } = ctl.current
+    // walk mode has its own angle, and it and a photo use the whole window
+    const taken = !!hook || !!photo.current
+    const want = aside.on && !taken ? 1 : 0
+    const fov = taken ? camera.fov : asked ?? OWN_FOV
+    const moved = aside.k !== want
+    if (moved) aside.k = taken || reducedMotion() ? want : stepAside(aside.k, want, dt)
+    const resized = aside.k > 0 && (camera.view?.fullWidth !== width || camera.view.fullHeight !== height)
+    if (!moved && !resized && camera.fov === fov) return
+    camera.fov = fov
+    aimAside(camera, aside.k, width, height)
+    if (ctl.current.controls) ctl.current.controls.panSpeed = 1 / camera.zoom // a pan still follows the pointer
+  }
+
   // ----- frame loop (priority 1: this callback renders)
   const v = useMemo(() => new THREE.Vector3(), [])
-  const camPos = useMemo(() => new THREE.Vector3(), [])
-  useFrame((_, delta) => {
+  useFrame(({ size: now }, delta) => {
     const c = ctl.current
     const dt = Math.min(0.05, delta)
     // photo mode: the tracer draws; while it prepares, the camera holds still
@@ -949,6 +1064,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
       }
       c.controls?.update()
     }
+    aimLens(dt, now)
     const { props: p } = live.current
     const force = dirty.current
     if (force) {
@@ -956,12 +1072,11 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
       syncLabels()
     }
     scene.background = background()
-    camPos.copy(camera.position)
     cuts.forEach((cut) => {
-      const hide = p.view.cutaway && v.copy(camPos).sub(cut.p).dot(cut.n) >= 0
+      const hide = p.view.cutaway && isOutside(cut, camera.position)
       if (hide !== cut.hidden || force) {
         cut.hidden = hide
-        cut.g.traverse((ob) => ob.layers.set(hide ? 1 : 0))
+        putOnLayer(cut, hide)
       }
     })
     zones.visible = p.view.zones
@@ -994,9 +1109,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
         } else draw()
       } else gl.render(scene, camera)
     }
-    if (lamplight && !ph) lamplight(renderFrame)
-    else drawInteractive(gl, scene, lights.sun, darkSky, graph.winLights.children, scene.background !== gradient,
-      renderFrame, { sash: mats.M.sash, sky: mood.env, soft: !!roomLight })
+    drawLit(renderFrame)
     // place the labels: hidden with their group, or behind the camera
     const layer = layerRef.current
     if (layer) {

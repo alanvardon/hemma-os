@@ -25,6 +25,12 @@ const h = vi.hoisted(() => ({
 vi.mock('./husplanen/scene/Scene', () => ({
   default: function MockScene(props: { ref?: Ref<SceneHandle> }) {
     useImperativeHandle(props.ref, () => ({
+      getPose: () => null,
+      itemBox: () => null,
+      itemScreenBox: () => null,
+      setAside: () => {},
+      setFov: () => {},
+      snapshot: () => false,
       getCamera: () => null,
       getCanvas: () => null,
       flyTo: () => {},
