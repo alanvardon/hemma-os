@@ -10,13 +10,13 @@ import { SITE_DEF } from '../../lib/husplanen/plan'
 import { md } from './drawingMessages'
 import { fixEffect } from './fixText'
 import { describeItem, infoLines, typeLabel } from './itemText'
-import { groups, stepText } from './measureText'
+import { doorLabel, groups, stepText } from './measureText'
 import { m } from './messages'
 import { photoStatus } from './photoMode'
 import { parsePlanText } from './importPlan'
 import { rulesSummary, ruleText } from './rulesText'
 import { compassLabel, sunReadout } from './sunText'
-import { mt } from './textMessages'
+import { mt, type TextMessages } from './textMessages'
 import { headText, whereText } from './walkText'
 import { focusCaption, warningText } from './warningText'
 import { makeLabels } from './scene/labels'
@@ -63,6 +63,57 @@ describe('Husplanen text helpers, sv and en', () => {
     const d = steps.find((s) => s.code[0] === 'D')
     if (d) expect(stepText(d, 'S', mt.sv).fields).toHaveLength(2)
     expect(groups(mt.sv).map((g) => g.title)).toEqual(['A · Vinden', 'B · Våningen under', 'W · Fönster', 'D · Dörrar på våningen under'])
+  })
+
+  it('a door is called by its name, else by its number and wall', () => {
+    const door = (wall: 'N' | 'S' | 'W', kind: 'door' | 'panel' = 'door', name?: string) => ({ wall, kind, name })
+    expect(doorLabel(door('N'), 2, mt.sv)).toBe('Dörr 3, norra väggen')
+    expect(doorLabel(door('N'), 2, mt.en)).toBe('Door 3, north wall')
+    expect(doorLabel(door('S'), 0, mt.sv)).toBe('Dörr 1, södra väggen')
+    expect(doorLabel(door('S'), 0, mt.en)).toBe('Door 1, south wall')
+    expect(doorLabel(door('W', 'panel'), 5, mt.sv)).toBe('Skåp 6, västra änden')
+    expect(doorLabel(door('W', 'panel'), 5, mt.en)).toBe('Cupboard 6, west end')
+    expect(doorLabel(door('N', 'door', 'Badrum'), 2, mt.sv)).toBe('Badrum')
+    expect(doorLabel(door('W', 'panel', 'Städskåp'), 5, mt.en)).toBe('Städskåp')
+  })
+
+  it('the door steps carry the names too, and still say what to measure from', () => {
+    const doors = plan.options.below.doors.map((d, i) => (i === 2 ? { ...d, name: 'Badrum' } : d))
+    const steps = measureSteps(geo, { ...plan, options: { ...plan.options, below: { ...plan.options.below, doors } } })
+    const of = (code: string, t: TextMessages) => stepText(steps.find((s) => s.code === code)!, 'S', t)
+    expect([of('D3', mt.sv).title, of('D3', mt.en).title]).toEqual(['Badrum', 'Badrum'])
+    expect([of('D4', mt.sv).title, of('D4', mt.en).title]).toEqual(['Dörr 4, norra väggen', 'Door 4, north wall'])
+    expect([of('D6', mt.sv).title, of('D6', mt.en).title]).toEqual(['Skåp 6, västra änden', 'Cupboard 6, west end'])
+    expect(of('D3', mt.sv).fields).toEqual(['Från östra väggen till kanten', 'Öppningens bredd'])
+    expect(of('D3', mt.sv).how).toBe('Mät längs golvet från östra väggen till närmaste kant på dörröppningen (innanför karmen), sedan öppningens bredd.')
+  })
+
+  it('directions name the places that exist now (plan 212)', () => {
+    const over = { code: 'up-over-well', params: { reach: 13, need: 15 } } as const
+    expect(warningText(over, mt.sv)).toContain('(Mät → Våningen under)')
+    expect(warningText(over, mt.en)).toContain('(Measure → Floor below)')
+    const w2 = measureSteps(geo, plan).find((s) => s.code === 'W2')!
+    expect(stepText(w2, 'S', mt.sv).how).toMatch(/Finns det inget fönster där: hoppa över steget och stäng av det under Mät → Fönster\.$/)
+    expect(stepText(w2, 'S', mt.en).how).toMatch(/If there is no window there, skip this and turn it off under Measure → Windows\.$/)
+    // every text, in both languages, the ones with numbers included
+    const texts = (v: unknown): string[] => {
+      if (typeof v === 'string') return [v]
+      if (typeof v === 'function') {
+        const p = new Proxy({}, { get: (_, k) => (typeof k === 'string' ? 1 : undefined) })
+        for (const args of [[p, String, p], [1, 1, 1, 1], ['x', 'x', 'x', 'x']]) {
+          try {
+            const out: unknown = (v as (...a: unknown[]) => unknown)(...args)
+            if (typeof out === 'string') return [out]
+          } catch { /* not these arguments */ }
+        }
+        return []
+      }
+      return v && typeof v === 'object' ? Object.values(v).flatMap(texts) : []
+    }
+    const all = [m.sv, m.en, mt.sv, mt.en].flatMap(texts)
+    expect(all.length).toBeGreaterThan(1000)
+    const old = /\b(Room|Rum) →|East gable window\.|Fönster i östra gaveln\.|\bartifact\b|artefakt|\b(Room|Measure|Material|Save|Plan) tab\b|fliken/
+    expect(all.filter((s) => old.test(s))).toEqual([])
   })
 
   it('rules', () => {

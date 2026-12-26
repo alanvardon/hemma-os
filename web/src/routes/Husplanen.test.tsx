@@ -261,7 +261,7 @@ describe('Husplanen route', () => {
       await userEvent.click(await screen.findByRole('button', { name: 'Import plan' }))
       fireEvent.change(screen.getByLabelText('Paste a copied plan here'), { target: { value: JSON.stringify(old) } })
       await userEvent.click(screen.getByRole('button', { name: 'Load plan' }))
-      expect(await screen.findByText('Open the plan in the artifact first and copy it again.')).toBeTruthy()
+      expect(await screen.findByText('This plan is from an early version of the old House plan. Open it there first and copy it again.')).toBeTruthy()
       expect(screen.queryByTestId('scene')).toBeNull()
       expect(savePlan).not.toHaveBeenCalled()
     })
@@ -310,12 +310,12 @@ describe('Husplanen route', () => {
     expect(screen.getByText('Sticks out behind a knee wall or through a gable.')).toBeTruthy()
   })
 
-  it('persists view preferences per device in vp-view-v1', async () => {
+  it('persists view preferences per device in vp-view-v2', async () => {
     renderRoute()
     await screen.findByTestId('scene')
     await userEvent.click(screen.getByRole('radio', { name: 'Room' }))
     await userEvent.click(screen.getByLabelText('Show rafters'))
-    expect(JSON.parse(localStorage.getItem('vp-view-v1')!)).toMatchObject({ rafters: false })
+    expect(JSON.parse(localStorage.getItem('vp-view-v2')!)).toMatchObject({ rafters: false })
     // the plan itself is untouched by a view change
     expect(savePlan).not.toHaveBeenCalled()
   })
@@ -634,7 +634,7 @@ describe('Viewing: lock and full screen', () => {
       expect(lock.getAttribute('aria-pressed')).toBe('true')
       // the scene reads the lock from its view prop
       expect(h.props!.view).toMatchObject({ locked: true })
-      expect(JSON.parse(localStorage.getItem('vp-view-v1')!)).toMatchObject({ locked: true })
+      expect(JSON.parse(localStorage.getItem('vp-view-v2')!)).toMatchObject({ locked: true })
 
       const before = { ...bed() }
       dragBed(before.x + 0.5, before.z)

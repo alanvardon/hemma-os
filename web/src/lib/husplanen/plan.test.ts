@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ATTIC_DEF, deriveGeometry } from './attic'
-import { defaultViewPrefs, examplePlan, isMonthDay, num, PRICES_NONE, sanitizePlan, sanitizePrices, sanitizeShape, sanitizeSite, sanitizeViewPrefs, SITE_DEF, type BedItem, type PlanV2 } from './plan'
+import { cleanDoorName, defaultViewPrefs, DOOR_NAME_MAX, examplePlan, isMonthDay, num, PRICES_NONE, sanitizePlan, sanitizePrices, sanitizeShape, sanitizeSite, sanitizeViewPrefs, SITE_DEF, type BedItem, type PlanV2 } from './plan'
 import { importV1 } from './legacy'
 import { expectClose, FIXTURE_NAMES, loadGold, loadJson, v1ToV2 } from './testkit'
 
@@ -84,9 +84,9 @@ describe('sanitizePlan (stored PlanV2 documents)', () => {
 })
 
 describe('view prefs', () => {
-  it('default to v41 example options; quality is fast on touch', () => {
+  it('default to v41 example options, but with the headroom colours off (plan 212); quality is fast on touch', () => {
     expect(defaultViewPrefs()).toEqual({
-      zones: true, rafters: true, cutaway: true, sun: 'morning', quality: 'nice', dims: false,
+      zones: false, rafters: true, cutaway: true, sun: 'morning', quality: 'nice', dims: false,
       sunMode: 'preset', sunDate: '06-21', sunMinutes: 720, belowLamp: 0.5, doorSwings: false, locked: false,
     })
     expect(defaultViewPrefs(true).quality).toBe('fast')
@@ -97,6 +97,8 @@ describe('view prefs', () => {
       zones: false, rafters: true, cutaway: false, sun: 'evening', quality: 'fast', dims: false,
       sunMode: 'preset', sunDate: '06-21', sunMinutes: 720, belowLamp: 0.5, doorSwings: false, locked: false,
     })
+    expect(sanitizeViewPrefs({ zones: true }).zones).toBe(true)
+    expect(sanitizeViewPrefs({ zones: 'yes' }).zones).toBe(false)
     expect(sanitizeViewPrefs({ sun: 'dusk', quality: 'ultra', dims: true })).toMatchObject({ sun: 'morning', quality: 'nice', dims: true })
     expect(sanitizeViewPrefs('x')).toEqual(defaultViewPrefs())
   })
@@ -239,6 +241,59 @@ describe('view prefs — real sun (plan 144)', () => {
     expect(sanitizeViewPrefs({}, false, '11-26').sunDate).toBe('11-26')
     expect(sanitizeViewPrefs({ sunDate: '03-01' }, false, '11-26').sunDate).toBe('03-01')
     expect(defaultViewPrefs(false, '02-29').sunDate).toBe('06-21')
+  })
+})
+
+describe('door names (persisted: below.doors[].name, plan 212)', () => {
+  it('cleanDoorName keeps a real name, with its spaces tidied', () => {
+    expect(cleanDoorName('Badrum')).toBe('Badrum')
+    expect(cleanDoorName('  Stora   badrummet\n(uppe) \t')).toBe('Stora badrummet (uppe)')
+    expect(cleanDoorName('Kök\u00a0och\u2003hall')).toBe('Kök och hall')
+    expect(cleanDoorName('0')).toBe('0')
+  })
+
+  it.each([['a number', 7], ['an object', { sv: 'Kök' }], ['an array', ['Kök']], ['true', true], ['null', null], ['undefined', undefined], ['empty', ''], ['only spaces', ' \n\t\u00a0 '], ['only invisible characters', '\u200b\u200d\ufeff']])('cleanDoorName drops %s', (_, junk) => {
+    expect(cleanDoorName(junk)).toBeUndefined()
+  })
+
+  it('cleanDoorName cuts at 30 characters without splitting an emoji, and leaves no space at the end', () => {
+    expect(DOOR_NAME_MAX).toBe(30)
+    expect(cleanDoorName('å'.repeat(500))).toBe('å'.repeat(30))
+    // the 30th character is an emoji: two code units, kept whole
+    const emoji = cleanDoorName('a'.repeat(29) + '🛁🛁') as string
+    expect(emoji).toBe('a'.repeat(29) + '🛁')
+    expect([...emoji]).toHaveLength(30)
+    expect(cleanDoorName('🧸'.repeat(40))).toBe('🧸'.repeat(30))
+    expect(cleanDoorName('a'.repeat(29) + ' badrum')).toBe('a'.repeat(29))
+  })
+
+  it('cleanDoorName leaves out what the database refuses in a text (NUL, half an emoji)', () => {
+    expect(cleanDoorName('Bad\u0000rum')).toBe('Bad rum')
+    expect(cleanDoorName('Kök\ud83d')).toBe('Kök')
+    expect(cleanDoorName('\u0000')).toBeUndefined()
+  })
+
+  it('cleaning a clean name changes nothing', () => {
+    for (const s of ['  Stora   badrummet ', 'a'.repeat(29) + ' badrum', '🧸'.repeat(40)]) expect(cleanDoorName(cleanDoorName(s))).toBe(cleanDoorName(s))
+  })
+
+  const names = (doors: unknown[]) => (sanitizePlan({ v: 2, items: [], options: { below: { doors } } }) as PlanV2).options.below.doors
+
+  it('a stored name is cleaned; a door without a usable one has no name key at all', () => {
+    const doors = names([
+      { wall: 'N', at: 2, w: 0.9, kind: 'door', name: ' Badrum ' },
+      { wall: 'N', at: 3, w: 0.9, kind: 'door', name: 12 },
+      { wall: 'W', at: 1, w: 0.34, kind: 'panel', name: '  ' },
+      { wall: 'S', at: 2, w: 0.82, kind: 'door' },
+    ])
+    expect(doors[0]).toEqual({ wall: 'N', at: 2, w: 0.9, kind: 'door', flip: false, swing: 'room', name: 'Badrum' })
+    expect(doors.map((d) => 'name' in d)).toEqual([true, false, false, false])
+    expect(examplePlan().options.below.doors.some((d) => 'name' in d)).toBe(false)
+  })
+
+  it('round-trips through JSON and is idempotent', () => {
+    const p = sanitizePlan({ v: 2, items: [], options: { below: { doors: [{ wall: 'S', at: 2, w: 0.82, kind: 'door', name: 'Lillans rum 🧸' }] } } })
+    expect(sanitizePlan(JSON.parse(JSON.stringify(p)))).toEqual(p)
   })
 })
 

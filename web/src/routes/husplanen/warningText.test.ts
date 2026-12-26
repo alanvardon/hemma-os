@@ -36,6 +36,10 @@ describe('warningText', () => {
     )
     expect(warningText({ code: 'up-walkway-narrow', params: { free: 75 } }, T)).toContain('Leaves only 75 cm to walk past')
     expect(warningText({ code: 'up-over-well', params: { reach: 13, need: 15 } }, T)).toContain('13 cm over')
+    // v41 said "Room → Floor below" (testkit.ts keeps its words); the hallway floor is set under Measure now
+    expect(warningText({ code: 'up-over-well', params: { reach: 13, need: 15 } }, T)).toBe(
+      'The first step reaches 13 cm over the existing stairwell. Start on solid floor: move the stairs west, or extend the hallway floor 15 cm over the stairwell (Measure → Floor below).',
+    )
   })
 
   it('names the doors a stair stands in front of', () => {

@@ -1,9 +1,10 @@
-// Copy for the Measure tab's coded steps (v41 `walkSteps`, 1868–1960). The
+// Copy for Measure's coded steps (v41 `walkSteps`, 1868–1960). The
 // registry in lib/husplanen/measure.ts carries codes, fields and camera data;
 // the words are the route's (./textMessages.ts, sv + en). A D step is worded
-// from the door it measures.
+// from the door it measures, and called by the door's name when it has one.
 
 import { fieldDisplay, type MeasureStep } from '../../lib/husplanen/measure'
+import type { BelowDoor } from '../../lib/husplanen/plan'
 import type { TextMessages } from './textMessages'
 
 export interface StepText {
@@ -15,6 +16,13 @@ export interface StepText {
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
+/** What a door on the floor below is called: its name ("Badrum"), else its number and wall ("Dörr 3, norra väggen"). */
+export function doorLabel(door: Pick<BelowDoor, 'wall' | 'kind' | 'name'>, index: number, t: TextMessages): string {
+  const D = t.measure.door
+  const where = door.wall === 'W' ? D.westEnd : door.wall === 'N' ? D.north : D.south
+  return door.name || D.label(cap(door.kind === 'panel' ? D.cupboard : D.door), index + 1, where)
+}
 
 const nf = new Intl.NumberFormat('sv-SE', { maximumFractionDigits: 1 })
 
@@ -30,12 +38,10 @@ export function stepText(st: MeasureStep, side: 'N' | 'S', t: TextMessages): Ste
   // D steps: the door being measured.
   const D = M.door
   const d = st.door
-  const isW = d?.wall === 'W'
   const what = d?.kind === 'panel' ? D.cupboard : D.door
-  const where = isW ? D.westEnd : d?.wall === 'N' ? D.north : D.south
-  const ref = isW ? D.refNorth : D.refEast
+  const ref = d?.wall === 'W' ? D.refNorth : D.refEast
   return {
-    title: D.title(cap(what), where),
+    title: d ? doorLabel(d, d.index, t) : st.code,
     sub: D.sub(cap(ref)),
     how: D.how(ref, what),
     fields: [D.fromTo(ref), D.width],

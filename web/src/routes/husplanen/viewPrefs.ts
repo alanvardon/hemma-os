@@ -5,7 +5,9 @@
 
 import { defaultViewPrefs, sanitizeViewPrefs, SUN_DATE_DEF, type ViewPrefs } from '../../lib/husplanen/plan'
 
-export const VIEW_KEY = 'vp-view-v1'
+export const VIEW_KEY = 'vp-view-v2'
+/** Before plan 212, when the coloured headroom areas started switched on. Only read, never written or removed. */
+export const VIEW_KEY_V1 = 'vp-view-v1'
 
 function isCoarse(): boolean {
   try {
@@ -30,12 +32,19 @@ export function todayMonthDay(now: Date = new Date()): string {
   }
 }
 
+/**
+ * This device's choices. Until something is chosen under the new key, the
+ * earlier choices are taken over, except the headroom areas: those were on for
+ * everybody, so "on" says nothing about what anyone wanted.
+ */
 export function loadViewPrefs(): ViewPrefs {
   const coarse = isCoarse()
   const today = todayMonthDay()
   try {
     const text = localStorage.getItem(VIEW_KEY)
     if (text) return sanitizeViewPrefs(JSON.parse(text), coarse, today)
+    const earlier = localStorage.getItem(VIEW_KEY_V1)
+    if (earlier) return { ...sanitizeViewPrefs(JSON.parse(earlier), coarse, today), zones: false }
   } catch {
     /* unreadable or blocked: fall back to defaults */
   }

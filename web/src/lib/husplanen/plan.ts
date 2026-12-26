@@ -139,6 +139,33 @@ export interface BelowDoor {
    * it saves; accepted, as for `options.site`: it reverts to the default.
    */
   swing: DoorSwing
+  /**
+   * What the household calls the room behind it, "Badrum" (plan 212). Cleaned
+   * by `cleanDoorName`; the key is left out when there is no name. An older
+   * client drops it when it saves; accepted, as for `options.site`.
+   */
+  name?: string
+}
+
+/** The most doors a plan holds. */
+export const DOORS_MAX = 20
+
+/** The longest door name, in characters. */
+export const DOOR_NAME_MAX = 30
+
+/**
+ * A door name as the plan stores it: runs of spaces, line breaks and control
+ * characters become one space, the ends are trimmed, and it is cut to
+ * DOOR_NAME_MAX characters (never through the middle of an emoji). Undefined
+ * for anything that is not text, or is text with nothing to see in it.
+ * NUL and half a surrogate pair go too: Postgres refuses to store either in
+ * the plan's jsonb, so one pasted name would stop every save.
+ */
+export function cleanDoorName(input: unknown): string | undefined {
+  if (typeof input !== 'string') return undefined
+  const tidy = input.replace(/[\s\p{Cc}\p{Cs}]+/gu, ' ').trim()
+  const name = [...tidy].slice(0, DOOR_NAME_MAX).join('').trim()
+  return /[^\s\p{Cf}]/u.test(name) ? name : undefined
 }
 
 export type DoorSwing = 'room' | 'hall'
@@ -337,10 +364,14 @@ export function isMonthDay(v: unknown): v is string {
   return month >= 1 && month <= 12 && day >= 1 && day <= DAYS_IN_MONTH[month - 1]
 }
 
-/** v41 defaults: quality is 'fast' on a coarse (touch) pointer. */
+/**
+ * v41 defaults (quality is 'fast' on a coarse, touch, pointer), except that the
+ * coloured headroom areas start switched off: the page opens on the room
+ * itself (plan 212).
+ */
 export function defaultViewPrefs(coarse = false, sunDate: string = SUN_DATE_DEF): ViewPrefs {
   return {
-    zones: true, rafters: true, cutaway: true, sun: 'morning', quality: coarse ? 'fast' : 'nice', dims: false,
+    zones: false, rafters: true, cutaway: true, sun: 'morning', quality: coarse ? 'fast' : 'nice', dims: false,
     sunMode: 'preset', sunDate: isMonthDay(sunDate) ? sunDate : SUN_DATE_DEF, sunMinutes: SUN_MINUTES_DEF,
     belowLamp: BELOW_LAMP_DEF, doorSwings: false, locked: false,
   }
@@ -487,9 +518,10 @@ export function sanitizeShape(p: unknown, opts: SanitizeOptions = {}): PlanV2 | 
       ret: num(bl.ret, 0, 2, 0.44),
       doors: doorsIn
         .filter(isObj)
-        .slice(0, 20)
+        .slice(0, DOORS_MAX)
         .map((d): BelowDoor => {
           const kind = d.kind === 'panel' ? 'panel' : 'door'
+          const name = cleanDoorName(d.name)
           return {
             wall: d.wall === 'N' || d.wall === 'S' || d.wall === 'W' ? d.wall : 'S',
             at: num(d.at, 0, L, 1),
@@ -497,6 +529,7 @@ export function sanitizeShape(p: unknown, opts: SanitizeOptions = {}): PlanV2 | 
             kind,
             flip: d.flip === true,
             swing: d.swing === 'room' || d.swing === 'hall' ? d.swing : defaultSwing(kind),
+            ...(name ? { name } : {}),
           }
         }),
     }

@@ -175,6 +175,26 @@ describe('attic plan save', () => {
     expect(sync.syncCoordinator.getRevision(KEY)).toBe(2)
   })
 
+  it('door names survive a save, a reload and a copy; junk names are dropped on the way in (plan 212)', async () => {
+    const doorNames = (plan: PlanV2 | undefined) => plan?.options.below.doors.slice(0, 4).map((d) => d.name)
+    const withNames = (names: unknown[]): PlanV2 => {
+      const plan = examplePlan()
+      const doors = plan.options.below.doors.map((d, i) => (i < names.length ? { ...d, name: names[i] } : d))
+      return { ...plan, options: { ...plan.options, below: { ...plan.options.below, doors: doors as PlanV2['options']['below']['doors'] } } }
+    }
+    mock().tables[TABLE] = [cloudRow(withNames(['Badrum', 42, '   ']), 1)]
+    const { row } = await store.loadPlan()
+    expect(doorNames(row?.plan)).toEqual(['Badrum', undefined, undefined, undefined])
+
+    await store.savePlan({ ...row!, plan: withNames(['Badrum', 'Kök', 'Lillans rum 🧸', { sv: 'Hall' }]) })
+    expect(sync.syncCoordinator.isDirty(TABLE)).toBe(false)
+    const reloaded = await store.loadPlan()
+    expect(reloaded.fromCache).toBe(false)
+    expect(doorNames(reloaded.row?.plan)).toEqual(['Badrum', 'Kök', 'Lillans rum 🧸', undefined])
+    expect(doorNames(store.cachedSnapshot()[0]?.plan)).toEqual(['Badrum', 'Kök', 'Lillans rum 🧸', undefined])
+    expect(doorNames(store.duplicatePlanRow(reloaded.row!).plan)).toEqual(['Badrum', 'Kök', 'Lillans rum 🧸', undefined])
+  })
+
   it('a failed save throws, stays dirty and in the cache, then replay() lands it', async () => {
     mock().tables[TABLE] = [cloudRow(planWithBedAt(2), 1)]
     const { row } = await store.loadPlan()
