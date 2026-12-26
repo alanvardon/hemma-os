@@ -8,6 +8,9 @@ import YearlyFiguresNotice from './YearlyFiguresNotice'
 import { LanguageProvider } from './LanguageProvider'
 import type { Lang } from '../lib/i18n/lang'
 
+// Frozen: new or corrected figures in the real file must not change these tests.
+vi.mock('../lib/yearly-figures.json', () => import('../lib/__fixtures__/yearly-figures/committed-2026-12-25.json'))
+
 const renderIn = (lang: Lang, notice: ReactElement) => render(<LanguageProvider initial={lang}>{notice}</LanguageProvider>)
 /** Visible text with the non-breaking spaces read as ordinary ones. */
 const lines = () => screen.queryAllByRole('listitem').map((li) => li.querySelector('p')!.textContent!.replace(/\u00a0/g, ' '))

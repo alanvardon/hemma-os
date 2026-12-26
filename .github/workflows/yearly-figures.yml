@@ -1,0 +1,78 @@
+name: Yearly figures
+
+# Every Monday (and on demand): read the yearly Swedish tax amounts and the UK
+# Plan 1 student loan figures from the official sites, check them, and open a
+# pull request when web/src/lib/yearly-figures.json changed. Plan 207.
+#
+# Green without a pull request means "nothing new". Red means that a source or a
+# check failed and that nothing was written: the reason is at the top of the
+# run's page. It never merges anything.
+
+on:
+  schedule:
+    - cron: '0 6 * * 1' # Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write # pushes the chore/yearly-figures branch
+  pull-requests: write # opens the pull request
+
+concurrency:
+  group: yearly-figures
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # The last step brings its own token. Without this, the write token
+          # would lie on disk while the packages below install and run.
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22 # runs the script's .ts import without a build
+
+      - name: Read and check the official figures
+        run: node scripts/update-yearly-figures.mjs # exits non-zero when anything is wrong
+        env:
+          PR_TEXT_PATH: ${{ runner.temp }}/yearly-figures-pr.md
+
+      - name: See if the figures changed
+        id: figures
+        run: |
+          if git diff --quiet -- web/src/lib/yearly-figures.json; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # CI does not start by itself for a pull request that a job opened, so the
+      # figures are tested here first.
+      - name: Install dependencies
+        if: steps.figures.outputs.changed == 'true'
+        run: npm --prefix web ci
+
+      - name: Test everything that uses the figures
+        if: steps.figures.outputs.changed == 'true'
+        working-directory: web
+        run: npx vitest related --run src/lib/yearly-figures.json
+
+      - name: Build (tsc -b + vite build)
+        if: steps.figures.outputs.changed == 'true'
+        run: npm --prefix web run build
+
+      - name: Open the pull request
+        if: steps.figures.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@c5a7806660adbe173f04e3e038b0ccdcd758773c # v6
+        with:
+          branch: chore/yearly-figures
+          add-paths: web/src/lib/yearly-figures.json
+          reviewers: alanvardon
+          assignees: alanvardon
+          title: 'chore: update the yearly tax and loan figures'
+          commit-message: 'chore: update the yearly tax and loan figures'
+          body-path: ${{ runner.temp }}/yearly-figures-pr.md

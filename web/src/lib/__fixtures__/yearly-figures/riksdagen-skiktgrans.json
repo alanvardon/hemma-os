@@ -1,0 +1,61 @@
+{
+  "dokumentlista": {
+    "@traffar": "9",
+    "dokument": [
+      {
+        "id": "sfs-2026-1919",
+        "datum": "2026-11-19",
+        "beteckning": "2026:1919",
+        "titel": "Förordning (2026:1919) om skiktgräns för statlig inkomstskatt för beskattningsåret 2027"
+      },
+      {
+        "id": "sfs-2025-1050",
+        "datum": "2025-11-13",
+        "beteckning": "2025:1050",
+        "titel": "Förordning (2025:1050) om skiktgräns för statlig inkomstskatt för beskattningsåret 2026"
+      },
+      {
+        "id": "sfs-2024-1009",
+        "datum": "2024-11-14",
+        "beteckning": "2024:1009",
+        "titel": "Förordning (2024:1009) om skiktgräns för statlig inkomstskatt för beskattningsåret 2025"
+      },
+      {
+        "id": "sfs-2022-1559",
+        "datum": "2022-11-24",
+        "beteckning": "2022:1559",
+        "titel": "Förordning (2022:1559) om skiktgräns för statlig inkomstskatt för beskattningsåret 2023"
+      },
+      {
+        "id": "sfs-2021-1146",
+        "datum": "2021-12-02",
+        "beteckning": "2021:1146",
+        "titel": "Förordning (2021:1146) om skiktgräns för statlig inkomstskatt för beskattningsåret 2022"
+      },
+      {
+        "id": "sfs-2020-1009",
+        "datum": "2020-11-26",
+        "beteckning": "2020:1009",
+        "titel": "Förordning (2020:1009) om skiktgräns för statlig inkomstskatt för beskattningsåret 2021"
+      },
+      {
+        "id": "sfs-2019-1245",
+        "datum": "2019-12-05",
+        "beteckning": "2019:1245",
+        "titel": "Förordning (2019:1245) om skiktgräns för statlig inkomstskatt för beskattningsåret 2020"
+      },
+      {
+        "id": "sfs-1999-1229",
+        "datum": "1999-12-16",
+        "beteckning": "1999:1229",
+        "titel": "Inkomstskattelag (1999:1229)"
+      },
+      {
+        "id": "sfs-1998-1357",
+        "datum": "1998-10-29",
+        "beteckning": "1998:1357",
+        "titel": "Förordning (1998:1357) om skiktgräns för statlig inkomstskatt vid 2000 års taxering"
+      }
+    ]
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "2026/32": [
+    {"inkomst fr.o.m.":"14901","inkomst t.o.m.":"15000","kolumn 1":"2155"},
+    {"inkomst fr.o.m.":"19901","inkomst t.o.m.":"20000","kolumn 1":"3290"},
+    {"inkomst fr.o.m.":"24801","inkomst t.o.m.":"25000","kolumn 1":"4484"},
+    {"inkomst fr.o.m.":"29801","inkomst t.o.m.":"30000","kolumn 1":"5703"},
+    {"inkomst fr.o.m.":"34801","inkomst t.o.m.":"35000","kolumn 1":"6922"},
+    {"inkomst fr.o.m.":"41801","inkomst t.o.m.":"42000","kolumn 1":"8791"},
+    {"inkomst fr.o.m.":"49801","inkomst t.o.m.":"50000","kolumn 1":"11351"},
+    {"inkomst fr.o.m.":"55801","inkomst t.o.m.":"56000","kolumn 1":"13464"},
+    {"inkomst fr.o.m.":"59801","inkomst t.o.m.":"60000","kolumn 1":"15544"},
+    {"inkomst fr.o.m.":"67801","inkomst t.o.m.":"68000","kolumn 1":"19704"},
+    {"inkomst fr.o.m.":"75801","inkomst t.o.m.":"76000","kolumn 1":"23864"}
+  ],
+  "2026/34": [
+    {"inkomst fr.o.m.":"14901","inkomst t.o.m.":"15000","kolumn 1":"2284"},
+    {"inkomst fr.o.m.":"19901","inkomst t.o.m.":"20000","kolumn 1":"3491"},
+    {"inkomst fr.o.m.":"24801","inkomst t.o.m.":"25000","kolumn 1":"4760"},
+    {"inkomst fr.o.m.":"29801","inkomst t.o.m.":"30000","kolumn 1":"6054"},
+    {"inkomst fr.o.m.":"34801","inkomst t.o.m.":"35000","kolumn 1":"7347"},
+    {"inkomst fr.o.m.":"41801","inkomst t.o.m.":"42000","kolumn 1":"9332"},
+    {"inkomst fr.o.m.":"49801","inkomst t.o.m.":"50000","kolumn 1":"12052"},
+    {"inkomst fr.o.m.":"55801","inkomst t.o.m.":"56000","kolumn 1":"14286"},
+    {"inkomst fr.o.m.":"59801","inkomst t.o.m.":"60000","kolumn 1":"16446"},
+    {"inkomst fr.o.m.":"67801","inkomst t.o.m.":"68000","kolumn 1":"20766"},
+    {"inkomst fr.o.m.":"75801","inkomst t.o.m.":"76000","kolumn 1":"25086"}
+  ],
+  "2027/32": [
+    {"inkomst fr.o.m.":"14901","inkomst t.o.m.":"15000","kolumn 1":"2153"},
+    {"inkomst fr.o.m.":"19901","inkomst t.o.m.":"20000","kolumn 1":"3284"},
+    {"inkomst fr.o.m.":"24801","inkomst t.o.m.":"25000","kolumn 1":"4477"},
+    {"inkomst fr.o.m.":"29801","inkomst t.o.m.":"30000","kolumn 1":"5696"},
+    {"inkomst fr.o.m.":"34801","inkomst t.o.m.":"35000","kolumn 1":"6915"},
+    {"inkomst fr.o.m.":"41801","inkomst t.o.m.":"42000","kolumn 1":"8763"},
+    {"inkomst fr.o.m.":"49801","inkomst t.o.m.":"50000","kolumn 1":"11324"},
+    {"inkomst fr.o.m.":"55801","inkomst t.o.m.":"56000","kolumn 1":"13243"},
+    {"inkomst fr.o.m.":"59801","inkomst t.o.m.":"60000","kolumn 1":"15227"},
+    {"inkomst fr.o.m.":"67801","inkomst t.o.m.":"68000","kolumn 1":"19387"},
+    {"inkomst fr.o.m.":"75801","inkomst t.o.m.":"76000","kolumn 1":"23547"}
+  ],
+  "2027/34": [
+    {"inkomst fr.o.m.":"14901","inkomst t.o.m.":"15000","kolumn 1":"2281"},
+    {"inkomst fr.o.m.":"19901","inkomst t.o.m.":"20000","kolumn 1":"3484"},
+    {"inkomst fr.o.m.":"24801","inkomst t.o.m.":"25000","kolumn 1":"4752"},
+    {"inkomst fr.o.m.":"29801","inkomst t.o.m.":"30000","kolumn 1":"6046"},
+    {"inkomst fr.o.m.":"34801","inkomst t.o.m.":"35000","kolumn 1":"7340"},
+    {"inkomst fr.o.m.":"41801","inkomst t.o.m.":"42000","kolumn 1":"9303"},
+    {"inkomst fr.o.m.":"49801","inkomst t.o.m.":"50000","kolumn 1":"12023"},
+    {"inkomst fr.o.m.":"55801","inkomst t.o.m.":"56000","kolumn 1":"14063"},
+    {"inkomst fr.o.m.":"59801","inkomst t.o.m.":"60000","kolumn 1":"16126"},
+    {"inkomst fr.o.m.":"67801","inkomst t.o.m.":"68000","kolumn 1":"20446"},
+    {"inkomst fr.o.m.":"75801","inkomst t.o.m.":"76000","kolumn 1":"24766"}
+  ]
+}
