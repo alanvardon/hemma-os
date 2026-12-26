@@ -105,7 +105,7 @@ describe('the scenario list', () => {
     const router = renderAt('/bostadskalkyl')
     await screen.findByText(LIST_FAILED)
 
-    await userEvent.click(screen.getByRole('button', { name: /^\+ Nytt/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Nytt scenario' }))
     expect(router.state.location.pathname).toBe('/bostadskalkyl/new')
   })
 
@@ -167,7 +167,7 @@ describe('one scenario by its address', () => {
     expect(router.state.location.pathname).toBe('/bostadskalkyl/villa')
     // No calculator: its fields would edit something else.
     expect(screen.queryByRole('textbox')).toBeNull()
-    expect(screen.getByRole('link', { name: /‹/ }).getAttribute('href')).toBe('/bostadskalkyl')
+    expect(screen.getByRole('link', { name: lang === 'sv' ? 'Till scenarierna' : 'Back to scenarios' }).getAttribute('href')).toBe('/bostadskalkyl')
   })
 
   it('still goes to the list when the read worked and the scenario is gone', async () => {

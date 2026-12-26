@@ -140,7 +140,7 @@ describe('an edit is saved before the page can go away', () => {
   it('when the user leaves the calculator', async () => {
     await openCalculator()
     typePrice(String(EDITED))
-    fireEvent.click(screen.getByRole('link', { name: /Scenarier/ }))
+    fireEvent.click(screen.getByRole('link', { name: 'Till scenarierna' }))
     expect(await screen.findByText('dashboard')).toBeInTheDocument()
     await settle()
     expect(cloudPrice()).toBe(EDITED)

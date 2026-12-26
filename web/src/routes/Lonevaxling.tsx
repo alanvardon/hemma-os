@@ -5,6 +5,8 @@ import { useTheme } from '../App'
 import { useToolPageActive } from '../lib/toolTransition'
 import Collapse from '../components/Collapse'
 import HydratedTextInput from '../components/HydratedTextInput'
+import { RotateCcw } from 'lucide-react'
+import Icon from '../components/Icon'
 import PageHeader from '../components/PageHeader'
 import YearlyFiguresNotice from '../components/YearlyFiguresNotice'
 import ThemeToggle from '../components/ThemeToggle'
@@ -169,8 +171,9 @@ export default function Lonevaxling() {
         saveVisible={saveVisible}
         actions={<>
           <ThemeToggle />
-          <button className="btn btn-ghost" title={t.resetTitle} onClick={handleReset} disabled={!hydrated}>
-            {t.reset}
+          <button className="btn btn-ghost icon-sm" aria-label={t.reset} title={t.resetTitle} onClick={handleReset} disabled={!hydrated}>
+            <span className="show-sm"><Icon icon={RotateCcw} size={18} /></span>
+            <span className="hide-sm">{t.reset}</span>
           </button>
         </>}
       />

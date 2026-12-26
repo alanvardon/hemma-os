@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion, type Variants } from 'motion/react'
-import { Moon, Settings2, Sun } from 'lucide-react'
+import { Moon, Plus, Settings2, Sun } from 'lucide-react'
 import { useStore, type DeletedInfo } from '../store/useStore'
 import { useTheme } from '../App'
 import Icon from '../components/Icon'
@@ -141,7 +141,9 @@ export default function ScenariosDashboard() {
       <div className={'bk-page-root' + (bkActive ? ' vt-page' : '')}>
         <header className="page-header">
           <div className="header-brand">
-            <Link className="hub-link" to="/" viewTransition onClick={() => markVtTransition('/bostadskalkyl', 'back')}>‹ Hemma</Link>
+            <Link className="hub-link" to="/" viewTransition aria-label={shared.pageHeader.backLabel} onClick={() => markVtTransition('/bostadskalkyl', 'back')}>
+              ‹<span className="hide-sm"> {shared.pageHeader.back}</span>
+            </Link>
             <div>
               <h1>{t.title}</h1>
               <p className="tagline">{t.tagline}</p>
@@ -149,7 +151,7 @@ export default function ScenariosDashboard() {
           </div>
           <div className="header-actions">
             <button
-              className="btn btn-ghost"
+              className="btn btn-ghost icon-sm"
               title={t.defaultSettings}
               aria-label={t.defaultSettings}
               onClick={() => setSettingsOpen(true)}
@@ -166,8 +168,9 @@ export default function ScenariosDashboard() {
             </button>
             <LanguageToggle />
             {(!isEmpty || unknown) && (
-              <button className="btn btn-primary" onClick={() => navigate('/bostadskalkyl/new')}>
-                {t.newPrefix}<span className="hide-sm">{t.newSuffix}</span>
+              <button className="btn btn-primary icon-sm" aria-label={t.newPrefix + t.newSuffix} onClick={() => navigate('/bostadskalkyl/new')}>
+                <span className="show-sm"><Icon icon={Plus} size={18} /></span>
+                <span className="hide-sm">+ {t.newPrefix}{t.newSuffix}</span>
               </button>
             )}
           </div>

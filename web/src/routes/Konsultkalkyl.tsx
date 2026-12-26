@@ -10,6 +10,8 @@ import { useToolPageActive } from '../lib/toolTransition'
 import { parseFormatted } from '../lib/format'
 import Collapse from '../components/Collapse'
 import HydratedTextInput from '../components/HydratedTextInput'
+import { RotateCcw } from 'lucide-react'
+import Icon from '../components/Icon'
 import PageHeader from '../components/PageHeader'
 import YearlyFiguresNotice from '../components/YearlyFiguresNotice'
 import ThemeToggle from '../components/ThemeToggle'
@@ -140,7 +142,10 @@ export default function Konsultkalkyl() {
         saveVisible={saveVisible}
         actions={<>
           <ThemeToggle />
-          <button className="btn btn-ghost" onClick={handleReset} disabled={!hydrated}>{t.reset}</button>
+          <button className="btn btn-ghost icon-sm" aria-label={t.reset} onClick={handleReset} disabled={!hydrated}>
+            <span className="show-sm"><Icon icon={RotateCcw} size={18} /></span>
+            <span className="hide-sm">{t.reset}</span>
+          </button>
         </>}
       />
 

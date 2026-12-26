@@ -614,11 +614,12 @@ a.app-card:hover::after { transform: translateX(110%); }
   .card-stat { align-items: flex-start; text-align: left; }
   /* Cap the hero block so the subline→TOOLS gap stays tight (plan 69 item 4):
      at ≤600px the 2D canvas contributes only a faint void below the copy, so
-     the tall desktop bottom padding read as a dead viewport-third. Trimmed to
-     leave just enough room for the scroll cue. */
+     the tall desktop bottom padding read as a dead viewport-third. The top is
+     trimmed; the bottom keeps the room the absolutely placed scroll cue needs
+     to stay clear of the intro (plan 209). */
   .hero {
     padding-top: 3rem;
-    padding-bottom: 3rem;
+    padding-bottom: 5.5rem;
   }
 }
 }

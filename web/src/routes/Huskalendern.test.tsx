@@ -29,7 +29,7 @@ describe('Huskalendern bilingual copy (plan 157)', () => {
     renderPage('en')
     expect(await screen.findByText("The house's memory, in one place")).toBeTruthy()
     expect(screen.getByText('Drain flushing')).toBeTruthy()
-    expect(screen.getByRole('button', { name: '+ Add' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Add' })).toBeTruthy()
     expect(screen.queryByText('Avloppsspolning')).toBeNull()
     await waitFor(() => expect(document.title).toBe('House calendar — Hemma·OS'))
   })
@@ -38,7 +38,7 @@ describe('Huskalendern bilingual copy (plan 157)', () => {
     renderPage('sv')
     expect(await screen.findByText('Husets minne, på ett ställe')).toBeTruthy()
     expect(screen.getByText('Avloppsspolning')).toBeTruthy()
-    expect(screen.getByRole('button', { name: '+ Lägg till' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Lägg till' })).toBeTruthy()
     await waitFor(() => expect(document.title).toBe('Huskalendern — Hemma·OS'))
   })
 
