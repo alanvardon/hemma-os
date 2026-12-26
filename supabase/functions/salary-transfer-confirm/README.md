@@ -1,9 +1,9 @@
 # salary-transfer-confirm — runbook (plan 172)
 
-The public, no-login endpoint behind the transfer-confirmation email's
-`<APP_ORIGIN>/#/overforing/<token>` page. The payer opens the link from the
-email that [`salary-email-send`](../salary-email-send/README.md) sends and
-presses one button to confirm that they made the month's salary transfer. It is
+The public, no-login endpoint behind the `<APP_ORIGIN>/#/overforing/<token>`
+page. The payer opens the link from their results email (or a separate
+confirmation email), sent by
+[`salary-email-send`](../salary-email-send/README.md), and presses one button to confirm that they made the month's salary transfer. It is
 a structural copy of `salary-reminder` (plan 132's `#/lon/<token>` endpoint)
 and keeps every guarantee it has.
 
@@ -88,7 +88,7 @@ supabase functions serve --env-file /tmp/salary.env
 1. Make a fictional household with both slots assigned to member accounts and
    submit both halves with a transfer (e.g. 52 000 / 43 500 → A pays B 4 250;
    `supabase/test-salary-transfer-confirmation.sql` shows the fixture). The
-   finalize queues a `transfer_confirm` row.
+   finalize queues a `month_results` row, whose email to the payer has the link.
 2. Invoke `salary-email-send` with the local secret key (see its README) and
    copy the token from its `[local dry-run] a link: …/#/overforing/<token>`
    line.

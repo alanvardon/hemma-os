@@ -6,8 +6,8 @@ One Edge Function sends the two salary emails that plan 139 adds, and plan
 | Kind | When it is queued | Who gets it | Content |
 |---|---|---|---|
 | `partner_submitted` (D7) | a person's half is **first** submitted, in the app or by the email link (AFTER INSERT trigger on `salary_submission_drafts`; edits never queue one) | the **other** slot's assigned email, if it is a current member and not the person who acted | who submitted, the month, an "Open Löner" button to `<APP_ORIGIN>/#/loner`. **No amounts** |
-| `month_results` (D8) | `finalize_salary_month` completes a month (`trigger = 'auto'`), or someone clicks "Skicka resultatet igen" (`public.request_salary_results_email`, `trigger = 'manual'`) | both slots' assigned emails that are current members, in **one** email | each total, "Each takes home", who pays whom (or "Nothing to transfer"). No itemised lines, no notes. A resend after an earlier one is subjected "Updated: …" |
-| `transfer_confirm` (plan 172) | `finalize_salary_month` completes a month whose transfer is ≥ 0.5 kr (`trigger = 'auto'`), or a member clicks "Skicka bekräftelsemejlet igen" (`public.request_salary_transfer_email`, `trigger = 'manual'`) | the **payer** slot's assigned email only (never the payee), if it is a current member | the payer and payee names, the month, the amount, one "Confirm the transfer" button to `<APP_ORIGIN>/#/overforing/<token>` (no login; the page is served by [`salary-transfer-confirm`](../salary-transfer-confirm/README.md)). No incomes, no notes |
+| `month_results` (D8) | `finalize_salary_month` completes a month (`trigger = 'auto'`), or someone clicks "Skicka resultatet igen" (`public.request_salary_results_email`, `trigger = 'manual'`) | both slots' assigned emails that are current members | each total, "Each takes home", who pays whom (or "Nothing to transfer"). No itemised lines, no notes. A resend after an earlier one is subjected "Updated: …". While the transfer is unconfirmed, the **payer's** copy also has the "Confirm the transfer" button (same link as below); the other person's copy never mentions confirming |
+| `transfer_confirm` (plan 172) | a member clicks "Skicka bekräftelsemejlet igen" (`public.request_salary_transfer_email`, `trigger = 'manual'`). `finalize_salary_month` also queues one for a transfer ≥ 0.5 kr (`trigger = 'auto'`), which is only sent when **no** results email asks the payer, e.g. results emails are off | the **payer** slot's assigned email only (never the payee), if it is a current member | the payer and payee names, the month, the amount, one "Confirm the transfer" button to `<APP_ORIGIN>/#/overforing/<token>` (no login; the page is served by [`salary-transfer-confirm`](../salary-transfer-confirm/README.md)). No incomes, no notes |
 
 | Caller | Auth |
 |---|---|
@@ -125,18 +125,30 @@ register this job there.)
      the other slot.
    - `month_results` is **skipped** when the reported row was deleted or lacks
      a figure, or, for `trigger = 'auto'` only, when `email_results` is off. A
-     manual resend always sends. Otherwise **one** email goes to both
-     current-member slots (a non-member slot is dropped). The figures are the
-     row's **current** values, so a resend carries an edit. If a results email
+     manual resend always sends. Otherwise it goes to both current-member
+     slots (a non-member slot is dropped). The figures are the row's
+     **current** values, so a resend carries an edit. If a results email
      for the same row was sent before, the subject is "Updated: salary results
      for <Month YYYY>" and it says "These figures replace the ones we sent on
      <date>".
+
+     When there is a transfer to confirm (≥ 0.5 kr, this figure not confirmed
+     yet, `request_transfer_confirm` on, the payer is a recipient), it is
+     **two** emails: the payer's with the confirm button, and the plain one.
+     Both go in **one** request to Resend's batch endpoint, which takes all of
+     them or none, so a retry never sends one person the same email twice. The
+     link is minted as described below, and the emails are only sent if the
+     mint returned the figure they show; if the month was edited in between,
+     the attempt fails and the next run starts over. Otherwise it is one plain
+     email to both.
    - `transfer_confirm` also loads the row's `salary_transfer_confirmations`
      snapshot and `request_transfer_confirm`. It is **skipped** when the row
      was deleted or lacks a figure; when the transfer is < 0.5 kr
      (`nothing_to_transfer`); when the **current** figure is already
      confirmed (`already_confirmed`); for `trigger = 'auto'` only, when
-     `request_transfer_confirm` is off (`opted_out`); or when the payer slot
+     `request_transfer_confirm` is off (`opted_out`), or when a results email
+     for the same row was sent or will still be tried (`in_results_email`), so
+     a completed month gives the payer one email; or when the payer slot
      isn't a current member (`no_recipient`). Otherwise the function **mints
      first**: 32 random bytes → base64url token, then
      `mint_salary_transfer_token(submission_id, sha256_hex(token), payer email)`,
@@ -154,7 +166,8 @@ register this job there.)
      live tokens (a failure there is logged and the row is still `sent`).
 3. `complete_salary_email(id, outcome, detail)`: `sent` → `sent_at`; `skipped`
    → `skipped_reason` (e.g. `opted_out`, `month_complete`, `no_recipient`,
-   `submission_deleted`, `already_confirmed`, `nothing_to_transfer`);
+   `submission_deleted`, `already_confirmed`, `nothing_to_transfer`,
+   `in_results_email`);
    `failed` → `last_error` (status code only, e.g.
    `Resend 503`) and the lease is released, so the **next** run retries it, up
    to 5 attempts in all. A run that dies mid-send leaves the lease, and the row
@@ -199,10 +212,10 @@ supabase functions serve salary-email-send --env-file /tmp/salary-email.env
 ```
 
 With `EMAIL_DRY_RUN=1`, `sendEmail` returns before any network call and logs
-only `[email dry-run] would send an email to <N> recipient(s)` (no subject:
-the transfer-confirmation subject carries a name and an amount). For a
-`transfer_confirm` row the function also logs the one local-only link line,
-exactly like `salary-reminder-send`:
+only `[email dry-run] would send an email to <N> recipient(s)` per email (no
+subject: the transfer-confirmation subject carries a name and an amount). For
+an email with a confirm link the function also logs the one local-only link
+line, exactly like `salary-reminder-send`:
 
 ```text
 [local dry-run] a link: http://localhost:5174/#/overforing/<token>
@@ -226,9 +239,9 @@ Expected: one half → one partner dry-run line; the second half → one results
 line ("Salary results for …") and the second submitter's partner row skipped as
 `month_complete`; `select public.request_salary_results_email('<id>')` as a
 member, then invoke → one more dry-run line (the "Updated: …" results email).
-A month with a transfer ≥ 0.5 kr also queues a `transfer_confirm` row, so the
-second half's run sends two emails (results + transfer) and prints one
-`[local dry-run] <payer slot> link:` line; drive that link through
+A month with a transfer ≥ 0.5 kr gives two results lines (one recipient each),
+one `[local dry-run] <payer slot> link:` line, and the `transfer_confirm` row
+skipped as `in_results_email`; drive that link through
 `salary-transfer-confirm` (see its README). Run `supabase db reset` afterwards
 to get back to the seed.
 
@@ -248,13 +261,14 @@ to get back to the seed.
   body, a token, a token hash or an amount (the one exception is the
   local-only dry-run link line above). Resend error bodies are cut to their
   status code, and `last_error` stores only that code.
-- The transfer-confirmation email (plan 172) carries the transfer amount and
-  both names, and a **bearer link**: whoever has it can confirm that one
-  figure (no login). The raw token is never stored (sha256 only), expires
+- The payer's results email and the transfer-confirmation email (plan 172)
+  carry a **bearer link**: whoever has it can confirm that one figure (no
+  login). That is why the payer's results email is a separate message and never
+  one email addressed to both. The raw token is never stored (sha256 only), expires
   after 60 days, and is revoked by a newer link's successful send, an in-app
   confirm or undo.
   Opening the link confirms nothing; only the page's button does.
-- Transfer duplicate risk: if the send succeeds but recording `sent` fails,
+- Link duplicate risk: if the send succeeds but recording `sent` fails,
   the retry mints and sends a new token, which then **revokes** the first
   email's link. The
   payer then has two emails, and only the newer link works.
