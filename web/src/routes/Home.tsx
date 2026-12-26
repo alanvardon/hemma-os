@@ -22,7 +22,7 @@ import { loadBudget } from '../lib/hushallsbudget-store'
 import * as houseStore from '../lib/huskalendern-store'
 import { fetchPolicyRate, nextDecision, currentPoint, type PolicyRateData } from '../lib/riksbank'
 import { todayISO } from '../lib/date'
-import { autoItems, rateEnds, type RateEnd, type RateEndData } from '../lib/deadlines'
+import { rateEnds, rateItems, type RateEnd, type RateEndData } from '../lib/deadlines'
 import type { HouseItem } from '../lib/huskalendern'
 import { useReadFailed } from '../components/useReadFailed'
 import {
@@ -462,10 +462,7 @@ export default function Home() {
   const houseCard = ((): HouseStat | null => {
     const c = stats.calendar
     if (!c) return null
-    const stat = houseStat([...c.items, ...autoItems(c.rates, [], {
-      rateEnd: () => t.stat.rateDate,
-      bankAccess: () => '', // bank access is not loaded here
-    })], todayISO())
+    const stat = houseStat([...c.items, ...rateItems(c.rates, () => t.stat.rateDate)], todayISO())
     // "Nothing planned" is not known when a source could not be read and has no saved copy.
     const unknown = (calendarUnread.items && !c.items.length)
       || (calendarUnread.mortgages && !c.mortgageRows.mortgages)

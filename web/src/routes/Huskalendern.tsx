@@ -9,7 +9,8 @@ import {
   type HouseItem, type TimelineEntry, type ItemStatus,
 } from '../lib/huskalendern'
 import { todayISO } from '../lib/date'
-import { autoItems, bankAccessEnds, rateEnds, type BankAccessEnd, type RateEndData } from '../lib/deadlines'
+import { bankAccessEnds, bankItems, type BankAccessEnd } from '../lib/bank-deadlines'
+import { rateEnds, rateItems, type RateEnd, type RateEndData } from '../lib/deadlines'
 import * as mortgageStore from '../lib/mortgage-store'
 import { currentUserId, listBankAccounts, type BankAccount } from '../lib/bank-feed-store'
 import { usePersonIdentity } from '../components/usePersonIdentity'
@@ -120,13 +121,12 @@ export default function Huskalendern() {
   const rates = rateEnds(mortgage, today)
   const access = bank ? bankAccessEnds(bank.accounts, now) : []
   // Titles are made here and not when read, so they follow the language.
+  const rateTitle = (rate: RateEnd) =>
+    t.auto.rateTitle(rate.partLabels.map((label) => label.trim() || t.auto.loanPart).join(', '))
   const bankTitle = (end: BankAccessEnd) => (end.expired ? t.auto.bankExpired : t.auto.bankExpires)(
     end.bank.trim() || t.auto.unknownBank, end.userId === bank?.userId ? t.auto.you : partnerName)
   // Saved and automatic rows together: timeline, attention strip and counts.
-  const rows = loaded ? [...items, ...autoItems(rates, access, {
-    rateEnd: (rate) => t.auto.rateTitle(rate.partLabels.map((label) => label.trim() || t.auto.loanPart).join(', ')),
-    bankAccess: bankTitle,
-  })] : []
+  const rows = loaded ? [...items, ...rateItems(rates, rateTitle), ...bankItems(access, bankTitle)] : []
   const buckets = timelineEntries(rows, today)
   const attention = needsAttention(rows, today)
 

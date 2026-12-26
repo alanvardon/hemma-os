@@ -2,17 +2,15 @@ import { describe, expect, it, vi } from 'vitest'
 import { CONSENT_WARNING_DAYS, consentStatus } from './bank-consent'
 import type { BankAccount } from './bank-feed-store'
 import { stockholmTodayISO } from './date'
-import {
-  autoItems, bankAccessEnds, rateEnds, RATE_END_NOTICE_DAYS,
-  type BankAccessEnd, type DeadlineTitles, type RateEnd, type RateEndData,
-} from './deadlines'
+import { bankAccessEnds, bankItems, type BankAccessEnd } from './bank-deadlines'
+import { rateEnds, rateItems, RATE_END_NOTICE_DAYS, type RateEnd, type RateEndData } from './deadlines'
 import { needsAttention, status, timelineEntries } from './huskalendern'
 import { groupLoanParts } from './mortgage'
 import type { LoanPart, Mortgage, RatePeriod } from './mortgage'
 
-// The module is pure. This only runs, and fails the whole file, if something
-// deadlines.ts imports starts to load the Supabase client.
-vi.mock('./supabase', () => { throw new Error('deadlines.ts must not load the Supabase client') })
+// Both modules are pure. This only runs, and fails the whole file, if something
+// either of them imports starts to load the Supabase client.
+vi.mock('./supabase', () => { throw new Error('the deadline modules must not load the Supabase client') })
 
 // ── Fixtures: a fictional household ───────────────────────────────────────────
 const TODAY = '2026-12-01'
@@ -57,10 +55,13 @@ function card(id: string, over: Partial<BankAccount> = {}): BankAccount {
   }
 }
 
-const titles: DeadlineTitles = {
-  rateEnd: (rate) => `Villkorsändringsdag: ${rate.partLabels.join(', ')}`,
-  bankAccess: (access) => `${access.expired ? 'Bankåtkomsten har gått ut' : 'Bankåtkomst går ut'}: ${access.bank} (${access.userId})`,
+const titles = {
+  rateEnd: (rate: RateEnd) => `Villkorsändringsdag: ${rate.partLabels.join(', ')}`,
+  bankAccess: (access: BankAccessEnd) => `${access.expired ? 'Bankåtkomsten har gått ut' : 'Bankåtkomst går ut'}: ${access.bank} (${access.userId})`,
 }
+/** Both kinds together, as Huskalendern shows them. */
+const autoItems = (rates: RateEnd[], access: BankAccessEnd[], words: typeof titles) =>
+  [...rateItems(rates, words.rateEnd), ...bankItems(access, words.bankAccess)]
 
 // ── Rate dates ────────────────────────────────────────────────────────────────
 describe('rateEnds', () => {
@@ -326,7 +327,7 @@ describe('bankAccessEnds', () => {
 })
 
 // ── Calendar rows ─────────────────────────────────────────────────────────────
-describe('autoItems', () => {
+describe('the automatic rows', () => {
   const access = (over: Partial<BankAccessEnd> = {}): BankAccessEnd => ({ ...bankAccessEnds([card('c1')], NOW)[0], ...over })
 
   it('shapes a rate date as a contract from Bolånekoll', () => {
