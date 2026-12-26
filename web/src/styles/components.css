@@ -759,7 +759,7 @@ input::placeholder { color: var(--ink-faint); }
   .summary-col {
     overflow-y: visible; height: auto;
     border-left: none; border-top: 1px solid var(--rule);
-    padding: 1.5rem 1rem calc(5.5rem + env(safe-area-inset-bottom));
+    padding: 1.5rem 1rem calc(6.5rem + env(safe-area-inset-bottom));
     background: transparent;
   }
   .page-header { position: sticky; top: 0; padding: 0.9rem 1rem; }
