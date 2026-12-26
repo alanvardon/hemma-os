@@ -1,5 +1,10 @@
-import { describe, it, expect } from 'vitest'
-import { outdatedFigures, swedishFigures, swedishHistory, ukPlan1, ukPlan1History } from './yearly-figures'
+import { describe, it, expect, vi } from 'vitest'
+import { addDaysISO } from './date'
+import { outdatedFigures, swedishFigures, swedishHistory, ukPlan1, ukPlan1History, type SwedishFigures } from './yearly-figures'
+
+// Frozen: new or corrected figures in the real file must not change these tests.
+// The last ones read the real file.
+vi.mock('./yearly-figures.json', () => import('./__fixtures__/yearly-figures/committed-2026-12-25.json'))
 
 describe('swedishFigures', () => {
   it('gives the official amounts for a known year', () => {
@@ -117,5 +122,38 @@ describe('ukPlan1History', () => {
     expect(ukPlan1History('thresholdGbp', '2026-04-06').earlier).toEqual([
       { value: 26_065, from: '2025-04-06', to: '2026-04-05' },
     ])
+  })
+})
+
+// The file the app ships. These hold whatever figures a later year brings.
+describe('yearly-figures.json', async () => {
+  const { default: live } = await vi.importActual<{ default: typeof import('./yearly-figures.json') }>('./yearly-figures.json')
+  const sweden: Record<string, SwedishFigures> = live.sweden
+  const years = Object.keys(sweden).map(Number)
+
+  it('keeps the figures of the first year and periods', () => {
+    expect(sweden[2026]).toEqual({ prisbasbelopp: 59_200, inkomstbasbelopp: 83_400, skiktgrans: 643_000, fastighetsavgiftCap: 10_425, grundbelopp: 322_400 })
+    expect(live.ukPlan1Rate[0]).toEqual({ from: '2025-09-01', to: '2026-08-31', pct: 3.2 })
+    expect(live.ukPlan1Sweden[0]).toEqual({ from: '2025-04-06', to: '2026-04-05', thresholdGbp: 26_065, fixedMonthlyGbp: 404 })
+  })
+
+  it('has every year since 2026, with amounts that fit each other', () => {
+    expect(years.length).toBeGreaterThanOrEqual(2)
+    expect(years).toEqual(years.map((_, i) => 2026 + i))
+    for (const year of years.slice(1)) {
+      const [now, before] = [sweden[year], sweden[year - 1]]
+      expect(now.grundbelopp).toBe(4 * before.inkomstbasbelopp)
+      expect(Math.abs(now.fastighetsavgiftCap - now.inkomstbasbelopp / 8)).toBeLessThanOrEqual(5)
+      for (const key of Object.keys(before) as (keyof SwedishFigures)[]) expect(now[key]).toBeGreaterThanOrEqual(before[key])
+    }
+  })
+
+  it('has UK periods that follow on from each other', () => {
+    for (const periods of [live.ukPlan1Rate, live.ukPlan1Sweden]) {
+      expect(periods.length).toBeGreaterThanOrEqual(2)
+      periods.slice(1).forEach((p, i) => expect(p.from).toBe(addDaysISO(periods[i].to, 1)))
+      for (const p of periods) expect(p.to > p.from).toBe(true)
+    }
+    for (const { pct } of live.ukPlan1Rate) expect(pct >= 0 && pct <= 13).toBe(true)
   })
 })

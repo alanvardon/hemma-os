@@ -15,6 +15,8 @@ vi.mock('../lib/supabase', async () => {
   holder.current = createSupabaseMock()
   return { supabase: holder.current.supabase }
 })
+// Frozen: new or corrected figures in the real file must not change these tests.
+vi.mock('../lib/yearly-figures.json', () => import('../lib/__fixtures__/yearly-figures/committed-2026-12-25.json'))
 vi.mock('../lib/konsult-store')
 vi.mock('../lib/lonevaxling-store')
 vi.mock('../lib/studentloan-store')

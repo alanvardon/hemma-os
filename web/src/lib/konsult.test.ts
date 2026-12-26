@@ -1,6 +1,9 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { computeContracting, defaultInputs } from './konsult'
 import { swedishFigures } from './yearly-figures'
+
+// Frozen: new or corrected figures in the real file must not change these tests.
+vi.mock('./yearly-figures.json', () => import('./__fixtures__/yearly-figures/committed-2026-12-25.json'))
 
 const FIGURES_2026 = swedishFigures(2026).figures
 const FIGURES_2027 = swedishFigures(2027).figures

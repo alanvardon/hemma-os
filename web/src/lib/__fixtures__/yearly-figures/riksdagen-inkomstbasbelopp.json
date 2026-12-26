@@ -1,0 +1,61 @@
+{
+  "dokumentlista": {
+    "@traffar": "9",
+    "dokument": [
+      {
+        "id": "sfs-2026-1870",
+        "datum": "2026-11-12",
+        "beteckning": "2026:1870",
+        "titel": "Förordning (2026:1870) om inkomstbasbelopp för år 2027"
+      },
+      {
+        "id": "sfs-2025-1002",
+        "datum": "2025-11-06",
+        "beteckning": "2025:1002",
+        "titel": "Förordning (2025:1002) om inkomstbasbelopp för år 2026"
+      },
+      {
+        "id": "sfs-2025-986",
+        "datum": "2025-10-30",
+        "beteckning": "2025:986",
+        "titel": "Lag (2025:986) om public service"
+      },
+      {
+        "id": "sfs-2024-987",
+        "datum": "2024-11-07",
+        "beteckning": "2024:987",
+        "titel": "Förordning (2024:987) om inkomstbasbelopp för år 2025"
+      },
+      {
+        "id": "sfs-2023-648",
+        "datum": "2023-11-09",
+        "beteckning": "2023:648",
+        "titel": "Förordning (2023:648) om inkomstbasbelopp för år 2024"
+      },
+      {
+        "id": "sfs-2022-1437",
+        "datum": "2022-11-03",
+        "beteckning": "2022:1437",
+        "titel": "Förordning (2022:1437) om inkomstbasbelopp för år 2023"
+      },
+      {
+        "id": "sfs-2022-857",
+        "datum": "2022-06-09",
+        "beteckning": "2022:857",
+        "titel": "Förordning (2022:857) om omställningsstudiestöd"
+      },
+      {
+        "id": "sfs-2022-856",
+        "datum": "2022-06-09",
+        "beteckning": "2022:856",
+        "titel": "Lag (2022:856) om omställningsstudiestöd"
+      },
+      {
+        "id": "sfs-2021-992",
+        "datum": "2021-11-03",
+        "beteckning": "2021:992",
+        "titel": "Förordning (2021:992) om inkomstbasbelopp för år 2022"
+      }
+    ]
+  }
+}

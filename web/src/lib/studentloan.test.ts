@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import {
   computeStudentLoan,
   deriveWriteoffYear,
@@ -6,6 +6,9 @@ import {
   defaultStudentLoanInputs,
   type StudentLoanInputs,
 } from './studentloan'
+
+// Frozen: new or corrected figures in the real file must not change these tests.
+vi.mock('./yearly-figures.json', () => import('./__fixtures__/yearly-figures/committed-2026-12-25.json'))
 
 // Golden values are hand-derived from the model in studentloan.ts:
 //   mandated monthly = 0.09 * max(0, income_gbp - threshold) / 12,
