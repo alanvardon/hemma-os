@@ -15,6 +15,7 @@ import { useTheme } from '../App'
 import { useToolPageActive } from '../lib/toolTransition'
 import { parseFormatted } from '../lib/format'
 import Collapse from '../components/Collapse'
+import HydratedTextInput from '../components/HydratedTextInput'
 import PageHeader from '../components/PageHeader'
 import YearlyFiguresNotice from '../components/YearlyFiguresNotice'
 import ThemeToggle from '../components/ThemeToggle'
@@ -55,44 +56,6 @@ type NumericInputKey = Exclude<keyof StudentLoanInputs, 'hold_threshold_flat' | 
 
 const RATE_STRESS_MIN = 0
 const RATE_STRESS_MAX = 5
-
-interface HydratedTextInputProps {
-  id: string
-  display: string
-  disabled: boolean
-  placeholder?: string
-  onChange: (value: string) => void
-}
-
-// The persisted model is numeric, but the editing buffer deliberately remains
-// text. This keeps partially typed values such as `3.` visible until blur while
-// still letting a completed external hydrate replace every unfocused field.
-function HydratedTextInput({ id, display, disabled, placeholder, onChange }: HydratedTextInputProps) {
-  const [editing, setEditing] = useState(false)
-  const [buffer, setBuffer] = useState('')
-
-  return (
-    <input
-      type="text"
-      id={id}
-      inputMode="decimal"
-      autoComplete="off"
-      disabled={disabled}
-      placeholder={placeholder}
-      value={editing ? buffer : display}
-      onFocus={() => {
-        setBuffer(display)
-        setEditing(true)
-      }}
-      onChange={(e) => {
-        const next = e.target.value
-        setBuffer(next)
-        onChange(next)
-      }}
-      onBlur={() => setEditing(false)}
-    />
-  )
-}
 
 export default function StudentLoan() {
   const { theme } = useTheme()

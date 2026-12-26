@@ -9,6 +9,7 @@ import { useTheme } from '../App'
 import { useToolPageActive } from '../lib/toolTransition'
 import { parseFormatted } from '../lib/format'
 import Collapse from '../components/Collapse'
+import HydratedTextInput from '../components/HydratedTextInput'
 import PageHeader from '../components/PageHeader'
 import YearlyFiguresNotice from '../components/YearlyFiguresNotice'
 import ThemeToggle from '../components/ThemeToggle'
@@ -47,17 +48,24 @@ export default function Konsultkalkyl() {
   // `year` is the year whose amounts are used: an earlier one when `thisYear` is not in the file.
   const [{ figures, year }] = useState(() => swedishFigures(thisYear))
   const [inputs, setInputs] = useState<KonsultInputs>(() => defaultInputs(figures))
+  const [hydrated, setHydrated] = useState(false)
 
   // Load persisted inputs once on mount (async now — localStorage today, cloud
-  // after the swap). Saves are imperative (in the handlers), so there's no
-  // save-on-change effect to race with this hydrate.
+  // after the swap). Until then every control is locked: an edit saves the whole
+  // set, and would replace the saved values with the example ones.
   useEffect(() => {
     let alive = true
-    konsultStore.load().then((saved) => { if (alive && saved) setInputs(saved) })
+    void konsultStore.load().then(
+      (saved) => {
+        if (!alive) return
+        if (saved) setInputs(saved)
+        setHydrated(true)
+      },
+      () => { if (alive) setHydrated(true) },
+    )
     return () => { alive = false }
   }, [])
   const { saveVisible, flashSaved } = useSaveFlash()
-  const [resetKey, setResetKey] = useState(0)
   const [ratesOpen, setRatesOpen] = useState(false)
   const reduceMotion = useReducedMotion()
 
@@ -83,23 +91,16 @@ export default function Konsultkalkyl() {
     void konsultStore.save(next).then(flashSaved).catch(reportPersistenceError)
   }
 
-  // The fields are uncontrolled, so resetKey remounts them with the new value.
   function handleUpdateAllowance(dividendAllowance: number) {
     const next = { ...inputs, dividendAllowance }
     setInputs(next)
-    setResetKey((k) => k + 1)
     void konsultStore.save(next).then(flashSaved).catch(reportPersistenceError)
-  }
-
-  function handleBlur(e: React.FocusEvent<HTMLInputElement>, key: keyof KonsultInputs, kind: FieldKind) {
-    e.target.value = kind === 'cur' ? curStr(inputs[key]) : numStr(inputs[key])
   }
 
   function handleReset() {
     const d = defaultInputs(figures)
     setInputs(d)
     void konsultStore.save(d).then(flashSaved).catch(reportPersistenceError)
-    setResetKey((k) => k + 1)
   }
 
   function field(
@@ -114,15 +115,12 @@ export default function Konsultkalkyl() {
       <div className={`field${wide ? ' field-wide' : ''}`} key={id}>
         <label htmlFor={id}>{label}</label>
         <div className="input-wrap">
-          <input
-            type="text"
+          <HydratedTextInput
             id={id}
-            inputMode="decimal"
-            autoComplete="off"
-            key={resetKey}
-            defaultValue={kind === 'cur' ? curStr(inputs[key]) : numStr(inputs[key])}
-            onChange={(e) => handleChange(key, e.target.value)}
-            onBlur={(e) => handleBlur(e, key, kind)}
+            display={hydrated ? (kind === 'cur' ? curStr(inputs[key]) : numStr(inputs[key])) : ''}
+            disabled={!hydrated}
+            placeholder={hydrated ? undefined : t.loading}
+            onChange={(value) => handleChange(key, value)}
           />
           <span className="unit">{unit}</span>
         </div>
@@ -142,7 +140,7 @@ export default function Konsultkalkyl() {
         saveVisible={saveVisible}
         actions={<>
           <ThemeToggle />
-          <button className="btn btn-ghost" onClick={handleReset}>{t.reset}</button>
+          <button className="btn btn-ghost" onClick={handleReset} disabled={!hydrated}>{t.reset}</button>
         </>}
       />
 
@@ -151,7 +149,9 @@ export default function Konsultkalkyl() {
         {/* ── INPUTS (left rail) ─────────────────────── */}
         <div className="inputs-col">
 
-          <YearlyFiguresNotice tool="contracting" year={thisYear} dividendAllowance={inputs.dividendAllowance} onUpdate={handleUpdateAllowance} />
+          {hydrated && (
+            <YearlyFiguresNotice tool="contracting" year={thisYear} dividendAllowance={inputs.dividendAllowance} onUpdate={handleUpdateAllowance} />
+          )}
 
           <div className="section">
             <div className="section-label">
@@ -168,11 +168,11 @@ export default function Konsultkalkyl() {
             <div className="mini-readout">
               <div className="mini-stat">
                 <span className="mini-stat-label">{t.billableHours}</span>
-                <span className="mini-stat-val"><Num value={result.billableHours} suffix={' h'} /></span>
+                <span className="mini-stat-val">{hydrated ? <Num value={result.billableHours} suffix={' h'} /> : '—'}</span>
               </div>
               <div className="mini-stat">
                 <span className="mini-stat-label">{t.revenuePerYear}</span>
-                <span className="mini-stat-val">{money(result.revenue)}</span>
+                <span className="mini-stat-val">{hydrated ? money(result.revenue) : '—'}</span>
               </div>
             </div>
           </div>
@@ -234,7 +234,9 @@ export default function Konsultkalkyl() {
 
         {/* ── LEDGER (right) ────────────────────────── */}
         <div className="ledger-col">
-
+          {!hydrated ? (
+            <div className="hero-card" style={{ minHeight: 340 }} role="status">{t.loadingSaved}</div>
+          ) : <>
           <div className="hero-card">
             <div className="hero-label">{t.heroLabel}</div>
             <div className="hero-big">{money(result.totalNetIncome / 12, true)}</div>
@@ -393,18 +395,19 @@ export default function Konsultkalkyl() {
           <p className="ledger-foot">
             {t.foot(year)}
           </p>
+          </>}
         </div>
       </div>
 
       <div className="mobile-bar">
         <div className="mobile-bar-inner">
           <div className="mobile-stat">
-            <span className="mobile-stat-label">{t.mobileNet}</span>
-            <span className="mobile-stat-val">{money(result.totalNetIncome / 12)}</span>
+            <span className="mobile-stat-label">{hydrated ? t.mobileNet : t.loadingSaved}</span>
+            <span className="mobile-stat-val">{hydrated ? money(result.totalNetIncome / 12) : '—'}</span>
           </div>
           <div className="mobile-stat">
             <span className="mobile-stat-label">{t.mobileShare}</span>
-            <span className="mobile-stat-val">{pct0(result.takeHomeRate * 100)}</span>
+            <span className="mobile-stat-val">{hydrated ? pct0(result.takeHomeRate * 100) : '—'}</span>
           </div>
         </div>
       </div>

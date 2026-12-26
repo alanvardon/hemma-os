@@ -4,6 +4,7 @@ import { Money, Percent } from '../components/AnimatedNumber'
 import { useTheme } from '../App'
 import { useToolPageActive } from '../lib/toolTransition'
 import Collapse from '../components/Collapse'
+import HydratedTextInput from '../components/HydratedTextInput'
 import PageHeader from '../components/PageHeader'
 import YearlyFiguresNotice from '../components/YearlyFiguresNotice'
 import ThemeToggle from '../components/ThemeToggle'
@@ -69,17 +70,24 @@ export default function Lonevaxling() {
   // `year` is the year whose amounts are used: an earlier one when `thisYear` is not in the file.
   const [{ figures, year }] = useState(() => swedishFigures(thisYear))
   const [inputs, setInputs] = useState<LonevaxlingInputs>(defaultInputs)
+  const [hydrated, setHydrated] = useState(false)
   const { saveVisible, flashSaved } = useSaveFlash()
-  const [resetKey, setResetKey] = useState(0)
   const [ratesOpen, setRatesOpen] = useState(false)
   const reduceMotion = useReducedMotion()
 
   // Load persisted inputs once on mount (async now — localStorage today, cloud
-  // after the swap). Saves are imperative (in the handlers), so there's no
-  // save-on-change effect to race with this hydrate.
+  // after the swap). Until then every control is locked: an edit saves the whole
+  // set, and would replace the saved values with the example ones.
   useEffect(() => {
     let alive = true
-    lonevaxlingStore.load().then((saved) => { if (alive && saved) setInputs(saved) })
+    void lonevaxlingStore.load().then(
+      (saved) => {
+        if (!alive) return
+        if (saved) setInputs(saved)
+        setHydrated(true)
+      },
+      () => { if (alive) setHydrated(true) },
+    )
     return () => { alive = false }
   }, [])
 
@@ -109,26 +117,16 @@ export default function Lonevaxling() {
     saveToStorage(next)
   }
 
-  function handleBlur(
-    e: React.FocusEvent<HTMLInputElement>,
-    key: keyof LonevaxlingInputs,
-    kind: 'cur' | 'num',
-  ) {
-    e.target.value = kind === 'cur' ? curStr(inputs[key]) : numStr(inputs[key])
-  }
-
   function handleSuggest() {
     const suggested = Math.round(result.suggestedSacrifice)
     const next = { ...inputs, sacrificeMonthly: suggested }
     setInputs(next)
-    setResetKey((k) => k + 1)
     saveToStorage(next)
   }
 
   function handleReset() {
     const next = defaultInputs()
     setInputs(next)
-    setResetKey((k) => k + 1)
     saveToStorage(next)
   }
 
@@ -144,15 +142,12 @@ export default function Lonevaxling() {
       <div className={`field${wide ? ' field-wide' : ''}`} key={id}>
         <label htmlFor={id}>{label}</label>
         <div className="input-wrap">
-          <input
-            type="text"
+          <HydratedTextInput
             id={id}
-            inputMode="decimal"
-            autoComplete="off"
-            key={resetKey}
-            defaultValue={kind === 'cur' ? curStr(inputs[key]) : numStr(inputs[key])}
-            onChange={(e) => handleChange(key, e.target.value)}
-            onBlur={(e) => handleBlur(e, key, kind)}
+            display={hydrated ? (kind === 'cur' ? curStr(inputs[key]) : numStr(inputs[key])) : ''}
+            disabled={!hydrated}
+            placeholder={hydrated ? undefined : t.loading}
+            onChange={(value) => handleChange(key, value)}
           />
           <span className="unit">{unit}</span>
         </div>
@@ -174,7 +169,7 @@ export default function Lonevaxling() {
         saveVisible={saveVisible}
         actions={<>
           <ThemeToggle />
-          <button className="btn btn-ghost" title={t.resetTitle} onClick={handleReset}>
+          <button className="btn btn-ghost" title={t.resetTitle} onClick={handleReset} disabled={!hydrated}>
             {t.reset}
           </button>
         </>}
@@ -198,17 +193,17 @@ export default function Lonevaxling() {
               {field('in-gross', t.grossMonthly, 'grossSalaryMonthly', 'cur', 'kr')}
               {field('in-sacrifice', t.sacrificeMonthly, 'sacrificeMonthly', 'cur', 'kr')}
             </div>
-            <button className="btn btn-suggest" type="button" onClick={handleSuggest}>
+            <button className="btn btn-suggest" type="button" onClick={handleSuggest} disabled={!hydrated}>
               {t.suggest}
             </button>
             <div className="mini-readout">
               <div className="mini-stat">
                 <span className="mini-stat-label">{t.ceilingMonthly}</span>
-                <span className="mini-stat-val"><Money value={result.ceilingMonthly} /></span>
+                <span className="mini-stat-val">{hydrated ? <Money value={result.ceilingMonthly} /> : '—'}</span>
               </div>
               <div className="mini-stat">
                 <span className="mini-stat-label">{t.maxSafe}</span>
-                <span className="mini-stat-val"><Money value={result.maxSafeSacrifice} suffix={t.perMonthSuffix} /></span>
+                <span className="mini-stat-val">{hydrated ? <Money value={result.maxSafeSacrifice} suffix={t.perMonthSuffix} /> : '—'}</span>
               </div>
             </div>
           </div>
@@ -252,7 +247,9 @@ export default function Lonevaxling() {
 
         {/* ── LEDGER (right) ───────────────────────────────────── */}
         <div className="ledger-col">
-
+          {!hydrated ? (
+            <div className="hero-card" style={{ minHeight: 340 }} role="status">{t.loadingSaved}</div>
+          ) : <>
           <div className="hero-card">
             <div className={`verdict ${result.eligible ? 'verdict-good' : 'verdict-warn'}`}>
               <span className="verdict-icon">{result.eligible ? '✓' : '⚠'}</span>
@@ -358,20 +355,20 @@ export default function Lonevaxling() {
           <p className="ledger-foot">
             {t.foot(year, formatWithSpaces(pensionCeilingYr(figures) / 12))}
           </p>
-
+          </>}
         </div>
       </div>
 
       <div className="mobile-bar">
         <div className="mobile-bar-inner">
           <div className="mobile-stat">
-            <span className="mobile-stat-label">{t.mobileGive}</span>
-            <span className="mobile-stat-val"><Money value={result.netGivenUp / 12} /></span>
+            <span className="mobile-stat-label">{hydrated ? t.mobileGive : t.loadingSaved}</span>
+            <span className="mobile-stat-val">{hydrated ? <Money value={result.netGivenUp / 12} /> : '—'}</span>
           </div>
           <div className="mobile-stat">
             <span className="mobile-stat-label">{t.mobileLeverage}</span>
             <span className="mobile-stat-val">
-              {result.leverage > 0 ? <Percent value={result.leveragePct} decimals={0} space signed /> : '—'}
+              {hydrated && result.leverage > 0 ? <Percent value={result.leveragePct} decimals={0} space signed /> : '—'}
             </span>
           </div>
         </div>
