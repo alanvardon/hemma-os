@@ -187,3 +187,45 @@ describe('nextMilestone', () => {
     expect(nextMilestone([item({ id: 'h', type: 'log', date: '2020-01-01' })], TODAY)).toBeNull()
   })
 })
+
+// ── Rows calculated from another tool (plan 210) ──────────────────────────────
+describe('automatic rows', () => {
+  const rateEnd = item({
+    id: 'auto:rate-end:2026-09-10', type: 'contract', date: '2026-09-10', title: 'Villkorsändringsdag: Del 1',
+    category: 'avtal', remind_days: 60, auto: { source: 'rate-end', path: '/bolanekoll' },
+  })
+  const bankAccess = item({
+    id: 'auto:bank-access:x', type: 'contract', date: '2026-07-20', title: 'Bankåtkomst går ut: SEB Kort (du)',
+    category: 'avtal', remind_days: 14, auto: { source: 'bank-access', path: '/manadsavslut' },
+  })
+  const saved = [
+    item({ id: 'roof', type: 'log', date: '2024-05-01', title: 'Nytt tak' }),
+    item({ id: 'el', type: 'contract', date: '2026-08-01', title: 'Elavtal' }),
+    item({ id: 'tv', type: 'contract', date: '2027-02-01', title: 'TV-paket' }),
+  ]
+  const items = [rateEnd, ...saved, bankAccess]
+
+  it('sort into the timeline by date, among the saved rows', () => {
+    const nodes = timelineEntries(items, TODAY).flatMap((b) => b.nodes)
+    expect(nodes.map((n) => (isDivider(n) ? 'idag' : n.itemId)))
+      .toEqual(['roof', 'idag', bankAccess.id, 'el', rateEnd.id, 'tv'])
+    const entry = nodes.find((n): n is TimelineEntry => !isDivider(n) && n.itemId === rateEnd.id)!
+    expect(entry).toMatchObject({ kind: 'expiry', soft: false, past: false, status: 'soon', cost: null })
+    // The page needs `auto` to show a link instead of edit and delete.
+    expect(entry.item.auto).toEqual({ source: 'rate-end', path: '/bolanekoll' })
+  })
+
+  it('count like contracts in the attention strip and as the next milestone', () => {
+    // 8, 20 and 60 days left; each inside its own window (14, 60 and 60).
+    expect(needsAttention(items, TODAY).map((i) => i.id)).toEqual([bankAccess.id, 'el', rateEnd.id])
+    expect(nextMilestone(items, TODAY)).toEqual({ title: bankAccess.title, date: '2026-07-20', days: 8 })
+  })
+
+  it('are treated exactly as the same contract without `auto`', () => {
+    const plain = items.map(({ auto: _auto, ...rest }) => rest)
+    const withoutAuto = (value: unknown) => JSON.parse(JSON.stringify(value, (key, v) => (key === 'auto' ? undefined : v)))
+    expect(withoutAuto(timelineEntries(items, TODAY))).toEqual(withoutAuto(timelineEntries(plain, TODAY)))
+    expect(withoutAuto(needsAttention(items, TODAY))).toEqual(needsAttention(plain, TODAY))
+    expect(nextMilestone(items, TODAY)).toEqual(nextMilestone(plain, TODAY))
+  })
+})

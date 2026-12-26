@@ -27,6 +27,9 @@ export interface HouseItem {
   /** contracts: flag when within this many days of `date`. */
   remind_days: number
   notes: string | null
+  /** Set on rows calculated from another tool (plan 210, deadlines.ts). Never
+   * stored: the store sends and caches its listed columns only. */
+  auto?: { source: 'rate-end' | 'bank-access'; path: '/bolanekoll' | '/manadsavslut' }
 }
 
 export type ItemStatus = 'overdue' | 'soon' | 'ok' | 'none'
