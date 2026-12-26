@@ -3,7 +3,7 @@
 // its own, so it loads cleanly under Vitest too (see that file's header
 // comment).
 import { describe, expect, it, vi } from 'vitest'
-import { buildResendRequest, sendEmail } from '../../../supabase/functions/_shared/resend.ts'
+import { buildResendRequest, sendEmail, sendEmails } from '../../../supabase/functions/_shared/resend.ts'
 
 const email = { subject: 'Riksbanken ändrade styrräntan till 2,75 %', text: 'body text', html: '<p>body text</p>' }
 
@@ -120,5 +120,62 @@ describe('sendEmail', () => {
       sendEmail({ apiKey: 're_123', from: 'Hemma OS <notiser@mail.vardon-family.se>' }, ['a@example.com'], email, fetchImpl),
     ).resolves.toBeUndefined()
     expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('sendEmails', () => {
+  const env = { apiKey: 're_123', from: 'Hemma OS <notiser@mail.vardon-family.se>' }
+  const other = { subject: 'other subject', text: 'other text', html: '<p>other</p>' }
+  const ok = () => vi.fn().mockResolvedValue({ ok: true, status: 200 })
+
+  it('sends several emails in ONE request, so they go out together or not at all', async () => {
+    const fetchImpl = ok()
+    await sendEmails(env, [{ to: ['a@example.com'], email }, { to: ['b@example.com'], email: other }], fetchImpl)
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchImpl.mock.calls[0]
+    expect(url).toBe('https://api.resend.com/emails/batch')
+    expect(init.method).toBe('POST')
+    expect(init.headers).toEqual({ Authorization: 'Bearer re_123', 'Content-Type': 'application/json' })
+    // Each person's address appears on their own email only.
+    expect(JSON.parse(init.body)).toEqual([
+      { from: env.from, to: ['a@example.com'], ...email },
+      { from: env.from, to: ['b@example.com'], ...other },
+    ])
+  })
+
+  it('sends a single email through the ordinary endpoint', async () => {
+    const fetchImpl = ok()
+    await sendEmails(env, [{ to: ['a@example.com', 'b@example.com'], email }], fetchImpl)
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+    expect(fetchImpl.mock.calls[0]).toEqual(Object.values(buildResendRequest(env, ['a@example.com', 'b@example.com'], email)))
+  })
+
+  it('throws on no emails, an email without recipients and missing config, before any request', async () => {
+    const fetchImpl = ok()
+    await expect(sendEmails(env, [], fetchImpl)).rejects.toThrow(/no emails/)
+    await expect(sendEmails(env, [{ to: ['a@example.com'], email }, { to: [], email: other }], fetchImpl)).rejects.toThrow(/no recipients/)
+    await expect(sendEmails({}, [{ to: ['a@example.com'], email }, { to: ['b@example.com'], email: other }], fetchImpl))
+      .rejects.toThrow('RESEND_API_KEY / RESEND_FROM are not set')
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('throws only the status when Resend refuses the request', async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(new Response('Invalid `to`: fictional-person@example.com', { status: 422 }))
+    const error: unknown = await sendEmails(env, [{ to: ['a@example.com'], email }, { to: ['b@example.com'], email: other }], fetchImpl)
+      .catch((err: unknown) => err)
+    expect((error as Error).message).toBe('Resend send failed: 422')
+  })
+
+  it('in dry-run mode never calls fetchImpl and logs only how many people each email has', async () => {
+    const fetchImpl = vi.fn()
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    await sendEmails({ dryRun: true }, [{ to: ['a@example.com'], email }, { to: ['b@example.com'], email: other }], fetchImpl)
+    expect(fetchImpl).not.toHaveBeenCalled()
+    expect(logSpy.mock.calls).toEqual([
+      ['[email dry-run] would send an email to 1 recipient(s)'],
+      ['[email dry-run] would send an email to 1 recipient(s)'],
+    ])
+    logSpy.mockRestore()
   })
 })

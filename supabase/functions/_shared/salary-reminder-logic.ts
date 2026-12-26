@@ -421,14 +421,17 @@ export function adminKey(env: ServerKeyEnv): string | null {
 
 // ── Salary emails (plan 139 D7/D8, salary-email-send) ───────────────────────
 //
-// One outbox (public.salary_emails) carries two kinds:
+// One outbox (public.salary_emails) carries three kinds:
 //   'partner_submitted' — one person's half was FIRST submitted (app or email
 //     link); tell the other person, no amounts (D7).
 //   'month_results'     — the month is complete; tell both people the totals,
 //     "each takes home" and who pays whom (D8; amounts in email are
-//     owner-approved). No itemised lines, no notes.
-//   'transfer_confirm'  — plan 172: ask the PAYER (only) to confirm the
-//     month's salary transfer via a no-login link. The payee never gets it.
+//     owner-approved). No itemised lines, no notes. The PAYER's copy also asks
+//     them to confirm the transfer through a no-login link; the payee's copy
+//     says nothing about confirming and never carries the link.
+//   'transfer_confirm'  — plan 172: the confirm link on its own, to the PAYER
+//     only. A resend someone asked for, or the fallback when no results email
+//     goes out for the month.
 // salaryEmailDecision decides send/skip from data the caller loads at SEND
 // time, so a resend always carries the row as it is now.
 
@@ -491,6 +494,7 @@ export type SalaryEmailSkipReason =
   | 'no_recipient'
   | 'already_confirmed'
   | 'nothing_to_transfer'
+  | 'in_results_email'
 
 export type SalaryEmailDecision =
   | { action: 'send'; recipients: SalaryEmailRecipient[] }
@@ -505,6 +509,21 @@ export function isCompleteResultsFigures(s: SalaryResultsFigures | null | undefi
   return !!s && isFiniteNumber(s.income_a) && isFiniteNumber(s.income_b)
     && isFiniteNumber(s.transfer_amount) && isFiniteNumber(s.equal_share)
     && isSlot(s.transfer_from) && isSlot(s.transfer_to) && s.transfer_from !== s.transfer_to
+}
+
+/**
+ * Whether the month's CURRENT figure is the confirmed one (D2). Exact === on
+ * purpose: both amounts come from the same numeric column type with no
+ * arithmetic in between. A malformed snapshot (non-number amount, bad slot)
+ * never matches, so it is not "confirmed".
+ */
+function isConfirmedFigure(
+  confirmation: SalaryTransferConfirmationSnapshot | null | undefined,
+  submission: CompleteResultsFigures,
+): boolean {
+  return !!confirmation && confirmation.confirmed_from === submission.transfer_from
+    && isFiniteNumber(confirmation.confirmed_amount)
+    && confirmation.confirmed_amount === submission.transfer_amount
 }
 
 /**
@@ -535,10 +554,11 @@ export function isCompleteResultsFigures(s: SalaryResultsFigures | null | undefi
  * submission_id, `confirmation` its salary_transfer_confirmations row (or
  * null). Skip when the row was deleted or lacks a figure; when the transfer
  * is < 0.5 kr (nothing to transfer, the app's transferSentence rule); when the
- * CURRENT figure is already confirmed (exact === on from and amount: both come
- * from the same numeric column type, no arithmetic in between); for an 'auto'
- * row when request_transfer_confirm is off; and when the payer slot is not a
- * current member. Otherwise send to the PAYER ONLY — never the payee.
+ * CURRENT figure is already confirmed (isConfirmedFigure); for an 'auto' row
+ * when request_transfer_confirm is off, or when the results email asks the
+ * payer instead (`resultsEmailAsks`, from resultsEmailAsksPayer), so finalize's
+ * two rows give the payer one email; and when the payer slot is not a current
+ * member. Otherwise send to the PAYER ONLY — never the payee.
  */
 export function salaryEmailDecision(input: {
   row: SalaryEmailRow
@@ -549,8 +569,10 @@ export function salaryEmailDecision(input: {
   draftSlots: ReadonlyArray<string>
   /** transfer_confirm only: the month's confirmation row, or null/absent. */
   confirmation?: SalaryTransferConfirmationSnapshot | null
+  /** transfer_confirm only: a results email for the same row asks the payer. */
+  resultsEmailAsks?: boolean
 }): SalaryEmailDecision {
-  const { row, settings, members, people, submission, draftSlots, confirmation } = input
+  const { row, settings, members, people, submission, draftSlots, confirmation, resultsEmailAsks } = input
   const memberByEmail = new Map<string, string>()
   for (const m of members) if (m.email) memberByEmail.set(m.email.trim().toLowerCase(), m.user_id)
   const recipientFor = (slot: SalarySlot): SalaryEmailRecipient | null => {
@@ -595,21 +617,59 @@ export function salaryEmailDecision(input: {
     if (!submission) return { action: 'skip', reason: 'submission_deleted' }
     if (!isCompleteResultsFigures(submission)) return { action: 'skip', reason: 'submission_malformed' }
     if (submission.transfer_amount < 0.5) return { action: 'skip', reason: 'nothing_to_transfer' }
-    // Exact equality on purpose (see the doc comment). A malformed snapshot
-    // (non-number amount, bad slot) never matches, so it is not "confirmed".
-    if (confirmation && confirmation.confirmed_from === submission.transfer_from
-      && isFiniteNumber(confirmation.confirmed_amount)
-      && confirmation.confirmed_amount === submission.transfer_amount) {
-      return { action: 'skip', reason: 'already_confirmed' }
-    }
+    if (isConfirmedFigure(confirmation, submission)) return { action: 'skip', reason: 'already_confirmed' }
     if (row.trigger === 'auto' && settings?.request_transfer_confirm === false) {
       return { action: 'skip', reason: 'opted_out' }
     }
+    if (row.trigger === 'auto' && resultsEmailAsks) return { action: 'skip', reason: 'in_results_email' }
     const payer = recipientFor(submission.transfer_from)
     return payer ? { action: 'send', recipients: [payer] } : { action: 'skip', reason: 'no_recipient' }
   }
 
   return { action: 'skip', reason: 'malformed' }
+}
+
+/**
+ * Who gets the confirm button in a results email that is about to go to
+ * `recipients`: the payer, or null when there is nothing to ask — no transfer
+ * (< 0.5 kr), this exact figure already confirmed, request_transfer_confirm
+ * off (also for a manual resend: the household chose not to ask), or the payer
+ * is not among the recipients. Never the payee.
+ */
+export function resultsConfirmPayer({ recipients, settings, submission, confirmation }: {
+  recipients: ReadonlyArray<SalaryEmailRecipient>
+  settings: SalaryEmailSettings | null
+  submission: SalaryResultsFigures | null
+  confirmation: SalaryTransferConfirmationSnapshot | null
+}): SalaryEmailRecipient | null {
+  if (!isCompleteResultsFigures(submission) || submission.transfer_amount < 0.5) return null
+  if (settings?.request_transfer_confirm === false) return null
+  if (isConfirmedFigure(confirmation, submission)) return null
+  return recipients.find((r) => r.slot === submission.transfer_from) ?? null
+}
+
+/** A month_results outbox row, as far as resultsEmailAsksPayer needs it. */
+export interface ResultsEmailState {
+  trigger: string
+  sent_at: string | null
+  skipped_reason: string | null
+  attempts: number
+}
+
+/** salary_emails.attempts stops here: claim_salary_emails never takes the row again. */
+const MAX_EMAIL_ATTEMPTS = 5
+
+/**
+ * Whether a results email for the same month row asks the payer to confirm, so
+ * finalize's automatic transfer_confirm row must not. True when one was sent
+ * or will still be tried. An open automatic row that email_results = false is
+ * about to skip does not count, so the answer is the same whichever of the two
+ * rows the sender handles first.
+ */
+export function resultsEmailAsksPayer(rows: ReadonlyArray<ResultsEmailState>, settings: SalaryEmailSettings | null): boolean {
+  return rows.some((r) => r.sent_at !== null
+    || (r.skipped_reason === null && r.attempts < MAX_EMAIL_ATTEMPTS
+      && !(r.trigger === 'auto' && settings?.email_results === false)))
 }
 
 /**
@@ -665,22 +725,36 @@ export function resultsTransferLine(s: { transfer_from: SalarySlot; transfer_amo
   return `${from} pays ${to} ${formatKronor(s.transfer_amount)}`
 }
 
-/**
- * D8: the month's results, to both people. Each total, "Each takes home" and
- * the transfer line, read from the stored row and rounded only here, for
- * display. NO itemised income lines and NO notes (asserted). When
- * `previousSentAt` is set (a results email for this row went out before) the
- * subject starts "Updated:" and a line says these figures replace that one.
- * Throws on a row missing a figure (salaryEmailDecision skips those first).
- */
-export function buildMonthResultsEmail({ month, nameA, nameB, submission, previousSentAt, link }: {
+// The link only opens a page; nothing is confirmed until the payer presses the
+// button there, and the email says so (link scanners and previews must not
+// confirm).
+const CONFIRM_SAFETY = 'The link only opens a page — nothing is confirmed until you press the button there.'
+const SAFETY_STYLE = 'color:#5b6660;font-size:14px'
+
+export interface MonthResultsEmailInput {
   month: string; nameA: string; nameB: string; submission: SalaryResultsFigures
   previousSentAt: Date | null; link: string
-}): ReminderEmail {
+}
+
+/**
+ * D8: the month's results. Each total, "Each takes home" and the transfer
+ * line, read from the stored row and rounded only here, for display. NO
+ * itemised income lines and NO notes (asserted). When `previousSentAt` is set
+ * (a results email for this row went out before) the subject starts "Updated:"
+ * and a line says these figures replace that one. Throws on a row missing a
+ * figure (salaryEmailDecision skips those first).
+ *
+ * `confirmLink` makes it the PAYER's copy: it asks them to confirm the
+ * transfer, and that button replaces "Open Löner" as the main one. It is a
+ * bearer link, so only buildMonthResultsMessages passes it, to the payer alone.
+ */
+export function buildMonthResultsEmail({ month, nameA, nameB, submission, previousSentAt, link, confirmLink = null }:
+  MonthResultsEmailInput & { confirmLink?: string | null }): ReminderEmail {
   if (!isCompleteResultsFigures(submission)) throw new Error('buildMonthResultsEmail: incomplete figures')
   const monthText = monthLabelEn(month)
   const previous = previousSentAt && !Number.isNaN(previousSentAt.getTime()) ? previousSentAt : null
-  const subject = previous ? `Updated: salary results for ${monthText}` : `Salary results for ${monthText}`
+  const subject = (previous ? `Updated: salary results for ${monthText}` : `Salary results for ${monthText}`)
+    + (confirmLink ? ' — confirm your transfer' : '')
   const intro = `Both salaries for ${monthText} are in. Here is how the month adds up in Hemma OS.`
   const replaces = previous ? `These figures replace the ones we sent on ${stockholmDateEn(previous)}.` : null
   const rows: Array<[string, string]> = [
@@ -689,11 +763,14 @@ export function buildMonthResultsEmail({ month, nameA, nameB, submission, previo
     ['Each takes home', formatKronor(submission.equal_share)],
   ]
   const transfer = resultsTransferLine(submission, nameA, nameB)
+  const payeeName = submission.transfer_from === 'b' ? nameA : nameB
+  const ask = `Once you have made the transfer, confirm it so ${payeeName} can see it has been paid.`
 
   const text = [
     intro,
     ...(replaces ? [replaces] : []),
     rows.map(([k, v]) => `${k}: ${v}`).join('\n') + `\n${transfer}`,
+    ...(confirmLink ? [ask, `Confirm the transfer: ${confirmLink}`, CONFIRM_SAFETY] : []),
     `Open Löner: ${link}`,
   ].join('\n\n') + '\n'
 
@@ -706,18 +783,40 @@ export function buildMonthResultsEmail({ month, nameA, nameB, submission, previo
       `<tr><td style="${cell}">${escapeHtml(k)}</td><td style="${cell};text-align:right;font-weight:600">${escapeHtml(v)}</td></tr>`),
     `<tr><td colspan="2" style="${cell};font-weight:600">${escapeHtml(transfer)}</td></tr>`,
     '</table>',
-    `<p><a href="${escapeHtml(link)}" style="${BUTTON_STYLE}">Open Löner</a></p>`,
+    ...(confirmLink
+      ? [
+          `<p>${escapeHtml(ask)}</p>`,
+          `<p><a href="${escapeHtml(confirmLink)}" style="${BUTTON_STYLE}">Confirm the transfer</a></p>`,
+          `<p style="${SAFETY_STYLE}">${escapeHtml(CONFIRM_SAFETY)}</p>`,
+          `<p><a href="${escapeHtml(link)}">Open Löner</a></p>`,
+        ]
+      : [`<p><a href="${escapeHtml(link)}" style="${BUTTON_STYLE}">Open Löner</a></p>`]),
   ].join('')
   return { subject, html, text }
 }
 
 /**
- * Plan 172: ask the payer to confirm the month's transfer. English, like the
- * other salary emails. Names, the month, the amount (formatKronor: display
- * rounding only) and ONE button to the no-login confirm page. There is no
- * parameter for incomes or notes, so neither can appear. The link only opens
- * a page; nothing is confirmed until the payer presses the button there, and
- * the email says so (link scanners and previews must not confirm).
+ * The emails one results row sends. With something to confirm, the payer gets
+ * their own copy with the confirm button and the other person the plain one;
+ * otherwise one plain email goes to everybody.
+ */
+export function buildMonthResultsMessages({ recipients, confirm, ...input }: MonthResultsEmailInput & {
+  recipients: ReadonlyArray<SalaryEmailRecipient>
+  confirm: { payer: SalaryEmailRecipient; link: string } | null
+}): Array<{ to: string[]; email: ReminderEmail }> {
+  const others = recipients.filter((r) => r.email !== confirm?.payer.email).map((r) => r.email)
+  return [
+    ...(confirm ? [{ to: [confirm.payer.email], email: buildMonthResultsEmail({ ...input, confirmLink: confirm.link }) }] : []),
+    ...(others.length ? [{ to: others, email: buildMonthResultsEmail(input) }] : []),
+  ]
+}
+
+/**
+ * Plan 172: ask the payer to confirm the month's transfer, on its own (a
+ * resend, or when no results email goes out). English, like the other salary
+ * emails. Names, the month, the amount (formatKronor: display rounding only)
+ * and ONE button to the no-login confirm page. There is no parameter for
+ * incomes or notes, so neither can appear.
  */
 export function buildTransferConfirmEmail({ payerName, payeeName, month, amount, link }: {
   payerName: string; payeeName: string; month: string; amount: number; link: string
@@ -727,14 +826,13 @@ export function buildTransferConfirmEmail({ payerName, payeeName, month, amount,
   const subject = `Confirm your transfer of ${kronor} to ${payeeName} — ${monthText}`
   const greeting = `Hi ${payerName},`
   const body = `Your salary split for ${monthText} is done in Hemma OS: you pay ${payeeName} ${kronor}. Once you have made the transfer, confirm it so ${payeeName} can see it has been paid.`
-  const safety = 'The link only opens a page — nothing is confirmed until you press the button there.'
 
-  const text = `${greeting}\n\n${body}\n\nConfirm the transfer: ${link}\n\n${safety}\n`
+  const text = `${greeting}\n\n${body}\n\nConfirm the transfer: ${link}\n\n${CONFIRM_SAFETY}\n`
   const html = [
     `<p>${escapeHtml(greeting)}</p>`,
     `<p>${escapeHtml(body)}</p>`,
     `<p><a href="${escapeHtml(link)}" style="${BUTTON_STYLE}">Confirm the transfer</a></p>`,
-    `<p style="color:#5b6660;font-size:14px">${escapeHtml(safety)}</p>`,
+    `<p style="${SAFETY_STYLE}">${escapeHtml(CONFIRM_SAFETY)}</p>`,
   ].join('')
   return { subject, html, text }
 }
@@ -793,6 +891,15 @@ export function parseMintedTransferToken(raw: unknown): MintedTransferToken | nu
     payeeName: r.payee_name,
     amount: r.amount,
   }
+}
+
+/**
+ * Whether a minted link confirms exactly the figure the results email shows.
+ * The mint reads the row again under its lock, so an edit in between gives a
+ * different figure, and that email must not go out.
+ */
+export function mintMatchesFigures(minted: MintedTransferToken, submission: SalaryResultsFigures): boolean {
+  return minted.payerSlot === submission.transfer_from && minted.amount === submission.transfer_amount
 }
 
 /**

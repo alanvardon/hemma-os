@@ -159,7 +159,7 @@ export const m = defineMessages({
       resultsTitle: 'Mejla resultatet när månaden är klar',
       resultsSub: 'Ni får båda ett mejl med överföringen när den andra halvan kommit in.',
       transferTitle: 'Be om bekräftad överföring',
-      transferSub: 'Den som ska betala får ett mejl med en länk för att bekräfta att överföringen är gjord.',
+      transferSub: 'Den som ska betala får en länk i resultatmejlet för att bekräfta att överföringen är gjord. Är resultatmejlet avstängt kommer länken i ett eget mejl.',
     },
   },
   en: {
@@ -306,7 +306,7 @@ export const m = defineMessages({
       resultsTitle: 'Email the result when the month is complete',
       resultsSub: 'You both get an email with the transfer once the other half is in.',
       transferTitle: 'Ask for a confirmed transfer',
-      transferSub: 'The person who pays gets an email with a link to confirm the transfer has been made.',
+      transferSub: 'The person who pays gets a link in the results email to confirm the transfer has been made. If the results email is off, the link comes in its own email.',
     },
   },
 })

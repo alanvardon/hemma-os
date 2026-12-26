@@ -25,19 +25,39 @@ export function buildResendRequest(
   }
 }
 
-export async function sendEmail(
+export function sendEmail(
   env: { apiKey?: string; from?: string; dryRun?: boolean },
   to: string[],
   email: Email,
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
+  return sendEmails(env, [{ to, email }], fetchImpl)
+}
+
+/**
+ * Several different emails in ONE request. Resend's batch endpoint refuses the
+ * whole batch if any email in it is invalid, so a caller that retries never
+ * has some of them sent and some not. At most 100 emails.
+ */
+export async function sendEmails(
+  env: { apiKey?: string; from?: string; dryRun?: boolean },
+  messages: ReadonlyArray<{ to: string[]; email: Email }>,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  if (messages.length === 0) throw new Error('sendEmails called with no emails')
   if (env.dryRun) {
     // Never log addresses, bodies or subjects — they are household data (a
     // subject can carry a name and, since plan 172, an amount).
-    console.log(`[email dry-run] would send an email to ${to.length} recipient(s)`)
+    for (const { to } of messages) console.log(`[email dry-run] would send an email to ${to.length} recipient(s)`)
     return
   }
-  const { url, init } = buildResendRequest(env, to, email)
+  const requests = messages.map(({ to, email }) => buildResendRequest(env, to, email))
+  const { url, init } = requests.length === 1
+    ? requests[0]
+    : {
+        url: `${requests[0].url}/batch`,
+        init: { ...requests[0].init, body: `[${requests.map((r) => r.init.body).join(',')}]` },
+      }
   const res = await fetchImpl(url, init)
   if (!res.ok) throw new Error(`Resend send failed: ${res.status}`)
 }

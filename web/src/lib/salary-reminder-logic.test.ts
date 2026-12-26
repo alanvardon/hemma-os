@@ -25,7 +25,11 @@ import {
   salaryEmailDecision,
   buildPartnerSubmittedEmail,
   buildMonthResultsEmail,
+  buildMonthResultsMessages,
   buildTransferConfirmEmail,
+  mintMatchesFigures,
+  resultsConfirmPayer,
+  resultsEmailAsksPayer,
   parseMintedTransferToken,
   resultTokenId,
   transferConfirmResponse,
@@ -808,6 +812,180 @@ describe('salaryEmailDecision — transfer_confirm (plan 172)', () => {
 
   it('request_transfer_confirm off does not stop the results email', () => {
     expect(decide({ row: resultsRow(), submission: T_BASE, settings: { request_transfer_confirm: false } }).action).toBe('send')
+  })
+})
+
+// ── One email per person when a month is done ───────────────────────────────
+// The results email carries the payer's confirm button, so finalize's automatic
+// transfer_confirm row is only a fallback for when no results email goes out.
+
+const ANNA_TO = { slot: 'a' as const, email: 'anna@example.test', userId: 'u-a' }
+const BO_TO = { slot: 'b' as const, email: 'bo@example.test', userId: 'u-b' }
+const BOTH = [ANNA_TO, BO_TO]
+
+describe('resultsConfirmPayer', () => {
+  const payer = (over: Partial<Parameters<typeof resultsConfirmPayer>[0]> = {}) =>
+    resultsConfirmPayer({ recipients: BOTH, settings: null, submission: T_BASE, confirmation: null, ...over })
+
+  it('is the person who pays, whichever slot that is', () => {
+    expect(payer()).toEqual(ANNA_TO)
+    expect(payer({ submission: T_B_PAYS })).toEqual(BO_TO)
+  })
+
+  it('is null when there is nothing to transfer (< 0.5 kr); 0.5 is a transfer', () => {
+    expect(payer({ submission: { ...T_BASE, transfer_amount: 0 } })).toBeNull()
+    expect(payer({ submission: { ...T_BASE, transfer_amount: 0.49 } })).toBeNull()
+    expect(payer({ submission: { ...T_BASE, transfer_amount: 0.5 } })).toEqual(ANNA_TO)
+  })
+
+  it('is null when this exact figure is already confirmed, but not when it has changed since', () => {
+    const confirmation = { confirmed_from: 'a', confirmed_amount: 4250 }
+    expect(payer({ confirmation })).toBeNull()
+    expect(payer({ confirmation, submission: T_EDITED })).toEqual(ANNA_TO)
+    expect(payer({ confirmation: { confirmed_from: null, confirmed_amount: null } })).toEqual(ANNA_TO)
+  })
+
+  it('is null when the household turned the confirmation off; missing means on', () => {
+    expect(payer({ settings: { request_transfer_confirm: false } })).toBeNull()
+    expect(payer({ settings: {} })).toEqual(ANNA_TO)
+    expect(payer({ settings: { request_transfer_confirm: null } })).toEqual(ANNA_TO)
+  })
+
+  it('is null when the payer does not get the email — the payee is never a fallback', () => {
+    expect(payer({ recipients: [BO_TO] })).toBeNull()
+    expect(payer({ submission: T_B_PAYS, recipients: [ANNA_TO] })).toBeNull()
+  })
+
+  it('is null for a row with a missing or malformed figure', () => {
+    expect(payer({ submission: null })).toBeNull()
+    expect(payer({ submission: { ...T_BASE, transfer_amount: '4250' } })).toBeNull()
+  })
+})
+
+describe('resultsEmailAsksPayer', () => {
+  const open = { trigger: 'auto', sent_at: null, skipped_reason: null, attempts: 1 }
+
+  it('a results email that was sent or is still on its way asks the payer', () => {
+    expect(resultsEmailAsksPayer([{ ...open, sent_at: '2026-11-25T08:00:00Z' }], null)).toBe(true)
+    expect(resultsEmailAsksPayer([open], null)).toBe(true)
+    expect(resultsEmailAsksPayer([{ ...open, attempts: 0 }], {})).toBe(true)
+  })
+
+  it('no results email, a skipped one and one out of attempts do not', () => {
+    expect(resultsEmailAsksPayer([], null)).toBe(false)
+    expect(resultsEmailAsksPayer([{ ...open, skipped_reason: 'opted_out' }], null)).toBe(false)
+    expect(resultsEmailAsksPayer([{ ...open, attempts: 5 }], null)).toBe(false)
+  })
+
+  it('an open automatic one that will be skipped as opted out does not, whichever row is handled first', () => {
+    const off = { email_results: false }
+    expect(resultsEmailAsksPayer([open], off)).toBe(false)
+    expect(resultsEmailAsksPayer([{ ...open, trigger: 'manual' }], off)).toBe(true)
+    expect(resultsEmailAsksPayer([{ ...open, sent_at: '2026-11-25T08:00:00Z' }], off)).toBe(true)
+  })
+})
+
+describe('salaryEmailDecision — transfer_confirm when the results email asks', () => {
+  it('skips the automatic email, so the payer gets one email and not two', () => {
+    expect(decide({ row: confirmRow(), submission: T_BASE, resultsEmailAsks: true }))
+      .toEqual({ action: 'skip', reason: 'in_results_email' })
+  })
+
+  it('still sends it when no results email asks (results emails off)', () => {
+    expect(decide({ row: confirmRow(), submission: T_BASE, resultsEmailAsks: false, settings: { email_results: false } }))
+      .toEqual({ action: 'send', recipients: [ANNA_TO] })
+  })
+
+  it('always sends a resend someone asked for', () => {
+    expect(decide({ row: confirmRow({ trigger: 'manual' }), submission: T_BASE, resultsEmailAsks: true }))
+      .toEqual({ action: 'send', recipients: [ANNA_TO] })
+  })
+})
+
+describe('mintMatchesFigures', () => {
+  const minted = { tokenId: 't-1', month: '2026-11', payerSlot: 'a' as const, payerName: 'Anna', payeeName: 'Bo', amount: 4250 }
+
+  it('is true only when the link confirms exactly the figure in the email', () => {
+    expect(mintMatchesFigures(minted, T_BASE)).toBe(true)
+    expect(mintMatchesFigures(minted, T_EDITED)).toBe(false)
+    expect(mintMatchesFigures({ ...minted, payerSlot: 'b' }, T_BASE)).toBe(false)
+    expect(mintMatchesFigures(minted, { ...T_BASE, transfer_amount: null })).toBe(false)
+  })
+})
+
+describe('buildMonthResultsMessages', () => {
+  const CONFIRM_LINK = 'http://localhost:5174/#/overforing/' + 'x'.repeat(43)
+  const build = (over: Partial<Parameters<typeof buildMonthResultsMessages>[0]> = {}) =>
+    buildMonthResultsMessages({
+      recipients: BOTH, confirm: { payer: ANNA_TO, link: CONFIRM_LINK },
+      month: '2026-11', nameA: 'Anna', nameB: 'Bo', submission: T_BASE, previousSentAt: null, link: LINK, ...over,
+    })
+  const all = (e: { subject: string; text: string; html: string }) => `${e.subject}\n${e.text}\n${e.html}`
+
+  it('golden: the payer gets the figures and the confirm button in one email', () => {
+    const { to, email } = build()[0]
+    expect(to).toEqual(['anna@example.test'])
+    expect(email.subject).toBe('Salary results for November 2026 — confirm your transfer')
+    expect(nbsp(email.text)).toContain('Anna: 52 000 kr\nBo: 43 500 kr\nEach takes home: 47 750 kr\nAnna pays Bo 4 250 kr')
+    expect(email.text).toContain('Once you have made the transfer, confirm it so Bo can see it has been paid.')
+    expect(email.text).toContain(`Confirm the transfer: ${CONFIRM_LINK}`)
+    expect(email.text).toContain('The link only opens a page — nothing is confirmed until you press the button there.')
+    expect(email.text).toContain(`Open Löner: ${LINK}`)
+    expect(email.html).toContain(`href="${CONFIRM_LINK}"`)
+    expect(email.html).toContain('>Confirm the transfer</a>')
+    // One button; Löner is a plain link beside it.
+    expect(email.html.match(/display:inline-block/g)).toHaveLength(1)
+    expect(email.html).toContain(`<a href="${LINK}">Open Löner</a>`)
+  })
+
+  it('the payee gets the same figures and nothing about confirming — never the link', () => {
+    for (const [submission, payer, payee] of [[T_BASE, ANNA_TO, BO_TO], [T_B_PAYS, BO_TO, ANNA_TO]] as const) {
+      const messages = build({ submission, confirm: { payer, link: CONFIRM_LINK } })
+      expect(messages.map((m) => m.to)).toEqual([[payer.email], [payee.email]])
+      const payeeEmail = messages[1].email
+      expect(all(payeeEmail)).not.toContain('overforing')
+      expect(all(payeeEmail)).not.toMatch(/confirm/i)
+      expect(payeeEmail).toEqual(buildMonthResultsEmail({
+        month: '2026-11', nameA: 'Anna', nameB: 'Bo', submission, previousSentAt: null, link: LINK,
+      }))
+    }
+  })
+
+  it('names the person being paid when B pays A', () => {
+    const [toPayer] = build({ submission: T_B_PAYS, confirm: { payer: BO_TO, link: CONFIRM_LINK } })
+    expect(toPayer.to).toEqual(['bo@example.test'])
+    expect(nbsp(toPayer.email.text)).toContain('Bo pays Anna 2 500 kr')
+    expect(toPayer.email.text).toContain('confirm it so Anna can see it has been paid')
+  })
+
+  it('without anything to confirm it is one email to both, as before', () => {
+    const messages = build({ confirm: null })
+    expect(messages).toHaveLength(1)
+    expect(messages[0].to).toEqual(['anna@example.test', 'bo@example.test'])
+    expect(messages[0].email.subject).toBe('Salary results for November 2026')
+    expect(all(messages[0].email)).not.toMatch(/confirm/i)
+  })
+
+  it('sends only the payer\'s email when the payer is the only member', () => {
+    const messages = build({ recipients: [ANNA_TO] })
+    expect(messages.map((m) => m.to)).toEqual([['anna@example.test']])
+  })
+
+  it('an updated result keeps "Updated:" and the replace line for both', () => {
+    const [toPayer, toPayee] = build({ submission: T_EDITED, previousSentAt: new Date('2026-11-25T08:00:00Z') })
+    expect(toPayer.email.subject).toBe('Updated: salary results for November 2026 — confirm your transfer')
+    expect(toPayee.email.subject).toBe('Updated: salary results for November 2026')
+    for (const { email } of [toPayer, toPayee]) {
+      expect(nbsp(email.text)).toContain('Anna pays Bo 4 500 kr')
+      expect(email.text).toContain('These figures replace the ones we sent on 25 November 2026.')
+    }
+  })
+
+  it('escapes names and the confirm link in the HTML', () => {
+    const [toPayer] = build({ nameB: '<b>Bo', confirm: { payer: ANNA_TO, link: 'http://x/"><script>' } })
+    expect(toPayer.email.html).not.toContain('<b>')
+    expect(toPayer.email.html).not.toContain('<script>')
+    expect(toPayer.email.html).toContain('so &lt;b&gt;Bo can see')
   })
 })
 
