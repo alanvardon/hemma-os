@@ -22,6 +22,7 @@ import { legacyImportAssignedToActive } from './legacy-data'
 import { receiptRpc, rejectLegacyToolOperation, rememberToolRevision, revisionKey, syncRpcResult } from './sync-rpc'
 import { parseFiniteJson } from './persistence-schema'
 import { PersistenceError, reportPersistenceWarning } from './persistence-error'
+import { reportRead } from './read-status'
 import type { WarningSource, WarningTool } from './i18n/errors'
 
 export interface ToolStateStoreConfig<T> {
@@ -125,6 +126,7 @@ export function createToolStateStore<T>(cfg: ToolStateStoreConfig<T>): ToolState
     if (syncCoordinator.isDirty(resource)) return readCapturedCache(scope) ?? null
     const { data, error } = await supabase.from(table).select('data,revision').eq('tool', tool).maybeSingle()
     if (!scope.isActive() || syncCoordinator.isDirty(resource)) return readCapturedCache(scope) ?? null
+    reportRead(resource, error ? 'failed' : 'cloud')
     if (error) return readCapturedCache(scope) ?? null
     if (!data) return null
     rememberToolRevision(tool, data)

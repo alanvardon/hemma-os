@@ -19,9 +19,6 @@ export const vm = defineMessages({
       purchase: 'Köp',
       undo: 'Ångra',
       banks: 'Bankkopplingar',
-      guide: 'Så funkar det',
-      hideHelp: 'Dölj förklaringar',
-      showHelp: 'Visa förklaringar',
       deleteOpen: 'Ta bort alla öppna',
     },
     lead: {
@@ -29,10 +26,8 @@ export const vm = defineMessages({
       sort: 'Räknas inte än. Välj vem som betalar för varje köp, så flyttar det in i balansen.',
       purchases: 'Allt som är sorterat. Tryck på ett köp för att se hur det delas, eller ändra det.',
       spending: 'Vad ni lägger tillsammans, innan det delas mellan er. Köp som inte delas är inte med.',
-      more: 'Så funkar det',
     },
     why: {
-      ask: 'Hur räknas det ut?',
       text: 'Varje sorterat köp räknas. Delar ni det blir den andra skyldig hälften. Var det bara till den andra gäller hela beloppet.',
       part: (other: string, payer: string) => `${other}: del av det ${payer} har betalat`,
       even: 'Ni är jämna',
@@ -200,9 +195,6 @@ export const vm = defineMessages({
       purchase: 'Purchase',
       undo: 'Undo',
       banks: 'Bank connections',
-      guide: 'How it works',
-      hideHelp: 'Hide explanations',
-      showHelp: 'Show explanations',
       deleteOpen: 'Delete all open',
     },
     lead: {
@@ -210,10 +202,8 @@ export const vm = defineMessages({
       sort: 'Not counted yet. Choose who pays for each one, and it moves into the balance.',
       purchases: 'Everything that is sorted. Press a purchase to see how it is shared, or to change it.',
       spending: 'What the two of you spend together, before it is divided between you. Purchases that are not shared are left out.',
-      more: 'How it works',
     },
     why: {
-      ask: 'How is this worked out?',
       text: 'Every purchase you have sorted counts. If you split it, the other one owes half. If it was only for the other one, they owe all of it.',
       part: (other: string, payer: string) => `${other}: part of what ${payer} paid`,
       even: 'You are even',

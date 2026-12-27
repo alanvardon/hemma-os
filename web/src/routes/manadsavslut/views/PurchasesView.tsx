@@ -8,7 +8,7 @@ import { monthLabel, type Item, type Person } from '../../../lib/manadsavslut'
 import { itemsByMonth } from '../../../lib/month-end-sort'
 import { m, NO_DESCRIPTION } from '../messages'
 import { fmtMoney } from '../shared'
-import { Lead } from './Explain'
+import { Lead } from '../../../components/Explain'
 import { vm } from './messages'
 
 export type PurchaseFilter = 'open' | 'all' | 'a' | 'b'

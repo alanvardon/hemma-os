@@ -189,7 +189,7 @@
 
   /* ── The four views (the shared parts are in tool-views.css) ── */
   .payment-estimate-warning .link-btn { min-height: 0; font-size: inherit; text-decoration: underline; }
-  :is(.fig, .own > button, .lt-who, .lt-new, .year-toggle, .agreement-drift-badge):focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
+  :is(.own > button, .lt-who, .lt-new, .year-toggle, .agreement-drift-badge):focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
 
   /* ── Overview ───────────────────────────────────────────────── */
   .payment-estimate-warning.payment-estimate-warning { margin: 0 0 24px; }
@@ -229,13 +229,6 @@
   .key { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13px; color: var(--ink-mid); }
   .key i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 7px; }
   .key b { color: var(--ink); font-weight: 600; }
-  .figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 4px 12px; margin: 18px -12px 0; }
-  .fig { display: flex; flex-direction: column; min-height: 72px; padding: 12px; background: none; border: 0; border-radius: 12px; cursor: pointer; text-align: left; font-family: var(--font-ui); color: inherit; }
-  .fig small { display: block; font-size: 13px; color: var(--ink-soft); }
-  .fig b { font: 400 24px/1.25 var(--font-display); }
-  /* The rolling digits stand a little lower than plain text. */
-  .fig b:not(:has(number-flow-react)) { padding-top: 2px; }
-  @media (hover: hover) { .fig:hover { background: var(--paper-warm); } }
 
   /* ── Payments ───────────────────────────────────────────────── */
   .charge-total.charge-total { font: 400 40px/1.15 var(--font-display); letter-spacing: -0.01em; color: var(--accent); }
@@ -377,8 +370,6 @@
     .own { height: 84px; }
     .own > button { padding: 12px 13px; }
     .own b { font-size: 20px; }
-    .figs { grid-template-columns: 1fr 1fr; }
-    .fig b { font-size: 21px; }
     /* The buttons get a row of their own, under the text. */
     [data-coming] { flex-wrap: wrap; row-gap: 8px; padding: 14px 0; }
     [data-coming] > .line-text { flex-basis: calc(100% - 34px); }

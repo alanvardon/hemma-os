@@ -186,7 +186,7 @@ for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['comput
 
   // Husplanen fills the window and has a bar of its own. On a computer the
   // calculators do too: their columns scroll under a bar that never moves.
-  const fixed = ['/husplanen', ...(name === 'computer' ? ['/hushallsbudget', '/konsultkalkyl', '/lonevaxling', '/student-loan'] : [])]
+  const fixed = ['/husplanen', ...(name === 'computer' ? ['/konsultkalkyl', '/lonevaxling', '/student-loan'] : [])]
   for (const tool of TOOLS.filter((t) => !fixed.includes(t.path))) {
     test(`${tool.path} keeps its top bar in view when scrolled`, async ({ page }) => {
       await mockBackend(page)

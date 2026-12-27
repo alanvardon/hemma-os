@@ -55,7 +55,7 @@ import { useFileDrop } from './bolanekoll/useFileDrop'
 import { useLedgerView } from './bolanekoll/useLedgerView'
 import { useMortgageFigures } from './bolanekoll/useMortgageFigures'
 import { useMortgageWorkspace } from './bolanekoll/useMortgageWorkspace'
-import { useNoticeHeight } from './bolanekoll/useNoticeHeight'
+import { useNoticeHeight } from '../components/useNoticeHeight'
 import { usePolicyRate } from './bolanekoll/usePolicyRate'
 import { useWhatIfRate } from './bolanekoll/useWhatIfRate'
 
@@ -550,7 +550,7 @@ export default function Bolanekoll() {
     }] satisfies MenuEntry[] : []),
   ]
   return (
-    <div className={'bk-root panel-room' + (active ? ' vt-page' : '')}>
+    <div className={'bk-root tool-page panel-room' + (active ? ' vt-page' : '')}>
       <ToolBar path="/bolanekoll" title={settings.property_name || t.toolName} tabs={tabs} current={view}
         add={add} more={more} saveVisible={saved} />
 

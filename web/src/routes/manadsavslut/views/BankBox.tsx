@@ -29,7 +29,7 @@ export default function BankBox({ feed, onRenew, onConnect }: {
   if (!feed.loaded) return null
   if (!own.length) return (
     <div className="ma-bank">
-      <span className="ma-round" aria-hidden="true"><Icon icon={Landmark} size={20} /></span>
+      <span className="view-round" aria-hidden="true"><Icon icon={Landmark} size={20} /></span>
       <div className="ma-bank-text"><b>{v.none}</b><p>{v.noneText}</p></div>
       <button type="button" className="btn-quiet" onClick={onConnect}>{v.connect}</button>
     </div>
@@ -47,27 +47,27 @@ export default function BankBox({ feed, onRenew, onConnect }: {
     <>
       {ended.map((account) => (
         <div key={account.id} className="ma-bank is-bad" role="alert">
-          <span className="ma-round" aria-hidden="true"><Icon icon={TriangleAlert} size={20} /></span>
+          <span className="view-round" aria-hidden="true"><Icon icon={TriangleAlert} size={20} /></span>
           <div className="ma-bank-text"><b>{v.ended(account.display_name)}</b><p>{v.endedText}</p></div>
           {renewButton(account.id, account.display_name, true)}
         </div>
       ))}
       {ending.map((account) => (
         <div key={account.id} className="ma-bank is-soon">
-          <span className="ma-round" aria-hidden="true"><Icon icon={TriangleAlert} size={20} /></span>
+          <span className="view-round" aria-hidden="true"><Icon icon={TriangleAlert} size={20} /></span>
           <div className="ma-bank-text"><b>{t.imp.expiring(account.display_name, false, formatConsentDate(account.consent_valid_until, lang))}</b></div>
           {renewButton(account.id, account.display_name, false)}
         </div>
       ))}
       {feed.code ? (
         <div className="ma-bank">
-          <span className="ma-round" aria-hidden="true"><Icon icon={Lock} size={20} /></span>
+          <span className="view-round" aria-hidden="true"><Icon icon={Lock} size={20} /></span>
           <div className="ma-bank-text"><b>{v.code}</b><p>{v.codeText}</p></div>
           <button type="button" className="btn-go" onClick={() => void feed.enterCode()}>{v.enterCode}</button>
         </div>
       ) : works && (
         <div className={'ma-bank' + (checking ? ' is-busy' : '')} data-bank="">
-          <span className="ma-round" aria-hidden="true"><Icon icon={Landmark} size={20} /></span>
+          <span className="view-round" aria-hidden="true"><Icon icon={Landmark} size={20} /></span>
           <div className="ma-bank-text" role="status">
             {checking ? <><b>{v.asking}</b><p>{v.askingText}</p></> : (
               <>

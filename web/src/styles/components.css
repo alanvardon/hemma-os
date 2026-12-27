@@ -535,15 +535,15 @@ input::placeholder { color: var(--ink-faint); }
    both stylesheets; hoisted here as one declaration per selector, still
    root-scoped (same specificity, no leak). Tool-specific variants (table row
    modifiers, dialog chrome, toasts) stay in each route's own file. */
-.bk-root .btn-danger, .ma-root .btn-danger { color: var(--warn); }
+.bk-root .btn-danger, .ma-root .btn-danger, .bu-root .btn-danger { color: var(--warn); }
 .bk-root .btn-danger:hover:not(:disabled),
-.ma-root .btn-danger:hover:not(:disabled) { background: var(--warn-faint); border-color: var(--warn-light); color: var(--warn); }
-.bk-root .link-btn, .ma-root .link-btn {
+.ma-root .btn-danger:hover:not(:disabled), .bu-root .btn-danger:hover:not(:disabled) { background: var(--warn-faint); border-color: var(--warn-light); color: var(--warn); }
+.bk-root .link-btn, .ma-root .link-btn, .bu-root .link-btn {
   background: none; border: none; padding: 0; cursor: pointer;
   color: var(--accent); font: inherit; font-weight: 550; text-decoration: underline;
   text-underline-offset: 2px;
 }
-.bk-root .link-btn:hover, .ma-root .link-btn:hover { color: var(--accent-light); }
+.bk-root .link-btn:hover, .ma-root .link-btn:hover, .bu-root .link-btn:hover { color: var(--accent-light); }
 
 .bk-root .wrap, .ma-root .wrap {
   max-width: 1080px; width: 100%;
@@ -582,18 +582,18 @@ input::placeholder { color: var(--ink-faint); }
   color: var(--ink-soft); text-transform: uppercase;
 }
 .bk-root .config-note, .ma-root .config-note { font-size: 12px; color: var(--ink-soft); }
-.bk-root .select, .ma-root .select, .hb-root .select {
+.bk-root .select, .ma-root .select, .hb-root .select, .bu-root .select {
   font-family: var(--font-ui); font-size: 14px; color: var(--ink);
   background-color: var(--input-bg); border: 1px solid var(--rule);
   border-radius: var(--r-sm); padding: 8px 32px 8px 10px; width: 100%; cursor: pointer;
 }
-.bk-root .select:focus, .ma-root .select:focus, .hb-root .select:focus { outline: none; border-color: var(--accent-light); box-shadow: var(--ring); background-color: var(--input-focus-bg); }
-.bk-root .select:disabled, .ma-root .select:disabled, .hb-root .select:disabled {
+.bk-root .select:focus, .ma-root .select:focus, .hb-root .select:focus, .bu-root .select:focus { outline: none; border-color: var(--accent-light); box-shadow: var(--ring); background-color: var(--input-focus-bg); }
+.bk-root .select:disabled, .ma-root .select:disabled, .hb-root .select:disabled, .bu-root .select:disabled {
   opacity: 0.5; cursor: default;
 }
 
 /* Segmented control */
-.bk-root .segmented, .ma-root .segmented {
+.bk-root .segmented, .tool-page .segmented {
   display: inline-flex; background: var(--input-bg);
   border: 1px solid var(--rule); border-radius: var(--r-sm); padding: 3px; gap: 2px;
   flex-wrap: wrap;
@@ -604,18 +604,18 @@ input::placeholder { color: var(--ink-faint); }
 @media (prefers-reduced-motion: no-preference) {
   .sliding-mark { transition: transform 0.42s var(--ease-out), width 0.42s var(--ease-out), height 0.42s var(--ease-out); }
 }
-.bk-root .segmented .seg, .ma-root .segmented .seg {
+.bk-root .segmented .seg, .tool-page .segmented .seg {
   position: relative;
   font-family: var(--font-ui); font-size: 13px; font-weight: 550;
   color: var(--ink-soft); background: none; border: none; cursor: pointer;
   padding: 6px 12px; border-radius: 6px; transition: color 0.15s; white-space: nowrap;
 }
-.bk-root .segmented .seg:hover, .ma-root .segmented .seg:hover { color: var(--ink-mid); }
-.bk-root .segmented .seg.is-active, .ma-root .segmented .seg.is-active { color: var(--on-accent); }
-.bk-root .seg-pill, .ma-root .seg-pill { background: var(--accent); border-radius: 6px; }
-.bk-root .seg-label, .ma-root .seg-label { position: relative; z-index: 1; }
-.bk-root .segmented-sm, .ma-root .segmented-sm { padding: 2px; }
-.bk-root .segmented-sm .seg, .ma-root .segmented-sm .seg { font-size: 12px; padding: 3px 8px; }
+.bk-root .segmented .seg:hover, .tool-page .segmented .seg:hover { color: var(--ink-mid); }
+.bk-root .segmented .seg.is-active, .tool-page .segmented .seg.is-active { color: var(--on-accent); }
+.bk-root .seg-pill, .tool-page .seg-pill { background: var(--accent); border-radius: 6px; }
+.bk-root .seg-label, .tool-page .seg-label { position: relative; z-index: 1; }
+.bk-root .segmented-sm, .tool-page .segmented-sm { padding: 2px; }
+.bk-root .segmented-sm .seg, .tool-page .segmented-sm .seg { font-size: 12px; padding: 3px 8px; }
 
 /* Tables */
 .bk-root .table-wrap, .ma-root .table-wrap { overflow-x: auto; border: 1px solid var(--rule); border-radius: var(--r-md); }
@@ -1158,5 +1158,5 @@ header.tool-bar {
 
 /* Small controls in a list are drawn small, but a finger needs more room. */
 @media (pointer: coarse) {
-  .bk-root .segmented-sm .seg, .ma-root .segmented-sm .seg { padding: 8px 12px; }
+  .bk-root .segmented-sm .seg, .tool-page .segmented-sm .seg { padding: 8px 12px; }
 }

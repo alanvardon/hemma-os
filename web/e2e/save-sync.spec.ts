@@ -1945,3 +1945,48 @@ test('bank feed: with an authenticator app, the page says that a code is needed,
   await expect(question).toBeHidden()
   expect(errors).toEqual([])
 })
+
+// The budget saves a moment after the last change. That moment used to be lost when
+// the page was left, or reloaded, within it.
+test('Hushållsbudget: a change made right before leaving is still there, and so is an undone removal', async ({ page }) => {
+  const errors = trackPageErrors(page)
+  await mockBackend(page)
+  type Budget = { version: number; people: string[]; categories: object[]; incomes: object[]; costs: { id: string; amount: number }[]; savings: object[] }
+  const row = {
+    tool: 'hushallsbudget', revision: 3,
+    data: {
+      version: 1, people: ['Alex', 'Sam'], categories: [{ id: 'c1', name: 'Huset' }], savings: [],
+      incomes: [{ id: 'i1', label: 'Lön', amount: 40_000, owner: 'a' }],
+      costs: [{ id: 'k1', label: 'El', amount: 1_500, owner: 'joint', category: 'c1' }, { id: 'k2', label: 'Vatten', amount: 600, owner: 'joint', category: 'c1' }],
+    } as Budget,
+  }
+  await page.route(`${SUPABASE}/rest/v1/tool_state?*`, async (route) => {
+    await route.fulfill(list(route.request().url().includes('eq.hushallsbudget') ? [row] : []))
+  })
+  await page.route(`${SUPABASE}/rest/v1/rpc/sync_apply_tool_state`, async (route) => {
+    const { p_tool, p_data } = route.request().postDataJSON() as { p_tool: string; p_data: Budget }
+    if (p_tool === row.tool) { row.data = p_data; row.revision++ }
+    await route.fulfill({ json: { status: 'applied', revisions: { [`tool_state:${p_tool}`]: row.revision } } })
+  })
+  const electricity = page.getByRole('textbox', { name: 'El, kronor per månad' })
+
+  await page.goto('/#/hushallsbudget?view=costs')
+  await electricity.fill('1750')
+  await page.getByRole('link', { name: 'Till Hemma' }).click()
+  await expect.poll(() => row.data.costs[0].amount).toBe(1_750)
+
+  await page.goto('/#/hushallsbudget?view=costs')
+  await expect(electricity).toHaveValue(/^1\s750$/)
+  await electricity.fill('1800')
+  await page.reload()
+  await expect(electricity).toHaveValue(/^1\s800$/)
+
+  await page.getByRole('button', { name: 'Mer för Vatten' }).click()
+  await page.getByRole('menuitem', { name: 'Ta bort' }).click()
+  await expect.poll(() => row.data.costs.map(({ id }) => id)).toEqual(['k1'])
+  await page.getByRole('button', { name: 'Ångra' }).click()
+  await expect.poll(() => row.data.costs.map(({ id }) => id)).toEqual(['k1', 'k2'])
+  await page.reload()
+  await expect(page.getByRole('textbox', { name: 'Vatten, kronor per månad' })).toHaveValue('600')
+  expect(errors).toEqual([])
+})

@@ -55,7 +55,6 @@ describe('modal viewport sizing', () => {
     for (const [file, selector] of [
       ['modals.css', '.modal-backdrop'],
       ['charts.css', '.chart-overlay-backdrop'],
-      ['hushallsbudget.css', '.chart-overlay {'],
     ] as const) {
       expect(declarations(read(file), selector, 'height'), `${file} ${selector}`).toEqual(['100svh'])
     }
@@ -66,7 +65,6 @@ describe('modal viewport sizing', () => {
       ['modals.css', '.modal {', 'max-height'],
       ['modals.css', '.save-prompt-box', 'max-height'],
       ['charts.css', '.chart-overlay-panel', 'max-height'],
-      ['hushallsbudget.css', '.chart-overlay-inner', 'height'],
     ] as const
 
     for (const [file, selector, prop] of surfaces) {
