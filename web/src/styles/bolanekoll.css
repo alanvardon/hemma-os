@@ -1088,3 +1088,8 @@ dialog.bk-wizard, dialog.bk-history { width: min(680px, calc(100vw - 2rem)); }
   .bk-root .bar-row { grid-template-columns: 84px 1fr auto; gap: 0.5rem; }
   .bk-root .bar-label { font-size: 12px; }
 }
+
+@media (max-width: 900px) {
+  /* "Open Payments" jumps here: stop below the pinned page header. */
+  .bk-root #betalningar { scroll-margin-top: 5rem; }
+}

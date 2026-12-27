@@ -151,6 +151,9 @@ html.calc-layout #root {
 /* On small screens the columns switch to overflow-y:visible and expect the
    page to scroll — release the viewport lock so content is reachable. */
 @media (max-width: 900px) {
+  /* `hidden` above makes body a scroll container of its own, so a sticky page
+     header would follow body instead of the window and scroll away. */
+  body { overflow-x: clip; }
   html.calc-layout, html.calc-layout body { height: auto; overflow: visible; }
   html.calc-layout #root { height: auto; min-height: 100svh; }
 }

@@ -376,6 +376,8 @@
 
 @media (max-width: 900px) {
   .app-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  /* The scroll cue jumps here: stop below the pinned site header. */
+  .apps { scroll-margin-top: 4.5rem; }
 }
 
 .app-card.wide { grid-column: span 2; }
