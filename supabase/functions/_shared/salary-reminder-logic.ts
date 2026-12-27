@@ -452,8 +452,6 @@ export interface SalaryEmailRow {
 export interface SalaryEmailSettings {
   notify_partner?: boolean | null
   email_results?: boolean | null
-  /** Plan 172: only an explicit false stops the AUTOMATIC transfer_confirm email. */
-  request_transfer_confirm?: boolean | null
 }
 
 /**
@@ -555,10 +553,10 @@ function isConfirmedFigure(
  * null). Skip when the row was deleted or lacks a figure; when the transfer
  * is < 0.5 kr (nothing to transfer, the app's transferSentence rule); when the
  * CURRENT figure is already confirmed (isConfirmedFigure); for an 'auto' row
- * when request_transfer_confirm is off, or when the results email asks the
- * payer instead (`resultsEmailAsks`, from resultsEmailAsksPayer), so finalize's
- * two rows give the payer one email; and when the payer slot is not a current
- * member. Otherwise send to the PAYER ONLY — never the payee.
+ * when email_results is off (one toggle covers both automatic emails), or when
+ * the results email asks the payer instead (`resultsEmailAsks`, from
+ * resultsEmailAsksPayer), so finalize's two rows give the payer one email; and
+ * when the payer slot is not a current member. Otherwise send to the PAYER ONLY — never the payee.
  */
 export function salaryEmailDecision(input: {
   row: SalaryEmailRow
@@ -618,9 +616,7 @@ export function salaryEmailDecision(input: {
     if (!isCompleteResultsFigures(submission)) return { action: 'skip', reason: 'submission_malformed' }
     if (submission.transfer_amount < 0.5) return { action: 'skip', reason: 'nothing_to_transfer' }
     if (isConfirmedFigure(confirmation, submission)) return { action: 'skip', reason: 'already_confirmed' }
-    if (row.trigger === 'auto' && settings?.request_transfer_confirm === false) {
-      return { action: 'skip', reason: 'opted_out' }
-    }
+    if (row.trigger === 'auto' && settings?.email_results === false) return { action: 'skip', reason: 'opted_out' }
     if (row.trigger === 'auto' && resultsEmailAsks) return { action: 'skip', reason: 'in_results_email' }
     const payer = recipientFor(submission.transfer_from)
     return payer ? { action: 'send', recipients: [payer] } : { action: 'skip', reason: 'no_recipient' }
@@ -632,25 +628,21 @@ export function salaryEmailDecision(input: {
 /**
  * Who gets the confirm button in a results email that is about to go to
  * `recipients`: the payer, or null when there is nothing to ask — no transfer
- * (< 0.5 kr), this exact figure already confirmed, request_transfer_confirm
- * off (also for a manual resend: the household chose not to ask), or the payer
- * is not among the recipients. Never the payee.
+ * (< 0.5 kr), this exact figure already confirmed, or the payer is not among
+ * the recipients. Never the payee.
  */
-export function resultsConfirmPayer({ recipients, settings, submission, confirmation }: {
+export function resultsConfirmPayer({ recipients, submission, confirmation }: {
   recipients: ReadonlyArray<SalaryEmailRecipient>
-  settings: SalaryEmailSettings | null
   submission: SalaryResultsFigures | null
   confirmation: SalaryTransferConfirmationSnapshot | null
 }): SalaryEmailRecipient | null {
   if (!isCompleteResultsFigures(submission) || submission.transfer_amount < 0.5) return null
-  if (settings?.request_transfer_confirm === false) return null
   if (isConfirmedFigure(confirmation, submission)) return null
   return recipients.find((r) => r.slot === submission.transfer_from) ?? null
 }
 
 /** A month_results outbox row, as far as resultsEmailAsksPayer needs it. */
 export interface ResultsEmailState {
-  trigger: string
   sent_at: string | null
   skipped_reason: string | null
   attempts: number
@@ -662,14 +654,10 @@ const MAX_EMAIL_ATTEMPTS = 5
 /**
  * Whether a results email for the same month row asks the payer to confirm, so
  * finalize's automatic transfer_confirm row must not. True when one was sent
- * or will still be tried. An open automatic row that email_results = false is
- * about to skip does not count, so the answer is the same whichever of the two
- * rows the sender handles first.
+ * or will still be tried.
  */
-export function resultsEmailAsksPayer(rows: ReadonlyArray<ResultsEmailState>, settings: SalaryEmailSettings | null): boolean {
-  return rows.some((r) => r.sent_at !== null
-    || (r.skipped_reason === null && r.attempts < MAX_EMAIL_ATTEMPTS
-      && !(r.trigger === 'auto' && settings?.email_results === false)))
+export function resultsEmailAsksPayer(rows: ReadonlyArray<ResultsEmailState>): boolean {
+  return rows.some((r) => r.sent_at !== null || (r.skipped_reason === null && r.attempts < MAX_EMAIL_ATTEMPTS))
 }
 
 /**

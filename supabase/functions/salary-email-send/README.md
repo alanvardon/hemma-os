@@ -7,7 +7,7 @@ One Edge Function sends the two salary emails that plan 139 adds, and plan
 |---|---|---|---|
 | `partner_submitted` (D7) | a person's half is **first** submitted, in the app or by the email link (AFTER INSERT trigger on `salary_submission_drafts`; edits never queue one) | the **other** slot's assigned email, if it is a current member and not the person who acted | who submitted, the month, an "Open Löner" button to `<APP_ORIGIN>/#/loner`. **No amounts** |
 | `month_results` (D8) | `finalize_salary_month` completes a month (`trigger = 'auto'`), or someone clicks "Skicka resultatet igen" (`public.request_salary_results_email`, `trigger = 'manual'`) | both slots' assigned emails that are current members | each total, "Each takes home", who pays whom (or "Nothing to transfer"). No itemised lines, no notes. A resend after an earlier one is subjected "Updated: …". While the transfer is unconfirmed, the **payer's** copy also has the "Confirm the transfer" button (same link as below); the other person's copy never mentions confirming |
-| `transfer_confirm` (plan 172) | a member clicks "Skicka bekräftelsemejlet igen" (`public.request_salary_transfer_email`, `trigger = 'manual'`). `finalize_salary_month` also queues one for a transfer ≥ 0.5 kr (`trigger = 'auto'`), which is only sent when **no** results email asks the payer, e.g. results emails are off | the **payer** slot's assigned email only (never the payee), if it is a current member | the payer and payee names, the month, the amount, one "Confirm the transfer" button to `<APP_ORIGIN>/#/overforing/<token>` (no login; the page is served by [`salary-transfer-confirm`](../salary-transfer-confirm/README.md)). No incomes, no notes |
+| `transfer_confirm` (plan 172) | a member clicks "Skicka bekräftelsemejlet igen" (`public.request_salary_transfer_email`, `trigger = 'manual'`). `finalize_salary_month` also queues one for a transfer ≥ 0.5 kr (`trigger = 'auto'`), which is only sent when **no** results email asks the payer, e.g. one that used up its attempts. `email_results` off stops it too | the **payer** slot's assigned email only (never the payee), if it is a current member | the payer and payee names, the month, the amount, one "Confirm the transfer" button to `<APP_ORIGIN>/#/overforing/<token>` (no login; the page is served by [`salary-transfer-confirm`](../salary-transfer-confirm/README.md)). No incomes, no notes |
 
 | Caller | Auth |
 |---|---|
@@ -133,7 +133,7 @@ register this job there.)
      <date>".
 
      When there is a transfer to confirm (≥ 0.5 kr, this figure not confirmed
-     yet, `request_transfer_confirm` on, the payer is a recipient), it is
+     yet, the payer is a recipient), it is
      **two** emails: the payer's with the confirm button, and the plain one.
      Both go in **one** request to Resend's batch endpoint, which takes all of
      them or none, so a retry never sends one person the same email twice. The
@@ -142,14 +142,17 @@ register this job there.)
      the attempt fails and the next run starts over. Otherwise it is one plain
      email to both.
    - `transfer_confirm` also loads the row's `salary_transfer_confirmations`
-     snapshot and `request_transfer_confirm`. It is **skipped** when the row
+     snapshot. It is **skipped** when the row
      was deleted or lacks a figure; when the transfer is < 0.5 kr
      (`nothing_to_transfer`); when the **current** figure is already
      confirmed (`already_confirmed`); for `trigger = 'auto'` only, when
-     `request_transfer_confirm` is off (`opted_out`), or when a results email
+     `email_results` is off (`opted_out`), or when a results email
      for the same row was sent or will still be tried (`in_results_email`), so
      a completed month gives the payer one email; or when the payer slot
-     isn't a current member (`no_recipient`). Otherwise the function **mints
+     isn't a current member (`no_recipient`). The old
+     `salary_reminder_settings.request_transfer_confirm` column is no longer
+     read or written: `email_results` is the one toggle for a completed
+     month's automatic emails. Otherwise the function **mints
      first**: 32 random bytes → base64url token, then
      `mint_salary_transfer_token(submission_id, sha256_hex(token), payer email)`,
      which reads the current figure under the month lock, re-checks the

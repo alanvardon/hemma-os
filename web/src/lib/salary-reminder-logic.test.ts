@@ -798,20 +798,16 @@ describe('salaryEmailDecision — transfer_confirm (plan 172)', () => {
       .toBe('send')
   })
 
-  it('toggle off stops only the automatic email; a manual resend always sends; missing means on', () => {
-    const off = { request_transfer_confirm: false }
+  it('results emails off stops the automatic email too; a manual resend always sends; missing means on', () => {
+    const off = { email_results: false }
     expect(decide({ row: confirmRow(), submission: T_BASE, settings: off })).toEqual({ action: 'skip', reason: 'opted_out' })
     expect(decide({ row: confirmRow({ trigger: 'manual' }), submission: T_BASE, settings: off }))
       .toEqual({ action: 'send', recipients: [ANNA] })
     expect(decide({ row: confirmRow(), submission: T_BASE, settings: {} }).action).toBe('send')
-    expect(decide({ row: confirmRow(), submission: T_BASE, settings: { request_transfer_confirm: null } }).action).toBe('send')
-    // The other toggles do not affect it.
-    expect(decide({ row: confirmRow(), submission: T_BASE, settings: { email_results: false, notify_partner: false } }).action)
-      .toBe('send')
-  })
-
-  it('request_transfer_confirm off does not stop the results email', () => {
-    expect(decide({ row: resultsRow(), submission: T_BASE, settings: { request_transfer_confirm: false } }).action).toBe('send')
+    expect(decide({ row: confirmRow(), submission: T_BASE, settings: { email_results: null } }).action).toBe('send')
+    // The partner toggle does not affect it, nor does the retired column.
+    const others = { notify_partner: false, request_transfer_confirm: false }
+    expect(decide({ row: confirmRow(), submission: T_BASE, settings: others }).action).toBe('send')
   })
 })
 
@@ -825,7 +821,7 @@ const BOTH = [ANNA_TO, BO_TO]
 
 describe('resultsConfirmPayer', () => {
   const payer = (over: Partial<Parameters<typeof resultsConfirmPayer>[0]> = {}) =>
-    resultsConfirmPayer({ recipients: BOTH, settings: null, submission: T_BASE, confirmation: null, ...over })
+    resultsConfirmPayer({ recipients: BOTH, submission: T_BASE, confirmation: null, ...over })
 
   it('is the person who pays, whichever slot that is', () => {
     expect(payer()).toEqual(ANNA_TO)
@@ -845,12 +841,6 @@ describe('resultsConfirmPayer', () => {
     expect(payer({ confirmation: { confirmed_from: null, confirmed_amount: null } })).toEqual(ANNA_TO)
   })
 
-  it('is null when the household turned the confirmation off; missing means on', () => {
-    expect(payer({ settings: { request_transfer_confirm: false } })).toBeNull()
-    expect(payer({ settings: {} })).toEqual(ANNA_TO)
-    expect(payer({ settings: { request_transfer_confirm: null } })).toEqual(ANNA_TO)
-  })
-
   it('is null when the payer does not get the email — the payee is never a fallback', () => {
     expect(payer({ recipients: [BO_TO] })).toBeNull()
     expect(payer({ submission: T_B_PAYS, recipients: [ANNA_TO] })).toBeNull()
@@ -863,25 +853,18 @@ describe('resultsConfirmPayer', () => {
 })
 
 describe('resultsEmailAsksPayer', () => {
-  const open = { trigger: 'auto', sent_at: null, skipped_reason: null, attempts: 1 }
+  const open = { sent_at: null, skipped_reason: null, attempts: 1 }
 
   it('a results email that was sent or is still on its way asks the payer', () => {
-    expect(resultsEmailAsksPayer([{ ...open, sent_at: '2026-11-25T08:00:00Z' }], null)).toBe(true)
-    expect(resultsEmailAsksPayer([open], null)).toBe(true)
-    expect(resultsEmailAsksPayer([{ ...open, attempts: 0 }], {})).toBe(true)
+    expect(resultsEmailAsksPayer([{ ...open, sent_at: '2026-11-25T08:00:00Z' }])).toBe(true)
+    expect(resultsEmailAsksPayer([open])).toBe(true)
+    expect(resultsEmailAsksPayer([{ ...open, attempts: 0 }])).toBe(true)
   })
 
   it('no results email, a skipped one and one out of attempts do not', () => {
-    expect(resultsEmailAsksPayer([], null)).toBe(false)
-    expect(resultsEmailAsksPayer([{ ...open, skipped_reason: 'opted_out' }], null)).toBe(false)
-    expect(resultsEmailAsksPayer([{ ...open, attempts: 5 }], null)).toBe(false)
-  })
-
-  it('an open automatic one that will be skipped as opted out does not, whichever row is handled first', () => {
-    const off = { email_results: false }
-    expect(resultsEmailAsksPayer([open], off)).toBe(false)
-    expect(resultsEmailAsksPayer([{ ...open, trigger: 'manual' }], off)).toBe(true)
-    expect(resultsEmailAsksPayer([{ ...open, sent_at: '2026-11-25T08:00:00Z' }], off)).toBe(true)
+    expect(resultsEmailAsksPayer([])).toBe(false)
+    expect(resultsEmailAsksPayer([{ ...open, skipped_reason: 'opted_out' }])).toBe(false)
+    expect(resultsEmailAsksPayer([{ ...open, attempts: 5 }])).toBe(false)
   })
 })
 
@@ -891,8 +874,8 @@ describe('salaryEmailDecision — transfer_confirm when the results email asks',
       .toEqual({ action: 'skip', reason: 'in_results_email' })
   })
 
-  it('still sends it when no results email asks (results emails off)', () => {
-    expect(decide({ row: confirmRow(), submission: T_BASE, resultsEmailAsks: false, settings: { email_results: false } }))
+  it('still sends it when no results email asks (it used up its attempts)', () => {
+    expect(decide({ row: confirmRow(), submission: T_BASE, resultsEmailAsks: false }))
       .toEqual({ action: 'send', recipients: [ANNA_TO] })
   })
 
