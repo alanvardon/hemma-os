@@ -29,34 +29,13 @@
      .count-pill, .card-actions, .empty) lives in components.css, scoped to
      .bk-root / .ma-root. Only Bolånekoll-specific styles remain below. */
 
-  .metric-row {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(146px, 1fr));
-    gap: 0.7rem;
-  }
-  .metric-chip {
-    border: 1px solid var(--rule); border-radius: var(--r-md);
-    background: var(--paper-warm); padding: 0.7rem 0.85rem;
-    display: flex; flex-direction: column; gap: 3px; min-width: 0;
-  }
-  .metric-chip.is-accent { background: var(--accent-faint); border-color: var(--accent-light); }
-  .metric-label {
-    font-size: 11px; font-weight: 600; letter-spacing: 0.03em;
-    text-transform: uppercase; color: var(--ink-soft); line-height: 1.3;
-  }
   .metric-val { font-size: 17px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  /* "/" is a line-break opportunity — keep money + unit ("80 000 kr/år")
-     together when a metric value wraps on mobile */
-  .nobr { white-space: nowrap; }
-  .metric-chip.is-accent .metric-val { color: var(--accent); }
   .metric-warn { color: var(--warn); }
-  .metric-chip.is-warn { background: var(--warn-faint); border-color: var(--warn-light); }
-  .metric-chip.is-warn .metric-val { color: var(--warn); }
   .payment-estimate-warning {
     margin: 0.75rem 0 0; padding: 0.65rem 0.8rem;
     border: 1px solid var(--warn-light); border-radius: var(--r-md);
     background: var(--warn-faint); color: var(--ink-mid); font-size: 13px;
   }
-  .payment-estimate-warning a { color: var(--warn); font-weight: 600; }
   /* ── Chart ──────────────────────────────────────────────────── */
   .chart-wrap { position: relative; height: 320px; }
   .chart-empty { color: var(--ink-soft); font-size: 14px; padding: 2.4rem 0.5rem; text-align: center; }
@@ -216,7 +195,6 @@
   }
   .views:focus, .views > section:focus { outline: none; }
   .views > * + section { margin-top: 56px; }
-  .views > .loading-row { margin-top: 0; }
   .view-head {
     display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
     gap: 12px 20px; margin-bottom: 14px;
@@ -295,7 +273,13 @@
   .own .own-yours { background: var(--chart-mine); color: var(--on-chart-mine); }
   .own .own-bank { background: var(--chart-bank); color: var(--ink); }
   .own b { font: 400 24px/1 var(--font-display); white-space: nowrap; }
-  .own > button > span { font-size: 13px; font-weight: 550; white-space: nowrap; }
+  .own > button > span { font-size: 13px; font-weight: 550; }
+  /* A narrow share puts the amount under the name. What still doesn't fit is
+     left out, not cut: the button's name and its panel have both numbers. */
+  .own > button { container-type: inline-size; }
+  .own-amount { display: inline-block; white-space: pre; }
+  @container (max-width: 99px) { .own-amount { display: none; } }
+  @container (max-width: 73px) { .own > button > * { visibility: hidden; } }
   @media (hover: hover) { .own > button:hover { filter: brightness(1.05); } }
 
   .grown { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
@@ -472,10 +456,10 @@
     .views > * + section { margin-top: 44px; }
     .views > .card { margin-inline: -6px; }
     .btn-go, .btn-quiet, .views .link-btn { min-height: 44px; }
-    .views .segmented .seg { min-height: 40px; }
+    .views .segmented .seg { min-height: 40px; min-width: 40px; }
     .view-head > div:first-child { flex-basis: 190px; }
     .view-head > .segmented, .ledger-filters, .ledger-filters > .segmented, .future-head > .segmented { width: 100%; }
-    .view-head .segmented:not(.is-stacked) .seg { flex: 1 1 auto; padding-inline: 8px; text-align: center; }
+    .view-head .segmented .seg { flex: 1 1 auto; padding-inline: 8px; text-align: center; }
     .own { height: 84px; }
     .own > button { padding: 12px 13px; }
     .own b { font-size: 20px; }
@@ -784,7 +768,7 @@ html:has(.persistence-notice.show) & :is(.undo-toast, .bk-toast):not(dialog *) {
 }
 
 /* ── Mobile cards (plan 73) ─────────────────────────────────────────────────
-   ≤760px every Bolånekoll data row is a card (shared plumbing in
+   ≤760px every import row is a card (shared plumbing in
    components.css) — nothing scrolls horizontally. */
 }
 
@@ -816,12 +800,15 @@ html:has(.persistence-notice.show) & :is(.undo-toast, .bk-toast):not(dialog *) {
   .bk-root .card { padding: 1.2rem 1rem; }
   .bk-root .config-grid { grid-template-columns: 1fr; }
   .bk-root .bk-dialog .form-grid { grid-template-columns: 1fr; }
-  .bk-root .card-actions { width: 100%; }
-  /* Half-width chips can't hold a nowrap 17px figure ("2 % · 80 000 kr/år")
-     — let values wrap at the · separators (numbers hold via NBSP) and step
-     the size down so nothing spills over the pill (plan 73 feedback). */
   .bk-root .metric-val { font-size: 15px; white-space: normal; }
   .bk-root .rate-strip { grid-template-columns: 1fr; }
   .bk-root .chart-wrap { height: 260px; }
   .bk-root .rate-chart-wrap { height: 180px; }
+}
+
+/* On paper the bar's buttons do nothing, and its bottom bar would be printed over
+   every page. What is written in white on a colour keeps the colour. */
+@media print {
+  .bk-root :is(.tool-bar-tabs, .tool-bar-end) { display: none; }
+  .bk-root :is(.own > button, .btn-go, .seg-pill, .grown-bar i, .key i, .lt-bar) { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }

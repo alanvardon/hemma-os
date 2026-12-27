@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import DialogShell from '../../components/DialogShell'
 import FormField from '../../components/FormField'
 import { PanelBody, PanelFooter, PanelHeader } from '../../components/PanelParts'
@@ -11,8 +11,10 @@ interface ValDlgProps {
   open: boolean; id: string | null; valuations: Valuation[]
   onSave: (data: Omit<Valuation, 'id' | 'created_at'>) => void
   onDelete: (id: string) => void; onClose: () => void
+  /** Messages, while the dialog is the one on top. */
+  toasts?: ReactNode
 }
-export default function ValuationDialog({ open, id, valuations, onSave, onDelete, onClose }: ValDlgProps) {
+export default function ValuationDialog({ open, id, valuations, onSave, onDelete, onClose, toasts }: ValDlgProps) {
   const t = useMessages(m)
   const c = t.common, d = t.valDlg
   const rec = id ? valuations.find(v => v.id === id) : null
@@ -41,6 +43,7 @@ export default function ValuationDialog({ open, id, valuations, onSave, onDelete
           <button type="submit" className="btn btn-primary">{c.save}</button>
         </PanelFooter>
       </form>
+      {toasts}
     </DialogShell>
   )
 }

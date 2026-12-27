@@ -204,7 +204,7 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     renderBolanekoll()
     await openView('whatif')
 
-    expect(await screen.findByLabelText('Snittränta i procent')).toHaveValue('2.34')
+    expect(await screen.findByLabelText('Snittränta i procent')).toHaveValue('2,34')
     expect(Store.saveSettings).not.toHaveBeenCalled()
   })
 
@@ -256,7 +256,7 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     seedScenarioCard(savedSettings)
     renderBolanekoll()
     await openView('whatif')
-    expect(await screen.findByLabelText('Snittränta i procent')).toHaveValue('3.45')
+    expect(await screen.findByLabelText('Snittränta i procent')).toHaveValue('3,45')
   })
 
   it('changes only the what-if figures, not observed mortgage, forecast, or ledger displays', async () => {
@@ -344,7 +344,7 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     first.unmount()
     renderBolanekoll()
     await openView('whatif')
-    expect(await screen.findByLabelText('Snittränta i procent')).toHaveValue('2.50')
+    expect(await screen.findByLabelText('Snittränta i procent')).toHaveValue('2,50')
   })
 
   it('shows the failure and retains the loan part when atomic deletion rejects', async () => {

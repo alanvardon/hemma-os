@@ -22,7 +22,7 @@ import { parseScenarioRate } from './format'
 import { m as bk } from './messages'
 import { fmtPct, monthLabelFor } from './shared'
 import type { PendingChargeKind, useMortgageWorkspace } from './useMortgageWorkspace'
-import { rateText, type RateDraft } from './useWhatIfRate'
+import { rateFixed, rateText, type RateDraft } from './useWhatIfRate'
 import { compareWhatIf, debtByMonth } from './whatIf'
 
 /**
@@ -147,7 +147,7 @@ export function useMortgageFigures({ workspace, today, valuesUnknown, extraAmort
       : activeParts.filter(p => effectiveDeclaredAmortization(p, today) == null && (balanceResolutions.get(p.id)?.balance ?? 0) > 0),
     [amortization, activeParts, today, balanceResolutions])
   const savedRate = whatIfRate === null ? null : settings.what_if_rate_pct
-  const shownRate = typeof whatIfRate === 'string' ? whatIfRate : savedRate != null ? rateText(savedRate) : blended.toFixed(2)
+  const shownRate = typeof whatIfRate === 'string' ? whatIfRate : savedRate != null ? rateText(savedRate) : rateFixed(blended)
   const hypRate = (typeof whatIfRate === 'string' ? parseScenarioRate(whatIfRate) : null) ?? savedRate ?? blended
   const whatIf = useMemo(
     () => compareWhatIf({ balance, blended, rate: hypRate, amortization: amortization.amount, extra, householdCosts, deduct: settings.ranteavdrag }),

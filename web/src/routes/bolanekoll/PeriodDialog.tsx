@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import DialogShell from '../../components/DialogShell'
 import FormField from '../../components/FormField'
 import { PanelBody, PanelFooter, PanelHeader } from '../../components/PanelParts'
@@ -26,8 +26,10 @@ interface PeriodDlgProps {
   open: boolean; partId: string | null; id: string | null; periods: RatePeriod[]
   onSave: (data: Omit<RatePeriod, 'id' | 'created_at'>) => Promise<SavePeriodResult>
   onDelete: (id: string) => void; onClose: () => void
+  /** Messages, while the dialog is the one on top. */
+  toasts?: ReactNode
 }
-export default function PeriodDialog({ open, partId, id, periods, onSave, onDelete, onClose }: PeriodDlgProps) {
+export default function PeriodDialog({ open, partId, id, periods, onSave, onDelete, onClose, toasts }: PeriodDlgProps) {
   const t = useMessages(m)
   const c = t.common, d = t.periodDlg
   const rec = id ? periods.find(p => p.id === id) : null
@@ -176,6 +178,7 @@ export default function PeriodDialog({ open, partId, id, periods, onSave, onDele
           <button type="submit" className="btn btn-primary" disabled={pending}>{c.save}</button>
         </PanelFooter>
       </form>
+      {toasts}
     </DialogShell>
   )
 }

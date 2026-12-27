@@ -6,7 +6,7 @@ import { listJoin } from '../format'
 import { m as bk } from '../messages'
 import { currencyState, fmtMoney, fmtPct, M, monthsToWhen } from '../shared'
 import type { MortgageFigures } from '../useMortgageFigures'
-import type { WhatIfRate } from '../useWhatIfRate'
+import { rateFixed, type WhatIfRate } from '../useWhatIfRate'
 import DebtChart from './DebtChart'
 import WhatIfSlider from './WhatIfSlider'
 
@@ -94,7 +94,7 @@ export default function WhatIfView({ figures, hasValuation, deduct, rate, extraA
           {whatIf && (
             <WhatIfSlider id="whatIfRate" label={p.rate} fieldLabel={p.rateField} unit="%" value={hypRate} max={RATE_MAX} step={0.05} fine={0.01}
               text={shownRate} valueText={fmtPct(hypRate)} invalid={rate.error != null} errorId="whatIfRate-error"
-              onGrab={rate.grab} onCancel={rate.cancel} onMove={v => rate.move(v.toFixed(2))} onText={rate.move} onRelease={() => rate.commit(blended)}
+              onGrab={rate.grab} onCancel={rate.cancel} onMove={v => rate.move(rateFixed(v))} onText={rate.move} onRelease={() => rate.commit(blended)}
               onEnter={() => (rate.error === 'failed' ? rate.retry() : rate.commit(blended))}>
               {rate.error && (
                 <div className="whatif-error">

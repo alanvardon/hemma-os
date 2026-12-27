@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import DialogShell from '../../components/DialogShell'
 import { PanelBody, PanelFooter, PanelHeader } from '../../components/PanelParts'
 import type { LoanPart, Payment } from '../../lib/mortgage'
@@ -8,8 +8,10 @@ import { m } from './messages'
 interface CopyDlgProps {
   open: boolean; source: Payment | null; parts: LoanPart[]
   onConfirm: (targetIds: string[]) => void; onClose: () => void
+  /** Messages, while the dialog is the one on top. */
+  toasts?: ReactNode
 }
-export default function CopyToPartsDialog({ open, source, parts, onConfirm, onClose }: CopyDlgProps) {
+export default function CopyToPartsDialog({ open, source, parts, onConfirm, onClose, toasts }: CopyDlgProps) {
   const t = useMessages(m)
   const candidates = source
     ? (source.loan_part_id == null ? parts : parts.filter(p => p.id !== source.loan_part_id))
@@ -38,6 +40,7 @@ export default function CopyToPartsDialog({ open, source, parts, onConfirm, onCl
           {t.copyDlg.confirm(checked.size)}
         </button>
       </PanelFooter>
+      {toasts}
     </DialogShell>
   )
 }

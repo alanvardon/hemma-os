@@ -267,6 +267,8 @@ describe('a payment', () => {
     expect(undoButton()).toBeNull()
     expect(extraRow()).toBeInTheDocument()
     expect(ids('mortgage_payments')).toContain('extra')
+    // The dialog stays open, on a phone over the whole bottom of the page.
+    expect(document.querySelector('.bk-toast')!.closest('dialog')).toBe(openDialog('Redigera betalning'))
   })
 
   it('from its own dialog: the dialog closes and the undo can be reached', async () => {
@@ -327,6 +329,18 @@ describe('a value', () => {
     expect(restored).toHaveLength(1)
     expect(restored[0].id).not.toBe('v1')
     expect(without(restored[0], 'id')).toStrictEqual(without(original, 'id'))
+  })
+
+  it('a refused delete says so inside the dialog, which stays open', async () => {
+    const user = await open()
+    await openView('loan')
+    await user.click(rowWith('.value-row', 'Köp'))
+    rows('mortgage_valuations').find((row) => row.id === 'v1')!.revision = 9
+    const dialog = openDialog('Redigera bostadens värde')
+    await press(user, dialog)
+    await waitFor(() => expect(message()).toBe('Ändringen krockade med en nyare version. Ladda om och försök igen.'))
+    expect(document.querySelector('.bk-toast')!.closest('dialog')).toBe(dialog)
+    expect(dialog.open).toBe(true)
   })
 
   it('from its own dialog: the dialog closes and the undo can be reached', async () => {
@@ -397,6 +411,7 @@ describe('a rate period between two others', () => {
     await press(user, dialog)
     await waitFor(() => expect(message()).toBe('Ändringen krockade med en nyare version. Ladda om och försök igen.'))
     expect(dialog.open).toBe(true)
+    expect(document.querySelector('.bk-toast')!.closest('dialog')).toBe(dialog)
     expect(undoButton()).toBeNull()
   })
 })

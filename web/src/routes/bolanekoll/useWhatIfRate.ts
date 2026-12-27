@@ -7,7 +7,9 @@ import { parseScenarioRate } from './format'
  */
 export type RateDraft = string | null | undefined
 
-export const rateText = (rate: number) => (Number(rate.toFixed(2)) === rate ? rate.toFixed(2) : String(rate))
+/** Two decimals and a comma, as numbers are written everywhere else. */
+export const rateFixed = (rate: number) => rate.toFixed(2).replace('.', ',')
+export const rateText = (rate: number) => (Number(rate.toFixed(2)) === rate ? rateFixed(rate) : String(rate).replace('.', ','))
 
 interface Wanted {
   rate: number | null

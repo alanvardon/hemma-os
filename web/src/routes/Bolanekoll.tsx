@@ -516,10 +516,12 @@ export default function Bolanekoll() {
   }
 
   // ── Render ────────────────────────────────────────────────────────────────
-  // While a modal dialog is open, nothing outside it can be used. These two stay
-  // open after a delete, and on a phone the explanation after an approval, so the
-  // messages are shown inside them.
-  const toastHost = partDlg.open ? 'part' : historyDlg ? 'history' : explained.open && sheet ? 'explained' : 'page'
+  // While a modal dialog is open, nothing outside it can be used, and a phone's
+  // sheet covers the messages. They are shown inside the dialog that is on top: a
+  // refused save or delete leaves it open. The history and, on a phone, the
+  // explanation also stay open after a delete or an approval.
+  const toastHost = payDlg.open ? 'payment' : valDlg.open ? 'value' : periodDlg.open ? 'period' : copyDlg.open ? 'copy'
+    : partDlg.open ? 'part' : historyDlg ? 'history' : explained.open && sheet ? 'explained' : 'page'
   const toasts = (<>
     <div className={'bk-toast' + (toast.show ? ' show' : '')} role="status" aria-live="polite">{toast.msg}</div>
     <UndoToast open={undo.open} message={undo.message} onUndo={undo.undo} onHold={undo.hold} />
@@ -649,14 +651,15 @@ export default function Bolanekoll() {
           another dialog. */}
       <PeriodDialog open={periodDlg.open} partId={periodDlg.partId} id={periodDlg.id} periods={periods}
         onSave={data => handleSavePeriod(periodDlg.partId!, data, periodDlg.id || undefined)}
-        onDelete={handleDeletePeriodFromDialog} onClose={closePeriodDlg} />
-      <ValuationDialog open={valDlg.open} id={valDlg.id} valuations={valuations} onSave={handleSaveVal} onDelete={handleDeleteVal} onClose={() => setValDlg({ open: false, id: null })} />
+        onDelete={handleDeletePeriodFromDialog} onClose={closePeriodDlg} toasts={toastHost === 'period' && toasts} />
+      <ValuationDialog open={valDlg.open} id={valDlg.id} valuations={valuations} onSave={handleSaveVal} onDelete={handleDeleteVal} onClose={() => setValDlg({ open: false, id: null })} toasts={toastHost === 'value' && toasts} />
       <PaymentDialog open={payDlg.open} id={payDlg.id} payments={payments} parts={parts} settings={settings}
         mortgages={mortgages} banks={banks} activeMortgageId={activeMortgage?.id ?? null}
         displayNames={{ a: ownerName('a'), b: ownerName('b') }} selfSlot={mappedSlot}
         preset={payDlg.preset} onSave={handleSavePay} onDelete={handleDeletePay} onClose={() => setPayDlg({ open: false, id: null })}
-        onCopy={source => { setPayDlg({ open: false, id: null }); setCopyDlg({ open: true, source }) }} />
-      <CopyToPartsDialog open={copyDlg.open} source={copyDlg.source} parts={parts} onConfirm={ids => copyDlg.source && handleCopyToParts(copyDlg.source, ids)} onClose={() => setCopyDlg({ open: false, source: null })} />
+        onCopy={source => { setPayDlg({ open: false, id: null }); setCopyDlg({ open: true, source }) }}
+        toasts={toastHost === 'payment' && toasts} />
+      <CopyToPartsDialog open={copyDlg.open} source={copyDlg.source} parts={parts} onConfirm={ids => copyDlg.source && handleCopyToParts(copyDlg.source, ids)} onClose={() => setCopyDlg({ open: false, source: null })} toasts={toastHost === 'copy' && toasts} />
       <SettingsDialog open={settingsDlg} settings={settings}
         bound={mappedSlot != null || (identityView.personFor('bolanekoll', 'a') != null && identityView.personFor('bolanekoll', 'b') != null)}
         mapped={mappedSlot != null}

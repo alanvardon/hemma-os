@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import DialogShell from '../../components/DialogShell'
 import FormField from '../../components/FormField'
 import { PanelBody, PanelFooter, PanelHeader } from '../../components/PanelParts'
@@ -33,6 +33,8 @@ interface PayDlgProps {
   preset?: { entryType: 'payment' | 'down_payment' | 'extra_amortization'; partId: string | null }
   /** Copy the saved payment to other loan parts. */
   onCopy: (source: Payment) => void
+  /** Messages, while the dialog is the one on top. */
+  toasts?: ReactNode
 }
 
 function entryTypeFor(payment: Payment | null | undefined): EntryType {
@@ -48,7 +50,7 @@ function paymentKind(type: EntryType): Payment['kind'] {
   return type === 'extra_amortization' ? 'amortization' : type
 }
 
-export default function PaymentDialog({ open, id, payments, parts, settings, mortgages, banks, activeMortgageId, displayNames, selfSlot, preset, onSave, onDelete, onClose, onCopy }: PayDlgProps) {
+export default function PaymentDialog({ open, id, payments, parts, settings, mortgages, banks, activeMortgageId, displayNames, selfSlot, preset, onSave, onDelete, onClose, onCopy, toasts }: PayDlgProps) {
   const t = useMessages(m)
   const c = t.common, d = t.payDlg
   const rec = id ? payments.find(p => p.id === id) : null
@@ -314,6 +316,7 @@ export default function PaymentDialog({ open, id, payments, parts, settings, mor
           <button type="submit" className="btn btn-primary" disabled={isExtra ? !extraSplitValid : !splitIsValid}>{c.save}</button>
         </PanelFooter>
       </form>
+      {toasts}
     </DialogShell>
   )
 }

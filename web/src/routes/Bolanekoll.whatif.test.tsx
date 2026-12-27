@@ -237,7 +237,7 @@ describe('the sliders', () => {
     expect(extraSlider()).toMatchObject({ min: '0', max: '15000', step: '250' })
     drag(slider(), 4.25)
     drag(extraSlider(), 3_000)
-    expect(field()).toHaveValue('4.25')
+    expect(field()).toHaveValue('4,25')
     expect(slider()).toHaveAttribute('aria-valuetext', '4,25 %')
     expect(text(extraSlider().attributes.getNamedItem('aria-valuetext') as never)).toBe('3 000 kr')
     expect(extraField().value.replace(/\s/g, ' ')).toBe('3 000')
@@ -246,7 +246,7 @@ describe('the sliders', () => {
   it('a saved 11 % shows as 11 %, and touching the slider without moving it changes nothing', async () => {
     seed({}, { what_if_rate_pct: 11 })
     await open()
-    expect(field()).toHaveValue('11.00')
+    expect(field()).toHaveValue('11,00')
     expect(slider()).toHaveValue('10')
     expect(slider()).toHaveAttribute('aria-valuetext', '11,00 %')
     // 2 726 600 × 11 % / 12
@@ -256,7 +256,7 @@ describe('the sliders', () => {
     act(() => slider().blur())
     await settle()
     expect(saves).toHaveLength(0)
-    expect(field()).toHaveValue('11.00')
+    expect(field()).toHaveValue('11,00')
   })
 
   it('the fields take finer steps and values beyond the slider', async () => {
@@ -298,14 +298,14 @@ describe('saving the rate', () => {
     drag(slider(), 3, 3.5, 4, 4.5, 5)
     await settle()
     expect(saves).toHaveLength(0)
-    expect(field()).toHaveValue('5.00')
+    expect(field()).toHaveValue('5,00')
     letGo(slider())
     act(() => slider().blur())
     await waitFor(() => expect(savedRate()).toBe(5))
     await settle()
     expect(saves).toHaveLength(1)
     expect(message()).toBe('Inställningar sparade.')
-    expect(field()).toHaveValue('5.00')
+    expect(field()).toHaveValue('5,00')
   })
 
   it('a held arrow key saves once, when it comes up', async () => {
@@ -349,7 +349,7 @@ describe('saving the rate', () => {
     }
     await settle()
     expect(saves).toHaveLength(0)
-    expect(field()).toHaveValue('3.20')
+    expect(field()).toHaveValue('3,20')
     expect(extraField()).toHaveValue('')
   })
 
@@ -363,7 +363,7 @@ describe('saving the rate', () => {
     fireEvent.pointerDown(slider())
     drag(slider(), 8)
     fireEvent.pointerCancel(slider())
-    expect(field()).toHaveValue('5.00')
+    expect(field()).toHaveValue('5,00')
     act(() => screen.getByRole('button', { name: 'Spara igen' }).click())
     await waitFor(() => expect(savedRate()).toBe(5))
   })
@@ -397,7 +397,7 @@ describe('saving the rate', () => {
     drag(slider(), 6)
     await waitFor(() => expect(savedRate()).toBe(4.5))
     await settle()
-    expect(field()).toHaveValue('6.00')
+    expect(field()).toHaveValue('6,00')
     expect(saves).toHaveLength(2)
     letGo(slider())
     await waitFor(() => expect(savedRate()).toBe(6))
@@ -415,7 +415,7 @@ describe('saving the rate', () => {
     expect(message()).not.toBeNull()
     act(() => slider().blur())
     await settle()
-    expect(field()).toHaveValue('5.00')
+    expect(field()).toHaveValue('5,00')
     expect(row('Ränta')[1]).toBe('11 360,83') // 2 726 600 × 5 % / 12
     expect(savedRate()).toBeUndefined()
     full.mockRestore()
@@ -423,7 +423,7 @@ describe('saving the rate', () => {
     await user.click(screen.getByRole('button', { name: 'Spara igen' }))
     await waitFor(() => expect(savedRate()).toBe(5))
     expect(screen.queryByText('Kunde inte spara räntan. Försök igen.')).toBeNull()
-    expect(field()).toHaveValue('5.00')
+    expect(field()).toHaveValue('5,00')
   })
 
   it('a conflict with another device is shown as an error, not as saved', async () => {
@@ -435,7 +435,7 @@ describe('saving the rate', () => {
     letGo(slider())
     expect(await screen.findByText('Kunde inte spara räntan. Försök igen.')).toBeInTheDocument()
     expect(message()).toBe('Ändringen krockade med en nyare version. Ladda om och försök igen.')
-    expect(field()).toHaveValue('5.00')
+    expect(field()).toHaveValue('5,00')
   })
 
   it('offline: the value stays, the message says it is not in the cloud, and it is sent once later', async () => {
@@ -444,7 +444,7 @@ describe('saving the rate', () => {
     drag(slider(), 4, 5)
     letGo(slider())
     await waitFor(() => expect(message()).toBe('Räntan är ändrad. Inte sparat i molnet än.'))
-    expect(field()).toHaveValue('5.00')
+    expect(field()).toHaveValue('5,00')
     expect(screen.queryByText('Kunde inte spara räntan. Försök igen.')).toBeNull()
     act(() => slider().blur())
     await settle()
@@ -453,7 +453,7 @@ describe('saving the rate', () => {
     await act(() => syncCoordinator.replay())
     expect(syncCoordinator.getOutbox()).toEqual([])
     expect(savedRate()).toBe(5)
-    expect(field()).toHaveValue('5.00')
+    expect(field()).toHaveValue('5,00')
   })
 })
 
@@ -467,7 +467,7 @@ describe('back to today’s numbers', () => {
     reset()
     await waitFor(() => expect(savedRate()).toBeNull())
     expect(saves).toHaveLength(1)
-    expect(field()).toHaveValue('3.20')
+    expect(field()).toHaveValue('3,20')
     expect(extraField()).toHaveValue('')
     expect(row('Summa')).toEqual(['12 370,93', '12 370,93', '0,00'])
   })
@@ -479,7 +479,7 @@ describe('back to today’s numbers', () => {
     reset()
     await settle()
     expect(saves).toHaveLength(0)
-    expect(field()).toHaveValue('3.20')
+    expect(field()).toHaveValue('3,20')
   })
 
   it('stays at today’s numbers when it can not be saved, and says so', async () => {
@@ -488,7 +488,7 @@ describe('back to today’s numbers', () => {
     const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('QuotaExceededError') })
     reset()
     expect(await screen.findByText('Kunde inte spara räntan. Försök igen.')).toBeInTheDocument()
-    expect(field()).toHaveValue('3.20')
+    expect(field()).toHaveValue('3,20')
     full.mockRestore()
   })
 })
@@ -500,7 +500,7 @@ describe('with the rest of the tool', () => {
     drag(extraSlider(), 3_000)
     await openView('overview')
     await openView('whatif')
-    expect(field()).toHaveValue('4.50')
+    expect(field()).toHaveValue('4,50')
     expect(row('Amortering')[2]).toBe('+3 000,00')
     expect(saves).toHaveLength(0)
   })
