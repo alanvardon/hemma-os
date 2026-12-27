@@ -782,20 +782,16 @@ test('a failed save survives reload and replays after connectivity returns', asy
   await dialog.getByLabel('Namn', { exact: true }).fill('Spöklån')
   await dialog.getByRole('button', { name: 'Spara', exact: true }).click()
 
-  // The user must SEE the failure…
-  await expect(page.locator('.bk-toast.show')).toHaveText(
-    'Ingen anslutning. Ändringen sparades inte i molnet.',
-  )
-  // …the dialog must stay open with the typed data intact (nothing lost)…
-  await expect(dialog).toBeVisible()
-  await expect(dialog.getByLabel('Namn', { exact: true })).toHaveValue('Spöklån')
-  // The current form stays authoritative until reload; it is not falsely
-  // presented as cloud-saved in the ledger yet.
-  await expect(page.locator('.ld-name', { hasText: 'Spöklån' })).toHaveCount(0)
+  // The user must SEE that it is not in the cloud…
+  await expect(page.locator('.bk-toast.show')).toHaveText('Lånedel tillagd. Inte sparat i molnet än.')
+  // …and the form closes: the row is on this device, and a second Save would
+  // add it once more.
+  await expect(dialog).toHaveCount(0)
+  await showView(page, 'loan')
+  await expect(page.locator('.ld-name', { hasText: 'Spöklån' })).toHaveCount(1)
   await expect(page.locator('.persistence-notice')).toContainText('Väntar på anslutning')
 
   // The queued row is durable and wins the older empty cloud read on reload.
-  await showView(page, 'loan')
   await page.reload()
   await expect(page.locator('.ld-name', { hasText: 'Spöklån' })).toBeVisible()
   await expect(page.locator('.persistence-notice')).toContainText('Väntar på anslutning')
@@ -807,7 +803,7 @@ test('a failed save survives reload and replays after connectivity returns', asy
   await page.evaluate(() => window.dispatchEvent(new Event('online')))
   await expect(page.locator('.persistence-notice')).toContainText('Väntande ändringar sparade')
   await page.reload()
-  await expect(page.locator('.ld-name', { hasText: 'Spöklån' })).toBeVisible()
+  await expect(page.locator('.ld-name', { hasText: 'Spöklån' })).toHaveCount(1)
 
   expect(errors).toEqual([])
 })

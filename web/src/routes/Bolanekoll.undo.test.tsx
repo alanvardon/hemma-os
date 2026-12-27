@@ -452,6 +452,43 @@ describe('an approval', () => {
   })
 })
 
+describe('a new row', () => {
+  const fill = async (user: ReturnType<typeof userEvent.setup>) => {
+    await choose('Lägg till', 'Bostadens värde')
+    const dialog = await screen.findByRole('dialog', { name: 'Lägg till bostadens värde' })
+    const amount = dialog.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!
+    await user.clear(amount)
+    await user.type(amount, '4500000')
+    return within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Spara' })
+  }
+  const added = () => rows('mortgage_valuations').filter((row) => row.value === 4_500_000)
+
+  it('saved offline closes its form and says where it is; online there is one row', async () => {
+    const user = await open()
+    const save = await fill(user)
+    setOnline(false)
+    await user.click(save)
+    await waitFor(() => expect(message()).toBe('Värdering sparad. Inte sparat i molnet än.'))
+    expect(document.querySelector('dialog[open]')).toBeNull()
+    await openView('loan')
+    expect(rowWith('.value-row', '4 500 000 kr')).toBeInTheDocument()
+    expect(added()).toHaveLength(0)
+
+    setOnline(true)
+    await act(() => syncCoordinator.replay())
+    expect(syncCoordinator.getOutbox()).toEqual([])
+    expect(added()).toHaveLength(1)
+  })
+
+  it('two quick presses on Save add one row', async () => {
+    const user = await open()
+    const save = await fill(user)
+    act(() => { save.click(); save.click() })
+    await waitFor(() => expect(message()).toBe('Värdering sparad.'))
+    expect(added()).toHaveLength(1)
+  })
+})
+
 describe('another write ends the undo', () => {
   it('restoring a backup', async () => {
     const user = await open()
