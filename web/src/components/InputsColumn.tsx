@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { Popover } from 'radix-ui'
-import { Info } from 'lucide-react'
+import { ChevronDown, Info } from 'lucide-react'
 import { HOME_SALE_TAX_PCT, isBeforeTax, mortgageComparisonDeltas, mortgageComparisonLeg, stressAt, type Inputs, type Figures, type BankFigures, type Constants, type MortgageComparisonLeg } from '../lib/calc'
-import { fmt } from '../lib/format'
+import { fmt, withDecimals } from '../lib/format'
 import Collapse from './Collapse'
 import type { Pull } from './useBolanekollPull'
 import type { ActiveAgreementMonthlyCost } from '../lib/mortgage'
@@ -125,7 +125,7 @@ export default function InputsColumn({ notice, inputs: i, setField, figures: f, 
           <Field label={t.newPrice}>
             <CurrencyInput value={i.newPrice} onChange={(v) => setField('newPrice', v)} id="newPrice" ariaLabel={t.newPrice} />
           </Field>
-          <Field label={t.deposit} hint={t.depositHint(f.depositPct.toFixed(1))}>
+          <Field label={t.deposit} hint={t.depositHint(withDecimals(f.depositPct, 1))}>
             <CurrencyInput value={i.deposit} onChange={(v) => setField('deposit', v)} id="deposit" ariaLabel={t.deposit} />
           </Field>
           <Field label={t.existingPantbrev} hint={t.existingPantbrevHint}>
@@ -221,7 +221,7 @@ function SaleDeductions({ inputs: i, setField }: Pick<Props, 'inputs' | 'setFiel
   return (
     <>
       <button type="button" className="field-breakdown-btn sale-more-toggle" aria-expanded={open} onClick={() => setChoice(!open)}>
-        {t.moreDeductions} <span className="sale-more-caret" aria-hidden="true">▾</span>
+        {t.moreDeductions} <span className="sale-more-caret" aria-hidden="true"><Icon icon={ChevronDown} size={14} /></span>
       </button>
       <Collapse open={open}>
         <div className="sale-more-fields">
@@ -576,7 +576,7 @@ function StressTest({ inputs, constants }: { inputs: Inputs; constants: Constant
       <div className="stress-slider-wrap">
         <div className="stress-slider-header">
           <span className="stress-slider-label">{t.interestRate}</span>
-          <span className="stress-slider-rate">{rate.toFixed(2)}%</span>
+          <span className="stress-slider-rate">{withDecimals(rate, 2)}&nbsp;%</span>
         </div>
         <input
           type="range"
@@ -590,8 +590,8 @@ function StressTest({ inputs, constants }: { inputs: Inputs; constants: Constant
           aria-label={t.stressAria}
         />
         <div className="stress-slider-bounds">
-          <span>0.5%</span>
-          <span>12%</span>
+          <span>0,5&nbsp;%</span>
+          <span>12&nbsp;%</span>
         </div>
         <div className="stress-results">
           <div className="stress-result-row">

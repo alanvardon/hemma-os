@@ -1,6 +1,5 @@
-import { useId, useRef, type ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { ChevronDown, ChevronLeft, Ellipsis, Plus, type LucideIcon } from 'lucide-react'
-import { motion, useReducedMotion } from 'motion/react'
 import { Link, type To } from 'react-router-dom'
 import { shortcutLabel } from '../lib/shortcut'
 import { openToolSearch } from '../lib/tool-search'
@@ -12,6 +11,7 @@ import Icon from './Icon'
 import { useMessages } from './LanguageProvider'
 import { m as sharedM } from './messages'
 import { SHEET_QUERY } from './sheetQuery'
+import SlidingMark from './SlidingMark'
 import { m } from './ToolBar.messages'
 
 export interface ToolBarTab {
@@ -43,8 +43,6 @@ export default function ToolBar({ path, title, tabs = [], current, add = [], mor
   const header = useMessages(sharedM).pageHeader
   const bar = useRef<HTMLElement>(null)
   useReveal(bar, tabs.findIndex((tab) => tab.id === current))
-  const mark = useId()
-  const reduce = useReducedMotion()
   const addInTabs = useMedia(SHEET_QUERY) && tabs.length > 0
 
   const addMenu = add.length > 0 && (
@@ -56,10 +54,6 @@ export default function ToolBar({ path, title, tabs = [], current, add = [], mor
   const tab = ({ id, label, icon, to, note }: ToolBarTab) => (
     // Back leaves the tool, whatever tabs were opened.
     <Link key={id} className="tool-bar-tab" to={to} replace aria-current={id === current ? 'page' : undefined}>
-      {id === current && (
-        <motion.span className="tool-bar-mark" layoutId={mark} aria-hidden="true"
-          transition={reduce ? { duration: 0 } : { type: 'spring', bounce: 0.22, duration: 0.5 }} />
-      )}
       <Icon icon={icon} size={20} />
       <span className="tool-bar-tab-label">{label}</span>
       {note && <span className="tool-bar-dot"><span className="tool-bar-hidden">, {note}</span></span>}
@@ -84,6 +78,7 @@ export default function ToolBar({ path, title, tabs = [], current, add = [], mor
       </div>
       {tabs.length > 0 && (
         <nav className="tool-bar-tabs" aria-label={t.tabs}>
+          <SlidingMark className="tool-bar-mark" at={current} />
           {tabs.slice(0, middle).map(tab)}
           {addInTabs && addMenu}
           {tabs.slice(middle).map(tab)}

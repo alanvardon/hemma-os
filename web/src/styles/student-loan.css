@@ -27,7 +27,7 @@
 .toggle-row-sub {
   display: block;
   font-weight: 400;
-  color: var(--ink-faint);
+  color: var(--ink-soft);
   font-size: 11px;
   margin-top: 2px;
 }
@@ -48,7 +48,7 @@
   margin-top: 0.7rem;
   font-size: 12px;
   line-height: 1.5;
-  color: var(--ink-faint);
+  color: var(--ink-soft);
 }
 
 /* ── Entrance animation — extra chart card between hero and ledger ── */
@@ -66,3 +66,7 @@
   .ledger-col .lr { gap: 0.3rem; }
 }
 }
+
+/* A year is plain text. The rolling amounts beside it carry room above and below
+   their digits, so without this the year sits higher. */
+.sl-root .hero-stat-val:not(:has(number-flow-react)) { padding-block: 5px; }

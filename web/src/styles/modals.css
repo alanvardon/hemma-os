@@ -293,6 +293,10 @@
   padding: 7px 0;
   border-bottom: 1px solid var(--rule);
 }
+@media (max-width: 600px) {
+  /* The name is what tells the rows apart, so it gets the room. */
+  .drift-item-row { grid-template-columns: minmax(0, 1fr) 118px 28px; gap: 6px; }
+}
 .drift-item-label-input {
   font-family: var(--font-ui);
   font-size: 13px;
@@ -374,7 +378,7 @@
 /* Plan 208 — the tax on the sale. The inner padding keeps the inputs' focus ring
    inside the collapsing box, which clips what sticks out. */
 .sale-more-toggle { margin-top: 0.9rem; }
-.sale-more-caret { display: inline-block; transition: transform 0.2s; }
+.sale-more-caret { display: inline-block; vertical-align: -2px; transition: transform 0.2s; }
 .sale-more-toggle[aria-expanded="true"] .sale-more-caret { transform: rotate(180deg); }
 .sale-more-fields { padding: 0.75rem 3px 3px; margin: 0 -3px; }
 .derived-sublabel { display: block; font-size: 11px; font-weight: 400; color: var(--ink-soft); }
@@ -592,6 +596,7 @@ dialog.side-panel .panel-body .form-field :is(input:not([type="checkbox"]), sele
   border-radius: 10px;
   font-size: 16px;
 }
+dialog.side-panel .panel-body .form-field select { padding-right: 34px; background-position: right 13px center; }
 
 /* The space between a hint and what is around it comes from here, not from both. */
 dialog.side-panel .panel-body .form-grid > .form-hint, dialog.side-panel .panel-body > .form-hint:first-child { margin-top: 0; }

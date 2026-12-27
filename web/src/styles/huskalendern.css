@@ -246,12 +246,12 @@ dialog.hk-dialog {
 .hk-dialog .segmented .seg.is-active { color: var(--on-accent); }
 .hk-dialog .segmented-sm { padding: 2px; }
 .hk-dialog .segmented-sm .seg { font-size: 12px; padding: 3px 8px; }
-.hk-dialog .seg-pill { position: absolute; inset: 0; z-index: 0; background: var(--accent); border-radius: 6px; }
+.hk-dialog .seg-pill { background: var(--accent); border-radius: 6px; }
 .hk-dialog .seg-label { position: relative; z-index: 1; }
 /* Responsive segmented: pills on wide, native <select> on narrow — the
    .seg-select is hidden by default and swaps in below 640px (matches
    manadsavslut.css). Without this the select renders alongside the pills. */
-.hk-dialog .seg-select { display: none; font-family: var(--font-ui); font-size: 13px; color: var(--ink); background: var(--input-bg); border: 1px solid var(--rule); border-radius: var(--r-sm); padding: 5px 8px; cursor: pointer; width: 100%; }
+.hk-dialog .seg-select { display: none; font-family: var(--font-ui); font-size: 13px; color: var(--ink); background-color: var(--input-bg); border: 1px solid var(--rule); border-radius: var(--r-sm); padding: 5px 30px 5px 8px; cursor: pointer; width: 100%; }
 @media (max-width: 640px) {
   .hk-dialog .segmented-responsive { display: none; }
   .hk-dialog .seg-select { display: inline-block; }

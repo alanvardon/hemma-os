@@ -1,3 +1,4 @@
+import { withDecimals } from '../../lib/format'
 import { useMemo } from 'react'
 import { ParentSize } from '@visx/responsive'
 import type { Inputs, LumpPayment } from '../../lib/calc'
@@ -38,7 +39,7 @@ export default function AmortChart({
           xValues={data.years}
           series={series}
           formatXAxis={(x) => String(x)}
-          formatYAxis={(y) => (y / 1e6).toFixed(1) + ' Mkr'}
+          formatYAxis={(y) => withDecimals(y / 1e6, 1) + ' Mkr'}
           formatXTooltip={t.year}
           ariaLabel={t.amortAria}
         />

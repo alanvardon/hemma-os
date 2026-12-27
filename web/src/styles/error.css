@@ -123,11 +123,10 @@
 html.has-offline-banner body {
   padding-top: var(--offline-banner-h, 0);
 }
-/* Only a header that follows the scroll must also stop below the banner: on
-   small screens, where the whole window scrolls. Anywhere else `top` would move
-   the header a second time, over the content below it. */
+/* A header that follows the scroll must also stop below the banner. Home's does
+   that on small screens only; elsewhere `top` would move it a second time. */
+html.has-offline-banner .page-header { top: var(--offline-banner-h, 0); }
 @media (max-width: 900px) {
-  html.has-offline-banner .page-header,
   html.has-offline-banner .hub-root .site-header {
     top: var(--offline-banner-h, 0);
   }

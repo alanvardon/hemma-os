@@ -164,10 +164,10 @@ test('the calculator opens from the dashboard and by direct link, and back retur
   expect(errors).toEqual([])
 })
 
-// ── The top bar on a phone ───────────────────────────────────────────────────
+// ── The top bar ──────────────────────────────────────────────────────────────
 
-test.describe('on a phone', () => {
-  test.use({ viewport: { width: 390, height: 844 } })
+for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['computer', { width: 1440, height: 900 }]] as const) test.describe(`on a ${name}`, () => {
+  test.use({ viewport })
 
   /** Makes the page longer than the screen, as with nothing saved most tools fit on it, and
    *  scrolls. Tried again until it holds: a tool may replace its elements when the data is in. */
@@ -184,15 +184,17 @@ test.describe('on a phone', () => {
   const top = (page: Page, selector: string) =>
     page.locator(selector).evaluate((el) => Math.round(el.getBoundingClientRect().top))
 
-  // Husplanen fills the window and has a bar of its own.
-  for (const tool of TOOLS.filter((t) => t.path !== '/husplanen')) {
+  // Husplanen fills the window and has a bar of its own. On a computer the
+  // calculators do too: their columns scroll under a bar that never moves.
+  const fixed = ['/husplanen', ...(name === 'computer' ? ['/hushallsbudget', '/konsultkalkyl', '/lonevaxling', '/student-loan'] : [])]
+  for (const tool of TOOLS.filter((t) => !fixed.includes(t.path))) {
     test(`${tool.path} keeps its top bar in view when scrolled`, async ({ page }) => {
       await mockBackend(page)
       await page.goto(`/#${tool.path}`)
       await expect(heading(page, tool)).toBeVisible(OPEN)
       await scrollDown(page)
       await expect.poll(() => top(page, '.page-header')).toBe(0)
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width)
     })
   }
 

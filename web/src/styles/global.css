@@ -107,7 +107,9 @@ body {
   font-size: 15px;
   line-height: 1.5;
   min-height: 100svh;
-  overflow-x: hidden;
+  /* `clip`, not `hidden`: that would make the body a scroll box of its own, and
+     the sticky header would then scroll away with the page. */
+  overflow-x: clip;
   display: flex;
   flex-direction: column;
   -webkit-font-smoothing: antialiased;
@@ -123,7 +125,8 @@ body::before {
   position: fixed;
   inset: 0;
   z-index: -1;
-  background: radial-gradient(1100px 500px at 85% -10%, var(--accent-faint), transparent 60%);
+  /* To the page's own colour, not to `transparent`: Safari takes that through grey. */
+  background: radial-gradient(1100px 500px at 85% -10%, var(--accent-faint), var(--paper) 60%);
   pointer-events: none;
 }
 
@@ -151,9 +154,6 @@ html.calc-layout #root {
 /* On small screens the columns switch to overflow-y:visible and expect the
    page to scroll — release the viewport lock so content is reachable. */
 @media (max-width: 900px) {
-  /* `hidden` above makes body a scroll container of its own, so a sticky page
-     header would follow body instead of the window and scroll away. */
-  body { overflow-x: clip; }
   html.calc-layout, html.calc-layout body { height: auto; overflow: visible; }
   html.calc-layout #root { height: auto; min-height: 100svh; }
 }
@@ -180,7 +180,9 @@ html.calc-layout #root {
   justify-content: space-between;
   gap: 1rem;
   flex-wrap: wrap;
-  position: relative;
+  /* Stays in view on the tools where the whole page scrolls. */
+  position: sticky;
+  top: 0;
   z-index: 50;
   flex-shrink: 0;
   /* A query container so the header adapts to its OWN width — Phase 6.
@@ -332,6 +334,9 @@ html.calc-layout #root {
 }
 .btn:active { transform: translateY(1px); }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+.btn-secondary { background: var(--accent-faint); border-color: var(--accent-light); color: var(--accent); }
+.btn-secondary:hover:not(:disabled) { background: var(--paper-warm); }
 
 .btn-ghost { background: var(--paper-card); color: var(--ink-mid); }
 .btn-ghost:hover:not(:disabled) { background: var(--paper-warm); border-color: var(--ink-faint); }

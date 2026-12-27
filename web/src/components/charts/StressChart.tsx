@@ -1,3 +1,4 @@
+import { withDecimals } from '../../lib/format'
 import { useMemo } from 'react'
 import { ParentSize } from '@visx/responsive'
 import type { Inputs, Constants } from '../../lib/calc'
@@ -42,7 +43,7 @@ export default function StressChart({
           marker={rate != null ? { x: rate } : undefined}
           formatXAxis={(x) => x + '%'}
           formatYAxis={(y) => Math.round(y / 1000) + 'k'}
-          formatXTooltip={(x) => t.stressTooltip(x.toFixed(2))}
+          formatXTooltip={(x) => t.stressTooltip(withDecimals(x, 2))}
           ariaLabel={t.stressAria}
         />
       )}

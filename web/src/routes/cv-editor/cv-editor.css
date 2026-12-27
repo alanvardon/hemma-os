@@ -345,12 +345,14 @@
   min-height: 2.25rem;
   min-width: 0;
   padding: 0.38rem 0.6rem;
-  background: var(--input-bg);
+  background-color: var(--input-bg);
   color: var(--ink);
   border: 1px solid var(--rule);
   border-radius: var(--r-sm);
   font: 400 1rem / 1.35 var(--font-ui);
 }
+
+:where(.cv-editor) :where(.cv-field, .cv-zoom-control) select { padding-right: 1.9rem; }
 
 :where(.cv-editor) .cv-field textarea {
   resize: vertical;

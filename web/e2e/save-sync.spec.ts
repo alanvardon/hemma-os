@@ -722,6 +722,39 @@ test('a saved loan part survives a real reload (save → cloud → re-read)', as
   expect(errors).toEqual([])
 })
 
+for (const [name, viewport] of [['computer', { width: 1440, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
+  // It used to be measured against the page: after a scroll it flew in from
+  // hundreds of pixels away.
+  test(`the mark of the chosen tab stays in its row while it slides, on a ${name}`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await mockBackend(page)
+    await page.goto('/#/bolanekoll')
+    await createAgreement(page)
+    await addFirstLoanPart(page, 'E2E Testlån', '1000000')
+    await expect(page.locator('.tool-bar-mark')).toBeVisible()
+    const outside = await page.evaluate(async () => {
+      const spacer = document.createElement('div')
+      spacer.style.cssText = 'height: 3000px'
+      document.querySelector('.bk-root')!.append(spacer)
+      const row = document.querySelector('.tool-bar-tabs')!
+      let worst = 0
+      for (const next of [1, 2, 3, 0, 2]) {
+        window.scrollTo(0, 700)
+        row.querySelectorAll<HTMLElement>('.tool-bar-tab')[next].click()
+        for (let frame = 0; frame < 40; frame++) {
+          await new Promise(requestAnimationFrame)
+          const mark = row.querySelector('.tool-bar-mark')!.getBoundingClientRect()
+          const box = row.getBoundingClientRect()
+          worst = Math.max(worst, box.top - mark.top, mark.bottom - box.bottom, box.left - mark.left, mark.right - box.right)
+        }
+      }
+      return worst
+    })
+    expect(outside).toBeLessThanOrEqual(4)
+  })
+}
+
 test('an extra amortering is one canonical payment and one linked Extra amorteringar row after reload', async ({ page }) => {
   const errors = trackPageErrors(page)
   await mockBackend(page)

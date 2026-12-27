@@ -16,6 +16,11 @@ export function money(n: number, suffix = ' kr'): string {
   return formatWithSpaces(n) + suffix
 }
 
+/** A fixed number of decimals with the Swedish comma, e.g. 3.5 → "3,50". */
+export function withDecimals(n: number, decimals: number): string {
+  return n.toFixed(decimals).replace('.', ',')
+}
+
 /** Parse a user-entered value: strip spaces, treat comma as decimal, NaN → 0. */
 export function parseFormatted(str: string | number): number {
   return parseFloat(String(str).replace(/\s/g, '').replace(/,/g, '.')) || 0
