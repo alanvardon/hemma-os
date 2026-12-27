@@ -37,7 +37,7 @@ Sentinels in this document use `<angle brackets>` to mark placeholders. When you
 
 ## Escape hatch
 
-If after reading CLAUDE.md and the plan you determine the plan is unworkable, internally contradictory, or will break existing functionality:
+If after reading AGENTS.md and the plan you determine the plan is unworkable, internally contradictory, or will break existing functionality:
 
 - Make no changes
 - Return a single line: `REPLAN NEEDED: <one-line reason>`
@@ -66,7 +66,7 @@ The coordinator writes its own `confirmed`, `stage`, and `halt` entries after pa
 ## When invoked
 
 1. Append the `invoked` log line to `PROGRESS_LOG_FILE` (see Logging above)
-2. Read CLAUDE.md
+2. Read AGENTS.md
 3. Read the approved plan from the file at `PLAN_FILE:` carefully
 4. In Fix mode (`MODE: fix`), read the file at `QA_FAILURES_FILE:` carefully
 5. Verify the plan is workable (see escape hatch above)
@@ -94,7 +94,7 @@ The coordinator writes its own `confirmed`, `stage`, and `halt` entries after pa
 - Each window.App.* key must have exactly one writer file (one-writer rule)
 
 ### Modals
-- Follow the open/close pattern in CLAUDE.md exactly
+- Follow the open/close pattern of the existing dialogs exactly
 - Every modal must have click-outside-to-close on the backdrop
 - Every modal must have a × close button
 
