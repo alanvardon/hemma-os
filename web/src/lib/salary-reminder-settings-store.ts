@@ -17,17 +17,14 @@ export interface SalaryReminderSettings {
   send_day: number
   /** Plan 139 D7: email the other person when one half is first submitted. */
   notify_partner: boolean
-  /** Plan 139 D8: email both the results when a month completes (automatic
-      sends only; a manual resend always sends). */
+  /** Plan 139 D8: email both the results when a month completes, with the
+      payer's confirm button (automatic sends only; a manual resend always
+      sends). */
   email_results: boolean
-  /** Plan 172 D6: email the payer a "confirm your transfer" link when a month
-      completes with something to transfer (automatic sends only). */
-  request_transfer_confirm: boolean
 }
 
 export const DEFAULT_SALARY_REMINDER_SETTINGS: SalaryReminderSettings = {
   enabled: true, send_day: 25, notify_partner: true, email_results: true,
-  request_transfer_confirm: true,
 }
 
 export interface SalaryReminderSettingsLoad {
@@ -51,7 +48,7 @@ function isValidSendDay(value: unknown): value is number {
 export async function loadSalaryReminderSettings(): Promise<SalaryReminderSettingsLoad> {
   const { data, error } = await supabase
     .from('salary_reminder_settings')
-    .select('enabled, send_day, notify_partner, email_results, request_transfer_confirm')
+    .select('enabled, send_day, notify_partner, email_results')
     .maybeSingle()
   if (error) return { settings: { ...DEFAULT_SALARY_REMINDER_SETTINGS }, unknown: true }
   if (!data) return { settings: { ...DEFAULT_SALARY_REMINDER_SETTINGS }, unknown: false }
@@ -60,9 +57,7 @@ export async function loadSalaryReminderSettings(): Promise<SalaryReminderSettin
   // A missing or malformed field reads as the default (on), like no row.
   const notify_partner = typeof data.notify_partner === 'boolean' ? data.notify_partner : DEFAULT_SALARY_REMINDER_SETTINGS.notify_partner
   const email_results = typeof data.email_results === 'boolean' ? data.email_results : DEFAULT_SALARY_REMINDER_SETTINGS.email_results
-  const request_transfer_confirm = typeof data.request_transfer_confirm === 'boolean'
-    ? data.request_transfer_confirm : DEFAULT_SALARY_REMINDER_SETTINGS.request_transfer_confirm
-  return { settings: { enabled, send_day, notify_partner, email_results, request_transfer_confirm }, unknown: false }
+  return { settings: { enabled, send_day, notify_partner, email_results }, unknown: false }
 }
 
 /** Upsert the household's reminder setting. Validates send_day (1–28,
@@ -83,7 +78,6 @@ export async function saveSalaryReminderSettings(settings: SalaryReminderSetting
         send_day: settings.send_day,
         notify_partner: settings.notify_partner,
         email_results: settings.email_results,
-        request_transfer_confirm: settings.request_transfer_confirm,
       },
       { onConflict: 'household_id' },
     )

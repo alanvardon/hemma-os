@@ -107,7 +107,7 @@ beforeEach(() => {
   vi.mocked(usePersonIdentity).mockReturnValue(identityView('a'))
   vi.mocked(draftsStore.listDrafts).mockResolvedValue([])
   vi.mocked(draftsStore.saveHalf).mockResolvedValue({ status: 'pending', updated_at: DRAFT_AT })
-  vi.mocked(settingsStore.loadSalaryReminderSettings).mockResolvedValue({ settings: { enabled: true, send_day: 25, notify_partner: true, email_results: true, request_transfer_confirm: true }, unknown: false })
+  vi.mocked(settingsStore.loadSalaryReminderSettings).mockResolvedValue({ settings: { enabled: true, send_day: 25, notify_partner: true, email_results: true }, unknown: false })
   vi.mocked(settingsStore.saveSalaryReminderSettings).mockResolvedValue(undefined)
   vi.mocked(emailStore.listResultsEmailStatus).mockResolvedValue(new Map())
   vi.mocked(transferStore.list).mockResolvedValue(new Map())
@@ -349,7 +349,7 @@ describe('Reminder settings card (moved from Hushållsbudget)', () => {
     await waitFor(() => expect(select).not.toBeDisabled())
     const user = userEvent.setup()
     await user.selectOptions(select, '10')
-    await waitFor(() => expect(settingsStore.saveSalaryReminderSettings).toHaveBeenCalledWith({ enabled: true, send_day: 10, notify_partner: true, email_results: true, request_transfer_confirm: true }))
+    await waitFor(() => expect(settingsStore.saveSalaryReminderSettings).toHaveBeenCalledWith({ enabled: true, send_day: 10, notify_partner: true, email_results: true }))
   })
 
   it('on a save failure, reverts the control and shows a toast', async () => {
@@ -365,7 +365,7 @@ describe('Reminder settings card (moved from Hushållsbudget)', () => {
   })
 
   it('with the reminder off, the day is disabled but still shows the saved day; turning it on re-enables it', async () => {
-    vi.mocked(settingsStore.loadSalaryReminderSettings).mockResolvedValue({ settings: { enabled: false, send_day: 12, notify_partner: true, email_results: true, request_transfer_confirm: true }, unknown: false })
+    vi.mocked(settingsStore.loadSalaryReminderSettings).mockResolvedValue({ settings: { enabled: false, send_day: 12, notify_partner: true, email_results: true }, unknown: false })
     renderRoute()
     const toggle = await screen.findByRole('checkbox', { name: /månatlig lönepåminnelse/i })
     const select = await screen.findByRole('combobox', { name: /skicka på dag/i })
@@ -376,7 +376,7 @@ describe('Reminder settings card (moved from Hushållsbudget)', () => {
     const user = userEvent.setup()
     await user.click(toggle)
     await waitFor(() => expect(select).not.toBeDisabled())
-    await waitFor(() => expect(settingsStore.saveSalaryReminderSettings).toHaveBeenCalledWith({ enabled: true, send_day: 12, notify_partner: true, email_results: true, request_transfer_confirm: true }))
+    await waitFor(() => expect(settingsStore.saveSalaryReminderSettings).toHaveBeenCalledWith({ enabled: true, send_day: 12, notify_partner: true, email_results: true }))
   })
 
   it('while settings load, shows no fake value: placeholder day, disabled unchecked toggle', async () => {
@@ -390,13 +390,13 @@ describe('Reminder settings card (moved from Hushållsbudget)', () => {
   })
 
   it('says so when the setting could not be read', async () => {
-    vi.mocked(settingsStore.loadSalaryReminderSettings).mockResolvedValue({ settings: { enabled: true, send_day: 25, notify_partner: true, email_results: true, request_transfer_confirm: true }, unknown: true })
+    vi.mocked(settingsStore.loadSalaryReminderSettings).mockResolvedValue({ settings: { enabled: true, send_day: 25, notify_partner: true, email_results: true }, unknown: true })
     renderRoute()
     expect(await screen.findByText(/Kunde inte läsa inställningen/)).toBeInTheDocument()
   })
 })
 
-const ALL_ON = { enabled: true, send_day: 25, notify_partner: true, email_results: true, request_transfer_confirm: true }
+const ALL_ON = { enabled: true, send_day: 25, notify_partner: true, email_results: true }
 
 describe('Email toggles (D7/D8)', () => {
   const NOTIFY = /mejla när den andra har skickat in/i
@@ -424,7 +424,7 @@ describe('Email toggles (D7/D8)', () => {
   })
 
   it('reads a stored off value as off and shows loading state while loading', async () => {
-    vi.mocked(settingsStore.loadSalaryReminderSettings).mockResolvedValue({ settings: { ...ALL_ON, email_results: false, request_transfer_confirm: true }, unknown: false })
+    vi.mocked(settingsStore.loadSalaryReminderSettings).mockResolvedValue({ settings: { ...ALL_ON, email_results: false }, unknown: false })
     renderRoute()
     const toggle = await screen.findByRole('checkbox', { name: RESULTS })
     await waitFor(() => expect(toggle).not.toBeDisabled())

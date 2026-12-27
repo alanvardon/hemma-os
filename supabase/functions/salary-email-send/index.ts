@@ -180,7 +180,7 @@ async function loadHousehold(
 ): Promise<HouseholdContext> {
   const [{ data: settings, error: settingsError }, { data: people, error: peopleError }, { data: members, error: membersError }] =
     await Promise.all([
-      supabase.from('salary_reminder_settings').select('notify_partner, email_results, request_transfer_confirm').eq('household_id', householdId).maybeSingle(),
+      supabase.from('salary_reminder_settings').select('notify_partner, email_results').eq('household_id', householdId).maybeSingle(),
       supabase.from('household_people').select('slot, assigned_email').eq('household_id', householdId),
       supabase.from('household_members').select('user_id').eq('household_id', householdId),
     ])
@@ -316,10 +316,10 @@ Deno.serve(async (req: Request) => {
         let resultsEmailAsks = false
         if (row.kind === 'transfer_confirm' && row.trigger === 'auto' && row.submission_id) {
           const { data: results, error: resultsError } = await supabase.from('salary_emails')
-            .select('trigger, sent_at, skipped_reason, attempts')
+            .select('sent_at, skipped_reason, attempts')
             .eq('household_id', row.household_id).eq('kind', 'month_results').eq('submission_id', row.submission_id)
           if (resultsError) throw new Error(`failed to load results emails: ${resultsError.code ?? 'error'}`)
-          resultsEmailAsks = resultsEmailAsksPayer((results ?? []) as ResultsEmailState[], ctx.settings)
+          resultsEmailAsks = resultsEmailAsksPayer((results ?? []) as ResultsEmailState[])
         }
 
         const decision = salaryEmailDecision({
@@ -395,9 +395,7 @@ Deno.serve(async (req: Request) => {
           const previousSentAt = prev?.[0]?.sent_at ? new Date(prev[0].sent_at as string) : null
           const s = submission!
 
-          const payer = resultsConfirmPayer({
-            recipients: decision.recipients, settings: ctx.settings, submission: s, confirmation,
-          })
+          const payer = resultsConfirmPayer({ recipients: decision.recipients, submission: s, confirmation })
           if (payer) {
             const result = await mintConfirmLink(supabase, row.submission_id, payer, appOrigin, tag)
             if (!('skip' in result)) {

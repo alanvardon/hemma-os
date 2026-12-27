@@ -157,9 +157,7 @@ export const m = defineMessages({
       notifyTitle: 'Mejla när den andra har skickat in',
       notifySub: 'Den andra får ett mejl när du skickar in din lön och månaden väntar på hen.',
       resultsTitle: 'Mejla resultatet när månaden är klar',
-      resultsSub: 'Ni får båda ett mejl med överföringen när den andra halvan kommit in.',
-      transferTitle: 'Be om bekräftad överföring',
-      transferSub: 'Den som ska betala får en länk i resultatmejlet för att bekräfta att överföringen är gjord. Är resultatmejlet avstängt kommer länken i ett eget mejl.',
+      resultsSub: 'Ni får båda ett mejl med resultatet när den andra halvan kommit in. Den som ska betala får också en knapp för att bekräfta överföringen.',
     },
   },
   en: {
@@ -304,9 +302,7 @@ export const m = defineMessages({
       notifyTitle: 'Email when the other person has submitted',
       notifySub: 'The other person gets an email when you submit your salary and the month is waiting on them.',
       resultsTitle: 'Email the result when the month is complete',
-      resultsSub: 'You both get an email with the transfer once the other half is in.',
-      transferTitle: 'Ask for a confirmed transfer',
-      transferSub: 'The person who pays gets a link in the results email to confirm the transfer has been made. If the results email is off, the link comes in its own email.',
+      resultsSub: 'You both get an email with the result once the other half is in. The person who pays also gets a button to confirm the transfer.',
     },
   },
 })
