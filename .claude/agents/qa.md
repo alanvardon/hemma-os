@@ -42,7 +42,7 @@ The coordinator writes its own `confirmed`, `stage`, and `halt` entries after pa
 ## When invoked
 
 1. Append the `invoked` log line to `PROGRESS_LOG_FILE` (see Logging above)
-2. Read CLAUDE.md
+2. Read AGENTS.md
 3. Run the `static-checks` skill (see `.claude/skills/static-checks/SKILL.md`). Record each result as `✓ PASS` or `✗ FAIL`. Do not fix anything.
 4. Read the approved plan from the file at `PLAN_FILE:`
 5. Run `git diff HEAD` to see all uncommitted changes (staged and unstaged)
@@ -57,7 +57,7 @@ The coordinator writes its own `confirmed`, `stage`, and `halt` entries after pa
 - [ ] All new inputs are read inside App.recalc() using val()
 
 ### Modals (if a modal was added)
-- [ ] Follows open/close pattern from CLAUDE.md
+- [ ] Follows the open/close pattern of the existing dialogs
 - [ ] Has click-outside-to-close on backdrop
 - [ ] Has × close button
 

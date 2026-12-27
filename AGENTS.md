@@ -1,7 +1,6 @@
 # Hemma OS development guide
 
-Shared guide for any coding agent working in this repository. Tool-specific
-notes live alongside this file (e.g. `CLAUDE.md` imports it and adds its own).
+Shared guide for any coding agent working in this repository.
 
 ## Product and scope
 

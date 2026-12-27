@@ -19,7 +19,7 @@ You receive the user's change request as free text. On a revision, the coordinat
 Sentinels in this document use `<angle brackets>` to mark placeholders. When you emit a sentinel you MUST substitute the real value — never emit the literal angle brackets.
 
 ## When invoked
-1. Read CLAUDE.md thoroughly
+1. Read AGENTS.md thoroughly
 2. Read index.html and the relevant JS files (calc.js, dom.js, storage.js, modals.js, charts.js, app.js) to understand the current structure
 3. Analyse the request
 
