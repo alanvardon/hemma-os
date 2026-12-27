@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import DialogShell from '../../components/DialogShell'
 import FormField from '../../components/FormField'
+import { PanelBody, PanelFooter, PanelHeader } from '../../components/PanelParts'
 import Segmented from '../../components/Segmented'
 import {
   dayBefore,
@@ -141,39 +142,39 @@ export default function PeriodDialog({ open, partId, id, periods, onSave, onDele
     }
   }
   return (
-    <DialogShell open={open} onClose={onClose} className="bk-dialog">
-      <form className="dialog-body" onSubmit={submit}>
-        <h3 className="dialog-title">{id ? d.edit : d.create}</h3>
-        <div className="form-grid">
-          <FormField label={d.from}><input type="date" value={form.start_date} onChange={e => set('start_date', e.target.value)} /></FormField>
-          <FormField label={d.end}><input type="date" value={form.end_date} onChange={e => set('end_date', e.target.value)} /></FormField>
-          <FormField label={d.rate}>
-            {/* aria-label pins the accessible name to the caption alone — the
-                delta span below is also inside this label, and its text would
-                otherwise get folded into the wrapping label's computed name. */}
-            <input type="text" inputMode="decimal" placeholder={d.ratePlaceholder} aria-label={d.rate} value={form.rate} onChange={e => set('rate', e.target.value)} />
-            {deltaInfo && (
-              <span className={'rate-delta' + (deltaInfo.sign > 0 ? ' is-up' : deltaInfo.sign < 0 ? ' is-down' : '')}>
-                {deltaInfo.label}
-              </span>
-            )}
-          </FormField>
-          <div className="form-field">
-            <span>{c.type}</span>
-            <Segmented value={form.rate_type} onChange={v => set('rate_type', v)}
-              options={[{ v: 'rörlig', label: t.rateTypeCap.rörlig }, { v: 'bunden', label: t.rateTypeCap.bunden }]} />
+    <DialogShell variant="panel" open={open} onClose={onClose} className="bk-dialog">
+      <form onSubmit={submit}>
+        <PanelHeader title={id ? d.edit : d.create} />
+        <PanelBody>
+          <div className="form-grid">
+            <FormField label={d.from}><input type="date" value={form.start_date} onChange={e => set('start_date', e.target.value)} /></FormField>
+            <FormField label={d.end}><input type="date" value={form.end_date} onChange={e => set('end_date', e.target.value)} /></FormField>
+            <FormField label={d.rate}>
+              {/* aria-label pins the accessible name to the caption alone — the
+                  delta span below is also inside this label, and its text would
+                  otherwise get folded into the wrapping label's computed name. */}
+              <input type="text" inputMode="decimal" placeholder={d.ratePlaceholder} aria-label={d.rate} value={form.rate} onChange={e => set('rate', e.target.value)} />
+              {deltaInfo && (
+                <span className={'rate-delta' + (deltaInfo.sign > 0 ? ' is-up' : deltaInfo.sign < 0 ? ' is-down' : '')}>
+                  {deltaInfo.label}
+                </span>
+              )}
+            </FormField>
+            <div className="form-field">
+              <span>{c.type}</span>
+              <Segmented value={form.rate_type} onChange={v => set('rate_type', v)}
+                options={[{ v: 'rörlig', label: t.rateTypeCap.rörlig }, { v: 'bunden', label: t.rateTypeCap.bunden }]} />
+            </div>
           </div>
-        </div>
-        <p className="form-hint">{d.hint}</p>
-        {disclosure && <p className="form-hint rate-transition-note">{disclosure}</p>}
-        {conflict && <p className="dialog-error" role="alert">{conflict}</p>}
-        {error && error !== conflict && <p className="dialog-error" role="alert">{error}</p>}
-        <div className="dialog-actions">
-          {id && <button type="button" className="btn btn-ghost btn-danger" disabled={pending} onClick={() => onDelete(id)}>{c.delete}</button>}
-          <span style={{ flex: 1 }} />
+          <p className="form-hint">{d.hint}</p>
+          {disclosure && <p className="form-hint rate-transition-note">{disclosure}</p>}
+          {conflict && <p className="dialog-error" role="alert">{conflict}</p>}
+          {error && error !== conflict && <p className="dialog-error" role="alert">{error}</p>}
+        </PanelBody>
+        <PanelFooter start={id && <button type="button" className="btn btn-ghost btn-danger" disabled={pending} onClick={() => onDelete(id)}>{c.delete}</button>}>
           <button type="button" className="btn btn-ghost" disabled={pending} onClick={onClose}>{c.cancel}</button>
           <button type="submit" className="btn btn-primary" disabled={pending}>{c.save}</button>
-        </div>
+        </PanelFooter>
       </form>
     </DialogShell>
   )

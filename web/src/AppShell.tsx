@@ -11,6 +11,7 @@ import UpdateNotice from './components/UpdateNotice'
 import ErrorBoundary from './components/ErrorBoundary'
 import OfflineBanner from './components/OfflineBanner'
 import RouteProgress from './components/RouteProgress'
+import ToolSearch from './components/ToolSearch'
 import { ConfirmProvider } from './components/useConfirm'
 import { SecondFactorProvider } from './components/useSecondFactor'
 import BankCallbackHandler from './components/BankCallbackHandler'
@@ -44,6 +45,7 @@ function Layout() {
       <OfflineBanner />
       <RouteProgress />
       <Outlet />
+      <ToolSearch />
     </>
   )
 }

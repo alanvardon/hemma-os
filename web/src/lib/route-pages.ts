@@ -120,7 +120,7 @@ const IDLE_MS = 2000
 
 /** Runs `fn` when the browser is idle, or after 2 s: Safari can't tell, and the
  *  home page's 3D scene can keep other browsers busy. Returns a cancel. */
-function whenIdle(fn: () => void): () => void {
+export function whenIdle(fn: () => void): () => void {
   if (typeof window.requestIdleCallback !== 'function') {
     const timer = setTimeout(fn, IDLE_MS)
     return () => clearTimeout(timer)
@@ -140,12 +140,16 @@ function recentFirst(): string[] {
 const fetched = new Set<string>()
 let running: Promise<void> = Promise.resolve()
 
+/** The browser is asked to save data, so nothing is fetched before it is needed. */
+export function savesData(): boolean {
+  return (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true
+}
+
 /** Fetches every page in the background, one at a time and the most recently
  *  used first, so that tools open at once and offline. A failure is ignored:
  *  opening the tool tries again. Returns a function that stops it. */
 export function prefetchPages(): () => void {
-  const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } }
-  if (connection?.saveData) return () => {}
+  if (savesData()) return () => {}
 
   const queue = recentFirst()
   let stopped = false

@@ -17,7 +17,7 @@ import { mu } from '../menuMessages'
 import { m } from '../messages'
 import type { SceneHandle } from '../scene/Scene'
 import { mt } from '../textMessages'
-import { useMedia } from '../useMedia'
+import { useMedia } from '../../../lib/useMedia'
 import { shotText } from './shotText'
 import { useTour, type Away } from './useTour'
 

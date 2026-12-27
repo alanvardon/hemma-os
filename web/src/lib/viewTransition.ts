@@ -44,9 +44,10 @@ function ensurePatched(): boolean {
   return true
 }
 
-/** Call right before navigating, when the page's code is already loaded: the mark
+/** `switch` is from one tool straight to another, where there is no card to grow from.
+ *  Call right before navigating, when the page's code is already loaded: the mark
  *  only lasts 2.5 s (below), and a transition that starts without it jumps. */
-export function markVtTransition(toolPath: string, dir: 'forward' | 'back'): void {
+export function markVtTransition(toolPath: string, dir: 'forward' | 'back' | 'switch'): void {
   if (typeof document === 'undefined') return
   document.documentElement.dataset.vtDir = dir
   document.documentElement.dataset.vtTool = toolPath

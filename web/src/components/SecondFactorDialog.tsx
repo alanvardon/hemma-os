@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { confirmCode } from '../lib/second-factor'
-import DialogShell from './DialogShell'
+import CentredDialog from './CentredDialog'
 import { useMessages } from './LanguageProvider'
 import { m } from './messages'
 import SecondFactorCodeForm from './SecondFactorCodeForm'
@@ -15,10 +15,10 @@ export default function SecondFactorDialog({ open, round, onAnswer }: {
 }) {
   const t = useMessages(m).secondFactor
   const input = useRef<HTMLInputElement>(null)
-  // After DialogShell's own effect, which opens the dialog.
+  // After CentredDialog's own effect, which opens the dialog.
   useEffect(() => { if (open) input.current?.focus() }, [open])
   return (
-    <DialogShell open={open} onClose={() => onAnswer(false)} className="confirm-dialog" ariaLabel={t.title}>
+    <CentredDialog open={open} onClose={() => onAnswer(false)} className="confirm-dialog" ariaLabel={t.title}>
       <div className="confirm-body">
         <h2 className="confirm-title">{t.title}</h2>
         <SecondFactorCodeForm key={round} inputRef={input} confirm={(code) => confirmCode(code)} submitLabel={t.confirm} busyLabel={t.confirming}
@@ -26,6 +26,6 @@ export default function SecondFactorDialog({ open, round, onAnswer }: {
           <p className="confirm-message">{t.lead}</p>
         </SecondFactorCodeForm>
       </div>
-    </DialogShell>
+    </CentredDialog>
   )
 }

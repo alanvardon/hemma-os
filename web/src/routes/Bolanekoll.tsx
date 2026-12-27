@@ -497,7 +497,7 @@ export default function Bolanekoll() {
     <UndoToast open={undo.open} message={undo.message} onUndo={undo.undo} onHold={undo.hold} />
   </>)
   return (
-    <div className={'bk-root' + (active ? ' vt-page' : '')}>
+    <div className={'bk-root panel-room' + (active ? ' vt-page' : '')}>
       <PageHeader
         backTo="/bolanekoll"
         title={settings.property_name || t.toolName}

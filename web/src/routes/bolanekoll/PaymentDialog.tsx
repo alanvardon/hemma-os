@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import DialogShell from '../../components/DialogShell'
 import FormField from '../../components/FormField'
+import { PanelBody, PanelFooter, PanelHeader } from '../../components/PanelParts'
 import { usePersonNames } from '../../components/usePersonNames'
 import { makePayment, parseAmount, todayISO, extraAmorteringAllocation } from '../../lib/mortgage'
 import type { LoanPart, Payment, MortgageSettings, PaidBy, Mortgage, Bank } from '../../lib/mortgage'
@@ -216,95 +217,95 @@ export default function PaymentDialog({ open, id, payments, parts, settings, mor
   }
 
   return (
-    <DialogShell open={open} onClose={onClose} className="bk-dialog" ariaLabel={id ? d.edit : d.add}>
-      <form className="dialog-body" onSubmit={submit}>
-        <h3 className="dialog-title">{id ? d.edit : d.add}</h3>
-        <p className="form-hint">{d.hint}</p>
-        <div className="form-grid">
-          <FormField label={c.type} wide>
-            <select className="select" value={form.entryType} onChange={e => set('entryType', e.target.value as EntryType)}>
-              <option value="down_payment">{t.kinds.down_payment}</option>
-              <option value="payment">{t.kinds.payment}</option>
-              <option value="interest">{t.kinds.interest}</option>
-              <option value="amortization">{t.kinds.amortization}</option>
-              <option value="extra_amortization">{t.kinds.extra_amortization}</option>
-              <option value="loan">{t.kinds.loan}</option>
-              <option value="fee">{t.kinds.fee}</option>
-              <option value="other">{t.kinds.other}</option>
-            </select>
-          </FormField>
-          {needsLoanPart && (
-            <FormField label={c.loanPart} wide>
-              <select className="select" value={form.loan_part_id} required onChange={e => set('loan_part_id', e.target.value)}>
-                {parts.map(p => <option key={p.id} value={p.id}>{p.label || p.id}</option>)}
+    <DialogShell variant="panel" open={open} onClose={onClose} className="bk-dialog" ariaLabel={id ? d.edit : d.add}>
+      <form onSubmit={submit}>
+        <PanelHeader title={id ? d.edit : d.add} />
+        <PanelBody>
+          <p className="form-hint">{d.hint}</p>
+          <div className="form-grid">
+            <FormField label={c.type} wide>
+              <select className="select" value={form.entryType} onChange={e => set('entryType', e.target.value as EntryType)}>
+                <option value="down_payment">{t.kinds.down_payment}</option>
+                <option value="payment">{t.kinds.payment}</option>
+                <option value="interest">{t.kinds.interest}</option>
+                <option value="amortization">{t.kinds.amortization}</option>
+                <option value="extra_amortization">{t.kinds.extra_amortization}</option>
+                <option value="loan">{t.kinds.loan}</option>
+                <option value="fee">{t.kinds.fee}</option>
+                <option value="other">{t.kinds.other}</option>
               </select>
             </FormField>
-          )}
-          {isDownPayment && mortgageOptions.length > 0 && (
-            <FormField label={d.agreement} wide>
-              <select className="select" value={form.mortgage_id} onChange={e => set('mortgage_id', e.target.value)}>
-                {needsRepair && <option value="">{d.chooseAgreement}</option>}
-                {mortgageOptions.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
-              </select>
-            </FormField>
-          )}
-          {needsRepair && (
-            <p className="form-hint form-wide payment-estimate-warning" role="alert">
-              {d.repair}
-            </p>
-          )}
-          <FormField label={c.date}><input type="date" required value={form.date} onChange={e => set('date', e.target.value)} /></FormField>
-          <FormField label={c.amount}><input type="text" required inputMode="decimal" placeholder="0" value={form.amount} onChange={e => set('amount', e.target.value)} /></FormField>
-          {acceptsSaldo && <FormField label={d.saldoAfter}><input type="text" inputMode="decimal" placeholder="0" value={form.balance_after} onChange={e => set('balance_after', e.target.value)} /></FormField>}
-          {(form.entryType === 'amortization' || form.entryType === 'extra_amortization') && (
-            <p className="form-hint form-wide">{d.amortHint}</p>
-          )}
-          {jointRecord ? (
-            <p className="form-hint form-wide">{d.jointHint}</p>
-          ) : (
-            <FormField label={c.paidBy} wide>
-              <select className="select" value={form.paid_by} onChange={e => set('paid_by', e.target.value as PaidBy)}>
-                <option value="joint">{c.jointBySplit}</option>
-                <option value="a">{aName}</option>
-                <option value="b">{bName}</option>
-              </select>
-            </FormField>
-          )}
-          {isExtra && (
-            <p className="form-hint form-wide">{d.extraHint}</p>
-          )}
-          {isExtra && legacyDerived && (
-            <p className="form-hint form-wide payment-estimate-warning" role="alert">
-              {d.legacyDerived}
-            </p>
-          )}
-          {isExtra ? (
-            <>
-              <FormField label={c.allocationOf(aName)}><input type="text" required inputMode="decimal" placeholder="0" value={form.split_a} onChange={e => setSplit('split_a', e.target.value)} /></FormField>
-              <FormField label={c.allocationOf(bName)}><input type="text" required inputMode="decimal" placeholder="0" value={form.split_b} onChange={e => setSplit('split_b', e.target.value)} /></FormField>
-              <p className={'form-hint form-wide' + (extraSplitValid ? '' : ' is-warn')} role={extraSplitValid ? undefined : 'alert'}>{extraSplitMessage}</p>
-            </>
-          ) : !jointRecord && (
-            <>
-              <FormField label={c.allocationOf(aName)}><input type="text" inputMode="decimal" placeholder={c.optional} value={form.split_a} onChange={e => set('split_a', e.target.value)} /></FormField>
-              <FormField label={c.allocationOf(bName)}><input type="text" inputMode="decimal" placeholder={c.optional} value={form.split_b} onChange={e => set('split_b', e.target.value)} /></FormField>
-              <p className={'form-hint form-wide' + (splitIsValid ? '' : ' is-warn')}>{split
-                ? d.jointSplit(split.a, split.b, splitIsValid)
-                : d.jointSplitHint}</p>
-            </>
-          )}
-          {missingInterest && (
-            <p className="form-hint form-wide payment-estimate-warning" role="alert">
-              {d.missingInterest}
-            </p>
-          )}
-        </div>
-        <div className="dialog-actions">
-          {id && <button type="button" className="btn btn-ghost btn-danger" onClick={() => onDelete(id)}>{c.delete}</button>}
-          <span style={{ flex: 1 }} />
+            {needsLoanPart && (
+              <FormField label={c.loanPart} wide>
+                <select className="select" value={form.loan_part_id} required onChange={e => set('loan_part_id', e.target.value)}>
+                  {parts.map(p => <option key={p.id} value={p.id}>{p.label || p.id}</option>)}
+                </select>
+              </FormField>
+            )}
+            {isDownPayment && mortgageOptions.length > 0 && (
+              <FormField label={d.agreement} wide>
+                <select className="select" value={form.mortgage_id} onChange={e => set('mortgage_id', e.target.value)}>
+                  {needsRepair && <option value="">{d.chooseAgreement}</option>}
+                  {mortgageOptions.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
+                </select>
+              </FormField>
+            )}
+            {needsRepair && (
+              <p className="form-hint form-wide payment-estimate-warning" role="alert">
+                {d.repair}
+              </p>
+            )}
+            <FormField label={c.date}><input type="date" required value={form.date} onChange={e => set('date', e.target.value)} /></FormField>
+            <FormField label={c.amount}><input type="text" required inputMode="decimal" placeholder="0" value={form.amount} onChange={e => set('amount', e.target.value)} /></FormField>
+            {acceptsSaldo && <FormField label={d.saldoAfter}><input type="text" inputMode="decimal" placeholder="0" value={form.balance_after} onChange={e => set('balance_after', e.target.value)} /></FormField>}
+            {(form.entryType === 'amortization' || form.entryType === 'extra_amortization') && (
+              <p className="form-hint form-wide">{d.amortHint}</p>
+            )}
+            {jointRecord ? (
+              <p className="form-hint form-wide">{d.jointHint}</p>
+            ) : (
+              <FormField label={c.paidBy} wide>
+                <select className="select" value={form.paid_by} onChange={e => set('paid_by', e.target.value as PaidBy)}>
+                  <option value="joint">{c.jointBySplit}</option>
+                  <option value="a">{aName}</option>
+                  <option value="b">{bName}</option>
+                </select>
+              </FormField>
+            )}
+            {isExtra && (
+              <p className="form-hint form-wide">{d.extraHint}</p>
+            )}
+            {isExtra && legacyDerived && (
+              <p className="form-hint form-wide payment-estimate-warning" role="alert">
+                {d.legacyDerived}
+              </p>
+            )}
+            {isExtra ? (
+              <>
+                <FormField label={c.allocationOf(aName)}><input type="text" required inputMode="decimal" placeholder="0" value={form.split_a} onChange={e => setSplit('split_a', e.target.value)} /></FormField>
+                <FormField label={c.allocationOf(bName)}><input type="text" required inputMode="decimal" placeholder="0" value={form.split_b} onChange={e => setSplit('split_b', e.target.value)} /></FormField>
+                <p className={'form-hint form-wide' + (extraSplitValid ? '' : ' is-warn')} role={extraSplitValid ? undefined : 'alert'}>{extraSplitMessage}</p>
+              </>
+            ) : !jointRecord && (
+              <>
+                <FormField label={c.allocationOf(aName)}><input type="text" inputMode="decimal" placeholder={c.optional} value={form.split_a} onChange={e => set('split_a', e.target.value)} /></FormField>
+                <FormField label={c.allocationOf(bName)}><input type="text" inputMode="decimal" placeholder={c.optional} value={form.split_b} onChange={e => set('split_b', e.target.value)} /></FormField>
+                <p className={'form-hint form-wide' + (splitIsValid ? '' : ' is-warn')}>{split
+                  ? d.jointSplit(split.a, split.b, splitIsValid)
+                  : d.jointSplitHint}</p>
+              </>
+            )}
+            {missingInterest && (
+              <p className="form-hint form-wide payment-estimate-warning" role="alert">
+                {d.missingInterest}
+              </p>
+            )}
+          </div>
+        </PanelBody>
+        <PanelFooter start={id && <button type="button" className="btn btn-ghost btn-danger" onClick={() => onDelete(id)}>{c.delete}</button>}>
           <button type="button" className="btn btn-ghost" onClick={onClose}>{c.cancel}</button>
           <button type="submit" className="btn btn-primary" disabled={isExtra ? !extraSplitValid : !splitIsValid}>{c.save}</button>
-        </div>
+        </PanelFooter>
       </form>
     </DialogShell>
   )

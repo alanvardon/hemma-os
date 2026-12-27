@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import DialogShell from '../../components/DialogShell'
+import { PanelBody, PanelFooter, PanelHeader } from '../../components/PanelParts'
 import type { LoanPart, Payment } from '../../lib/mortgage'
 import { useMessages } from '../../components/LanguageProvider'
 import { m } from './messages'
@@ -17,9 +18,9 @@ export default function CopyToPartsDialog({ open, source, parts, onConfirm, onCl
   useEffect(() => { if (open) setChecked(new Set(candidates.map(p => p.id))) }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
   const toggle = (id: string) => setChecked(prev => { const s = new Set(prev); s.has(id) ? s.delete(id) : s.add(id); return s })
   return (
-    <DialogShell open={open} onClose={onClose} className="bk-dialog">
-      <div className="dialog-body">
-        <h3 className="dialog-title">{t.copyDlg.title}</h3>
+    <DialogShell variant="panel" open={open} onClose={onClose} className="bk-dialog">
+      <PanelHeader title={t.copyDlg.title} />
+      <PanelBody>
         <p className="config-note" style={{ marginBottom: '1rem' }}>{t.copyDlg.note}</p>
         <div className="copy-parts-list">
           {candidates.map(pt => (
@@ -29,14 +30,14 @@ export default function CopyToPartsDialog({ open, source, parts, onConfirm, onCl
             </label>
           ))}
         </div>
-        <div className="dialog-actions">
-          <button type="button" className="btn btn-ghost" onClick={onClose}>{t.common.cancel}</button>
-          <button type="button" className="btn btn-primary" disabled={checked.size === 0}
-            onClick={() => onConfirm([...checked])}>
-            {t.copyDlg.confirm(checked.size)}
-          </button>
-        </div>
-      </div>
+      </PanelBody>
+      <PanelFooter>
+        <button type="button" className="btn btn-ghost" onClick={onClose}>{t.common.cancel}</button>
+        <button type="button" className="btn btn-primary" disabled={checked.size === 0}
+          onClick={() => onConfirm([...checked])}>
+          {t.copyDlg.confirm(checked.size)}
+        </button>
+      </PanelFooter>
     </DialogShell>
   )
 }

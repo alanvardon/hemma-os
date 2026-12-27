@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { isModalOpen } from '../lib/modal-open'
 import { isQueued } from '../lib/persistence-error'
 
 interface Options {
@@ -18,12 +19,6 @@ function isTextField(target: EventTarget | null): boolean {
   if (target.isContentEditable || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') return true
   return target instanceof HTMLInputElement
     && !['button', 'checkbox', 'radio', 'range', 'reset', 'submit'].includes(target.type)
-}
-
-/** Native dialogs opened with showModal(), and Radix ones. */
-function isModalOpen(): boolean {
-  return [...document.querySelectorAll('dialog[open]')].some((dialog) => dialog.matches(':modal'))
-    || document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]') !== null
 }
 
 /**
