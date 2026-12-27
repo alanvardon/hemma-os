@@ -1,7 +1,6 @@
 import { Pencil, TriangleAlert, X } from 'lucide-react'
 import Icon from '../../../components/Icon'
 import { useMessages } from '../../../components/LanguageProvider'
-import { useConfirm } from '../../../components/useConfirm'
 import { m as bk } from '../messages'
 import { fmtMoney } from '../shared'
 import type { MortgageFigures } from '../useMortgageFigures'
@@ -15,7 +14,6 @@ export default function DownPaymentsSection({ figures, onShowPayments, onOpenPay
 }) {
   const t = useMessages(bk)
   const c = t.common
-  const confirm = useConfirm()
   const { downPayments, ownerName } = figures
   return (
     <section className="card" id="kontantinsatser">
@@ -41,7 +39,7 @@ export default function DownPaymentsSection({ figures, onShowPayments, onOpenPay
                       moves here next to the row's own edit action. */}
                   {!p.mortgage_id && <span className="row-flag row-flag-estimated" title={t.insats.notLinkedTitle}><Icon icon={TriangleAlert} size={11} className="flag-icon" />{c.notLinked}</span>}
                   <button type="button" className="icon-btn" title={t.insats.editInPayments} aria-label={t.insats.editInPayments} onClick={() => onOpenPayment(p.id)}><Icon icon={Pencil} /></button>
-                  <button type="button" className="icon-btn" title={c.delete} aria-label={c.delete} onClick={async () => { if (await confirm({ title: c.deletePaymentTitle })) onDeletePayment(p.id) }}><Icon icon={X} /></button>
+                  <button type="button" className="icon-btn" title={c.delete} aria-label={c.delete} onClick={() => onDeletePayment(p.id)}><Icon icon={X} /></button>
                 </td>
               </tr>
             ))}</tbody>

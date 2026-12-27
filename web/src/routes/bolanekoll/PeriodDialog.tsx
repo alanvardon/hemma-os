@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import DialogShell from '../../components/DialogShell'
 import FormField from '../../components/FormField'
 import Segmented from '../../components/Segmented'
-import { useConfirm } from '../../components/useConfirm'
 import {
   dayBefore,
   defaultRatePeriodStart,
@@ -28,7 +27,6 @@ interface PeriodDlgProps {
   onDelete: (id: string) => void; onClose: () => void
 }
 export default function PeriodDialog({ open, partId, id, periods, onSave, onDelete, onClose }: PeriodDlgProps) {
-  const confirm = useConfirm()
   const t = useMessages(m)
   const c = t.common, d = t.periodDlg
   const rec = id ? periods.find(p => p.id === id) : null
@@ -171,7 +169,7 @@ export default function PeriodDialog({ open, partId, id, periods, onSave, onDele
         {conflict && <p className="dialog-error" role="alert">{conflict}</p>}
         {error && error !== conflict && <p className="dialog-error" role="alert">{error}</p>}
         <div className="dialog-actions">
-          {id && <button type="button" className="btn btn-ghost btn-danger" disabled={pending} onClick={async () => { if (await confirm({ title: t.periodCopy.deleteTitle })) onDelete(id) }}>{c.delete}</button>}
+          {id && <button type="button" className="btn btn-ghost btn-danger" disabled={pending} onClick={() => onDelete(id)}>{c.delete}</button>}
           <span style={{ flex: 1 }} />
           <button type="button" className="btn btn-ghost" disabled={pending} onClick={onClose}>{c.cancel}</button>
           <button type="submit" className="btn btn-primary" disabled={pending}>{c.save}</button>

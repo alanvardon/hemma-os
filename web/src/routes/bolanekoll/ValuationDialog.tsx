@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import DialogShell from '../../components/DialogShell'
 import FormField from '../../components/FormField'
-import { useConfirm } from '../../components/useConfirm'
 import { parseAmount, todayISO } from '../../lib/mortgage'
 import type { Valuation } from '../../lib/mortgage'
 import { useMessages } from '../../components/LanguageProvider'
@@ -13,7 +12,6 @@ interface ValDlgProps {
   onDelete: (id: string) => void; onClose: () => void
 }
 export default function ValuationDialog({ open, id, valuations, onSave, onDelete, onClose }: ValDlgProps) {
-  const confirm = useConfirm()
   const t = useMessages(m)
   const c = t.common, d = t.valDlg
   const rec = id ? valuations.find(v => v.id === id) : null
@@ -36,7 +34,7 @@ export default function ValuationDialog({ open, id, valuations, onSave, onDelete
         </div>
         <p className="form-hint">{d.hint}</p>
         <div className="dialog-actions">
-          {id && <button type="button" className="btn btn-ghost btn-danger" onClick={async () => { if (await confirm({ title: c.deleteValuationTitle })) onDelete(id) }}>{c.delete}</button>}
+          {id && <button type="button" className="btn btn-ghost btn-danger" onClick={() => onDelete(id)}>{c.delete}</button>}
           <span style={{ flex: 1 }} />
           <button type="button" className="btn btn-ghost" onClick={onClose}>{c.cancel}</button>
           <button type="submit" className="btn btn-primary">{c.save}</button>

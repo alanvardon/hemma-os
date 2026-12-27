@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import DialogShell from '../../components/DialogShell'
 import FormField from '../../components/FormField'
 import { usePersonNames } from '../../components/usePersonNames'
-import { useConfirm } from '../../components/useConfirm'
 import { makePayment, parseAmount, todayISO, extraAmorteringAllocation } from '../../lib/mortgage'
 import type { LoanPart, Payment, MortgageSettings, PaidBy, Mortgage, Bank } from '../../lib/mortgage'
 import { fmtMoney } from './shared'
@@ -45,7 +44,6 @@ function paymentKind(type: EntryType): Payment['kind'] {
 }
 
 export default function PaymentDialog({ open, id, payments, parts, settings, mortgages, banks, activeMortgageId, displayNames, selfSlot, onSave, onDelete, onClose }: PayDlgProps) {
-  const confirm = useConfirm()
   const t = useMessages(m)
   const c = t.common, d = t.payDlg
   const rec = id ? payments.find(p => p.id === id) : null
@@ -302,7 +300,7 @@ export default function PaymentDialog({ open, id, payments, parts, settings, mor
           )}
         </div>
         <div className="dialog-actions">
-          {id && <button type="button" className="btn btn-ghost btn-danger" onClick={async () => { if (await confirm({ title: c.deletePaymentTitle })) onDelete(id) }}>{c.delete}</button>}
+          {id && <button type="button" className="btn btn-ghost btn-danger" onClick={() => onDelete(id)}>{c.delete}</button>}
           <span style={{ flex: 1 }} />
           <button type="button" className="btn btn-ghost" onClick={onClose}>{c.cancel}</button>
           <button type="submit" className="btn btn-primary" disabled={isExtra ? !extraSplitValid : !splitIsValid}>{c.save}</button>

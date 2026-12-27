@@ -6,6 +6,7 @@ import PageHeader from '../components/PageHeader'
 import ReadFailed from '../components/ReadFailed'
 import { useReadFailed } from '../components/useReadFailed'
 import ThemeToggle from '../components/ThemeToggle'
+import UndoToast from '../components/UndoToast'
 import { openHouseholdDialog } from '../components/HouseholdMenu'
 import { useConfirm } from '../components/useConfirm'
 import { useToolPageActive } from '../lib/toolTransition'
@@ -20,6 +21,7 @@ import { isImportableFile, readTabular } from '../lib/tabular'
 import { importSource } from '../lib/import-source'
 import type { LoanPart, Payment, CsvResult, ColMapping, Mortgage } from '../lib/mortgage'
 import * as Store from '../lib/mortgage-store'
+import { cannotBeRestored } from '../lib/mortgage-undo'
 import { isQueued } from '../lib/persistence-error'
 import { loadBudget } from '../lib/hushallsbudget-store'
 import { computeBudget } from '../lib/hushallsbudget'
@@ -82,10 +84,10 @@ export default function Bolanekoll() {
   const {
     state: { banks, catalogBanks, mortgages, parts, payments, valuations, periods, settings, loaded },
     selection: { activeMortgage, activeBank },
-    feedback: { toast, saved, showToast, flashSaved, showError: saveErr },
+    feedback: { toast, undo, saved, showToast, flashSaved, showError: saveErr },
     actions: workspaceActions,
   } = workspace
-  const { refresh, settings: settingsActions } = workspaceActions
+  const { refresh, write, settings: settingsActions } = workspaceActions
   // After a failed read these are the copies saved here, and an empty one says
   // nothing. The loan lists fail together, but older versions of the app saved
   // them one by one; without its payments or rates a loan would look unpaid or free.
@@ -349,10 +351,10 @@ export default function Bolanekoll() {
     let adding = false
     try {
       const sig = headerSignature(importCfg.parsed.headers)
-      await Store.saveSettings({ import_presets: { ...settings.import_presets, [sig]: mappingToNames(importCfg.parsed.headers, importCfg.mapping) } })
-      if (predictedIds.length) await Store.removePayments(predictedIds)
+      await write(() => Store.saveSettings({ import_presets: { ...settings.import_presets, [sig]: mappingToNames(importCfg.parsed.headers, importCfg.mapping) } }))
+      if (predictedIds.length) await write(() => Store.removePayments(predictedIds))
       adding = true
-      const savedRows = await Store.addPayments(drafts)
+      const savedRows = await write(() => Store.addPayments(drafts))
       await refresh(); flashSaved()
       showToast(t.page.imported(savedRows.length, predictedIds.length, importCfg.file.name))
     } catch (err) {
@@ -404,9 +406,8 @@ export default function Bolanekoll() {
     setPartDlg({ open: false, id: null })
     setPeriodDlg({ open: true, partId, id: periodId })
   }
-  function handleDeletePeriodFromDialog(id: string) {
-    handleDeletePeriod(id)
-    closePeriodDlg()
+  async function handleDeletePeriodFromDialog(id: string) {
+    if (await handleDeletePeriod(id)) closePeriodDlg()
   }
 
   async function handleSaveVal(data: Parameters<typeof workspaceActions.valuations.save>[0]) {
@@ -439,6 +440,9 @@ export default function Bolanekoll() {
   }
 
   async function handleDeletePay(id: string) {
+    const payment = payments.find(p => p.id === id)
+    if (payment && cannotBeRestored(payment, parts)
+      && !(await confirm({ title: c.deletePaymentTitle, message: t.page.cannotUndo }))) return
     if (await workspaceActions.payments.remove(id)) {
       setPayDlg({ open: false, id: null })
     }
@@ -479,12 +483,19 @@ export default function Bolanekoll() {
   }
   async function handleImportJSON(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return
-    try { const added = await Store.importJSON(await file.text()); await refresh(); flashSaved(); showToast(t.page.restored(Object.values(added).reduce((a, b) => a + b, 0))) }
+    try { const text = await file.text(); const added = await write(() => Store.importJSON(text)); await refresh(); flashSaved(); showToast(t.page.restored(Object.values(added).reduce((a, b) => a + b, 0))) }
     catch (err) { saveErr(err); await refresh() }
     e.target.value = ''
   }
 
   // ── Render ────────────────────────────────────────────────────────────────
+  // While a modal dialog is open, nothing outside it can be used. These two stay
+  // open after a delete, so the messages are shown inside them.
+  const toastHost = partDlg.open ? 'part' : historyDlg ? 'history' : 'page'
+  const toasts = (<>
+    <div className={'bk-toast' + (toast.show ? ' show' : '')} role="status" aria-live="polite">{toast.msg}</div>
+    <UndoToast open={undo.open} message={undo.message} onUndo={undo.undo} onHold={undo.hold} />
+  </>)
   return (
     <div className={'bk-root' + (active ? ' vt-page' : '')}>
       <PageHeader
@@ -597,7 +608,8 @@ export default function Bolanekoll() {
       {/* ── Dialogs ── */}
       <PartDialog open={partDlg.open} id={partDlg.id} parts={parts} periods={periods} payments={payments}
         onSave={handleSavePart} onDelete={handleDeletePart} onClose={() => setPartDlg({ open: false, id: null })}
-        onEditPeriod={handleEditPeriod} onDeletePeriod={handleDeletePeriod} />
+        onEditPeriod={handleEditPeriod} onDeletePeriod={handleDeletePeriod}
+        toasts={toastHost === 'part' && toasts} />
       {/* Plan 127 §2 — the ONE standalone rate-period dialog on the page: the
           Lånedelar row's "Ny räntesats" action and PartDialog's rate-history
           editor both target `periodDlg`, so a correction never opens on top of
@@ -642,10 +654,9 @@ export default function Bolanekoll() {
         onRevert={handleRevertBankChange}
         onEditPart={(id) => setPartDlg({ open: true, id })}
         onEditPayment={(id) => setPayDlg({ open: true, id })}
-        onClose={() => setHistoryDlg(false)} />
+        onClose={() => setHistoryDlg(false)} toasts={toastHost === 'history' && toasts} />
 
-      {/* ── Toast ── */}
-      <div className={'bk-toast' + (toast.show ? ' show' : '')} role="status" aria-live="polite">{toast.msg}</div>
+      {toastHost === 'page' && toasts}
     </div>
   )
 }

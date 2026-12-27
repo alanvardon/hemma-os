@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Pencil, X } from 'lucide-react'
 import DialogShell from '../../components/DialogShell'
 import FormField from '../../components/FormField'
@@ -22,8 +22,10 @@ interface PartDlgProps {
   // dialogs on screen.
   onEditPeriod: (partId: string, periodId: string | null) => void
   onDeletePeriod: (id: string) => void
+  /** The page's messages. This dialog stays open after a deleted rate period, and only what is inside it can be used. */
+  toasts?: ReactNode
 }
-export default function PartDialog({ open, id, parts, periods, payments, onSave, onDelete, onClose, onEditPeriod, onDeletePeriod }: PartDlgProps) {
+export default function PartDialog({ open, id, parts, periods, payments, onSave, onDelete, onClose, onEditPeriod, onDeletePeriod, toasts }: PartDlgProps) {
   const confirm = useConfirm()
   const t = useMessages(m)
   const c = t.common, d = t.partDlg
@@ -88,7 +90,7 @@ export default function PartDialog({ open, id, parts, periods, payments, onSave,
                       <span className={'rate-type' + (bunden ? ' is-bunden' : '')}>{bunden ? t.rateTypeCap.bunden : t.rateTypeCap.rörlig}</span>
                       <span className="rate-acts">
                         <button type="button" className="icon-btn" title={c.edit} aria-label={c.edit} onClick={() => onEditPeriod(id!, r.id)}><Icon icon={Pencil} /></button>
-                        <button type="button" className="icon-btn" title={c.delete} aria-label={c.delete} onClick={async () => { if (await confirm({ title: t.periodCopy.deleteTitle })) onDeletePeriod(r.id) }}><Icon icon={X} /></button>
+                        <button type="button" className="icon-btn" title={c.delete} aria-label={c.delete} onClick={() => onDeletePeriod(r.id)}><Icon icon={X} /></button>
                       </span>
                     </li>
                   )
@@ -105,6 +107,7 @@ export default function PartDialog({ open, id, parts, periods, payments, onSave,
           <button type="submit" className="btn btn-primary">{d.save}</button>
         </div>
       </form>
+      {toasts}
     </DialogShell>
   )
 }

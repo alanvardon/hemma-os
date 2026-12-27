@@ -5,7 +5,6 @@ import { DropdownMenu } from 'radix-ui'
 import Icon from '../../../components/Icon'
 import { useLang, useMessages } from '../../../components/LanguageProvider'
 import Segmented from '../../../components/Segmented'
-import { useConfirm } from '../../../components/useConfirm'
 import { extraAmorteringAllocation, isExtraAmortering } from '../../../lib/mortgage'
 import type { LoanPart, MortgageSettings, Payment } from '../../../lib/mortgage'
 import { m as bk } from '../messages'
@@ -37,7 +36,6 @@ export default function PaymentsSection({
   const t = useMessages(bk)
   const { lang } = useLang()
   const c = t.common
-  const confirm = useConfirm()
   const { activeViewPayments, activeParts, estimatedPaymentIds, partNameById, ownerName } = figures
 
   const filteredPayments = paymentFilter === 'all' ? activeViewPayments : activeViewPayments.filter(p => p.loan_part_id === paymentFilter)
@@ -118,7 +116,7 @@ export default function PaymentsSection({
                         {parts.length > 1 && (
                           <button type="button" className="icon-btn" title={t.pay.copyToParts} aria-label={t.pay.copyToParts} onClick={() => onCopyPayment(p)}><Icon icon={Copy} /></button>
                         )}
-                        <button type="button" className="icon-btn" data-del-pay title={c.delete} aria-label={c.delete} onClick={async () => { if (await confirm({ title: c.deletePaymentTitle })) onDeletePayment(p.id) }}><Icon icon={X} /></button>
+                        <button type="button" className="icon-btn" data-del-pay title={c.delete} aria-label={c.delete} onClick={() => onDeletePayment(p.id)}><Icon icon={X} /></button>
                       </td>
                     </tr>
                     <AnimatePresence initial={false}>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSaveFlash } from '../../components/useSaveFlash'
 import { useToast } from '../../components/useToast'
+import { useUndo } from '../../components/useUndo'
 import { useLang, useMessages } from '../../components/LanguageProvider'
 import { money } from '../../lib/format'
 import {
@@ -21,6 +22,8 @@ import {
   type Valuation,
 } from '../../lib/mortgage'
 import * as Store from '../../lib/mortgage-store'
+import { cannotBeRestored, withoutId } from '../../lib/mortgage-undo'
+import { isQueued, toPersistenceError } from '../../lib/persistence-error'
 import type { CreateAgreementInput } from './AgreementDialog'
 import type { BankProfileSaveInput } from './BankProfileDialog'
 import type { BankChangeResult } from './BankChangeWizard'
@@ -50,6 +53,11 @@ function autoFitMessage(fitted: Store.BankProfileAutoFit, t: BolanekollMessages)
  * (plan 127 §3).
  */
 export type SavePeriodResult = { ok: true } | { ok: false; message: string }
+
+/** Queued, but the server said no: it is sent again only if the user asks for it. */
+function isRefused(error: unknown): boolean {
+  return ['conflict', 'validation'].includes(toPersistenceError(error).category)
+}
 
 interface WorkspaceState {
   banks: Bank[]
@@ -89,7 +97,7 @@ export function useMortgageWorkspace() {
   // False until the first cloud refresh resolves. Cached rows may render
   // immediately, but a cold cache must not flash the genuinely-empty state.
   const [loaded, setLoaded] = useState(false)
-  const { toast, showToast } = useToast()
+  const { toast, showToast: openToast } = useToast()
   const { saveVisible: saved, flashSaved } = useSaveFlash()
   const t = useMessages(m)
   const { lang } = useLang()
@@ -98,6 +106,33 @@ export function useMortgageWorkspace() {
   // current copy through a ref instead.
   const tRef = useRef(t)
   useEffect(() => { tRef.current = t }, [t])
+
+  const undo = useUndo({
+    failedMessage: t.toast.undoFailed,
+    onUndone: async queuedError => {
+      showToast(queuedError == null ? t.toast.undone
+        : isRefused(queuedError) ? saveErrorText(queuedError, lang)
+          : t.toast.notInCloud(t.toast.undone))
+      await refresh()
+      if (queuedError == null) flashSaved()
+    },
+    onLost: () => showToast(t.toast.undoLost),
+  })
+  const { dismiss: dismissUndoToast } = undo
+  // One message at a time: this one takes the place of the undo toast. The
+  // action itself can still be undone.
+  const showToast = useCallback((message: string) => {
+    dismissUndoToast()
+    openToast(message)
+  }, [dismissUndoToast, openToast])
+
+  // Nobody asked for this message, so it must not take an undo toast away.
+  const [notice, setNotice] = useState<string | null>(null)
+  useEffect(() => {
+    if (notice === null || undo.open) return
+    showToast(notice)
+    setNotice(null)
+  }, [notice, undo.open, showToast])
 
   const refresh = useCallback(async () => {
     const [parts, payments, valuations, periods, contributions, settings, banks, mortgages] = await Promise.all([
@@ -138,7 +173,7 @@ export function useMortgageWorkspace() {
           banks: current.banks.map(bank => fitted.find(result => result.bank.id === bank.id)?.bank ?? bank),
         }))
         // One toast holds one message, so several banks share one string.
-        showToast(fitted.map(f => autoFitMessage(f, tRef.current)).join(' '))
+        setNotice(fitted.map(f => autoFitMessage(f, tRef.current)).join(' '))
       })
       .catch(() => { /* nothing was written; the next load retries */ })
     // The shared catalogue is best-effort and never blocks the household
@@ -147,7 +182,7 @@ export function useMortgageWorkspace() {
       .then(catalogBanks => setWorkspace(current => ({ ...current, catalogBanks })))
       .catch(() => setWorkspace(current => ({ ...current, catalogBanks: [] })))
     setLoaded(true)
-  }, [showToast])
+  }, [])
 
   useEffect(() => { refresh() }, [refresh])
 
@@ -168,13 +203,64 @@ export function useMortgageWorkspace() {
     showToast(saveErrorText(error, lang))
   }
 
+  /**
+   * Every write that can't be undone goes through here. Once it is stored or
+   * queued, the earlier action can't be undone any more: the rows may differ.
+   */
+  async function write<T>(run: () => Promise<T>): Promise<T> {
+    try {
+      const result = await run()
+      undo.clear()
+      return result
+    } catch (error) {
+      if (isQueued(error)) undo.clear()
+      throw error
+    }
+  }
+
+  // Without a question first, a second press can come before the row is gone.
+  // A deleted id never comes back, so it stays here.
+  const removed = useRef(new Set<string>())
+
+  /** `restore` is null for a row that can't be put back. */
+  async function removeRow(
+    id: string,
+    remove: () => Promise<unknown>,
+    message: string,
+    restore: (() => Promise<unknown>) | null,
+  ): Promise<boolean> {
+    if (removed.current.has(id)) return false
+    removed.current.add(id)
+    let done = message
+    try {
+      await remove()
+    } catch (error) {
+      if (!isQueued(error) || isRefused(error)) {
+        removed.current.delete(id)
+        if (isQueued(error)) undo.clear()
+        saveError(error)
+        return false
+      }
+      // Gone on this device and sent later, so it must be undoable too.
+      done = t.toast.notInCloud(message)
+    }
+    if (restore) undo.offer(done, restore)
+    else {
+      undo.clear()
+      showToast(done)
+    }
+    await refresh()
+    if (done === message) flashSaved()
+    return true
+  }
+
   async function savePart(
     data: Omit<LoanPart, 'id' | 'created_at'>,
     existingId: string | null,
   ): Promise<boolean> {
     try {
-      if (existingId) await Store.updateLoanPart(existingId, data)
-      else await Store.addLoanPart({ ...data, mortgage_id: activeMortgage?.id ?? null })
+      if (existingId) await write(() => Store.updateLoanPart(existingId, data))
+      else await write(() => Store.addLoanPart({ ...data, mortgage_id: activeMortgage?.id ?? null }))
       await refresh()
       flashSaved()
       showToast(existingId ? t.toast.partUpdated : t.toast.partAdded)
@@ -187,7 +273,7 @@ export function useMortgageWorkspace() {
 
   async function removePart(id: string): Promise<boolean> {
     try {
-      await Store.removeLoanPart(id)
+      await write(() => Store.removeLoanPart(id))
       await refresh()
       flashSaved()
       showToast(t.toast.partDeleted)
@@ -204,10 +290,10 @@ export function useMortgageWorkspace() {
     if (selection.kind === 'catalog') {
       const existing = workspace.banks.find(bank => bank.catalog_id === selection.catalogId)
       if (existing) return existing.id
-      const created = await Store.addBank(makeBank({ label: selection.label, catalog_id: selection.catalogId }))
+      const created = await write(() => Store.addBank(makeBank({ label: selection.label, catalog_id: selection.catalogId })))
       return created.id
     }
-    const created = await Store.addBank(makeBank({ label: selection.label.trim() || t.defaults.ownBank }))
+    const created = await write(() => Store.addBank(makeBank({ label: selection.label.trim() || t.defaults.ownBank })))
     return created.id
   }
 
@@ -216,7 +302,7 @@ export function useMortgageWorkspace() {
   async function saveBankProfile(input: BankProfileSaveInput): Promise<void> {
     const bankId = await resolveBankSelection(input.selection, activeBank)
     if (activeMortgage && bankId && activeMortgage.bank_id !== bankId) {
-      await Store.updateMortgage(activeMortgage.id, { bank_id: bankId })
+      await write(() => Store.updateMortgage(activeMortgage.id, { bank_id: bankId }))
     }
     const targetBankId = bankId ?? activeBank?.id ?? null
     if (targetBankId) {
@@ -229,7 +315,7 @@ export function useMortgageWorkspace() {
       if ('year_basis' in input) { patch.year_basis = input.year_basis; patch.year_basis_source = input.year_basis == null ? null : 'declared' }
       if ('billing' in input) { patch.billing = input.billing; patch.billing_source = input.billing == null ? null : 'declared' }
       if ('charge_basis' in input) { patch.charge_basis = input.charge_basis; patch.charge_basis_source = input.charge_basis == null ? null : 'declared' }
-      if (Object.keys(patch).length) await Store.updateBank(targetBankId, patch)
+      if (Object.keys(patch).length) await write(() => Store.updateBank(targetBankId, patch))
     }
     await refresh()
     flashSaved()
@@ -237,7 +323,7 @@ export function useMortgageWorkspace() {
   }
 
   async function saveIncomeSurcharge(mortgageId: string, value: boolean | null): Promise<void> {
-    await Store.updateMortgage(mortgageId, { income_surcharge: value })
+    await write(() => Store.updateMortgage(mortgageId, { income_surcharge: value }))
     await refresh()
     flashSaved()
     showToast(t.toast.settingsSaved)
@@ -245,13 +331,13 @@ export function useMortgageWorkspace() {
 
   async function createAgreement(input: CreateAgreementInput): Promise<void> {
     const bankId = await resolveBankSelection(input.selection, null)
-    await Store.addMortgage({
+    await write(() => Store.addMortgage({
       bank_id: bankId,
       label: input.label || t.defaults.mortgage,
       start_date: input.start_date || null,
       archived: false,
       end_date: null,
-    })
+    }))
     await refresh()
     flashSaved()
     showToast(t.toast.agreementCreated)
@@ -264,13 +350,13 @@ export function useMortgageWorkspace() {
     try {
       const bankId = await resolveBankSelection(result.selection, null)
       if (!bankId) throw new Error('no bank selected')
-      await Store.changeMortgageBank({
+      await write(() => Store.changeMortgageBank({
         old_mortgage_id: activeMortgage.id,
         bank_id: bankId,
         label: result.label,
         parts: result.parts,
         effective_date: result.effective_date,
-      })
+      }))
       await refresh()
       flashSaved()
       showToast(t.toast.bankChanged)
@@ -283,7 +369,7 @@ export function useMortgageWorkspace() {
   async function revertBankChange(): Promise<void> {
     if (!activeMortgage) throw new Error('no active agreement')
     try {
-      await Store.revertMortgageBankChange(activeMortgage.id)
+      await write(() => Store.revertMortgageBankChange(activeMortgage.id))
       await refresh()
       flashSaved()
       showToast(t.toast.bankReverted)
@@ -316,7 +402,7 @@ export function useMortgageWorkspace() {
 
     if (existingId) {
       try {
-        await Store.updateRatePeriod(existingId, data)
+        await write(() => Store.updateRatePeriod(existingId, data))
         await refresh()
         flashSaved()
         showToast(t.periodCopy.updated)
@@ -332,7 +418,7 @@ export function useMortgageWorkspace() {
     // Step 1 — insert. Nothing is written yet, so a failure here leaves the
     // stored timeline exactly as it was.
     try {
-      await Store.addRatePeriod(successor)
+      await write(() => Store.addRatePeriod(successor))
     } catch (error) {
       saveError(error)
       return { ok: false, message: saveErrorText(error, lang) }
@@ -347,7 +433,7 @@ export function useMortgageWorkspace() {
     // cut is this branch: the owner must be told the exact date to set by hand.
     if (close) {
       try {
-        await Store.updateRatePeriod(close.id, { end_date: close.end_date })
+        await write(() => Store.updateRatePeriod(close.id, { end_date: close.end_date }))
       } catch {
         // The new period IS persisted, so refresh anyway — the page has to show
         // the overlap the owner is being asked to repair. A refresh that itself
@@ -366,20 +452,16 @@ export function useMortgageWorkspace() {
   }
 
   async function removePeriod(id: string): Promise<boolean> {
-    try {
-      await Store.removeRatePeriod(id)
-      await refresh()
-      flashSaved()
-      return true
-    } catch (error) {
-      saveError(error)
-      return false
-    }
+    const before = workspace.periods.find(period => period.id === id)
+    if (!before) return false
+    // Not savePeriod: it would close the period before this one.
+    return removeRow(id, () => Store.removeRatePeriod(id), t.toast.periodDeleted,
+      () => Store.addRatePeriod(withoutId(before)))
   }
 
   async function enableContributionTracking(): Promise<boolean> {
     try {
-      await Store.saveSettings({ track_contributions: true })
+      await write(() => Store.saveSettings({ track_contributions: true }))
       await refresh()
       flashSaved()
       showToast(t.toast.trackingOn)
@@ -396,15 +478,15 @@ export function useMortgageWorkspace() {
   ): Promise<boolean> {
     try {
       let savedId = existingId
-      if (existingId) await Store.updateValuation(existingId, data)
+      if (existingId) await write(() => Store.updateValuation(existingId, data))
       else {
-        const saved = await Store.addValuation(data)
+        const saved = await write(() => Store.addValuation(data))
         savedId = saved.id
       }
       if (data.is_purchase && savedId) {
         for (const valuation of workspace.valuations) {
           if (valuation.id !== savedId && valuation.is_purchase) {
-            await Store.updateValuation(valuation.id, { is_purchase: false })
+            await write(() => Store.updateValuation(valuation.id, { is_purchase: false }))
           }
         }
       }
@@ -419,16 +501,10 @@ export function useMortgageWorkspace() {
   }
 
   async function removeValuation(id: string): Promise<boolean> {
-    try {
-      await Store.removeValuation(id)
-      await refresh()
-      flashSaved()
-      showToast(t.toast.valuationDeleted)
-      return true
-    } catch (error) {
-      saveError(error)
-      return false
-    }
+    const before = workspace.valuations.find(valuation => valuation.id === id)
+    if (!before) return false
+    return removeRow(id, () => Store.removeValuation(id), t.toast.valuationDeleted,
+      () => Store.addValuation(withoutId(before)))
   }
 
   async function savePayment(
@@ -436,8 +512,8 @@ export function useMortgageWorkspace() {
     existingId: string | null,
   ): Promise<boolean> {
     try {
-      if (existingId) await Store.updatePayment(existingId, data)
-      else await Store.addPayment(data)
+      if (existingId) await write(() => Store.updatePayment(existingId, data))
+      else await write(() => Store.addPayment(data))
       await refresh()
       flashSaved()
       showToast(t.toast.paymentSaved)
@@ -449,25 +525,21 @@ export function useMortgageWorkspace() {
   }
 
   async function removePayment(id: string): Promise<boolean> {
-    try {
-      await Store.removePayment(id)
-      await refresh()
-      flashSaved()
-      showToast(t.toast.paymentDeleted)
-      return true
-    } catch (error) {
-      saveError(error)
-      return false
-    }
+    const before = workspace.payments.find(payment => payment.id === id)
+    if (!before) return false
+    // Not makePayment: it drops mortgage_id, and a closed agreement's down
+    // payment would move to the active one.
+    return removeRow(id, () => Store.removePayment(id), t.toast.paymentDeleted,
+      cannotBeRestored(before, workspace.parts) ? null : () => Store.addPayment(withoutId(before)))
   }
 
   async function copyPayment(source: Payment, targetIds: string[]): Promise<boolean> {
     try {
-      await Store.addPayments(targetIds.map(partId => makePayment({
+      await write(() => Store.addPayments(targetIds.map(partId => makePayment({
         ...source,
         loan_part_id: partId,
         balance_after: null,
-      })))
+      }))))
       await refresh()
       flashSaved()
       showToast(t.toast.copied(targetIds.length))
@@ -480,7 +552,7 @@ export function useMortgageWorkspace() {
 
   async function saveSettings(patch: Partial<MortgageSettings>): Promise<boolean> {
     try {
-      await Store.saveSettings(patch)
+      await write(() => Store.saveSettings(patch))
       await refresh()
       flashSaved()
       showToast(t.toast.settingsSaved)
@@ -491,11 +563,17 @@ export function useMortgageWorkspace() {
     }
   }
 
+  // Charges being approved now. A second press before the page shows the rows
+  // would add them twice, and an undo would then take back only one of them.
+  const approving = useRef(new Set<string>())
+
   async function logPredicted(
     entries: Array<{ charge: ExpectedCharge; kind: PendingChargeKind; amount: number }>,
   ): Promise<boolean> {
+    const keyOf = (entry: typeof entries[number]) => JSON.stringify([entry.charge.loan_part_id, entry.charge.next_date, entry.kind])
     const toLog = entries.filter(entry =>
       entry.amount > 0
+      && !approving.current.has(keyOf(entry))
       && !hasChargeInMonth(
         workspace.payments,
         entry.charge.loan_part_id,
@@ -503,8 +581,10 @@ export function useMortgageWorkspace() {
         entry.kind,
       ))
     if (!toLog.length) return false
+    const keys = toLog.map(keyOf)
+    keys.forEach(key => approving.current.add(key))
     try {
-      await Store.addPayments(toLog.map(entry => makePayment({
+      const saved = await Store.addPayments(toLog.map(entry => makePayment({
         loan_part_id: entry.charge.loan_part_id,
         date: entry.charge.next_date,
         kind: entry.kind,
@@ -513,13 +593,22 @@ export function useMortgageWorkspace() {
         balance_after: entry.charge.balance - entry.charge.amortization,
         source: 'predicted',
       })))
+      const ids = saved.map(payment => payment.id)
+      undo.offer(t.toast.logged(toLog.length), () => Store.removePayments(ids))
       await refresh()
       flashSaved()
-      showToast(t.toast.logged(toLog.length))
       return true
     } catch (error) {
       saveError(error)
+      if (isQueued(error)) {
+        // The error has no ids to undo with. The rows are on this device: show
+        // them, so they can be deleted one by one and not be approved again.
+        undo.clear()
+        await refresh()
+      }
       return false
+    } finally {
+      keys.forEach(key => approving.current.delete(key))
     }
   }
 
@@ -531,7 +620,7 @@ export function useMortgageWorkspace() {
   async function clearPayments(payments: Payment[]): Promise<boolean> {
     if (!payments.length) return false
     try {
-      for (const payment of payments) await Store.removePayment(payment.id)
+      for (const payment of payments) await write(() => Store.removePayment(payment.id))
       await refresh()
       flashSaved()
       showToast(t.toast.paymentsDeleted)
@@ -545,9 +634,17 @@ export function useMortgageWorkspace() {
   return {
     state: { ...workspace, loaded },
     selection: { activeMortgage, activeBank },
-    feedback: { toast, saved, showToast, flashSaved, showError: saveError },
+    feedback: {
+      toast: { ...toast, show: toast.show && !undo.open },
+      undo,
+      saved,
+      showToast,
+      flashSaved,
+      showError: saveError,
+    },
     actions: {
       refresh,
+      write,
       parts: { save: savePart, remove: removePart, savePeriod, removePeriod },
       agreements: { saveBankProfile, saveIncomeSurcharge, create: createAgreement, changeBank, revertBankChange },
       valuations: { save: saveValuation, remove: removeValuation },

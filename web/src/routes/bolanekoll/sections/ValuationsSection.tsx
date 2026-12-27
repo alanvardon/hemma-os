@@ -3,7 +3,6 @@ import { Pencil, X } from 'lucide-react'
 import Icon from '../../../components/Icon'
 import { useMessages } from '../../../components/LanguageProvider'
 import ReadFailed from '../../../components/ReadFailed'
-import { useConfirm } from '../../../components/useConfirm'
 import type { Valuation } from '../../../lib/mortgage'
 import { m as bk } from '../messages'
 import { fmtMoney } from '../shared'
@@ -18,7 +17,6 @@ export default function ValuationsSection({ valuations, loaded, valuesUnknown, o
 }) {
   const t = useMessages(bk)
   const c = t.common
-  const confirm = useConfirm()
   const chronVals = useMemo(() => valuations.slice().sort((a, b) => String(a.date).localeCompare(String(b.date))), [valuations])
   const maxVal = chronVals.reduce((mx, v) => Math.max(mx, Number(v.value) || 0), 0)
 
@@ -60,7 +58,7 @@ export default function ValuationsSection({ valuations, loaded, valuesUnknown, o
                     <td className="col-note">{v.note || ''}{v.is_purchase && <span className="row-flag row-flag-kop">{t.val.purchaseFlag}</span>}</td>
                     <td className="col-act">
                       <button type="button" className="icon-btn" title={c.rowEdit} aria-label={c.rowEdit} onClick={() => onOpenValuation(v.id)}><Icon icon={Pencil} /></button>
-                      <button type="button" className="icon-btn" data-del-val title={c.delete} aria-label={c.delete} onClick={async () => { if (await confirm({ title: c.deleteValuationTitle })) onDeleteValuation(v.id) }}><Icon icon={X} /></button>
+                      <button type="button" className="icon-btn" data-del-val title={c.delete} aria-label={c.delete} onClick={() => onDeleteValuation(v.id)}><Icon icon={X} /></button>
                     </td>
                   </tr>
                 ))}

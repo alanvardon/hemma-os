@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createSupabaseMock } from './testSupabaseMock'
 import type { LoanPart, Payment, Bank, Mortgage, RatePeriod } from './mortgage'
+import { withoutId } from './mortgage-undo'
 
 // vi.mock factories run eagerly at the hoisted call site, before any of this
 // file's own top-level statements — so the factory can't assign into a plain
@@ -2197,5 +2198,85 @@ describe('importing a backup with more rows than one call takes (plan 204)', () 
     await store.importJSON(backup)
     expect(cloudIds('mortgage_payments')).toEqual(inBackup('payments'))
     expect(mock().tables.mortgage_payments.every((row) => row.revision === 1)).toBe(true)
+  })
+})
+
+describe('putting a deleted row back (plan 213)', () => {
+  const goOffline = (offline: boolean) => {
+    mock().control.fail = offline
+    for (const table of ['mortgage_payments', 'mortgage_valuations', 'mortgage_rate_periods']) {
+      if (offline) mock().control.errors[table] = { message: 'Failed to fetch', status: 0 }
+      else delete mock().control.errors[table]
+    }
+  }
+  const payment = mortgagePayment('pay-1', null, {
+    kind: 'down_payment', is_insats: true, amount: 250_000, paid_by: 'a', paid_split: { a: 150_000, b: 100_000 },
+    description: 'Kontantinsats', source: 'manual', mortgage_id: 'm-closed',
+  })
+  const valuation = { id: 'val-1', created_at: CREATED, date: '2024-01-01', value: 4_250_000, note: 'Köp', is_purchase: true }
+  const period = ratePeriod('rate-1', 'p1', { end_date: '2024-12-31', rate: 0, rate_type: 'bunden' })
+  const cases = [
+    { table: 'mortgage_payments', row: payment, list: () => store.listPayments(), remove: () => store.removePayment('pay-1'), add: () => store.addPayment(withoutId(payment as unknown as Payment)) },
+    { table: 'mortgage_valuations', row: valuation, list: () => store.listValuations(), remove: () => store.removeValuation('val-1'), add: () => store.addValuation(withoutId(valuation)) },
+    { table: 'mortgage_rate_periods', row: period, list: () => store.listRatePeriods(), remove: () => store.removeRatePeriod('rate-1'), add: () => store.addRatePeriod(withoutId(period as unknown as RatePeriod)) },
+  ]
+  const without = (row: object, ...keys: string[]) => Object.fromEntries(Object.entries(row).filter(([key]) => !keys.includes(key)))
+
+  beforeEach(() => {
+    mem.set(IMPORT_FLAG, '1')
+    mock().tables.mortgages = [
+      mortgageRow('m-closed', { archived: true, end_date: '2024-12-31', start_date: '2024-01-01' }), mortgageRow('m-active'),
+    ]
+    mock().tables.mortgage_loan_parts = [loanPart('p1')]
+    for (const { table, row } of cases) mock().tables[table] = [{ ...row, revision: 3 }]
+  })
+
+  it.each(cases)('$table: comes back as a new row, with everything else as it was', async ({ table, row, list, remove, add }) => {
+    const [before] = await list()
+    await remove()
+    await add()
+    const cloud = mock().tables[table]
+    expect(cloud).toHaveLength(1)
+    expect(cloud[0].id).not.toBe(row.id)
+    expect(without(cloud[0], 'id', 'revision')).toStrictEqual(without(row, 'id'))
+    const after = await list()
+    expect(after).toHaveLength(1)
+    expect(withoutId(after[0])).toEqual(withoutId(before))
+  })
+
+  it.each(cases)('$table: deleted and put back offline gives one row on the device, and one in the cloud when online', async ({ table, row, list, remove, add }) => {
+    const [before] = await list()
+    goOffline(true)
+    await expect(remove()).rejects.toMatchObject({ category: 'offline', queued: true })
+    expect(await list()).toEqual([])
+    await expect(add()).rejects.toMatchObject({ category: 'offline', queued: true })
+    const offline = await list()
+    expect(offline).toHaveLength(1)
+    expect(withoutId(offline[0])).toEqual(withoutId(before))
+    expect(mock().tables[table].map((r) => r.id)).toEqual([row.id])
+
+    goOffline(false)
+    await sync.syncCoordinator.replay()
+    expect(sync.syncCoordinator.getOutbox()).toEqual([])
+    expect(mock().tables[table].map((r) => r.id)).toEqual([offline[0].id])
+    expect(offline[0].id).not.toBe(row.id)
+    expect(await list()).toEqual(offline)
+  })
+
+  it('the old id stays hidden, also if a stale device puts it in the cloud again; the new one shows', async () => {
+    await store.listPayments()
+    await store.removePayment('pay-1')
+    const saved = await store.addPayment(withoutId(payment as unknown as Payment))
+    mock().tables.tool_state = [{ tool: 'sync-tombstones-v1', data: { version: 1, resources: { mortgage_payments: { 'pay-1': CREATED } } } }]
+    mock().tables.mortgage_payments.push({ ...payment, revision: 1 })
+    expect((await store.listPayments()).map((row) => row.id)).toEqual([saved.id])
+    expect(store.cachedSnapshot().payments.map((row) => row.id)).toEqual([saved.id])
+  })
+
+  it('a delete that the server refuses is queued as failed, not as waiting', async () => {
+    await store.listPayments()
+    mock().tables.mortgage_payments[0].revision = 4 // changed on another device
+    await expect(store.removePayment('pay-1')).rejects.toMatchObject({ category: 'conflict', queued: true })
+    expect(mock().tables.mortgage_payments).toHaveLength(1)
   })
 })

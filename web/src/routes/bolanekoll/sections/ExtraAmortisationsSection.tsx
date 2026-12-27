@@ -1,7 +1,6 @@
 import { Pencil, X } from 'lucide-react'
 import Icon from '../../../components/Icon'
 import { useMessages } from '../../../components/LanguageProvider'
-import { useConfirm } from '../../../components/useConfirm'
 import { extraAmorteringAllocation, type MortgageSettings } from '../../../lib/mortgage'
 import { m as bk } from '../messages'
 import { fmtMoney } from '../shared'
@@ -17,7 +16,6 @@ export default function ExtraAmortisationsSection({ figures, settings, onShowPay
 }) {
   const t = useMessages(bk)
   const c = t.common
-  const confirm = useConfirm()
   const { extraAmortizationPayments, partNameById, ownerName } = figures
   return (
     <section className="card" id="extra-amorteringar">
@@ -51,7 +49,7 @@ export default function ExtraAmortisationsSection({ figures, settings, onShowPay
                 </td>
                 <td className="col-part">{partNameById(p.loan_part_id)}</td>
                 <td className="num col-amt">{fmtMoney(p.amount)}</td>
-                <td className="col-act"><button type="button" className="icon-btn" title={t.insats.editInPayments} aria-label={t.insats.editInPayments} onClick={() => onOpenPayment(p.id)}><Icon icon={Pencil} /></button><button type="button" className="icon-btn" title={c.delete} aria-label={c.delete} onClick={async () => { if (await confirm({ title: c.deletePaymentTitle })) onDeletePayment(p.id) }}><Icon icon={X} /></button></td>
+                <td className="col-act"><button type="button" className="icon-btn" title={t.insats.editInPayments} aria-label={t.insats.editInPayments} onClick={() => onOpenPayment(p.id)}><Icon icon={Pencil} /></button><button type="button" className="icon-btn" title={c.delete} aria-label={c.delete} onClick={() => onDeletePayment(p.id)}><Icon icon={X} /></button></td>
               </tr>
               )
             })}</tbody>
