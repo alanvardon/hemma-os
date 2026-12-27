@@ -164,6 +164,52 @@ test('the calculator opens from the dashboard and by direct link, and back retur
   expect(errors).toEqual([])
 })
 
+// ── The top bar on a phone ───────────────────────────────────────────────────
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  /** Makes the page longer than the screen, as with nothing saved most tools fit on it, and
+   *  scrolls. Tried again until it holds: a tool may replace its elements when the data is in. */
+  const scrollDown = (page: Page) => expect.poll(() => page.evaluate(() => {
+    if (!document.getElementById('e2e-spacer')) {
+      const spacer = document.createElement('div')
+      spacer.id = 'e2e-spacer'
+      spacer.style.cssText = 'flex: none; height: 3000px'
+      document.querySelector('.page-header')!.parentElement!.append(spacer)
+    }
+    window.scrollTo(0, 900)
+    return Math.round(window.scrollY)
+  })).toBe(900)
+  const top = (page: Page, selector: string) =>
+    page.locator(selector).evaluate((el) => Math.round(el.getBoundingClientRect().top))
+
+  // Husplanen fills the window and has a bar of its own.
+  for (const tool of TOOLS.filter((t) => t.path !== '/husplanen')) {
+    test(`${tool.path} keeps its top bar in view when scrolled`, async ({ page }) => {
+      await mockBackend(page)
+      await page.goto(`/#${tool.path}`)
+      await expect(heading(page, tool)).toBeVisible(OPEN)
+      await scrollDown(page)
+      await expect.poll(() => top(page, '.page-header')).toBe(0)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+    })
+  }
+
+  test('the top bar stops below the offline banner', async ({ page }) => {
+    const setOffline = await mockBackend(page)
+    await page.goto(`/#${TOOL.path}`)
+    await expect(heading(page, TOOL)).toBeVisible(OPEN)
+    await setOffline(true)
+    const banner = page.locator('.offline-banner')
+    await expect(banner).toBeVisible()
+    await scrollDown(page)
+    const height = await banner.evaluate((el) => Math.round(el.getBoundingClientRect().height))
+    expect(height).toBeGreaterThan(0)
+    await expect.poll(() => top(page, '.page-header')).toBe(height)
+  })
+})
+
 // ── A file that is gone, as after a deploy ───────────────────────────────────
 
 test('a missing tool file reloads once, then shows the error page until it is back', async ({ page }) => {

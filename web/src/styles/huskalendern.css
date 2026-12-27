@@ -34,6 +34,8 @@
   padding: 1rem 1.2rem 1.1rem;
   position: sticky; top: 0.6rem; z-index: 5;
 }
+/* The page header is pinned here instead, and has the room to itself. */
+@media (max-width: 900px) { .hk-attention { position: static; } }
 .hk-attention-head {
   display: flex; align-items: center; gap: 0.5rem;
   color: var(--warn); font-weight: 650; font-size: 14px;
