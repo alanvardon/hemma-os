@@ -69,6 +69,9 @@ export interface MeasureHighlight {
   polys?: FocusPoly[]
 }
 
+/** The `code` of the distances shown while a thing is moved: numbers only, no step's name. */
+export const DISTANCES = 'distances'
+
 /** A warning's highlight ("Show where") has regions; a Measure step's does not. */
 export const isFocus = (hl: MeasureHighlight | null | undefined): boolean => !!hl && Array.isArray(hl.polys)
 
@@ -162,7 +165,7 @@ export function buildHighlights(hl: MeasureHighlight, rafters: Record<'S' | 'N',
     addRafters(hl, rafters, mats, g)
     return g
   }
-  hl.dims.forEach((d) => g.add(dimLine(d.a, d.b, 'tag' in d ? LABEL.focus(d.tag, d.cm) : LABEL.step(hl.code, d.cm, d.sill), mats.dim, 0, true)))
+  hl.dims.forEach((d) => g.add(dimLine(d.a, d.b, 'tag' in d ? LABEL.focus(d.tag, d.cm) : hl.code === DISTANCES ? LABEL.plain(d.cm) : LABEL.step(hl.code, d.cm, d.sill), mats.dim, 0, true)))
   hl.boxes.forEach((b) => g.add(hlBox(mats.hl, ...b)))
   hl.polys?.forEach((p) => polyMesh(p.pts, mats.hl, mats.dim).forEach((o) => g.add(o)))
   addRafters(hl, rafters, mats, g)

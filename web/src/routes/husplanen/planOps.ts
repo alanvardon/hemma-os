@@ -2,27 +2,38 @@
 // and the option setters. No React, no storage; the controller records the
 // result as one edit.
 
-import { clamp, deriveGeometry } from '../../lib/husplanen/attic'
+import { clamp, deriveGeometry, type Geometry } from '../../lib/husplanen/attic'
 import { makeItem } from '../../lib/husplanen/items'
+import { freeSpot, freeWall } from '../../lib/husplanen/moving'
+import { isFurniture } from '../../lib/husplanen/placement'
 import type { Below, Gable, Item, ItemType, PlanV2, Site } from '../../lib/husplanen/plan'
 
 let counter = 1
 /** A fresh item id (v41 `newId`). */
 export const newItemId = (): string => 'i' + Date.now().toString(36) + counter++
 
-export function addItem(plan: PlanV2, type: ItemType, id: string): { plan: PlanV2; item: Item } {
-  const item = makeItem(deriveGeometry(plan.options.attic), plan, type, id)
-  return { plan: { ...plan, items: [...plan.items, item] }, item }
+/** The nearest place where a thing stands free; `fits` is false when there is none, and it stays where it was. */
+function placeFree<T extends Item>(geo: Geometry, plan: PlanV2, item: T): { item: T; fits: boolean } {
+  const spot = isFurniture(item) ? freeSpot(geo, plan, item) : item.type === 'wall' ? freeWall(geo, plan, item) : item
+  return { item: (spot as T | null) ?? item, fits: !!spot }
 }
 
-export function duplicateItem(plan: PlanV2, id: string, newId: string): { plan: PlanV2; item: Item } | null {
+/** A new thing where it fits: loose furniture and partition walls look for a free place, the rest have one of their own. */
+export function addItem(plan: PlanV2, type: ItemType, id: string): { plan: PlanV2; item: Item; fits: boolean } {
+  const geo = deriveGeometry(plan.options.attic)
+  const placed = placeFree(geo, plan, makeItem(geo, plan, type, id))
+  return { plan: { ...plan, items: [...plan.items, placed.item] }, ...placed }
+}
+
+export function duplicateItem(plan: PlanV2, id: string, newId: string): { plan: PlanV2; item: Item; fits: boolean } | null {
   const src = plan.items.find((i) => i.id === id)
   if (!src) return null
   const geo = deriveGeometry(plan.options.attic)
   const copy: Item = { ...src, id: newId }
   if (copy.type === 'skylight') copy.bay = (copy.bay + 1) % geo.BAYS.length
   else if ('x' in copy) copy.x = clamp(copy.x + 0.3, 0, geo.L)
-  return { plan: { ...plan, items: [...plan.items, copy] }, item: copy }
+  const placed = placeFree(geo, plan, copy)
+  return { plan: { ...plan, items: [...plan.items, placed.item] }, ...placed }
 }
 
 export const removeItem = (plan: PlanV2, id: string): PlanV2 => ({ ...plan, items: plan.items.filter((i) => i.id !== id) })

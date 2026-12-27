@@ -22,7 +22,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { photoFileName, photoSettings, type PhotoPhase } from '../photoMode'
 import type { PhotoSession } from './photo'
-import { atticOf, clamp, deriveGeometry, snap, type Geometry } from '../../../lib/husplanen/attic'
+import { atticOf, deriveGeometry, type Geometry } from '../../../lib/husplanen/attic'
 import { skyHolesOk, withFittedClosets } from '../../../lib/husplanen/items'
 import { roomContacts, shellKey } from './roomLight'
 import { useBedroom, wallPrint } from './bedroom'
@@ -45,6 +45,7 @@ import { createWindowSky, liveSkyMode } from './windowSky'
 import { castsFloorContact, floorContacts } from './floorContacts'
 import { buildGhost } from './ghostScene'
 import type { FixPreview } from '../../../lib/husplanen/fixes'
+import { dragTo, isMovable, type MovePatch } from '../../../lib/husplanen/moving'
 import { createModels, type SceneModels } from './models'
 import { buildLamps, reflectedFloorLight, roomEnvMap, tuneWindowLight } from './lighting'
 import { createMats, daylightFill, ENV_INTENSITY, EXPOSURE, realSunLook, skyTexture, SUN_STYLE, type SceneMats } from './materials'
@@ -58,8 +59,7 @@ export type { MeasureHighlight } from './dims'
 export type { ScreenBox, WorldBox } from './lens'
 export type CameraPresetId = keyof ReturnType<typeof cameraPresets>
 
-/** The fields a drag changes: x, and z for everything but partition walls and storage rooms. */
-export type MovePatch = { x: number; z?: number }
+export type { MovePatch }
 
 export interface SceneProps {
   bedroomPack?: ArrayBuffer
@@ -70,7 +70,9 @@ export interface SceneProps {
   view: ViewPrefs
   selectedId: string | null
   onSelect(id: string | null): void
-  /** Called on every drag step that changes the item (snapped to 5 cm). */
+  /** Things light up under the mouse, as they can be picked. Off while the plan is only looked at. */
+  pickable?: boolean
+  /** Called on every drag step that changes the item (snapped to 5 cm, or to a wall). */
   onMoveItem(id: string, patch: MovePatch): void
   /** The drag is over (pointer up or cancelled after moving): commit an undo step. */
   onDragEnd(): void
@@ -107,6 +109,8 @@ export interface SceneHandle {
   setFov(fov: number | null): void
   /** Draw the plan from another pose into a small 2D canvas, at that canvas's size. False when it cannot now (walking, photo mode, no WebGL). */
   snapshot(pose: Camera, target: HTMLCanvasElement): boolean
+  /** The point on the attic floor under a point in the window; null when there is none, or it is outside the 3D view. */
+  floorAt(clientX: number, clientY: number): { x: number; z: number } | null
   /** Suspend or resume orbiting and item picking/dragging. */
   setOrbitEnabled(on: boolean): void
   /** Called every frame before rendering, instead of the camera tween and OrbitControls. */
@@ -163,6 +167,7 @@ export default function Scene(props: SceneProps) {
       setAside: (on) => api.current?.setAside(on),
       setFov: (fov) => api.current?.setFov(fov),
       snapshot: (pose, target) => api.current?.snapshot(pose, target) ?? false,
+      floorAt: (x, y) => api.current?.floorAt(x, y) ?? null,
       setOrbitEnabled: (on) => api.current?.setOrbitEnabled(on),
       setFrameHook: (fn) => api.current?.setFrameHook(fn),
       startPhoto: (o) => api.current?.startPhoto(o),
@@ -279,6 +284,18 @@ const LABEL_STYLE: Record<LabelData['kind'], Partial<CSSStyleDeclaration>> = {
   sign: { font: '600 13px var(--font-ui, system-ui, sans-serif)', color: '#1d2420', background: 'rgba(255,250,245,.94)', border: '1px solid rgba(0,0,0,.12)', borderRadius: '999px', padding: '3px 10px' },
 }
 
+/** A box round a thing, drawn over everything. */
+function outline(opacity: number): THREE.BoxHelper {
+  const h = new THREE.BoxHelper(new THREE.Object3D(), 0xd98b2b)
+  h.visible = false
+  const m = h.material as THREE.Material
+  m.depthTest = false
+  m.transparent = opacity < 1
+  m.opacity = opacity
+  h.renderOrder = 10
+  return h
+}
+
 // ---------- Item
 
 function ItemView({ geo, plan, it: raw, mats, models, graph, groups, hidden, dirty }: {
@@ -314,7 +331,6 @@ function ItemView({ geo, plan, it: raw, mats, models, graph, groups, hidden, dir
 
 interface Drag {
   id: string
-  type: Item['type']
   dx: number
   dz: number
   sx: number
@@ -578,17 +594,14 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
   )
 
   // ----- selection helper
-  const [helper] = useState(() => {
-    const h = new THREE.BoxHelper(new THREE.Object3D(), 0xd98b2b)
-    h.visible = false
-    ;(h.material as THREE.Material).depthTest = false
-    h.renderOrder = 10
-    return h
-  })
-  useEffect(() => () => {
-    helper.geometry.dispose()
-    ;(helper.material as THREE.Material).dispose()
-  }, [helper])
+  const [helper] = useState(() => outline(1))
+  /** Round what the mouse is over, fainter. */
+  const [hoverHelper] = useState(() => outline(0.55))
+  const hoverId = useRef<string | null>(null)
+  useEffect(() => () => [helper, hoverHelper].forEach((h) => {
+    h.geometry.dispose()
+    ;(h.material as THREE.Material).dispose()
+  }), [helper, hoverHelper])
 
   // ----- cut-away layers: surfaces the camera is outside of move to layer 1, hidden but still casting shadows
   const cuts = useMemo<CutLayer[]>(() => {
@@ -652,7 +665,28 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
       }
       return null
     }
+    // what the mouse is over: looked up once per frame at most, as it goes through every triangle
+    let over: PointerEvent | null = null
+    let frame = 0
+    const cursor = (c: string) => { if (el.style.cursor !== c) el.style.cursor = c }
+    const hover = (id: string | null) => {
+      hoverId.current = id
+      const it = id ? live.current.rplan.items.find((i) => i.id === id) : undefined
+      cursor(!it ? '' : isMovable(it) && !live.current.props.view.locked ? 'grab' : 'pointer')
+    }
+    const lookUp = () => {
+      frame = 0
+      if (!over || drag) return
+      const can = ctl.current.orbit && !ctl.current.hook && !photo.current && live.current.props.pickable !== false
+      if (can) setNdc(over)
+      hover(can ? pick() : null)
+    }
+    const leaveItem = () => {
+      over = null
+      hover(null)
+    }
     const down = (e: PointerEvent) => {
+      leaveItem()
       if (!ctl.current.orbit) return
       setNdc(e)
       downAt = { x: e.clientX, y: e.clientY }
@@ -667,30 +701,37 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
       if (ray.ray.intersectPlane(floorPlane, hit)) {
         const ix = 'x' in it ? it.x : 0
         const iz = 'z' in it ? it.z : 0
-        drag = { id, type: it.type, dx: ix - hit.x, dz: iz - hit.z, sx: e.clientX, sy: e.clientY, armed: false, last: '' }
+        drag = { id, dx: ix - hit.x, dz: iz - hit.z, sx: e.clientX, sy: e.clientY, armed: false, last: '' }
         if (ctl.current.controls) ctl.current.controls.enabled = false
         el.setPointerCapture(e.pointerId)
       }
     }
     const move = (e: PointerEvent) => {
-      if (!drag) return
+      if (!drag) {
+        if (e.pointerType !== 'mouse' || e.buttons) return
+        over = e
+        frame ||= requestAnimationFrame(lookUp)
+        return
+      }
       // a dead zone so a click or a shaky press (touch) selects without nudging the item
       if (!drag.armed) {
         if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 8) return
         drag.armed = true
+        cursor('grabbing')
       }
       setNdc(e)
       if (!ray.ray.intersectPlane(floorPlane, hit)) return
-      if (drag.type === 'closet') return // a closet is placed by its wall and side, not dragged
-      const { geo: g, props: p } = live.current
-      const patch: MovePatch = { x: snap(clamp(hit.x + drag.dx, 0, g.L)) }
-      if (drag.type !== 'wall' && drag.type !== 'storage') patch.z = snap(clamp(hit.z + drag.dz, -g.HALF, g.HALF))
+      const { geo: g, props: p, rplan: rp } = live.current
+      const it = rp.items.find((i) => i.id === drag?.id)
+      if (!it || !isMovable(it)) return // a closet is placed by its wall and side, not dragged
+      const patch = dragTo(g, rp, it, hit.x + drag.dx, hit.z + drag.dz)
       const key = JSON.stringify(patch)
       if (key === drag.last) return
       drag.last = key
       p.onMoveItem(drag.id, patch)
     }
     const up = (e: PointerEvent) => {
+      cursor('')
       if (drag) {
         const moved = drag.armed
         if (ctl.current.controls) ctl.current.controls.enabled = ctl.current.orbit
@@ -703,6 +744,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
       downAt = null
     }
     const cancel = () => {
+      cursor('')
       if (drag) {
         if (ctl.current.controls) ctl.current.controls.enabled = ctl.current.orbit
         const moved = drag.armed
@@ -716,6 +758,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     el.addEventListener('pointermove', move)
     el.addEventListener('pointerup', up)
     el.addEventListener('pointercancel', cancel)
+    el.addEventListener('pointerleave', leaveItem)
     const controls = new OrbitControls(camera, el)
     controls.enableDamping = true
     controls.dampingFactor = 0.12
@@ -734,6 +777,8 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
       el.removeEventListener('pointermove', move)
       el.removeEventListener('pointerup', up)
       el.removeEventListener('pointercancel', cancel)
+      el.removeEventListener('pointerleave', leaveItem)
+      cancelAnimationFrame(frame)
       controls.dispose()
       c.controls = null
     }
@@ -808,7 +853,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
         if (photo.current !== ph) return
         ph.session = mod.startPhoto(gl, scene, camera, {
           settings,
-          hide: [helper, graph.dims, graph.walk],
+          hide: [helper, hoverHelper, graph.dims, graph.walk],
           cutaway: cutsRef.current.filter((k) => k.hidden).map((k) => k.g),
           reducedMotion: reducedMotion(),
           onSamples: (n) => ph.opts.onSamples(n, settings.maxSamples),
@@ -883,6 +928,14 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
         ctl.current.fov = fov
       },
       snapshot: (pose, target) => snapshotRef.current(pose, target),
+      floorAt: (x, y) => {
+        const r = gl.domElement.getBoundingClientRect()
+        if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null
+        const ray = new THREE.Raycaster()
+        ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera)
+        const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3())
+        return hit && { x: hit.x, z: hit.z }
+      },
       setOrbitEnabled: (on) => {
         ctl.current.orbit = on
         if (ctl.current.controls) ctl.current.controls.enabled = on
@@ -998,7 +1051,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
     const eye = shots.camera.position
     // a previewed fix shows a ghost instead of the item: the plan itself still has the item
     const faded = fadeId ? groups.get(fadeId) : undefined
-    const extras = [helper, graph.dims, graph.walk, ghostBuilt?.group].filter((o) => o?.visible)
+    const extras = [helper, hoverHelper, graph.dims, graph.walk, ghostBuilt?.group].filter((o) => o?.visible)
     const { background: sky } = scene
     const { autoUpdate, needsUpdate } = gl.shadowMap
     try {
@@ -1089,6 +1142,9 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
       helper.setFromObject(sel)
       helper.visible = true
     } else helper.visible = false
+    const under = hoverId.current && hoverId.current !== p.selectedId && p.pickable !== false ? groups.get(hoverId.current) : undefined
+    hoverHelper.visible = !!under?.visible
+    if (under?.visible) hoverHelper.setFromObject(under)
     if (dims) {
       dims.attic.visible = !p.highlights && camera.position.y >= 0
       dims.below.visible = !p.highlights && camera.position.y < 0
@@ -1169,6 +1225,7 @@ function SceneContent(props: SceneProps & { layerRef: RefObject<HTMLDivElement |
       {lamps && <primitive object={lamps.group} />}
       {fixtures && <primitive object={fixtures} />}
       <primitive object={helper} />
+      <primitive object={hoverHelper} />
       <primitive object={graph.shell}>
         <primitive object={graph.slope.S}>
           <primitive object={slopes.S} />

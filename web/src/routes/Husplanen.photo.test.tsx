@@ -34,6 +34,7 @@ vi.mock('./husplanen/scene/Scene', () => ({
       getCamera: () => null,
       getCanvas: () => null,
       flyTo: () => {},
+      floorAt: () => null,
       setOrbitEnabled: () => {},
       setFrameHook: () => {},
       startPhoto: (o) => { h.starts++; h.opts = o; o.onPhase('preparing'); o.onSamples(0, 400) },

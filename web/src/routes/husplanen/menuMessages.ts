@@ -60,6 +60,7 @@ export const mu = defineMessages({
     },
     add: {
       groups: { furniture: 'Möbler', walls: 'Väggar och förvaring', stairs: 'Trappor', windows: 'Fönster' },
+      hint: 'Dra in något i rummet, eller klicka så ställs det där det får plats.',
       seeAll: (n: number) => (n === 1 ? 'Se det enda föremålet i planen' : `Se alla ${n} föremål i planen`),
     },
     finishes: {
@@ -346,6 +347,7 @@ export const mu = defineMessages({
     },
     add: {
       groups: { furniture: 'Furniture', walls: 'Walls and storage', stairs: 'Stairs', windows: 'Windows' },
+      hint: 'Drag something into the room, or click to put it where it fits.',
       seeAll: (n: number) => (n === 1 ? 'See the one item in the plan' : `See all ${n} items in the plan`),
     },
     finishes: {
