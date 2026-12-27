@@ -140,6 +140,18 @@ beforeEach(() => {
 })
 
 describe('Hushållsbudget — dated Bolånekoll sync', () => {
+  it('ok: shows and saves the amortisation set on the loan part, not the average paid', async () => {
+    vi.mocked(mortgageStore.loadMortgageSyncSnapshot).mockResolvedValue({
+      parts: [{ ...PART, planned_amortization: 5_100 }], periods: CURRENT_THEN_FUTURE, payments: LEDGER,
+    })
+    renderRoute()
+    await waitFor(() => expect(bolanRowsInLastSave().map((row) => row.amount)).toEqual([8_550, 5_100]))
+    expect(renderedBolanRows()).toEqual([
+      ['Bolån — ränta', money(8_550)],
+      ['Bolån — amortering', money(5_100)],
+    ])
+  })
+
   it('ok: persists TODAY’s rate, not the period starting tomorrow', async () => {
     renderRoute()
     // 3 000 000 × 3,42 % / 12 = 8 550 kr/mån. The successor's 5,00 % would be

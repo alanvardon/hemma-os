@@ -84,6 +84,44 @@ describe('mortgageMonthlyFigures', () => {
     )).toEqual({ status: 'ok', figures: { ranta: 2_450, amortering: 10_000 } })
   })
 
+  describe('amortisation set on the loan parts', () => {
+    const amortering = (parts: LoanPart[], payments = LEDGER) => {
+      const out = mortgageMonthlyFigures(parts, parts.map(p => period({ id: 'r-' + p.id, loan_part_id: p.id })), payments, '2026-03-15')
+      return out.status === 'ok' ? out.figures.amortering : out.status
+    }
+    it('is used instead of the average paid, which holds one-off extra payments', () => {
+      // 3 003 000 → 2 900 000 in one month is 103 000 kr/mån on average, 100 000 of it an extra payment.
+      const extra = [LEDGER[0], amortRow('pay-2', '2026-02-28', 103_000, 2_900_000)]
+      expect(amortering([part()], extra)).toBe(103_000)
+      expect(amortering([part({ planned_amortization: 3_000 })], extra)).toBe(3_000)
+    })
+    it('leaves the interest as it is', () => {
+      // 3 000 000 × 3.42/100 / 12 = 8 550.
+      expect(mortgageMonthlyFigures([part({ planned_amortization: 5_100 })], [period()], LEDGER, '2026-03-15'))
+        .toEqual({ status: 'ok', figures: { ranta: 8_550, amortering: 5_100 } })
+    })
+    it('counts a set 0 as set', () => { expect(amortering([part({ planned_amortization: 0 })])).toBe(0) })
+    it('adds up the parts, and a part without an amount adds nothing', () => {
+      const other = (id: string, over: Partial<LoanPart>) => part({ id, start_balance: 1_000_000, ...over })
+      expect(amortering([part({ planned_amortization: 3_000 }), other('b', { planned_amortization: 2_100.5 }), other('c', {})])).toBe(5_100.5)
+    })
+    it('is only used while it applies', () => {
+      expect(amortering([part({ planned_amortization: 9_000, planned_amortization_start: '2026-03-15' })])).toBe(9_000)
+      expect(amortering([part({ planned_amortization: 9_000, planned_amortization_start: '2026-03-16' })])).toBe(3_000)
+      expect(amortering([part({ planned_amortization: 9_000, planned_amortization_end: '2026-03-14' })])).toBe(3_000)
+    })
+    it('is not a cost on a part that is paid off or closed', () => {
+      const paidOff = part({ id: 'b', start_balance: 0, planned_amortization: 4_000 })
+      const closed = part({ id: 'c', archived: true, planned_amortization: 4_000 })
+      expect(amortering([part({ planned_amortization: 3_000 }), paidOff, closed])).toBe(3_000)
+      expect(amortering([part(), paidOff, closed])).toBe(3_000) // nothing set on the rest: 3 000 on average
+    })
+    it('falls back to the average for an amount that can not be read', () => {
+      expect(amortering([part({ planned_amortization: -1 })])).toBe(3_000)
+      expect(amortering([part({ planned_amortization: 'x' as unknown as number })])).toBe(3_000)
+    })
+  })
+
   it('empty: no active part carries a positive balance at asOf', () => {
     expect(mortgageMonthlyFigures([], [period()], [], '2026-03-15')).toEqual({ status: 'empty' })
     // Fully repaid before asOf.
