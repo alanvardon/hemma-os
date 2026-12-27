@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest'
-import { mortgageMonthlyFigures, rateWhatIf } from './mortgage'
-import type { LoanPart, Payment, RatePeriod } from './mortgage'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
+import { mortgageMonthlyFigures, plannedAmortization, projectDebt, projectMilestones, rateWhatIf } from './mortgage'
+import type { LoanPart, Payment, RatePeriod, Valuation } from './mortgage'
 
 // Plan 126 §7 — mortgageMonthlyFigures is now a THREE-way outcome, and every
 // input (balance, the balances the blended rate is weighted by, and the
@@ -288,5 +288,99 @@ describe('rateWhatIf', () => {
   })
   it('gates to null: negative hypothetical rate', () => {
     expect(rateWhatIf(3_000_000, 3.42, -1, 3000)).toBeNull()
+  })
+})
+
+// Plan 213, Q1 — one amortisation figure for the monthly cost and the pay-off
+// date: the amount set on the loan parts, and the average paid only when no part
+// has one.
+describe('plannedAmortization', () => {
+  // 3 000 000 kr in January 2024. In November 2026, 34 months later, 34 × 5 100 =
+  // 173 400 kr and a one-off 100 000 kr are paid: 2 726 600 kr left.
+  // Average paid = 273 400 / 34 = 8 041,18 kr a month.
+  const HISTORY = [amortRow('last', '2026-11-30', 5_100, 2_726_600)]
+  const loan = (over: Partial<LoanPart> = {}) => part({ start_balance: 3_000_000, start_date: '2024-01-01', ...over })
+  const TODAY = '2026-12-10'
+
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(TODAY + 'T10:00:00') }) })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('the set amount wins over the average paid, which holds one-off extras', () => {
+    expect(plannedAmortization([loan({ planned_amortization: 5_100 })], HISTORY, TODAY)).toEqual({ amount: 5_100, source: 'set' })
+    expect(plannedAmortization([loan()], HISTORY, TODAY)).toEqual({ amount: 8_041.18, source: 'paid' })
+  })
+
+  it('a set 0 counts as set', () => {
+    expect(plannedAmortization([loan({ planned_amortization: 0 })], HISTORY, TODAY)).toEqual({ amount: 0, source: 'set' })
+  })
+
+  it('all, some and no parts', () => {
+    const second = (over: Partial<LoanPart> = {}) => part({ id: 'part-2', start_balance: 1_000_000, start_date: '2024-01-01', ...over })
+    // 5 100 + 1 500 = 6 600
+    expect(plannedAmortization([loan({ planned_amortization: 5_100 }), second({ planned_amortization: 1_500 })], HISTORY, TODAY))
+      .toEqual({ amount: 6_600, source: 'set' })
+    // Only the second one: the first adds nothing, although it has a history.
+    expect(plannedAmortization([loan(), second({ planned_amortization: 1_500 })], HISTORY, TODAY)).toEqual({ amount: 1_500, source: 'set' })
+    // None: 273 400 / 34, the second part has not moved.
+    expect(plannedAmortization([loan(), second()], HISTORY, TODAY)).toEqual({ amount: 8_041.18, source: 'paid' })
+    // A closed part's amount is not used.
+    expect(plannedAmortization([loan(), second({ planned_amortization: 1_500, archived: true })], HISTORY, TODAY)).toEqual({ amount: 8_041.18, source: 'paid' })
+    expect(plannedAmortization([], [], TODAY)).toEqual({ amount: 0, source: 'paid' })
+  })
+
+  it('an amount that starts later or has ended is not used, on the day itself it is', () => {
+    const from = (planned_amortization_start: string) => plannedAmortization([loan({ planned_amortization: 5_100, planned_amortization_start })], HISTORY, TODAY)
+    const until = (planned_amortization_end: string) => plannedAmortization([loan({ planned_amortization: 5_100, planned_amortization_end })], HISTORY, TODAY)
+    expect(from('2026-12-11')).toEqual({ amount: 8_041.18, source: 'paid' })
+    expect(from('2026-12-10')).toEqual({ amount: 5_100, source: 'set' })
+    expect(until('2026-12-09')).toEqual({ amount: 8_041.18, source: 'paid' })
+    expect(until('2026-12-10')).toEqual({ amount: 5_100, source: 'set' })
+  })
+
+  it('an amount that is not a number, or negative, is not set', () => {
+    expect(plannedAmortization([loan({ planned_amortization: NaN })], HISTORY, TODAY).source).toBe('paid')
+    expect(plannedAmortization([loan({ planned_amortization: -1 })], HISTORY, TODAY).source).toBe('paid')
+  })
+
+  describe('the pay-off date and the loan-to-value use the same figure', () => {
+    const worth = (value: number): Valuation[] => [{ id: 'v', created_at: '', date: '2024-01-01', value, note: '', is_purchase: false }]
+    const at = (planned_amortization: number | null, extraMonthly: number, value = 4_400_000) =>
+      projectMilestones([loan({ planned_amortization })], HISTORY, value ? worth(value) : [], {}, { extraMonthly })
+
+    it('with and without extra', () => {
+      // 70 % of 4 400 000 = 3 080 000, already below. 50 % = 2 200 000: 526 600 kr to go.
+      // 2 726 600 / 5 100 = 534,6 → 535 months. 526 600 / 5 100 = 103,3 → 104.
+      expect(at(5_100, 0)).toMatchObject({ flat: false, per_month: 5_100, payoff_months: 535, ltv70_months: 0, ltv50_months: 104 })
+      // 8 100 a month: 336,6 → 337. 65 × 8 100 = 526 500 is 100 kr short → 66.
+      expect(at(5_100, 3_000)).toMatchObject({ flat: false, per_month: 8_100, payoff_months: 337, ltv70_months: 0, ltv50_months: 66 })
+      // Nothing set, so the average: 2 726 600 / 8 041,18 = 339,1 → 340.
+      expect(at(null, 0)).toMatchObject({ per_month: 8_041.18, payoff_months: 340 })
+    })
+
+    it('70 % in the future', () => {
+      // 70 % of 3 800 000 = 2 660 000: 66 600 kr to go. / 5 100 = 13,1 → 14. / 8 100 = 8,2 → 9.
+      expect(at(5_100, 0, 3_800_000).ltv70_months).toBe(14)
+      expect(at(5_100, 3_000, 3_800_000).ltv70_months).toBe(9)
+    })
+
+    it('interest-only: never paid off, until there is an extra amount', () => {
+      expect(at(0, 0)).toMatchObject({ flat: true, per_month: 0, payoff_months: null, ltv70_months: 0, ltv50_months: null })
+      // 2 726 600 / 2 000 = 1 363,3 months is past the 1 200 that are counted. 526 600 / 2 000 = 263,3 → 264.
+      expect(at(0, 2_000)).toMatchObject({ flat: false, per_month: 2_000, payoff_months: null, ltv50_months: 264 })
+      // 2 726 600 / 10 000 = 272,66 → 273
+      expect(at(0, 10_000).payoff_months).toBe(273)
+    })
+
+    it('without a property value there is a pay-off date but no loan-to-value', () => {
+      expect(at(5_100, 0, 0)).toMatchObject({ payoff_months: 535, ltv70_months: null, ltv50_months: null })
+    })
+  })
+
+  it('projectDebt: the debt month by month, down to exactly 0', () => {
+    const debt = projectDebt([loan({ planned_amortization: 1_000_000 })], HISTORY, { extraMonthly: 300_000 })
+    // 2 726 600 − 1 300 000 = 1 426 600 → 126 600 → 0
+    expect(debt).toMatchObject({ flat: false, start_balance: 2_726_600, months: 3 })
+    expect(debt.schedule).toEqual([{ month_index: 1, balance: 1_426_600 }, { month_index: 2, balance: 126_600 }, { month_index: 3, balance: 0 }])
+    expect(projectDebt([loan({ planned_amortization: 0 })], HISTORY)).toMatchObject({ flat: true, start_balance: 2_726_600, schedule: [] })
   })
 })

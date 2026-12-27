@@ -2,7 +2,7 @@
 // as a parameter, in both languages. Swedish must stay byte-identical to the
 // pre-i18n copy (the existing suites quote it); English must carry the same
 // meaning — in particular the bank's Betalning is the TOTAL debit incl. ränta.
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { pick } from '../../lib/i18n/lang'
 import { PersistenceError } from '../../lib/persistence-error'
 import { UnsupportedFileError } from '../../lib/tabular'
@@ -34,6 +34,13 @@ describe('monthsToWhen / monthLabelFor', () => {
     expect(monthsToWhen(0, 'sv')).toBe('nu')
     expect(monthsToWhen(0, 'en')).toBe('now')
     expect(monthsToWhen(null, 'en')).toBe('—')
+  })
+  it('counts whole months also from the last days of a month', () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-31T10:00:00') })
+    // There is no 31 February: it must not become March.
+    expect(monthsToWhen(1, 'en')).toBe('Feb 2026')
+    expect(monthsToWhen(12, 'en')).toBe('Jan 2027')
+    vi.useRealTimers()
   })
   it('names the month in the current language', () => {
     expect(monthLabelFor('2026-09', 'sv', sv)).toBe('September 2026')

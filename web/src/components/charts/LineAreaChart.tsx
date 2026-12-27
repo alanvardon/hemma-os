@@ -18,6 +18,8 @@ export interface SeriesDef {
   area?: boolean // draw a gradient area under the line
   dashed?: boolean
   strokeWidth?: number
+  /** The label also stands by the line, above it to the right or below it to the left. */
+  directLabel?: 'above' | 'below'
 }
 
 interface Props {
@@ -201,6 +203,21 @@ export default function LineAreaChart({
               />
             ))}
           </Group>
+
+          {!compact && series.map((s) => {
+            if (!s.directLabel) return null
+            const last = s.values.findLastIndex((v) => v != null)
+            // Neither where the lines start together nor where they end.
+            const at = Math.round(last * (s.directLabel === 'above' ? 0.5 : 0.62))
+            const x = xScale(xValues[at] ?? 0)
+            const right = s.directLabel === 'above' || x < 64
+            return last < 1 ? null : (
+              <text key={`label-${s.key}`} x={x + (right ? 8 : -8)} y={yScale(s.values[at] ?? 0) + (s.directLabel === 'above' ? -8 : right ? -4 : 14)}
+                textAnchor={right ? 'start' : 'end'} fill={s.color} fontSize={12.5} fontWeight={600} fontFamily="Inter" pointerEvents="none" aria-hidden="true">
+                {s.label}
+              </text>
+            )
+          })}
 
           {marker && (
             <Line

@@ -1,35 +1,27 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import CentredDialog, { type DialogProps } from './CentredDialog'
+import PanelShell from './PanelShell'
 
-// Wraps a native <dialog>, driving showModal()/close() off the `open` prop and
-// closing on a backdrop click — the exact lifecycle every tool dialog
-// hand-rolled (ref + effect + onClick backdrop check). showModal() gives the
-// focus trap, Escape-to-close and background inert-ing for free. The per-tool
-// look is supplied via `className` (e.g. 'bk-dialog', 'ma-dialog'); the dialog
-// body is the children. `ariaLabel` names the dialog when there's no visible
-// heading to reference. `closeOnBackdrop={false}` is for a dialog whose content
-// can't be opened again.
-export default function DialogShell({ open, onClose, className, ariaLabel, closeOnBackdrop = true, children }: {
-  open: boolean
-  onClose: () => void
-  className?: string
-  ariaLabel?: string
-  closeOnBackdrop?: boolean
-  children: ReactNode
-}) {
-  const ref = useRef<HTMLDialogElement>(null)
-  useEffect(() => { if (open) ref.current?.showModal(); else ref.current?.close() }, [open])
-  return (
-    <dialog
-      ref={ref}
-      className={className}
-      aria-label={ariaLabel}
-      // Escape fires the native `cancel` event and closes the <dialog> in the
-      // DOM; sync that back to React state so `open` doesn't get stuck true
-      // (which would leave the dialog un-reopenable).
-      onCancel={onClose}
-      onClick={(e) => { if (closeOnBackdrop && e.target === e.currentTarget) onClose() }}
-    >
-      {children}
-    </dialog>
-  )
+type Props = DialogProps & (
+  | { variant?: 'dialog'; modal?: true }
+  /** Beside the page on a computer, a sheet from below on a phone. */
+  | {
+    variant: 'panel'
+    /** False for a panel that only explains something: the page stays usable
+     *  beside it. On a phone every panel is modal. */
+    modal?: boolean
+    /** What the panel is about. When it changes while the panel is open, focus
+     *  moves to the new title and later returns to what was pressed last. */
+    contentKey?: string
+  }
+)
+
+/** A tool's dialog: see CentredDialog. `variant="panel"` puts the same content in
+ *  a panel; its title, body and buttons are written with PanelParts. */
+export default function DialogShell(props: Props) {
+  if (props.variant === 'panel') {
+    const { variant: _variant, ...panel } = props
+    return <PanelShell {...panel} />
+  }
+  const { variant: _variant, modal: _modal, ...dialog } = props
+  return <CentredDialog {...dialog} />
 }

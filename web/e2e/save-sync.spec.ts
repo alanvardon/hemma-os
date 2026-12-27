@@ -661,12 +661,29 @@ async function addFirstLoanPart(page: Page, label: string, startBalance: string)
   await expect(dialog).not.toBeVisible()
 }
 
+// Bolånekoll's views are in the address. Changing it doesn't reload the page.
+const showView = (page: Page, view: 'overview' | 'payments' | 'loan') => page.goto(`/#/bolanekoll?view=${view}`)
+
+/** Picks a row in one of Bolånekoll's menus: "Lägg till" or "Avtal …". */
+async function choose(page: Page, menu: string, item: string) {
+  await page.getByRole('button', { name: menu, exact: true }).click()
+  await page.getByRole('menuitem', { name: item }).click()
+}
+
+/** A loan part is edited from the panel behind its line in Loan & rates. */
+async function editPart(page: Page, label: string) {
+  await showView(page, 'loan')
+  await page.locator('.lt', { hasText: label }).locator('.lt-who').click()
+  await page.locator('dialog.bk-explain[open]').getByRole('button', { name: 'Redigera', exact: true }).click()
+}
+
 // Drives the Byt bank wizard end to end (Bank → Lånedelar → Granska →
 // Bekräfta) to a brand-new custom bank, optionally renaming the (single)
 // copied draft loan part. Assumes no total mismatch (default balances), so
 // the sum-mismatch acknowledgement checkbox never appears.
 async function switchBank(page: Page, opts: { newAgreementLabel: string; newBankLabel: string; renameDraft?: string }) {
-  await page.getByRole('button', { name: 'Byt bank' }).click()
+  await showView(page, 'loan')
+  await choose(page, 'Avtal …', 'Byt bank')
   const dialog = dialogWithHeading(page, 'Byt bank')
   await expect(dialog.getByRole('heading', { name: 'Byt bank', exact: false })).toBeVisible()
   await dialog.getByLabel('Namn på nytt avtal').fill(opts.newAgreementLabel)
@@ -693,6 +710,7 @@ test('a saved loan part survives a real reload (save → cloud → re-read)', as
 
   await expect(page.locator('.bk-toast.show')).toHaveText('Lånedel tillagd.')
   await expect(dialog).not.toBeVisible()
+  await showView(page, 'loan')
   await expect(page.locator('.ld-name', { hasText: 'E2E Testlån' })).toBeVisible()
 
   // page.reload(), NOT a same-hash page.goto — that's a same-document nav and
@@ -715,8 +733,7 @@ test('an extra amortering is one canonical payment and one linked Extra amorteri
   await partDialog.getByRole('button', { name: 'Spara', exact: true }).click()
   await expect(partDialog).not.toBeVisible()
 
-  const paymentCard = page.locator('#betalningar').locator('..')
-  await paymentCard.getByRole('button', { name: '+ Lägg till' }).click()
+  await choose(page, 'Lägg till', 'Betalning')
   const paymentDialog = page.locator('dialog.bk-dialog[open]')
   await expect(paymentDialog.getByRole('heading', { name: 'Lägg till betalning' })).toBeVisible()
   await paymentDialog.getByLabel('Typ').selectOption('extra_amortization')
@@ -729,18 +746,23 @@ test('an extra amortering is one canonical payment and one linked Extra amorteri
 
   await expect(page.locator('.bk-toast.show')).toHaveText('Betalning sparad.')
   await expect(paymentDialog).not.toBeVisible()
-  const remainingDebt = page.locator('.metric-chip', { hasText: 'Kvarvarande skuld' })
+  const remainingDebt = page.locator('.own-bank')
   // NumberFlow exposes each rolling digit to the DOM, so visible text is not a
-  // stable financial assertion. The metric's canonical current-debt attribute
-  // is the exact resolved value used for the hero/KPI.
+  // stable financial assertion. The canonical current-debt attribute is the
+  // exact resolved value used for the Overview's bar.
   await expect(remainingDebt).toHaveAttribute('data-current-debt', '980000')
-  await expect(page.locator('#betalningar').locator('..')).toContainText(/20\s*000 kr/)
-  await expect(page.locator('#extra-amorteringar')).toContainText(/20\s*000 kr/)
+  const expectInLedger = async () => {
+    await showView(page, 'payments')
+    await expect(page.locator('#betalningar')).toContainText(/20\s*000 kr/)
+    await page.locator('#betalningar').getByRole('radio', { name: 'Extra', exact: true }).click()
+    await expect(page.locator('#extra-amorteringar')).toContainText(/20\s*000 kr/)
+  }
+  await expectInLedger()
 
+  await showView(page, 'overview')
   await page.reload()
-  await expect(page.locator('.metric-chip', { hasText: 'Kvarvarande skuld' })).toHaveAttribute('data-current-debt', '980000')
-  await expect(page.locator('#betalningar').locator('..')).toContainText(/20\s*000 kr/)
-  await expect(page.locator('#extra-amorteringar')).toContainText(/20\s*000 kr/)
+  await expect(remainingDebt).toHaveAttribute('data-current-debt', '980000')
+  await expectInLedger()
   expect(errors).toEqual([])
 })
 
@@ -773,6 +795,7 @@ test('a failed save survives reload and replays after connectivity returns', asy
   await expect(page.locator('.persistence-notice')).toContainText('Väntar på anslutning')
 
   // The queued row is durable and wins the older empty cloud read on reload.
+  await showView(page, 'loan')
   await page.reload()
   await expect(page.locator('.ld-name', { hasText: 'Spöklån' })).toBeVisible()
   await expect(page.locator('.persistence-notice')).toContainText('Väntar på anslutning')
@@ -802,8 +825,7 @@ test('a stale device can reload the cloud version or keep its own version', asyn
 
   // This tab loaded revision 1. Another device advances the row to revision 2.
   backend.remoteUpdatePart('Gemensam grund', 'Molnversion')
-  const row = page.locator('tr.ld-member', { hasText: 'Gemensam grund' })
-  await row.getByRole('button', { name: 'Redigera' }).click()
+  await editPart(page, 'Gemensam grund')
   const editDialog = page.locator('dialog.bk-dialog[open]')
   await editDialog.getByLabel('Namn', { exact: true }).fill('Min första version')
   await editDialog.getByRole('button', { name: 'Spara', exact: true }).click()
@@ -816,8 +838,7 @@ test('a stale device can reload the cloud version or keep its own version', asyn
   // Repeat from the now-current revision 2, choosing the local version. The
   // coordinator retries it against revision 3 and the backend issues revision 4.
   backend.remoteUpdatePart('Molnversion', 'Ny molnversion')
-  const currentRow = page.locator('tr.ld-member', { hasText: 'Molnversion' })
-  await currentRow.getByRole('button', { name: 'Redigera' }).click()
+  await editPart(page, 'Molnversion')
   const secondEditDialog = page.locator('dialog.bk-dialog[open]')
   await secondEditDialog.getByLabel('Namn', { exact: true }).fill('Behåll min version')
   await secondEditDialog.getByRole('button', { name: 'Spara', exact: true }).click()
@@ -942,23 +963,24 @@ test('a bank switch survives reload with clean parts and a missing-rate prompt',
     'Bankbyte genomfört. Lägg till räntevillkor för de nya lånedelarna.',
   )
   await expect(page.locator('.agreement-name')).toHaveText('Bolån hos Nya banken')
-  await expect(page.locator('.agreement-bank')).toHaveText('Nya banken')
+  await expect(page.locator('.agreement-summary h2')).toHaveText('Nya banken')
   // Rates are deliberately never copied — the fresh agreement's part(s) must
   // prompt for räntevillkor instead of silently forecasting at 0 %.
+  await showView(page, 'overview')
   await expect(page.locator('.missing-rate-prompt')).toBeVisible()
   await expect(page.getByRole('button', { name: '+ Lägg till räntevillkor: Del 1 (ny bank)' })).toBeVisible()
+  await expect(page.locator('.own-bank')).toHaveAttribute('data-current-debt', '500000')
+  await showView(page, 'loan')
   await expect(page.locator('.ld-name', { hasText: 'Del 1 (ny bank)' })).toBeVisible()
   // The bank change archives the AGREEMENT, not the old parts, so the ACTIVE
   // ledger scopes by the mortgage link: ONLY the new agreement's part shows and
   // the remaining debt is the new agreement's alone (500 000) — the old
   // agreement's 500 000 is NOT merged in. Before the fix the ledger filtered by
   // the part's own `!archived` flag and rendered both parts / a doubled balance.
-  await expect(page.locator('tr.ld-member')).toHaveCount(1)
-  await expect(page.locator('tr.ld-member .ld-name')).toHaveText(/Del 1 \(ny bank\)/)
-  await expect(page.locator('.metric-chip', { hasText: 'Kvarvarande skuld' }))
-    .toHaveAttribute('data-current-debt', '500000')
+  await expect(page.locator('.lt')).toHaveCount(1)
+  await expect(page.locator('.lt .ld-name')).toHaveText(/Del 1 \(ny bank\)/)
 
-  await page.getByRole('button', { name: 'Tidigare avtal' }).click()
+  await choose(page, 'Avtal …', 'Tidigare avtal')
   const history = dialogWithHeading(page, 'Tidigare avtal')
   await expect(history.locator('.agreement-status.is-closed')).toHaveText('Avslutat')
   await expect(history.locator('.history-detail-bank')).toHaveText('Gamla banken')
@@ -970,11 +992,13 @@ test('a bank switch survives reload with clean parts and a missing-rate prompt',
   await page.reload()
 
   await expect(page.locator('.agreement-name')).toHaveText('Bolån hos Nya banken')
-  await expect(page.locator('.agreement-bank')).toHaveText('Nya banken')
+  await expect(page.locator('.agreement-summary h2')).toHaveText('Nya banken')
+  await showView(page, 'overview')
   await expect(page.locator('.missing-rate-prompt')).toBeVisible()
   await expect(page.getByRole('button', { name: '+ Lägg till räntevillkor: Del 1 (ny bank)' })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Tidigare avtal' }).click()
+  await showView(page, 'loan')
+  await choose(page, 'Avtal …', 'Tidigare avtal')
   const historyAfterReload = dialogWithHeading(page, 'Tidigare avtal')
   await expect(historyAfterReload.locator('.agreement-status.is-closed')).toHaveText('Avslutat')
   await expect(historyAfterReload.locator('.history-detail-bank')).toHaveText('Gamla banken')
@@ -992,9 +1016,9 @@ test('Ångra bankbyte reverts a pristine switch, survives reload, and disappears
   await addFirstLoanPart(page, 'Del 1', '400000')
 
   await switchBank(page, { newAgreementLabel: 'Bolån B', newBankLabel: 'Bank B', renameDraft: 'Del 1 hos Bank B' })
-  await expect(page.locator('.agreement-bank')).toHaveText('Bank B')
+  await expect(page.locator('.agreement-summary h2')).toHaveText('Bank B')
 
-  await page.getByRole('button', { name: 'Tidigare avtal' }).click()
+  await choose(page, 'Avtal …', 'Tidigare avtal')
   const history = dialogWithHeading(page, 'Tidigare avtal')
   await expect(history.getByRole('group', { name: 'Ångra bankbyte' })).toBeVisible()
 
@@ -1008,19 +1032,18 @@ test('Ångra bankbyte reverts a pristine switch, survives reload, and disappears
   await expect(page.locator('.bk-toast.show')).toHaveText('Bankbytet ångrades.')
   await expect(history).not.toBeVisible()
   await expect(page.locator('.agreement-name')).toHaveText('Bolån A')
-  await expect(page.locator('.agreement-bank')).toHaveText('Bank A')
+  await expect(page.locator('.agreement-summary h2')).toHaveText('Bank A')
 
   await page.reload()
   await expect(page.locator('.agreement-name')).toHaveText('Bolån A')
-  await expect(page.locator('.agreement-bank')).toHaveText('Bank A')
+  await expect(page.locator('.agreement-summary h2')).toHaveText('Bank A')
 
   // Switch again, then record a transaction on the new agreement — Ångra
   // bankbyte must disappear permanently once history exists (plan acceptance).
   await switchBank(page, { newAgreementLabel: 'Bolån C', newBankLabel: 'Bank C', renameDraft: 'Del 1 hos Bank C' })
-  await expect(page.locator('.agreement-bank')).toHaveText('Bank C')
+  await expect(page.locator('.agreement-summary h2')).toHaveText('Bank C')
 
-  const paymentCard = page.locator('#betalningar').locator('..')
-  await paymentCard.getByRole('button', { name: '+ Lägg till' }).click()
+  await choose(page, 'Lägg till', 'Betalning')
   const paymentDialog = page.locator('dialog.bk-dialog[open]')
   await expect(paymentDialog.getByRole('heading', { name: 'Lägg till betalning' })).toBeVisible()
   await paymentDialog.getByLabel('Typ').selectOption('extra_amortization')
@@ -1030,10 +1053,119 @@ test('Ångra bankbyte reverts a pristine switch, survives reload, and disappears
   await paymentDialog.getByRole('button', { name: 'Spara' }).click()
   await expect(paymentDialog).not.toBeVisible()
 
-  await page.getByRole('button', { name: 'Tidigare avtal' }).click()
+  await choose(page, 'Avtal …', 'Tidigare avtal')
   const historyAfterTransaction = dialogWithHeading(page, 'Tidigare avtal')
   await expect(historyAfterTransaction.getByRole('group', { name: 'Ångra bankbyte' })).toHaveCount(0)
 
+  expect(errors).toEqual([])
+})
+
+// ── Plan 213 — undo, the what-if rate and the views ─────────────────────────
+
+/** An agreement with one loan part and one extra amortisation on it. */
+async function addPartAndExtra(page: Page) {
+  const partDialog = await openAddLoanPartDialog(page)
+  await partDialog.getByLabel('Namn', { exact: true }).fill('E2E del')
+  await partDialog.getByLabel('Startsaldo').fill('1000000')
+  await partDialog.getByRole('button', { name: 'Spara', exact: true }).click()
+  await expect(partDialog).not.toBeVisible()
+  await choose(page, 'Lägg till', 'Betalning')
+  const dialog = page.locator('dialog.bk-dialog[open]')
+  await dialog.getByLabel('Typ').selectOption('extra_amortization')
+  await dialog.getByLabel('Belopp').fill('20000')
+  await dialog.getByLabel('Saldo efteråt (valfritt)').fill('980000')
+  await dialog.getByRole('button', { name: 'Spara' }).click()
+  await expect(dialog).not.toBeVisible()
+}
+
+test('a deleted payment that is undone is still there, once, after a reload', async ({ page }) => {
+  const errors = trackPageErrors(page)
+  await mockBackend(page)
+  await page.goto('/#/bolanekoll')
+  await addPartAndExtra(page)
+
+  await showView(page, 'payments')
+  const rows = page.locator('.pay-row')
+  await expect(rows).toHaveCount(1)
+  const content = await rows.innerText()
+  const id = await rows.getAttribute('data-payment-id')
+
+  await rows.click()
+  await page.locator('dialog.bk-dialog[open]').getByRole('button', { name: 'Ta bort', exact: true }).click()
+  await expect(rows).toHaveCount(0)
+  await page.locator('.undo-toast').getByRole('button', { name: 'Ångra' }).click()
+  await expect(rows).toHaveCount(1)
+  // A deleted id is refused for good, so the row comes back under a new one.
+  await expect(rows).not.toHaveAttribute('data-payment-id', id!)
+
+  await page.reload()
+  await expect(rows).toHaveCount(1)
+  expect(await rows.innerText()).toBe(content)
+  expect(errors).toEqual([])
+})
+
+test('a what-if rate set with the slider is still there after a reload', async ({ page }) => {
+  const errors = trackPageErrors(page)
+  await mockBackend(page)
+  // Bolånekoll's settings, as the cloud holds them.
+  let settings: Record<string, unknown> | null = null
+  let revision = 0
+  await page.route(`${SUPABASE}/rest/v1/tool_state?*bolanekoll-settings*`, (route) =>
+    route.fulfill(list(settings ? [{ tool: 'bolanekoll-settings', data: settings, revision }] : [])))
+  await page.route(`${SUPABASE}/rest/v1/rpc/sync_apply_tool_state`, async (route) => {
+    const body = route.request().postDataJSON() as { p_tool: string; p_data: Record<string, unknown> }
+    if (body.p_tool !== 'bolanekoll-settings') return route.fallback()
+    settings = body.p_data
+    revision++
+    await route.fulfill({ json: { status: 'applied', revisions: { 'tool_state:bolanekoll-settings': revision } } })
+  })
+  await page.goto('/#/bolanekoll')
+  await addPartAndExtra(page)
+  // Without a rate for today there is nothing to compare, and no rate slider.
+  await editPart(page, 'E2E del')
+  await dialogWithHeading(page, 'Redigera lånedel').getByRole('button', { name: '+ Lägg till ränteperiod' }).click()
+  const periodDialog = dialogWithHeading(page, 'Ny räntesats')
+  await periodDialog.getByLabel('Räntesats %').fill('3.5')
+  await periodDialog.getByRole('button', { name: 'Spara' }).click()
+  await expect(periodDialog).not.toBeVisible()
+
+  await page.getByRole('link', { name: /^Tänk om/ }).click()
+  const slider = page.locator('#whatIfRate-slider')
+  const box = (await slider.boundingBox())!
+  await page.mouse.move(box.x + 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.43, box.y + box.height / 2, { steps: 8 })
+  await page.mouse.up()
+  const field = page.locator('#whatIfRate')
+  await expect(field).toHaveValue(/^4,\d\d$/)
+  const chosen = await field.inputValue()
+  await expect.poll(() => settings?.what_if_rate_pct).toBe(Number(chosen.replace(',', '.')))
+
+  // Without the copy on this device, the value can only come from the cloud.
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) if (!key.startsWith('sb-')) localStorage.removeItem(key)
+  })
+  await page.reload()
+  await expect(field).toHaveValue(chosen)
+  expect(errors).toEqual([])
+})
+
+test('the payment filter is kept while the views are changed', async ({ page }) => {
+  const errors = trackPageErrors(page)
+  await mockBackend(page)
+  await page.goto('/#/bolanekoll')
+  await addPartAndExtra(page)
+
+  const tab = (name: RegExp) => page.getByRole('link', { name })
+  const down = page.locator('#betalningar').getByRole('radio', { name: 'Kontantinsats', exact: true })
+  await tab(/^Betalningar/).click()
+  await down.click()
+  await expect(page.locator('.pay-row')).toHaveCount(0)
+  await tab(/^Lån & räntor/).click()
+  await expect(page.locator('#betalningar')).toHaveCount(0)
+  await tab(/^Betalningar/).click()
+  await expect(down).toHaveAttribute('aria-checked', 'true')
+  await expect(page.locator('.pay-row')).toHaveCount(0)
   expect(errors).toEqual([])
 })
 
@@ -1118,8 +1250,7 @@ test('archived rate periods and transactions stay editable and attached to the a
 
   // Give the original part a rate period and a logged transaction before the
   // bank change, so history has real data to keep, edit and re-verify.
-  const row = page.locator('tr.ld-member', { hasText: 'Ursprunglig del' })
-  await row.getByRole('button', { name: 'Redigera' }).click()
+  await editPart(page, 'Ursprunglig del')
   const partDialog = dialogWithHeading(page, 'Redigera lånedel')
   // Plan 127 — the rate section no longer nests a dialog inside PartDialog:
   // choosing a rate action CLOSES PartDialog and opens the one standalone
@@ -1131,8 +1262,7 @@ test('archived rate periods and transactions stay editable and attached to the a
   await periodDialog.getByRole('button', { name: 'Spara' }).click()
   await expect(periodDialog).not.toBeVisible()
 
-  const paymentCard = page.locator('#betalningar').locator('..')
-  await paymentCard.getByRole('button', { name: '+ Lägg till' }).click()
+  await choose(page, 'Lägg till', 'Betalning')
   const paymentDialog = page.locator('dialog.bk-dialog[open]')
   await expect(paymentDialog.getByRole('heading', { name: 'Lägg till betalning' })).toBeVisible()
   await paymentDialog.getByLabel('Typ').selectOption('extra_amortization')
@@ -1145,7 +1275,7 @@ test('archived rate periods and transactions stay editable and attached to the a
     newAgreementLabel: 'Bolån hos Andra banken', newBankLabel: 'Andra banken', renameDraft: 'Ny del',
   })
 
-  await page.getByRole('button', { name: 'Tidigare avtal' }).click()
+  await choose(page, 'Avtal …', 'Tidigare avtal')
   const history = dialogWithHeading(page, 'Tidigare avtal')
   await expect(history.locator('.history-parts')).toContainText('Ursprunglig del')
   await expect(history.locator('.history-periods')).toContainText('3,50 %')
@@ -1165,14 +1295,14 @@ test('archived rate periods and transactions stay editable and attached to the a
   // the main loan-part list shows only the new agreement's part, never the
   // edited old one — active scoping goes through the mortgage link, not the
   // part's own `archived` flag.
-  await expect(page.locator('tr.ld-member')).toHaveCount(1)
-  await expect(page.locator('tr.ld-member .ld-name')).toHaveText(/Ny del/)
-  await expect(page.locator('.lanedelar-table')).not.toContainText('Ursprunglig del')
+  await expect(page.locator('.lt')).toHaveCount(1)
+  await expect(page.locator('.lt .ld-name')).toHaveText(/Ny del/)
+  await expect(page.locator('.timeline')).not.toContainText('Ursprunglig del')
 
   await history.getByRole('button', { name: 'Stäng' }).click()
   await page.reload()
 
-  await page.getByRole('button', { name: 'Tidigare avtal' }).click()
+  await choose(page, 'Avtal …', 'Tidigare avtal')
   const historyAfterReload = dialogWithHeading(page, 'Tidigare avtal')
   await expect(historyAfterReload.locator('.history-parts')).toContainText('Ursprunglig del (redigerad)')
   await expect(historyAfterReload.locator('.history-periods')).toContainText('3,50 %')

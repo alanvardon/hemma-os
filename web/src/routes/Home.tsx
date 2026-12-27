@@ -14,6 +14,7 @@ import { markVtTransition, subscribeVtSettled } from '../lib/viewTransition'
 import { timeBucket, greetingFor } from '../lib/heroScene'
 import { useToolCardActive } from '../lib/toolTransition'
 import { loadPageFor, setWaitingForCode } from '../lib/route-pages'
+import { tools, type Tool, type ToolId } from '../lib/tools'
 import { useStore } from '../store/useStore'
 import * as mortgageStore from '../lib/mortgage-store'
 import { failedReads } from '../lib/read-status'
@@ -42,7 +43,7 @@ import {
 import { BUILD_SHA } from '../lib/version'
 import { useLang, useMessages } from '../components/LanguageProvider'
 import { m as shellM } from '../components/messages'
-import type { Lang, Messages } from '../lib/i18n/lang'
+import type { Lang } from '../lib/i18n/lang'
 import { m } from './Home.messages'
 
 /** "17 jun" / "17 Jun" — short date for the policy-rate stat line (plan 70). Strips
@@ -67,30 +68,15 @@ const fineHover =
 // (orderTools); wide cards anchor their row starts. Every card carries the same
 // stat anatomy — micro-label + value (+ optional sub) — scaled to its size.
 
-type ToolId = keyof Messages<typeof m.sv>['tools']
-
-interface ToolDef {
-  path: string
-  id: ToolId
-  icon: ReactNode
-}
-
-const BOLANEKOLL: ToolDef = {
-  path: '/bolanekoll',
-  id: 'bolanekoll',
-  icon: (
+const icons: Record<ToolId, ReactNode> = {
+  bolanekoll: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M3 10.5 12 3l9 7.5" pathLength="1"/>
       <path d="M5.5 9.5V20h13V9.5" pathLength="1"/>
       <path d="M8.5 16.5l2.5-2.5 2 1.5 2.5-3.5" pathLength="1"/>
     </svg>
   ),
-}
-
-const MANADSAVSLUT: ToolDef = {
-  path: '/manadsavslut',
-  id: 'manadsavslut',
-  icon: (
+  manadsavslut: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M4 5.5h16v13H4z" pathLength="1"/>
       <path d="M4 9.5h16" pathLength="1"/>
@@ -98,112 +84,75 @@ const MANADSAVSLUT: ToolDef = {
       <path d="M16.5 13.5 18 15l2.5-2.5" pathLength="1"/>
     </svg>
   ),
+  hushallsbudget: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="6" width="18" height="13" rx="2.5" pathLength="1"/>
+      <path d="M3 10h18" pathLength="1"/>
+      <path d="M7 15h4" pathLength="1"/>
+    </svg>
+  ),
+  loner: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="6.5" width="18" height="11" rx="2.5" pathLength="1"/>
+      <circle cx="12" cy="12" r="2.6" pathLength="1"/>
+      <path d="M6.5 10v4M17.5 10v4" pathLength="1"/>
+    </svg>
+  ),
+  bostadskalkyl: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 10.5 12 3l9 7.5" pathLength="1"/>
+      <path d="M5.5 9v11h13V9" pathLength="1"/>
+      <path d="M9.5 20v-5.5h5V20" pathLength="1"/>
+    </svg>
+  ),
+  konsultkalkyl: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="7.5" width="18" height="12" rx="2.5" pathLength="1"/>
+      <path d="M8.5 7.5V6a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v1.5" pathLength="1"/>
+      <path d="M3 12.5h18" pathLength="1"/>
+      <path d="M12 11.5v2" pathLength="1"/>
+    </svg>
+  ),
+  huskalendern: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 10.5 12 4l8 6.5" pathLength="1"/>
+      <path d="M6 9.5V20h12V9.5" pathLength="1"/>
+      <path d="M12 12v3.5" pathLength="1"/>
+      <path d="M10 14.5l2 1.5 2-1.5" pathLength="1"/>
+    </svg>
+  ),
+  husplanen: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 18 12 6l9 12" pathLength="1"/>
+      <path d="M3 18h18" pathLength="1"/>
+      <path d="M8.5 18v-3.2h7V18" pathLength="1"/>
+    </svg>
+  ),
+  cv: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6 3.5h8l4 4V20H6zM14 3.5v4h4M9 11h6M9 15h6" pathLength="1"/>
+    </svg>
+  ),
+  lonevaxling: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 9h13l-3.5-3.5" pathLength="1"/>
+      <path d="M20 15H7l3.5 3.5" pathLength="1"/>
+    </svg>
+  ),
+  studielan: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 8.5 12 4l9 4.5-9 4.5-9-4.5Z" pathLength="1"/>
+      <path d="M7 10.5V16c0 1.5 2.2 2.5 5 2.5s5-1 5-2.5v-5.5" pathLength="1"/>
+      <path d="M20.5 8.5V15" pathLength="1"/>
+    </svg>
+  ),
 }
-
-const STANDARD_TOOLS: ToolDef[] = [
-  {
-    path: '/hushallsbudget',
-    id: 'hushallsbudget',
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <rect x="3" y="6" width="18" height="13" rx="2.5" pathLength="1"/>
-        <path d="M3 10h18" pathLength="1"/>
-        <path d="M7 15h4" pathLength="1"/>
-      </svg>
-    ),
-  },
-  {
-    path: '/loner',
-    id: 'loner',
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <rect x="3" y="6.5" width="18" height="11" rx="2.5" pathLength="1"/>
-        <circle cx="12" cy="12" r="2.6" pathLength="1"/>
-        <path d="M6.5 10v4M17.5 10v4" pathLength="1"/>
-      </svg>
-    ),
-  },
-  {
-    path: '/bostadskalkyl',
-    id: 'bostadskalkyl',
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M3 10.5 12 3l9 7.5" pathLength="1"/>
-        <path d="M5.5 9v11h13V9" pathLength="1"/>
-        <path d="M9.5 20v-5.5h5V20" pathLength="1"/>
-      </svg>
-    ),
-  },
-  {
-    path: '/konsultkalkyl',
-    id: 'konsultkalkyl',
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <rect x="3" y="7.5" width="18" height="12" rx="2.5" pathLength="1"/>
-        <path d="M8.5 7.5V6a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v1.5" pathLength="1"/>
-        <path d="M3 12.5h18" pathLength="1"/>
-        <path d="M12 11.5v2" pathLength="1"/>
-      </svg>
-    ),
-  },
-  {
-    path: '/huskalendern',
-    id: 'huskalendern',
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M4 10.5 12 4l8 6.5" pathLength="1"/>
-        <path d="M6 9.5V20h12V9.5" pathLength="1"/>
-        <path d="M12 12v3.5" pathLength="1"/>
-        <path d="M10 14.5l2 1.5 2-1.5" pathLength="1"/>
-      </svg>
-    ),
-  },
-  {
-    path: '/husplanen',
-    id: 'husplanen',
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M3 18 12 6l9 12" pathLength="1"/>
-        <path d="M3 18h18" pathLength="1"/>
-        <path d="M8.5 18v-3.2h7V18" pathLength="1"/>
-      </svg>
-    ),
-  },
-  {
-    path: '/cv',
-    id: 'cv',
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M6 3.5h8l4 4V20H6zM14 3.5v4h4M9 11h6M9 15h6" pathLength="1"/>
-      </svg>
-    ),
-  },
-  {
-    path: '/lonevaxling',
-    id: 'lonevaxling',
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M4 9h13l-3.5-3.5" pathLength="1"/>
-        <path d="M20 15H7l3.5 3.5" pathLength="1"/>
-      </svg>
-    ),
-  },
-  {
-    path: '/student-loan',
-    id: 'studielan',
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M3 8.5 12 4l9 4.5-9 4.5-9-4.5Z" pathLength="1"/>
-        <path d="M7 10.5V16c0 1.5 2.2 2.5 5 2.5s5-1 5-2.5v-5.5" pathLength="1"/>
-        <path d="M20.5 8.5V15" pathLength="1"/>
-      </svg>
-    ),
-  },
-]
 
 // Wide-eligible tools, in priority order. A tool takes a wide slot only when its
 // live stat has data; otherwise it falls back into the standard pool (plan 68).
-const WIDE_CANDIDATES: ToolDef[] = [BOLANEKOLL, MANADSAVSLUT]
+const isWideCandidate = (tool: Tool) => tool.id === 'bolanekoll' || tool.id === 'manadsavslut'
+const WIDE_CANDIDATES: readonly Tool[] = tools.filter(isWideCandidate)
+const STANDARD_TOOLS: readonly Tool[] = tools.filter((tool) => !isWideCandidate(tool))
 
 interface HubStats {
   mortgage: MortgageStat | null
@@ -477,9 +426,9 @@ export default function Home() {
   // rebalances — no giant half-empty hero card (plan 68). The stores hydrate
   // once at mount, so the layout settles a single time and then holds.
   const [lastOpened] = useState(() =>
-    readLastOpened([...WIDE_CANDIDATES, ...STANDARD_TOOLS].map((t) => t.path)),
+    readLastOpened(tools.map((t) => t.path)),
   )
-  const grid: Array<{ tool: ToolDef; wide: boolean }> = useMemo(() => {
+  const grid: Array<{ tool: Tool; wide: boolean }> = useMemo(() => {
     const hasWide = (path: string) =>
       (path === '/bolanekoll' && !!stats.mortgage) ||
       (path === '/manadsavslut' && !!stats.monthEnd)
@@ -491,7 +440,7 @@ export default function Home() {
     // Each wide anchors a row: [wide, std, std] fills all four columns; leftover
     // standards flow after. 2 wide → the plan-30 two-shelf bento; 1 or 0 wide →
     // a naturally ragged tail rather than a dead half-card.
-    const cells: Array<{ tool: ToolDef; wide: boolean }> = []
+    const cells: Array<{ tool: Tool; wide: boolean }> = []
     let si = 0
     for (const w of wide) {
       cells.push({ tool: w, wide: true })
@@ -662,7 +611,7 @@ export default function Home() {
     return null
   }
 
-  function renderCard({ tool, wide }: { tool: ToolDef; wide: boolean }, i: number) {
+  function renderCard({ tool, wide }: { tool: Tool; wide: boolean }, i: number) {
     const stat = wide ? wideStatFor(tool.path) : standardStatFor(tool.path)
     const cls =
       'app-card reveal reveal-' + (4 + i) +
@@ -672,7 +621,7 @@ export default function Home() {
     const inner = (
       <>
         <div className="app-card-head">
-          <span className="app-icon">{tool.icon}</span>
+          <span className="app-icon">{icons[tool.id]}</span>
         </div>
         <span className="app-name">{t.tools[tool.id].name}</span>
         <span className="app-desc">{t.tools[tool.id].desc}</span>

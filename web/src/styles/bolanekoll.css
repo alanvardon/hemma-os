@@ -8,172 +8,40 @@
    the original sRGB palette); only the equity-chart hues are defined here. */
 
 .bk-root {
-  /* equity chart — three distinct hues: my equity (green), partner (teal), bank debt (clay) */
-  --chart-mine: #357a4c;
-  --chart-partner: #3d7e94;
-  --chart-bank: #c08a44;
+  /* What is yours, the other person's, the bank's and the growth in value. They
+     touch in the bar and the chart, so they were checked together for colour
+     blindness, light and dark apart. The bank's is meant to be quiet, and is
+     always named in words beside the colour. */
+  --chart-mine: oklch(44% 0.103 153);
+  --chart-partner: oklch(62% 0.13 148);
+  --chart-bank: oklch(83% 0.038 78);
+  --chart-value: oklch(59.36% 0.1102 55.08);
+  --on-chart-mine: #fff;
+  [data-theme="dark"] & {
+    --chart-mine: oklch(69.5% 0.115 152);
+    --chart-partner: oklch(52% 0.12 150);
+    --chart-bank: oklch(40% 0.03 75);
+    --chart-value: oklch(55% 0.125 48);
+    --on-chart-mine: oklch(17% 0.02 150);
+  }
 
   /* Shared shell (.btn-danger, .link-btn, .wrap, .card, .card-head, .card-en,
      .count-pill, .card-actions, .empty) lives in components.css, scoped to
      .bk-root / .ma-root. Only Bolånekoll-specific styles remain below. */
 
-  /* ── Dashboard banner ───────────────────────────────────────── */
-  .dashboard-card {
-    background:
-      radial-gradient(600px 220px at 0% 0%, var(--accent-faint), transparent 70%),
-      var(--paper-card);
-  }
-  .dash-main { margin-bottom: 1.3rem; }
-  .dash-label {
-    font-size: 12px; font-weight: 600; letter-spacing: 0.04em;
-    text-transform: uppercase; color: var(--ink-soft);
-  }
-  .dash-headline {
-    font-family: var(--font-display); font-weight: 400;
-    font-size: 2.8rem; line-height: 1.05; letter-spacing: -0.02em;
-    color: var(--accent); margin: 0.1rem 0; white-space: nowrap;
-  }
-  .dash-sub { font-size: 13.5px; color: var(--ink-soft); }
-  /* Cost-basis equity — a secondary row inside the hero card (what you've paid
-     in), deliberately quieter than the market-equity headline above it: sans
-     number at ~half the headline size so only one display-size figure leads. */
-  .costbasis-row {
-    margin-top: 1rem; padding-top: 1rem; margin-bottom: 1.2rem;
-    border-top: 1px solid var(--rule);
-  }
-  /* Label over value, left-aligned — same stacking as the dash-main hero above
-     (label → figure → sub). space-between pushed the figure to the far right
-     edge of the wide card, orphaning it from its label. */
-  .cb-line { display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem; }
-  .cb-label {
-    font-size: 12px; font-weight: 600; letter-spacing: 0.04em;
-    text-transform: uppercase; color: var(--ink-soft);
-  }
-  .cb-val {
-    /* Display serif like .dash-headline / .split-val — this was the one money
-       figure in the hero card rendering in the body sans, which read as a
-       styling bug next to the serif headline above it. Subordinate to the
-       2.8rem headline by size, not by switching typeface. */
-    font-family: var(--font-display); font-weight: 400;
-    font-size: 1.5rem; color: var(--ink);
-    font-variant-numeric: tabular-nums; white-space: nowrap;
-  }
-  .cb-sub { font-size: 13px; color: var(--ink-soft); margin: 0.25rem 0 0; }
-  .costbasis-row .split-row { margin-top: 0.8rem; margin-bottom: 0; }
-  /* Portfolio-wide next reprice — only rendered inside the final month (or
-     overdue), so it's styled as a soft warn notice: countdown pill (same
-     vocabulary as the Lånedelar ledger) + one sentence saying what moves.
-     The pill carries the urgency colour; the text stays calm. */
-  .reprice-note {
-    display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;
-    margin-top: 0.85rem; padding: 0.6rem 0.85rem;
-    border: 1px solid var(--warn-light); border-radius: var(--r-md);
-    background: var(--warn-faint);
-    font-size: 13px; color: var(--ink-mid);
-  }
-  .reprice-count {
-    font-size: 11px; font-weight: 600; letter-spacing: 0.02em; white-space: nowrap;
-    padding: 2px 9px; border-radius: 999px; flex-shrink: 0;
-    color: var(--warn); background: var(--paper-card); border: 1px solid var(--warn-light);
-  }
-  .reprice-note b { color: var(--warn); font-weight: 600; white-space: nowrap; }
-  /* One part but no valuation: an inline "+ Add value" invitation instead of
-     an em-dash headline (see plan 62). */
-  .market-empty { display: flex; align-items: center; gap: 0.9rem 1.1rem; flex-wrap: wrap; }
-  .market-empty .dash-sub { margin: 0; max-width: 28rem; }
-  .metric-row {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(146px, 1fr));
-    gap: 0.7rem;
-  }
-  /* Dashboard facts: a tidy 4-up grid of demoted supporting chips. */
-  .dashboard-card .metric-row { grid-template-columns: repeat(4, 1fr); }
-  .metric-chip {
-    border: 1px solid var(--rule); border-radius: var(--r-md);
-    background: var(--paper-warm); padding: 0.7rem 0.85rem;
-    display: flex; flex-direction: column; gap: 3px; min-width: 0;
-  }
-  .metric-chip.is-accent { background: var(--accent-faint); border-color: var(--accent-light); }
-  .metric-chip .krav-ask {
-    align-self: flex-start; min-height: 32px; font-size: 13px; line-height: 1.3; text-align: left;
-  }
-  .metric-chip .krav-ask:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 3px; border-radius: 2px; }
-  @media (pointer: coarse) { .metric-chip .krav-ask { min-height: 44px; } }
-  .metric-label {
-    font-size: 11px; font-weight: 600; letter-spacing: 0.03em;
-    text-transform: uppercase; color: var(--ink-soft); line-height: 1.3;
-  }
   .metric-val { font-size: 17px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  /* "/" is a line-break opportunity — keep money + unit ("80 000 kr/år")
-     together when a metric value wraps on mobile */
-  .nobr { white-space: nowrap; }
-  .metric-chip.is-accent .metric-val { color: var(--accent); }
   .metric-warn { color: var(--warn); }
-  .metric-chip.is-warn { background: var(--warn-faint); border-color: var(--warn-light); }
-  .metric-chip.is-warn .metric-val { color: var(--warn); }
   .payment-estimate-warning {
     margin: 0.75rem 0 0; padding: 0.65rem 0.8rem;
     border: 1px solid var(--warn-light); border-radius: var(--r-md);
     background: var(--warn-faint); color: var(--ink-mid); font-size: 13px;
   }
-  .payment-estimate-warning a { color: var(--warn); font-weight: 600; }
-  .dashboard-estimate-warning { margin: 0 0 1rem; }
-  .dashboard-estimate-parts { color: var(--ink-soft); }
-
-  /* ── Owner equity split ─────────────────────────────────────── */
-  /* The split percentages are stated once here, as a household fact; the
-     split-cards below carry only names + amounts (plan 86). */
-  .split-head {
-    display: flex; flex-direction: column; align-items: flex-start;
-    gap: 0.15rem; margin-bottom: 0.6rem;
-  }
-  .split-head-label {
-    font-size: 12px; font-weight: 600; letter-spacing: 0.04em;
-    text-transform: uppercase; color: var(--ink-soft);
-  }
-  .split-head-note { font-size: 11.5px; color: var(--ink-soft); }
-  /* Front door into contribution tracking — shown where the split-row would
-     render, while track_contributions is still off (plan 87). */
-  .split-head-cta { margin-bottom: 1.1rem; }
-  .split-cta { font-size: 13px; text-align: left; }
-  .split-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; margin-bottom: 1rem; }
-  .split-card {
-    border: 1px solid var(--rule); border-radius: var(--r-md);
-    background: var(--paper-warm); padding: 0.9rem 1rem;
-    display: flex; flex-direction: column; gap: 2px;
-  }
-  .split-card.is-accent { background: var(--accent-faint); border-color: var(--accent-light); }
-  .split-name {
-    font-size: 12px; font-weight: 600; letter-spacing: 0.02em;
-    text-transform: uppercase; color: var(--ink-soft); line-height: 1.3;
-  }
-  .split-val { font-family: var(--font-display); font-size: 1.6rem; line-height: 1.1; color: var(--ink); white-space: nowrap; }
-  .split-card.is-accent .split-val { color: var(--accent); }
-  .split-sub { font-size: 11.5px; color: var(--ink-soft); }
-
-  /* ── Ledger kind tags ───────────────────────────────────────── */
-  .kind-tag {
-    font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px;
-    white-space: nowrap; border: 1px solid var(--rule); color: var(--ink-mid); background: var(--paper-warm);
-  }
-  .kind-tag.kind-interest { color: var(--warn); background: var(--warn-faint); border-color: var(--warn-light); }
-  .kind-tag.kind-amortization { color: var(--accent); background: var(--accent-faint); border-color: var(--accent-light); }
-  .kind-tag.kind-loan { color: var(--copper); background: var(--warn-faint); border-color: var(--copper); }
-
   /* ── Chart ──────────────────────────────────────────────────── */
   .chart-wrap { position: relative; height: 320px; }
   .chart-empty { color: var(--ink-soft); font-size: 14px; padding: 2.4rem 0.5rem; text-align: center; }
 
   /* ── Styrränta (plan 70) ────────────────────────────────────── */
   .rate-loading { color: var(--ink-soft); font-size: 13.5px; padding: 0.4rem 0.1rem; }
-  .rate-change-banner {
-    display: flex; align-items: center; justify-content: space-between; gap: 0.65rem;
-    margin-bottom: 0.9rem; padding: 0.6rem 0.85rem;
-    border: 1px solid var(--warn-light); border-radius: var(--r-md);
-    background: var(--warn-faint); font-size: 13px; color: var(--ink-mid);
-  }
-  .rate-banner-actions { display: flex; align-items: center; gap: 0.6rem; flex-shrink: 0; }
-  .rate-banner-never { font-size: 12px; white-space: nowrap; }
-  .rate-banner-dismiss { flex-shrink: 0; }
   /* auto-fit: the Senaste besked cell only renders once the calendar has a
      past entry, so the row must look right as both 2-up and 3-up. */
   .rate-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.7rem; margin-bottom: 1rem; }
@@ -220,12 +88,6 @@
   .dropzone-icon svg { width: 100%; height: 100%; }
   .dropzone-lead { font-size: 15px; color: var(--ink-mid); }
   .dropzone-hint { font-size: 12.5px; color: var(--ink-soft); margin-top: 0.45rem; }
-  .import-guard {
-    border: 1.5px dashed var(--ink-faint); border-radius: var(--r-md);
-    background: var(--input-bg); padding: 2rem 1.5rem; text-align: center;
-  }
-  .import-guard p { color: var(--ink-mid); margin-bottom: 0.9rem; }
-
   /* ── Import config ──────────────────────────────────────────── */
   .import-filebar {
     display: flex; align-items: center; justify-content: space-between;
@@ -246,16 +108,10 @@
      Bolånekoll-specific table rows / delete-hover variants stay below. */
 
   /* ── Tables ─────────────────────────────────────────────────── */
-  .table-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.75rem 1rem; margin-top: 0.85rem; }
-  .table-more .more-count {
-    margin-left: 0.5rem; font-size: 11px; font-weight: 600; color: var(--ink-soft);
-    background: var(--paper-warm); border: 1px solid var(--rule); border-radius: 999px; padding: 1px 8px;
-  }
   .triage-wrap { max-height: 360px; overflow-y: auto; }
   .data-table .col-treat { width: 1%; white-space: nowrap; }
   .data-table tr.is-excluded td:not(.col-treat) { opacity: 0.4; }
   .data-table tr.is-dup { background: var(--warn-faint); }
-  .data-table tr.is-settled td { color: var(--ink-soft); }
   .treat-na { font-size: 12px; color: var(--ink-faint); font-style: italic; }
   .row-flag {
     display: inline-block; margin-left: 0.4rem; vertical-align: middle;
@@ -268,7 +124,6 @@
     display: inline-block; vertical-align: -1px; margin-right: 3px;
   }
   .row-flag-refund { color: var(--accent); background: var(--accent-faint); border-color: var(--accent-light); }
-  .row-flag-kop { color: var(--accent); background: var(--accent-faint); border-color: var(--accent-light); }
   /* Forecast reconcile badges (plan 23): ✓ match reuses accent, ⚠ drift keeps
      the base warn look; the ledger's predicted tag is deliberately muted —
      it marks a placeholder, not news. */
@@ -276,52 +131,14 @@
   .row-flag-predicted { color: var(--ink-soft); background: var(--paper-warm); border-color: var(--rule); font-style: italic; }
   .row-flag-insats { color: var(--accent); background: var(--accent-faint); border-color: var(--accent-light); }
   .row-flag-estimated { color: var(--warn); background: var(--warn-faint); border-color: var(--warn-light); }
-  .data-table tr.is-purchase td { background: var(--accent-faint); }
-  .data-table tr.is-insats td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
-  .icon-btn.is-on { color: var(--accent); }
-  .insats-extra { margin-top: 1rem; }
   .form-hint.is-warn { color: var(--warn); }
-  /* Expandable insats rows — reveal the per-owner allocation.
-     Revealed rows animate height inside each cell (CellReveal): the td keeps
-     zero vertical padding and .cell-pad carries it, so the tween covers the
-     full row height instead of snapping open around a padded cell. */
-  .expand-btn { color: var(--accent); margin-left: -4px; margin-right: 2px; }
-  /* Reserve the chevron's width on every payment-date cell so insats and
-     non-insats rows share one date baseline (the toggle only shows on insats
-     rows, but the gutter is always there). The td stays a normal table-cell
-     (vertical-align: middle from the .data-table base) so the date centres to
-     the row height like every other column — an earlier `display: flex` on the
-     td floated the date to the top on multi-line rows (plan 122 F2). The 20px
-     gutter now lives entirely on the inline-flex slot span. */
-  .payments-table .pay-date-slot {
-    display: inline-flex; align-items: center; justify-content: center;
-    width: 20px; vertical-align: middle; margin-right: 2px;
-  }
-  .payments-table .pay-date-slot .expand-btn { width: 20px; height: 20px; margin: 0; }
-  .data-table tr.is-expanded.is-insats td { box-shadow: none; }
-  .data-table tr.pay-detail td {
-    background: var(--paper-warm); box-shadow: inset 2px 0 0 var(--accent);
-    padding-top: 0; padding-bottom: 0;
-  }
-  .data-table tr.pay-detail .cell-pad { padding: 0.45rem 0 0.7rem; }
-  .pay-detail-inner { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.8rem; }
-  .pay-detail-label {
-    font-size: 11px; font-weight: 600; letter-spacing: 0.03em;
-    text-transform: uppercase; color: var(--ink-soft);
-  }
-  .alloc-chip {
-    font-size: 13px; font-variant-numeric: tabular-nums;
-    border: 1px solid var(--rule); border-radius: 999px;
-    padding: 2px 11px; background: var(--paper-card);
-  }
-  .alloc-chip b { font-weight: 600; }
-  .pay-detail-note { font-size: 12px; color: var(--ink-soft); font-style: italic; }
   .col-act { width: 1%; white-space: nowrap; text-align: right; }
   /* .icon-btn base + :hover are in the shared tool shell (components.css). */
-  .icon-btn[data-del-part]:hover, .icon-btn[data-del-val]:hover, .icon-btn[data-del-pay]:hover { color: var(--warn); }
   .row-note { color: var(--ink-soft); font-size: 12px; font-style: italic; }
 
   /* ── Triage bar & actions ───────────────────────────────────── */
+  .triage-table .col-treat .segmented { flex-wrap: nowrap; }
+  .import-card .card-head .icon-button { margin: -8px -8px -8px auto; }
   .triage-bar {
     display: flex; align-items: baseline; justify-content: space-between;
     gap: 1rem; flex-wrap: wrap; margin: 0.2rem 0 0.7rem;
@@ -332,109 +149,12 @@
   .triage-sep { color: var(--ink-faint); }
   .import-actions { display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 1.2rem; }
 
-  /* ── Value-over-time bars (valuations) ──────────────────────── */
-  .bars { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1.2rem; }
-  .bar-row { display: grid; grid-template-columns: 120px 1fr auto; align-items: center; gap: 0.7rem; }
-  .bar-label { font-size: 13px; color: var(--ink-mid); }
-  .bar-track { background: var(--paper-warm); border-radius: 999px; height: 12px; overflow: hidden; }
-  .bar-fill { display: block; height: 100%; border-radius: 999px; background: var(--ink-faint); transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1); }
-  .bar-row.is-groceries .bar-fill { background: var(--accent); }
-  .bar-val { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ink-mid); white-space: nowrap; }
-
-  /* ── Reconciliation banner ──────────────────────────────────── */
-  .reconcile-banner {
-    margin-top: 1.1rem; border: 1px solid var(--warn-light);
-    background: var(--warn-faint); color: var(--warn);
-    border-radius: var(--r-md); padding: 0.75rem 0.95rem; font-size: 13px; font-weight: 550;
-  }
-  .reconcile-banner ul { margin: 0.35rem 0 0; padding-left: 1.1rem; }
-  .reconcile-banner li { font-weight: 500; font-variant-numeric: tabular-nums; }
-
-  /* ── Insights: equity bridge ────────────────────────────────── */
-  .insights-empty { color: var(--ink-soft); font-size: 13.5px; padding: 0.5rem 0.1rem; }
-  .bridge { margin-bottom: 1.2rem; }
-  .bridge-head {
-    display: flex; justify-content: space-between; align-items: baseline;
-    gap: 1rem; flex-wrap: wrap; margin-bottom: 0.5rem;
-  }
-  .bridge-title { font-size: 13px; font-weight: 600; color: var(--ink-mid); }
-  .bridge-total { font-family: var(--font-display); font-size: 1.4rem; line-height: 1; color: var(--accent); }
-  .bridge-total.is-neg { color: var(--warn); }
-  .bridge-bar {
-    display: flex; height: 22px; border-radius: 999px; overflow: hidden;
-    background: var(--paper-warm); border: 1px solid var(--rule);
-  }
-  .bridge-seg { height: 100%; min-width: 0; transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1); }
-  .bridge-seg.is-amort { background: var(--chart-mine); }
-  /* Värdeökning was teal — a fourth hue family for one bar. On the shared
-     ramp it's a copper, so the bridge stays a two-hue green/copper (plan 63). */
-  .bridge-seg.is-appr { background: var(--cat-4); }
-  .bridge-seg.is-neg { background: var(--warn-light); }
-  .bridge-legend { display: flex; gap: 1.4rem; flex-wrap: wrap; margin-top: 0.65rem; }
-  .bridge-key { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 12.5px; color: var(--ink-mid); }
-  .bridge-dot { width: 11px; height: 11px; border-radius: 3px; flex-shrink: 0; }
-  .bridge-dot.is-amort { background: var(--chart-mine); }
-  .bridge-dot.is-appr { background: var(--cat-4); }
-  .bridge-key b { font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 600; }
-
-  /* ── Projection ─────────────────────────────────────────────── */
-  .proj-field { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--ink-soft); }
-  .proj-input {
-    font-family: var(--font-ui); font-size: 14px; color: var(--ink);
-    background: var(--input-bg); border: 1px solid var(--rule);
-    border-radius: var(--r-sm); padding: 7px 10px; width: 130px;
-  }
-  .proj-input:focus { outline: none; border-color: var(--accent-light); box-shadow: var(--ring); background: var(--input-focus-bg); }
-  .proj-note { font-size: 13px; color: var(--ink-soft); margin-bottom: 0.9rem; }
-
-  /* Rate what-if: netto/år sub-figures, a "savings" chip (green mirror of
-     is-warn), and the −/+ 0.25 pp stepper wrapped around a narrow rate field. */
-  .metric-chip .metric-sub { font-size: 11px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-  .metric-chip.is-good { background: var(--accent-faint); border-color: var(--accent-light); }
-  .metric-chip.is-good .metric-val { color: var(--accent); }
-  .whatif-divider { border: none; border-top: 1px solid var(--rule); margin: 1.1rem 0 0.9rem; }
-  .whatif-group-label {
-    font-size: 11.5px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase;
-    color: var(--ink-soft); margin: 0 0 0.5rem;
-  }
-  .whatif-row { margin-top: 0.75rem; }
-  /* Expected next charge (plan 23): total chip + per-part rows with the
-     convention-confidence badge and the log button. */
-  .prognos-block { margin-bottom: 1.1rem; padding-bottom: 0.35rem; border-bottom: 1px solid var(--rule); }
-  .prognos-head { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
-  /* Expected-charge rows share the Betalningar table shell; the rate/grad
-     (Sats) and the confidence badge each own their own column. */
-  .prognos-table .col-kind { white-space: nowrap; }
-  .prognos-table .col-rate { color: var(--ink-soft); }
-  /* "Logga alla" sits on the same row as the total chip, pushed to the card's
-     right edge and aligned to the chip's bottom. */
-  .prognos-log-all { margin-left: auto; align-self: flex-end; }
   .conf-badge {
     font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; white-space: nowrap;
     color: var(--ink-soft); background: var(--paper-warm);
     border: 1px solid var(--rule); border-radius: 999px; padding: 1px 7px;
   }
   .conf-badge.is-exact { color: var(--accent); background: var(--accent-faint); border-color: var(--accent-light); }
-  .prognos-log-btn { font-size: 12px; padding: 0.25rem 0.7rem; white-space: nowrap; }
-  .prognos-log-btn:disabled { opacity: 0.5; cursor: default; }
-  .prognos-more-btn { font-size: 12px; padding: 0.25rem 0.7rem; margin-top: 0.9rem; margin-bottom: 0.5rem; }
-  /* Coming months are a read-only preview — dimmed so the loggable month owns
-     the visual weight. */
-  .prognos-table tr.is-future td { opacity: 0.65; }
-  .prognos-table tr.is-future .col-amount { font-weight: 500; }
-  .prognos-forward { margin-bottom: 0; }
-  .prognos-assumed { color: var(--ink-faint); }
-  .whatif-note { margin-top: 0.55rem; margin-bottom: 0; font-size: 12px; }
-  .rate-stepper { display: inline-flex; align-items: stretch; gap: 4px; }
-  .rate-step {
-    display: inline-flex; align-items: center; justify-content: center;
-    width: 28px; flex: 0 0 28px; padding: 0; border-radius: var(--r-sm);
-    background: var(--input-bg); border: 1px solid var(--rule); color: var(--ink-soft);
-    font-size: 16px; line-height: 1; cursor: pointer;
-    transition: background 0.15s, color 0.15s, border-color 0.15s;
-  }
-  .rate-step:hover { background: var(--accent-faint); color: var(--ink); border-color: var(--accent-light); }
-  .proj-input.rate-input { width: 74px; text-align: center; }
 
   /* ── Rate history (inside the loan-part dialog) & contributions ── */
   .rate-history { border-top: 1px solid var(--rule); margin-top: 1.1rem; padding-top: 0.9rem; }
@@ -455,207 +175,369 @@
   .rate-acts { margin-left: auto; display: inline-flex; gap: 1px; flex-shrink: 0; }
   .rate-empty { color: var(--ink-soft); font-size: 13px; font-style: italic; }
   #p-rate-add { margin-top: 0.2rem; }
-  .contrib-note { font-size: 13px; color: var(--ink-soft); margin-bottom: 1rem; }
-  /* The three-concept legend at the top of the Insatser section — kontantinsats
-     (derived), amortering (auto-counted) and lump sums (manual), named once. */
-  .contrib-legend {
-    list-style: none; margin: 0 0 1.1rem; padding: 0;
-    display: flex; flex-direction: column; gap: 0.35rem;
-  }
-  .contrib-legend li {
-    font-size: 13px; color: var(--ink-soft); line-height: 1.5;
-    padding-left: 0.9rem; position: relative;
-  }
-  .contrib-legend li::before { content: '·'; position: absolute; left: 0.15rem; color: var(--ink-faint); }
-  .contrib-legend b { color: var(--ink-mid); font-weight: 600; }
-
-  /* ── Bolåneavtal · agreement header (parts nested beneath) ─────────────
-     Plan 109c — the agreement is the visible parent: name · bank, the
-     relationship start ("hos banken sedan …"), an active badge, the nested
-     part count, a compact drift badge, and the profile/change/history actions.
-     The convention controls moved into the Bankprofil modal. */
-  .agreement-head {
-    display: flex; align-items: flex-start; justify-content: space-between;
-    gap: 0.6rem 1rem; flex-wrap: wrap; margin-bottom: 0.7rem;
-  }
-  .agreement-summary {
-    display: flex; align-items: baseline; gap: 0.4rem 0.5rem; flex-wrap: wrap; font-size: 13px;
-  }
-  .agreement-summary .agreement-name { font-weight: 600; color: var(--ink); }
-  .agreement-summary .agreement-sep { color: var(--ink-faint); }
-  .agreement-summary .agreement-bank { color: var(--ink-soft); }
-  .agreement-summary .agreement-since { color: var(--ink-faint); font-size: 12px; }
   .agreement-status {
     font-size: 11px; font-weight: 600; letter-spacing: 0.01em;
     color: var(--accent); background: var(--accent-faint);
     border: 1px solid var(--accent-light); border-radius: 999px; padding: 1px 8px;
   }
-  .agreement-parts-count { color: var(--ink-faint); font-size: 12px; }
   .agreement-drift-badge {
     font-size: 11px; font-weight: 600; letter-spacing: 0.01em; cursor: pointer;
     color: var(--warn, #b8860b); background: var(--paper-warm);
     border: 1px solid var(--warn, #b8860b); border-radius: 999px; padding: 1px 8px;
   }
   .agreement-drift-badge:focus-visible { outline: none; box-shadow: var(--ring); }
-  .agreement-actions { display: inline-flex; gap: 0.35rem; flex-wrap: wrap; }
-  .agreement-actions .btn-sm {
-    padding: 0.2rem 0.6rem; font-size: 12px; line-height: 1.5; border-radius: 7px;
+
+  /* ── The four views ─────────────────────────────────────────── */
+  .views {
+    position: relative; z-index: 0;
+    max-width: 980px; margin: 0 auto; padding: 44px 24px 96px;
+    font-size: 15px; line-height: 1.5; font-variant-numeric: tabular-nums;
   }
-
-  /* ── Lånedelar: grouped by villkorsändringsdag + rate ───────────────── */
-  .lanedelar-table .th-en { font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--ink-faint); }
-
-  /* Shared name / loan-number */
-  .ld-name { font-weight: 600; color: var(--ink); }
-  .ld-loanno { margin-left: 0.4rem; font-weight: 400; font-size: 12px; font-style: italic; color: var(--ink-soft); }
-
-  /* Reprice meta run (date · countdown · rate) — shared by group + singleton */
-  .ld-meta { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0.45rem 0.55rem; }
-  .ld-date { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--ink); }
-  .ld-countdown, .ld-rate {
-    font-size: 11px; font-weight: 600; letter-spacing: 0.01em; white-space: nowrap;
-    color: var(--ink-soft); background: var(--paper-warm);
-    border: 1px solid var(--rule); border-radius: 999px; padding: 1px 8px;
+  .views:focus, .views > section:focus { outline: none; }
+  .views > * + section { margin-top: 56px; }
+  .view-head {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+    gap: 12px 20px; margin-bottom: 14px;
   }
-  .ld-rate.is-bunden { color: var(--accent); background: var(--accent-faint); border-color: var(--accent-light); }
+  .view-head > div:first-child { flex: 1 1 260px; min-width: 0; }
+  .view-head h2 { font-family: var(--font-display); font-size: 26px; font-weight: 400; line-height: 1.2; letter-spacing: -0.005em; margin: 0; }
+  h2.view-soft { font: 400 15px/1.5 var(--font-ui); letter-spacing: 0; margin: 0; }
+  .view-soft { color: var(--ink-soft); }
+  .view-small { font-size: 13px; }
+  .view-note { padding: 12px 16px; border-radius: var(--r-md); background: var(--paper-warm); font-size: 13.5px; color: var(--ink-mid); }
+  .view-empty { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 20px; padding: 18px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); color: var(--ink-soft); }
+  .view-empty > p { flex: 1 1 240px; }
 
-  /* Group header (folder) — subtle warm band, whole label is the toggle */
-  .lanedelar-table tr.ld-group > td { background: var(--paper-warm); }
-  .lanedelar-table tr.ld-group.is-open > td { border-bottom-color: transparent; }
-  .ld-disclose {
-    display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.6rem;
-    width: 100%; background: none; border: none; cursor: pointer; padding: 0;
-    text-align: left; font: inherit; color: inherit;
+  .btn-go, .btn-quiet {
+    min-height: 40px; padding: 6px 16px; border: 0; border-radius: 10px;
+    font: 600 14.5px/1.25 var(--font-ui); cursor: pointer; transition: background 0.15s;
   }
-  .ld-tri { display: inline-flex; color: var(--ink-soft); width: 12px; height: 12px; flex-shrink: 0; transition: color 0.15s; }
-  .ld-disclose:hover .ld-tri { color: var(--accent); }
-  .ld-count {
-    font-size: 11px; font-weight: 600; color: var(--ink-soft); white-space: nowrap;
-    background: var(--paper-card); border: 1px solid var(--rule); border-radius: 999px; padding: 1px 8px;
+  .btn-go { background: var(--accent); color: var(--on-accent); white-space: nowrap; }
+  .btn-quiet { background: none; color: var(--ink); font-weight: 550; padding: 6px 14px; box-shadow: inset 0 0 0 1px var(--rule); }
+  .views .link-btn { min-height: 40px; padding: 0; font-size: 14.5px; text-decoration: none; text-underline-offset: 3px; }
+  .payment-estimate-warning .link-btn { min-height: 0; font-size: inherit; text-decoration: underline; }
+  @media (hover: hover) {
+    .btn-go:hover { background: var(--accent-light); }
+    .btn-quiet:hover { background: var(--paper-warm); }
+    .views .link-btn:hover { text-decoration: underline; }
   }
-  .ld-sum { font-weight: 600; color: var(--ink); }
-  /* Insatt kapital — the reconciling row that closes the Share column to 100 %.
-     A quiet accent-tinted band, set apart from the loan folders above it. */
-  .lanedelar-table tr.ld-insatt > td { background: var(--accent-faint); border-top: 1px solid var(--rule); }
-  .lanedelar-table tr.ld-insatt .ld-name { font-weight: 600; color: var(--ink); }
-  /* Neutral pills sit on the warm folder band — lift onto a card bg so they read
-     (the accent-tinted .is-bunden badge already has enough contrast) */
-  .lanedelar-table tr.ld-group .ld-countdown,
-  .lanedelar-table tr.ld-group .ld-rate:not(.is-bunden) { background: var(--paper-card); }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  :is(.btn-go, .btn-quiet, .line, .fig, .own > button, .lt-who, .lt-new, .year-toggle, .views .link-btn, .agreement-drift-badge):focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
 
-  /* Fixed column widths so expanding a folder never reflows the numeric columns
-     (plan 122 F1). Auto table-layout re-measures every column against the widest
-     member label on expand, sliding Balance/Share sideways — pin them so the
-     first (Lånedel) column absorbs all slack instead. Desktop only: the ≤760px
-     card mode turns these tds into blocks, where a px width would collapse the
-     card. Columns: Lånedel · Balance · Share · actions. */
-  @media (min-width: 761px) {
-    .lanedelar-table { table-layout: fixed; }
-    .lanedelar-table th:nth-child(2),
-    .lanedelar-table td:nth-child(2) { width: 132px; }   /* Balance */
-    .lanedelar-table th:nth-child(3),
-    .lanedelar-table td:nth-child(3) { width: 92px; }    /* Share   */
-    .lanedelar-table th.col-act,
-    .lanedelar-table td.col-act { width: 132px; }        /* actions — 3 icon-btns on an active row (plan 127 §2) */
+  /* Rows: what it is to the left, the number to the right, a line between them. */
+  .lines { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+  .line {
+    position: relative; width: 100%; min-height: 64px; padding: 10px 0;
+    display: flex; align-items: center; gap: 14px; text-align: left;
+    background: none; border: 0; border-bottom: 1px solid var(--rule);
+    color: inherit; font: inherit;
   }
+  .line.is-button { cursor: pointer; }
+  .line.is-button::before { content: ''; position: absolute; inset: 0 -12px; z-index: -1; border-radius: 10px; }
+  @media (hover: hover) { .line.is-button:hover::before { background: var(--paper-warm); } }
+  .line.is-small { min-height: 48px; padding: 6px 0; }
+  .line-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .line-text b, .line-number b { font-weight: 600; }
+  .line-text small { display: block; font-size: 13px; line-height: 1.45; color: var(--ink-soft); }
+  .line-number { flex: none; text-align: right; white-space: nowrap; }
+  .line-number small { display: block; font-size: 13px; color: var(--ink-soft); }
+  .line-number small.is-up { color: var(--accent); font-weight: 600; }
+  .line-icon, .line-warn, .line-chevron { flex: none; color: var(--ink-soft); }
+  .line-warn { color: var(--warn); }
+  .line-chevron { transition: transform 0.2s; }
+  [aria-expanded="true"] > .line-chevron { transform: rotate(90deg); }
+  .line-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+  .line > .line-actions { max-width: 50%; }
 
-  /* Member (child) rows — indented with a tree guide line, rate badge inline.
-     Seat them on the card bg so the expanded children read as a nested block
-     distinct from the parent folder's warm band (plan 122 F3). */
-  .lanedelar-table tr.ld-member > td { background: var(--paper-card); padding-top: 0; padding-bottom: 0; }
-  .lanedelar-table tr.ld-member .cell-pad { padding: 8px 0; }
-  .lanedelar-table tr.ld-member > td:first-child { padding-left: 2.2rem; position: relative; }
-  .lanedelar-table tr.ld-member > td:first-child::before {
-    content: ''; position: absolute; left: 1.15rem; top: -1px; bottom: -1px; width: 1px; background: var(--rule);
+  /* What folds out clips its content: room for the hover and the focus ring. */
+  .fold { margin-inline: -12px; padding-inline: 12px; }
+
+  /* ── Overview ───────────────────────────────────────────────── */
+  .payment-estimate-warning.payment-estimate-warning { margin: 0 0 24px; }
+  .big {
+    margin: 0; font-family: var(--font-display); font-weight: 400; font-size: clamp(52px, 8vw, 84px);
+    line-height: 1; letter-spacing: -0.02em; color: var(--accent); white-space: nowrap;
   }
-  .ld-member-label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.55rem; }
-  .lanedelar-table tr.ld-member .ld-name { font-weight: 500; color: var(--ink-mid); }
-
-  /* Expired — warn treatment on the whole folder header + countdown pill */
-  .lanedelar-table tr.ld-group.is-expired > td { background: var(--warn-faint); }
-  .is-expired .ld-countdown { color: var(--warn); background: transparent; border-color: var(--warn-light); }
-
-  /* Catch-all — a muted "needs a date" nudge, no band */
-  .lanedelar-table tr.ld-group.is-catchall > td { background: transparent; }
-  .ld-needs { color: var(--ink-soft); font-style: italic; }
-  .lanedelar-table tr.ld-group.is-catchall .ld-count { color: var(--ink-faint); }
-
-  /* Missing rate periods — prompt to add räntevillkor (plan 109c). The state a
-     fresh agreement is in right after a bank change; forecasts must not read 0 %. */
-  .missing-rate-prompt {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.8rem;
-    margin-bottom: 0.7rem; padding: 0.6rem 0.8rem;
-    background: var(--warn-faint); border: 1px solid var(--warn-light); border-radius: var(--r-md, 10px);
-    font-size: 13px; color: var(--ink-mid);
+  .market-empty + .own { margin-top: 24px; }
+  .market-empty { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 20px; }
+  .market-empty p { flex: 1 1 260px; font-size: 17px; }
+  .own { display: flex; gap: 2px; width: 100%; height: 92px; margin-top: 12px; }
+  .own > button {
+    flex-basis: 0; min-width: 0; padding: 14px 18px; overflow: hidden;
+    display: flex; flex-direction: column; justify-content: space-between;
+    border: 0; border-radius: 4px; cursor: pointer; text-align: left; font-family: var(--font-ui);
+    transition: flex-grow 0.5s cubic-bezier(0.22, 1, 0.36, 1), filter 0.15s;
   }
-  .missing-rate-parts { display: inline-flex; flex-wrap: wrap; gap: 0.35rem; }
-  .missing-rate-parts .btn-sm { padding: 0.2rem 0.6rem; font-size: 12px; line-height: 1.5; border-radius: 7px; }
+  .own > button:first-child { border-top-left-radius: 14px; border-bottom-left-radius: 14px; }
+  .own > button:last-child { border-top-right-radius: 14px; border-bottom-right-radius: 14px; }
+  .own .own-yours { background: var(--chart-mine); color: var(--on-chart-mine); }
+  .own .own-bank { background: var(--chart-bank); color: var(--ink); }
+  .own b { font: 400 24px/1 var(--font-display); white-space: nowrap; }
+  .own > button > span { font-size: 13px; font-weight: 550; }
+  /* A narrow share puts the amount under the name. What still doesn't fit is
+     left out, not cut: the button's name and its panel have both numbers. */
+  .own > button { container-type: inline-size; }
+  .own-amount { display: inline-block; white-space: pre; }
+  @container (max-width: 99px) { .own-amount { display: none; } }
+  @container (max-width: 73px) { .own > button > * { visibility: hidden; } }
+  @media (hover: hover) { .own > button:hover { filter: brightness(1.05); } }
 
-  /* Avslutade — collapsed archive of settled parts */
-  .avslutade-section { margin-top: 0.5rem; border-top: 1px solid var(--rule); padding-top: 0.6rem; }
-  .avslutade-toggle {
-    display: inline-flex; align-items: center; gap: 0.45rem;
-    background: none; border: none; cursor: pointer; padding: 4px 2px;
-    font-size: 11.5px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; color: var(--ink-soft);
-  }
-  .avslutade-toggle .expand-btn { display: inline-flex; color: var(--ink-soft); width: 12px; height: 12px; margin: 0; }
-  .avslutade-toggle:hover, .avslutade-toggle:hover .expand-btn { color: var(--ink-mid); }
-  .avslutade-table { margin-top: 0.4rem; }
-  .avslutade-table tr.is-settled .ld-name { font-weight: 500; color: var(--ink-soft); }
+  .grown { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+  .grown > b { font: 400 30px/1.25 var(--font-display); }
+  .grown > b.is-neg { color: var(--warn); }
+  .grown-bar { display: flex; gap: 2px; height: 14px; margin: 12px 0 8px; }
+  .grown-bar i { flex-basis: 0; min-width: 3px; border-radius: 4px; transition: flex-grow 0.4s; }
+  .is-paid { background: var(--chart-mine); }
+  .is-value { background: var(--chart-value); }
+  /* A loss is drawn as an outline, and its number has a minus. */
+  :is(.is-paid, .is-value).is-neg { background: none; box-shadow: inset 0 0 0 1.5px var(--warn-light); }
+  .key { display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 13px; color: var(--ink-mid); }
+  .key i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 7px; }
+  .key b { color: var(--ink); font-weight: 600; }
+  .figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 4px 12px; margin: 18px -12px 0; }
+  .fig { display: flex; flex-direction: column; min-height: 72px; padding: 12px; background: none; border: 0; border-radius: 12px; cursor: pointer; text-align: left; font-family: var(--font-ui); color: inherit; }
+  .fig small { display: block; font-size: 13px; color: var(--ink-soft); }
+  .fig b { font: 400 24px/1.25 var(--font-display); }
+  /* The rolling digits stand a little lower than plain text. */
+  .fig b:not(:has(number-flow-react)) { padding-top: 2px; }
+  @media (hover: hover) { .fig:hover { background: var(--paper-warm); } }
 
-  /* Kommande — default-collapsed preview of rate periods that have not
-     started yet (plan 127 §4). Same disclosure shape as Avslutade above
-     (toggle button + chevron .expand-btn + Collapse), sitting ABOVE the
-     Lånedelar table rather than below it, and with one addition: the
-     .kommande-chip countdown, the prominent lead element the collapsed row
-     is built around. Its accent tint is a supplement to the "om N dagar"
-     text, never the only signal (no colour-only meaning). */
-  .kommande-section { margin-bottom: 0.9rem; padding-bottom: 0.7rem; border-bottom: 1px solid var(--rule); }
-  .kommande-toggle {
-    display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0.55rem;
-    background: none; border: none; cursor: pointer; padding: 4px 2px;
-    font-size: 13px; font-weight: 600; color: var(--ink-mid); text-align: left;
+  /* ── Payments ───────────────────────────────────────────────── */
+  .charge-total.charge-total { font: 400 40px/1.15 var(--font-display); letter-spacing: -0.01em; color: var(--accent); }
+  .future-head { margin: 8px 0 10px; }
+  .future .lines { margin-bottom: 4px; }
+  .ledger { scroll-margin-top: 84px; }
+  .ledger-filters { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-width: 0; }
+  .year h3, .month h4 { margin: 0; font: inherit; }
+  .year-toggle {
+    width: 100%; min-height: 56px; padding: 14px 0 8px; display: flex; align-items: baseline; gap: 12px;
+    background: none; border: 0; border-bottom: 1px solid var(--rule); cursor: pointer; text-align: left; color: inherit; font-family: var(--font-ui);
   }
-  .kommande-toggle .expand-btn { display: inline-flex; color: var(--ink-soft); width: 12px; height: 12px; margin: 0; }
-  .kommande-toggle:hover, .kommande-toggle:hover .expand-btn { color: var(--accent); }
-  .kommande-chip {
-    font-size: 12px; font-weight: 700; letter-spacing: 0.01em; white-space: nowrap;
-    color: var(--accent); background: var(--accent-faint);
-    border: 1px solid var(--accent-light); border-radius: 999px; padding: 2px 10px;
+  .year-toggle b { font: 400 22px/1 var(--font-display); }
+  .year-toggle small { margin-left: auto; text-align: right; font-size: 13px; color: var(--ink-soft); }
+  .year-toggle .line-chevron { align-self: center; }
+  .month-rows .entries { margin-left: 32px; }
+  .month-rows > .line { margin-left: 32px; width: calc(100% - 32px); }
+  .entries { list-style: none; margin: 0; padding: 0; }
+  .month-rows .entries { padding-bottom: 8px; border-bottom: 1px solid var(--rule); }
+  .month-rows .entries .line { border-bottom: 0; }
+  .pay-row .row-flag { margin-left: 8px; }
+  .paid-by .row-flag { margin-left: 6px; }
+  .ledger-note { margin-top: 12px; }
+
+  /* ── Loan & rates ───────────────────────────────────────────── */
+  .agreement-summary .agreement-status { font: inherit; letter-spacing: 0; color: inherit; background: none; border: 0; padding: 0; }
+  .agreement-drift-badge { min-height: 32px; }
+  .timeline { --lt-bar: 36px; --lt-who: 200px; border-top: 1px solid var(--rule); }
+  .timeline > ul { list-style: none; margin: 0; padding: 0; }
+  .lt {
+    display: grid; grid-template-columns: var(--lt-who) minmax(0, 1fr); align-items: center; gap: 0 18px;
+    min-height: 80px; padding: 10px 0; border-bottom: 1px solid var(--rule);
   }
-  .kommande-table-wrap { margin-top: 0.55rem; }
-  .kommande-table .col-date { white-space: nowrap; }
+  .lt-who {
+    display: flex; align-items: center; gap: 14px; min-height: 56px; margin-left: -12px; padding: 6px 12px;
+    background: none; border: 0; border-radius: 12px; cursor: pointer; text-align: left; color: inherit; font-family: var(--font-ui); font-size: 15px;
+  }
+  @media (hover: hover) { .lt-who:hover { background: var(--paper-warm); } }
+  .lt-rate { flex: none; font: 400 26px/1 var(--font-display); }
+  .lt-track { position: relative; }
+  .lt-bar, .lt-new {
+    position: absolute; height: var(--lt-bar); border: 0; border-radius: 8px; overflow: hidden; cursor: pointer;
+    container-type: inline-size; display: flex; align-items: center;
+    font: 550 13px/1 var(--font-ui); white-space: nowrap;
+  }
+  .lt-long, .lt-short { padding-inline: 12px; }
+  .lt-short, .lt-long { display: none; }
+  .lt-bar { background: var(--accent-faint); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-light); }
+  .lt-bar.is-fixed { background: var(--chart-mine); color: var(--on-chart-mine); box-shadow: none; }
+  .lt-bar:is(.is-past, .is-upcoming) { font-weight: 500; }
+  .lt-bar.is-past { background: var(--paper-warm); color: var(--ink-soft); box-shadow: inset 0 0 0 1px var(--rule); }
+  .lt-bar.is-upcoming.is-fixed { background: var(--accent-faint); color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--chart-mine); }
+  .lt-new { z-index: 1; top: 4px; padding: 0; justify-content: center; font-weight: 600; color: var(--warn); background: var(--warn-faint); box-shadow: inset 0 0 0 1.5px var(--warn-light); }
+  .lt-new .lt-long, .lt-new .lt-short { width: 100%; padding: 0; text-align: center; }
+  /* A label shows when there is room for all of it, never cut off. */
+  @container (min-width: 200px) { .lt-bar.is-current > .lt-long { display: block; } }
+  @container (min-width: 64px) and (max-width: 199.9px) { .lt-bar.is-current > .lt-short { display: block; } }
+  @container (min-width: 124px) { .lt-bar:not(.is-current) > .lt-long, .lt-new > .lt-long { display: block; } }
+  @container (min-width: 64px) and (max-width: 123.9px) { .lt-bar:not(.is-current) > .lt-short { display: block; } }
+  @container (max-width: 123.9px) { .lt-new > .lt-short { display: block; } }
+  .lt-now { position: absolute; top: 0; bottom: 0; width: 1.5px; margin-left: -0.75px; background: var(--ink); pointer-events: none; }
+  .lt-notes { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; font-size: 13px; }
+  .lt-notes:empty { display: none; }
+  .views .lt-notes .link-btn { font-size: 13px; text-align: left; }
+  .lt-terms { display: none; color: var(--ink-soft); }
+  .lt-warning { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; color: var(--warn); font-weight: 550; }
+  .lt-warning svg { flex: none; }
+  .lt-axis { display: grid; grid-template-columns: var(--lt-who) minmax(0, 1fr); gap: 18px; font-size: 12px; color: var(--ink-soft); }
+  .lt-axis > div { grid-column: 2; position: relative; height: 22px; margin-top: 6px; }
+  .lt-axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+  .lt-axis .is-today { color: var(--ink); font-weight: 600; padding: 0 5px; background: var(--paper); }
+  .closed-parts { margin-top: 6px; }
+
+  /* ── What if ────────────────────────────────────────────────── */
+  .whatif { display: grid; grid-template-columns: 1fr 1fr; gap: 28px 56px; align-items: start; }
+  .whatif-controls { display: grid; gap: 22px; min-width: 0; }
+  .whatif-control-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .whatif-control-head label { font-weight: 550; min-width: 0; }
+  .whatif-field {
+    flex: none; display: flex; align-items: baseline; gap: 7px; padding: 2px 10px;
+    border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--input-bg);
+    font: 400 28px/1.3 var(--font-display); color: var(--accent);
+  }
+  .whatif-field:focus-within { border-color: var(--accent-light); box-shadow: var(--ring); background: var(--input-focus-bg); }
+  .whatif-field:has([aria-invalid]) { border-color: var(--warn); }
+  .whatif-field input {
+    width: 3.4em; min-height: 40px; padding: 0; border: 0; outline: none; background: none; color: inherit;
+    font: inherit; text-align: right; font-variant-numeric: tabular-nums;
+  }
+  /* touch-inputs.css sets 16px as the least, for iOS. This is larger; the ids are what outranks it. */
+  .whatif-field input:is(#whatIfRate, #extraAmort) { font-size: 28px !important; }
+  .whatif-field input:is(:focus, :focus-visible) { outline: none; box-shadow: none; }
+  .whatif-field input::placeholder { color: inherit; opacity: 1; }
+  /* A finger that starts on the slider and moves up or down scrolls the page. */
+  .whatif-control input[type="range"] { display: block; width: 100%; height: 44px; margin: 6px 0 0; accent-color: var(--accent); cursor: pointer; touch-action: pan-y; }
+  .whatif-control input[type="range"]:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 0; border-radius: 8px; }
+  .whatif-error { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; font-size: 13.5px; color: var(--warn); font-weight: 550; }
+  .whatif-tries { display: flex; flex-wrap: wrap; gap: 8px; }
+  .whatif-result .big { margin-block: -6px; }
+  .whatif-difference { font-weight: 600; }
+  .whatif-table { width: 100%; margin-top: 28px; border-collapse: collapse; border-top: 1px solid var(--rule); }
+  .whatif-table :is(th, td) { padding: 11px 0 11px 28px; border-bottom: 1px solid var(--rule); font-weight: 400; text-align: right; vertical-align: baseline; white-space: nowrap; }
+  .whatif-table :is(th, td):first-child { padding-left: 0; text-align: left; white-space: normal; color: var(--ink-mid); }
+  .whatif-table :is(td, thead th) { width: 21%; }
+  .whatif-table thead td:first-child { width: 37%; }
+  .whatif-table thead th { padding-block: 8px; font-size: 13px; color: var(--ink-soft); }
+  .whatif-table small { display: block; font-size: 13px; font-weight: 400; color: var(--ink-soft); }
+  .whatif-table .is-hyp, .whatif-table .is-sum > * { font-weight: 600; }
+  .whatif-table .is-sum > th:first-child { color: var(--ink); }
+  .whatif-table .whatif-group > th { padding-top: 24px; font: 600 15px/1.4 var(--font-ui); color: var(--ink); }
+  .whatif-table thead + tbody .whatif-group > th { padding-top: 14px; }
+  .whatif-notes { display: grid; gap: 4px; margin-top: 14px; font-size: 13px; color: var(--ink-soft); }
+  .debt-chart { height: 300px; margin-bottom: 8px; }
+  .whatif-forecast { margin-top: 22px; }
+
+  /* ── The panels ─────────────────────────────────────────────── */
+  .sum { margin: 0 0 18px; }
+  .sum-row { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 16px; padding: 10px 0; border-bottom: 1px solid var(--rule); font-size: 15px; }
+  .sum-row dt { min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
+  .sum-row dt small { display: block; font-size: 13px; color: var(--ink-soft); }
+  .sum-row dd { margin: 0; flex: none; max-width: 62%; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .sum-row.is-total { border-bottom: 0; font: 400 24px/1.3 var(--font-display); }
+  .sum-row.is-total dd { font-weight: 400; white-space: nowrap; }
+  .sum-row .split-pct { color: var(--ink-soft); }
+  .panel-note, .cb-sub { font-size: 13.5px; line-height: 1.5; color: var(--ink-soft); margin: 0 0 14px; }
+  .cb-sub .cb-label { font-weight: 600; color: var(--ink-mid); }
+  .cb-sub .cb-label::after { content: ': '; }
+  .panel-sub { font: 600 15px/1.4 var(--font-ui); margin: 24px 0 2px; }
+  .panel-copy { margin-top: 18px; }
+  .bk-explain .krav-ask { margin-bottom: 18px; }
+  .charge-rows { list-style: none; margin: 0 0 18px; padding: 0; border-top: 1px solid var(--rule); }
+  .charge-rows .prognos-row { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
+  .charge-rows .conf-badge { display: block; width: max-content; margin: 2px 0 0 auto; font-size: 11px; color: var(--ink-soft); }
+  .charge-rows .conf-badge.is-exact { color: var(--accent); }
+  .own-table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+  .own-table :is(th, td) { padding: 8px 0 8px 8px; border-bottom: 1px solid var(--rule); font-weight: 400; text-align: right; }
+  .own-table :is(th, td):first-child { padding-left: 0; text-align: left; }
+  .own-table th { color: var(--ink-soft); vertical-align: bottom; }
+  .own-table th[scope="col"] { overflow-wrap: anywhere; }
+
+  /* Files held over the page. */
+  .drop-veil {
+    position: fixed; inset: 14px; z-index: 240; pointer-events: none;
+    display: grid; place-items: center; border: 2px dashed var(--accent-light); border-radius: 18px;
+    background: color-mix(in oklab, var(--paper) 86%, transparent);
+  }
+  .drop-veil p { font: 400 26px/1.3 var(--font-display); color: var(--accent); text-align: center; padding: 0 24px; }
+  /* A close button for the import: its card has no room to be a panel. */
+  #import { scroll-margin-top: 84px; }
+
+  @media (max-width: 820px) {
+    .views { padding: 26px 18px 48px; }
+    .views > * + section { margin-top: 44px; }
+    .views > .card { margin-inline: -6px; }
+    .btn-go, .btn-quiet, .views .link-btn { min-height: 44px; }
+    .views .segmented .seg { min-height: 40px; min-width: 40px; }
+    .view-head > div:first-child { flex-basis: 190px; }
+    .view-head > .segmented, .ledger-filters, .ledger-filters > .segmented, .future-head > .segmented { width: 100%; }
+    .view-head .segmented .seg { flex: 1 1 auto; padding-inline: 8px; text-align: center; }
+    .own { height: 84px; }
+    .own > button { padding: 12px 13px; }
+    .own b { font-size: 20px; }
+    .figs { grid-template-columns: 1fr 1fr; }
+    .fig b { font-size: 21px; }
+    .line-warn, .line-icon { align-self: flex-start; margin-top: 2px; }
+    /* The buttons get a row of their own, under the text. */
+    [data-coming] { flex-wrap: wrap; row-gap: 8px; padding: 14px 0; }
+    [data-coming] > .line-text { flex-basis: calc(100% - 34px); }
+    [data-coming] > :is(.line-actions, .btn-go, .btn-quiet) { max-width: none; margin-left: 34px; justify-content: flex-start; }
+    .agreement-drift-badge { min-height: 40px; }
+    .month-rows .entries { margin-left: 8px; }
+    .month-rows > .line { margin-left: 8px; width: calc(100% - 8px); }
+    .timeline { --lt-bar: 40px; }
+    .lt { grid-template-columns: minmax(0, 1fr); padding: 10px 0 12px; }
+    .lt-notes { grid-column: 1; margin-top: 4px; }
+    .lt-terms { display: block; }
+    .views .lt-bar.is-current > .lt-long { display: none; }
+    @container (min-width: 64px) { .lt-bar.is-current > .lt-short { display: block; } }
+    .lt-axis { grid-template-columns: minmax(0, 1fr); }
+    .lt-axis > div { grid-column: 1; }
+    .whatif { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+    .whatif > .whatif-result, .whatif > .view-note { order: -1; }
+    .whatif-result { padding-bottom: 14px; border-bottom: 1px solid var(--rule); }
+    .whatif-result .big { font-size: 46px; }
+    .whatif-table { font-size: 14px; }
+    .whatif-table :is(th, td) { padding-left: 12px; }
+    /* Four columns: a date's difference and the amount per year go on several lines. */
+    .whatif-table :is(td:last-child, .whatif-group > th) { white-space: normal; }
+    .whatif-table small { font-size: 12px; }
+    .debt-chart { height: 260px; margin-inline: -8px; }
+  }
+}
+
+@media (max-width: 360px) {
+  .bk-root .whatif-table { font-size: 12.5px; letter-spacing: -0.02em; }
+  .bk-root .whatif-table :is(th, td) { padding-left: 6px; }
+  .bk-root .whatif-table tr:not(.whatif-group) > th:first-child { hyphens: auto; overflow-wrap: anywhere; }
+}
+
+/* The result stays in sight while the sliders under it are dragged. */
+@media (max-width: 820px) and (min-height: 600px) {
+  .bk-root .whatif-result {
+    position: sticky; top: calc(var(--tool-bar-h) + var(--offline-banner-h, 0px)); z-index: 3;
+    margin: -10px -18px 0; padding: 12px 18px; background: var(--paper);
+  }
 }
 
 /* ── Dialogs (rendered in the top layer; the <dialog> is a DOM descendant of
-   .bk-root, so scoped rules still match) ─────────────────────────────────── */
+   .bk-root, so scoped rules still match). The box of a side panel is in
+   modals.css; :where() keeps the weight of these rules what it was. ───────── */
 .bk-root {
   .dialog,
-dialog.bk-dialog {
+dialog.bk-dialog:where(:not(.side-panel)) {
   border: 1px solid var(--rule); border-radius: var(--r-lg);
   background: var(--paper-card); color: var(--ink);
   box-shadow: var(--shadow-md); padding: 0;
   width: min(540px, calc(100vw - 2rem)); max-width: 100%;
 }
-.bk-dialog::backdrop { background: var(--modal-backdrop); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
+.bk-dialog:where(:not(.side-panel))::backdrop { background: var(--modal-backdrop); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
 
 /* Entrance/exit animation for the native <dialog> — rise + fade on open, reverse
    on close (display/overlay kept via allow-discrete so the exit is visible).
    Progressive enhancement: browsers without @starting-style just appear/vanish.
    Gated on reduced-motion. */
 @media (prefers-reduced-motion: no-preference) {
-  dialog.bk-dialog {
+  dialog.bk-dialog:where(:not(.side-panel)) {
     transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
       overlay 0.22s ease allow-discrete, display 0.22s ease allow-discrete;
   }
-  dialog.bk-dialog:not([open]) { opacity: 0; transform: translateY(8px) scale(0.985); }
-  @starting-style { dialog.bk-dialog[open] { opacity: 0; transform: translateY(8px) scale(0.985); } }
+  dialog.bk-dialog:where(:not(.side-panel)):not([open]) { opacity: 0; transform: translateY(8px) scale(0.985); }
+  @starting-style { dialog.bk-dialog:where(:not(.side-panel))[open] { opacity: 0; transform: translateY(8px) scale(0.985); } }
 
-  .bk-dialog::backdrop {
+  .bk-dialog:where(:not(.side-panel))::backdrop {
     transition: opacity 0.22s ease, overlay 0.22s ease allow-discrete, display 0.22s ease allow-discrete;
   }
-  .bk-dialog:not([open])::backdrop { opacity: 0; }
-  @starting-style { .bk-dialog[open]::backdrop { opacity: 0; } }
+  .bk-dialog:where(:not(.side-panel)):not([open])::backdrop { opacity: 0; }
+  @starting-style { .bk-dialog:where(:not(.side-panel))[open]::backdrop { opacity: 0; } }
 }
 .bk-dialog .dialog-body { padding: 1.5rem 1.6rem 1.4rem; }
 .bk-dialog .dialog-title {
@@ -868,116 +750,34 @@ dialog.bk-wizard, dialog.bk-history { width: min(680px, calc(100vw - 2rem)); }
 
 /* ── Toast (fixed to the viewport) ──────────────────────────────────────── */
 .bk-toast {
-  position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 12px);
+  position: fixed; left: 50%; bottom: calc(26px + var(--bottom-bar-h, 0px)); transform: translate(-50%, 12px);
   background: var(--ink); color: var(--paper);
   font-size: 13.5px; font-weight: 550;
   padding: 10px 18px; border-radius: 999px; box-shadow: var(--shadow-md);
   opacity: 0; pointer-events: none; transition: opacity 0.22s, transform 0.22s; z-index: 100;
 }
 .bk-toast.show { opacity: 1; transform: translate(-50%, 0); }
+/* Above the save notice while that shows: both can be read and pressed. */
+html:has(.persistence-notice.show) & :is(.undo-toast, .bk-toast):not(dialog *) {
+  bottom: calc(1.25rem + env(safe-area-inset-bottom) + var(--notice-h, 3.25rem) + 10px);
+}
+@media (max-width: 820px) {
+  html:has(.persistence-notice.show) & :is(.undo-toast, .bk-toast):not(dialog *) {
+    bottom: calc(max(var(--bottom-bar-h, 0px), env(safe-area-inset-bottom)) + 14px + var(--notice-h, 3.25rem) + 10px);
+  }
+}
 
 /* ── Mobile cards (plan 73) ─────────────────────────────────────────────────
-   ≤760px every Bolånekoll data row is a card (shared plumbing in
+   ≤760px every import row is a card (shared plumbing in
    components.css) — nothing scrolls horizontally. */
 }
 
 @media (max-width: 760px) {
   /* micro-labels standing in for the hidden column headers */
-  .bk-root .table-cards .col-balance::before, .bk-root .triage-table .col-bal::before {
+  .bk-root .triage-table .col-bal::before {
     content: 'saldo '; font-size: 10px; font-weight: 600; letter-spacing: 0.04em;
     text-transform: uppercase; color: var(--ink-soft);
   }
-
-  /* Betalningar: the amount is the card's display figure — it owns the whole
-     right quadrant beside the date/part/saldo lines; the bottom line holds
-     the type (and insats) chips left and the row actions right */
-  .bk-root .payments-table tr {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas:
-      'date date amount'
-      'part part amount'
-      'bal  bal  amount'
-      'kind kind act';
-    row-gap: 0.3rem;
-  }
-  .bk-root .payments-table .col-date { grid-area: date; }
-  .bk-root .payments-table .col-kind { grid-area: kind; white-space: nowrap; }
-  .bk-root .payments-table .col-kind .row-flag { margin-left: 0.35rem; }
-  .bk-root .payments-table .col-amount {
-    grid-area: amount; align-self: center;
-    font-family: var(--font-display); font-weight: 400;
-    font-size: 1.45rem; letter-spacing: -0.01em; color: var(--ink);
-  }
-  .bk-root .payments-table .col-part { grid-area: part; font-size: 12.5px; color: var(--ink-soft); overflow-wrap: anywhere; }
-  .bk-root .payments-table .col-balance { grid-area: bal; font-size: 12.5px; color: var(--ink-soft); text-align: left; }
-  .bk-root .payments-table .col-act { grid-area: act; justify-self: end; align-self: center; }
-  /* the insats marker moves from the (now mid-card) first cell to the card */
-  .bk-root .table-cards tr.is-insats td:first-child { box-shadow: none; }
-  .bk-root .table-cards tr.is-insats { box-shadow: inset 2px 0 0 var(--accent); }
-  /* the expanded insats-allocation row stays a full-width block; the warm
-     band bleeds to the card edges, the text keeps the card inset */
-  .bk-root .payments-table tr.pay-detail { display: block; padding: 0; }
-  .bk-root .payments-table tr.pay-detail td { padding: 0 0.85rem; }
-  /* label on its own line, the per-person chips together underneath */
-  .bk-root .payments-table tr.pay-detail .pay-detail-label { flex-basis: 100%; }
-
-  /* Nästa avisering: same card shape as Betalningar — the amount owns the
-     right quadrant, the type chip + rate lead, the log button sits bottom-right */
-  .bk-root .prognos-table tr {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas:
-      'date   date   amount'
-      'part   part   amount'
-      'status status amount'
-      'kind   rate   act';
-    row-gap: 0.3rem;
-  }
-  .bk-root .prognos-table .col-date { grid-area: date; }
-  .bk-root .prognos-table .col-part { grid-area: part; font-size: 12.5px; color: var(--ink-soft); overflow-wrap: anywhere; }
-  .bk-root .prognos-table .col-kind { grid-area: kind; }
-  .bk-root .prognos-table .col-rate { grid-area: rate; justify-self: start; align-self: center; text-align: left; font-size: 12.5px; }
-  .bk-root .prognos-table .col-status { grid-area: status; }
-  .bk-root .prognos-table .col-status:empty { display: none; }
-  .bk-root .prognos-table .col-amount {
-    grid-area: amount; align-self: center;
-    font-family: var(--font-display); font-weight: 400;
-    font-size: 1.45rem; letter-spacing: -0.01em; color: var(--ink);
-  }
-  .bk-root .prognos-table .col-act { grid-area: act; justify-self: end; align-self: center; }
-
-  /* Lånedelar: the group row is a folder band (label line, sums line);
-     member rows are indented cards under it */
-  .bk-root .lanedelar-table tr {
-    grid-template-columns: auto auto 1fr;
-    grid-template-areas:
-      'label label label'
-      'bal   share act';
-    row-gap: 0.3rem;
-  }
-  .bk-root .lanedelar-table td:nth-child(1) { grid-area: label; }
-  .bk-root .lanedelar-table td:nth-child(2) { grid-area: bal; text-align: left; }
-  .bk-root .lanedelar-table td:nth-child(3) { grid-area: share; text-align: left; color: var(--ink-soft); }
-  .bk-root .lanedelar-table td.col-act { grid-area: act; justify-self: end; }
-  .bk-root .lanedelar-table tr.ld-group { background: var(--paper-warm); }
-  .bk-root .lanedelar-table tr.ld-group > td { background: transparent; }
-  .bk-root .lanedelar-table tr.ld-group.is-expired { background: var(--warn-faint); }
-  .bk-root .lanedelar-table tr.ld-group.is-expired > td { background: transparent; }
-  .bk-root .lanedelar-table tr.ld-group.is-catchall { background: transparent; }
-  .bk-root .lanedelar-table tr.ld-insatt { background: var(--accent-faint); }
-  .bk-root .lanedelar-table tr.ld-insatt > td { background: transparent; }
-  .bk-root .lanedelar-table tr.ld-member > td { padding: 0; }
-  .bk-root .lanedelar-table tr.ld-member > td:first-child { padding-left: 1.1rem; position: static; }
-  .bk-root .lanedelar-table tr.ld-member > td:first-child::before { display: none; }
-  .bk-root .lanedelar-table tr.ld-member td:nth-child(2),
-  .bk-root .lanedelar-table tr.ld-member td:nth-child(3) { padding-left: 1.1rem; }
-  .bk-root .lanedelar-table tr.ld-member .cell-pad { padding: 0; }
-  .bk-root .avslutade-table td { padding-left: 8px; padding-right: 8px; }
-  /* Kommande stays a plain scrollable table at mobile width, same as
-     Avslutade above — a secondary, collapsed-by-default table, not the
-     primary Lånedelar ledger. `.table-wrap` (components.css) already gives
-     it its own horizontal scroll container, so a tight 320px viewport
-     scrolls the table, never the page. */
-  .bk-root .kommande-table th, .bk-root .kommande-table td { padding-left: 8px; padding-right: 8px; }
 
   /* Import triage rows */
   .bk-root .triage-table tr {
@@ -992,104 +792,23 @@ dialog.bk-wizard, dialog.bk-history { width: min(680px, calc(100vw - 2rem)); }
   .bk-root .triage-table .col-amt { grid-area: amt; }
   .bk-root .triage-table .col-bal { grid-area: bal; font-size: 12.5px; color: var(--ink-soft); }
   .bk-root .triage-table .col-treat { grid-area: treat; justify-self: start; min-width: 0; white-space: normal; }
-  .bk-root .triage-table .col-treat .segmented { flex-wrap: nowrap; }
 
-  .bk-root .valuations-table .col-date, .bk-root .contrib-table .col-date,
-  .bk-root .insats-table .col-date { grid-area: date; }
-
-  /* Bostadens värde: one line per valuation, note underneath when present */
-  .bk-root .valuations-table tr {
-    grid-template-columns: auto 1fr auto;
-    grid-template-areas:
-      'date amt  act'
-      'note note note';
-  }
-  .bk-root .valuations-table .col-amt { grid-area: amt; color: var(--ink); font-weight: 600; }
-  .bk-root .valuations-table .col-note { grid-area: note; font-size: 12.5px; color: var(--ink-soft); }
-  .bk-root .valuations-table .col-act { grid-area: act; justify-self: end; }
-  .bk-root .valuations-table tr.is-purchase td { background: transparent; }
-  .bk-root .valuations-table tr.is-purchase { background: var(--accent-faint); }
-
-  /* Insatser lump sums — one line per row, note underneath when present */
-  .bk-root .contrib-table tr {
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
-    grid-template-areas:
-      'date owner amt  act'
-      'note note  note note';
-  }
-  .bk-root .contrib-table .col-owner { grid-area: owner; }
-  .bk-root .contrib-table .col-amt { grid-area: amt; color: var(--ink); font-weight: 600; }
-  .bk-root .contrib-table .col-note { grid-area: note; font-size: 12.5px; color: var(--ink-soft); }
-  .bk-root .contrib-table .col-act { grid-area: act; justify-self: end; }
-
-  /* Kontantinsatser (plan 116) — the misleading Lånedel column is gone (a
-     kontantinsats belongs to a mortgage agreement, not a loan part); "date
-     amount" leads with a labelled paid-by line underneath, and the unlinked-
-     agreement flag now rides in the action row next to the row's own edit
-     button rather than owning its own column. */
-  .bk-root .kontantinsats-table tr {
-    grid-template-columns: auto 1fr auto;
-    grid-template-areas:
-      'date owner amt'
-      'act  act   act';
-  }
-  .bk-root .kontantinsats-table .col-amt { grid-area: amt; color: var(--ink); font-weight: 600; }
-  .bk-root .kontantinsats-table .col-owner { grid-area: owner; font-size: 12.5px; color: var(--ink-soft); justify-self: end; }
-  .bk-root .kontantinsats-table .col-act { grid-area: act; justify-self: start; }
-  .bk-root .kontantinsats-table .col-act .row-flag { margin-right: 0.4rem; }
-
-  /* Extra amorteringar flagged in the ledger (plan 116) — "date · part
-     amount" with a labelled paid-by line and a fördelning line (both named
-     capital shares, flagged "beräknad" when derived from ownership rather
-     than an explicit reviewed split) underneath. */
-  .bk-root .extra-amort-table tr {
-    grid-template-columns: auto 1fr auto;
-    grid-template-areas:
-      'date  part  amt'
-      'owner owner owner'
-      'alloc alloc alloc';
-  }
-  .bk-root .extra-amort-table .col-part { grid-area: part; font-size: 12.5px; color: var(--ink-soft); }
-  .bk-root .extra-amort-table .col-part::before { content: '· '; color: var(--ink-faint); }
-  .bk-root .extra-amort-table .col-amt { grid-area: amt; color: var(--ink); font-weight: 600; }
-  .bk-root .extra-amort-table .col-owner { grid-area: owner; font-size: 12.5px; color: var(--ink-soft); }
-  .bk-root .extra-amort-table .col-owner::before {
-    content: 'betald av '; font-size: 10px; font-weight: 600; letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
-  .bk-root .extra-amort-table .col-alloc {
-    grid-area: alloc; display: flex; flex-wrap: wrap; align-items: center;
-    gap: 0.3rem 0.4rem; font-size: 12.5px; color: var(--ink-soft);
-  }
-}
-@media (max-width: 480px) {
-  /* Share is derivable and shown on the group row — give the label the room */
-  .bk-root .lanedelar-table th:nth-child(3),
-  .bk-root .lanedelar-table td:nth-child(3) { display: none; }
 }
 
 /* ── Responsive ─────────────────────────────────────────────────────────── */
 @media (max-width: 760px) {
-  .bk-root .wrap { padding: 1.4rem 1rem 3rem; }
   .bk-root .card { padding: 1.2rem 1rem; }
   .bk-root .config-grid { grid-template-columns: 1fr; }
   .bk-root .bk-dialog .form-grid { grid-template-columns: 1fr; }
-  .bk-root .card-actions { width: 100%; }
-  .bk-root .dash-headline { font-size: 2.3rem; }
-  .bk-root .dashboard-card .metric-row { grid-template-columns: repeat(2, 1fr); }
-  /* Half-width chips can't hold a nowrap 17px figure ("2 % · 80 000 kr/år")
-     — let values wrap at the · separators (numbers hold via NBSP) and step
-     the size down so nothing spills over the pill (plan 73 feedback). */
   .bk-root .metric-val { font-size: 15px; white-space: normal; }
-  .bk-root .split-row { grid-template-columns: 1fr; }
   .bk-root .rate-strip { grid-template-columns: 1fr; }
   .bk-root .chart-wrap { height: 260px; }
   .bk-root .rate-chart-wrap { height: 180px; }
-  .bk-root .bar-row { grid-template-columns: 84px 1fr auto; gap: 0.5rem; }
-  .bk-root .bar-label { font-size: 12px; }
 }
 
-@media (max-width: 900px) {
-  /* "Open Payments" jumps here: stop below the pinned page header. */
-  .bk-root #betalningar { scroll-margin-top: 5rem; }
+/* On paper the bar's buttons do nothing, and its bottom bar would be printed over
+   every page. What is written in white on a colour keeps the colour. */
+@media print {
+  .bk-root :is(.tool-bar-tabs, .tool-bar-end) { display: none; }
+  .bk-root :is(.own > button, .btn-go, .seg-pill, .grown-bar i, .key i, .lt-bar) { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }

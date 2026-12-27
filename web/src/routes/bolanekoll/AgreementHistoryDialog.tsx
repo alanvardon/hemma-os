@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Pencil } from 'lucide-react'
 import DialogShell from '../../components/DialogShell'
 import Icon from '../../components/Icon'
@@ -21,7 +21,7 @@ import { m, saveErrorText } from './messages'
 // reactivates the predecessor.
 export default function AgreementHistoryDialog({
   open, mortgages, banks, parts, periods, payments,
-  canRevert, revertTargetLabel, onRevert, onEditPart, onEditPayment, onClose,
+  canRevert, revertTargetLabel, onRevert, onEditPart, onEditPayment, onClose, toasts,
 }: {
   open: boolean
   mortgages: Mortgage[]
@@ -35,6 +35,8 @@ export default function AgreementHistoryDialog({
   onEditPart: (id: string) => void
   onEditPayment: (id: string) => void
   onClose: () => void
+  /** The page's messages. This dialog stays open under the payment dialog, and only what is inside it can be used. */
+  toasts?: ReactNode
 }) {
   const confirm = useConfirm()
   const t = useMessages(m)
@@ -190,6 +192,7 @@ export default function AgreementHistoryDialog({
           <button type="button" className="btn btn-ghost" onClick={onClose}>{c.close}</button>
         </div>
       </div>
+      {toasts}
     </DialogShell>
   )
 }

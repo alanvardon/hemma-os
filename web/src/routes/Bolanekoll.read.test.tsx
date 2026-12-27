@@ -2,7 +2,7 @@
 // Plan 204 — a list that could not be read is not an empty one. The store
 // reports the failed read (read-status) and gives what is saved on this device;
 // this is what the page makes of the two.
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LanguageProvider } from '../components/LanguageProvider'
@@ -13,6 +13,8 @@ import * as Store from '../lib/mortgage-store'
 import { reportRead } from '../lib/read-status'
 import { reloadApp } from '../lib/version'
 import Bolanekoll from './Bolanekoll'
+import { openPart, openView } from '../test/bolanekoll'
+import { installNativeDialog } from '../test/nativeDialog'
 
 vi.mock('../lib/mortgage-store')
 vi.mock('../lib/version', () => ({ reloadApp: vi.fn() }))
@@ -69,10 +71,12 @@ function open(lists: Partial<Saved>, failed: string[], lang: Lang = 'sv') {
   renderPage(lang)
 }
 
-/** The loan part's row: its debt and its share. */
+/** The loan part's panel: its debt and its share. */
 const partFigures = async () => {
-  const row = (await screen.findByText('Del 1', { selector: '.ld-name' })).closest('tr')!
-  return [...row.querySelectorAll('td.num')].map((cell) => cell.textContent!.replace(/\s/g, ' '))
+  await openView('loan')
+  const id = (await screen.findByText('Del 1', { selector: '.ld-name' })).closest('li')!.dataset.part!
+  const panel = await openPart(id)
+  return ['.sum-row dd', '.ld-share dd'].map((cell) => panel.querySelector(cell)!.textContent!.replace(/\s/g, ' '))
 }
 const debt = () => document.querySelector('[data-current-debt]')?.getAttribute('data-current-debt') ?? null
 const button = (name: string | RegExp) => screen.queryByRole('button', { name })
@@ -80,6 +84,7 @@ const START = 'Se hur mycket av bostaden du äger'
 const NO_LOANS = 'Kunde inte hämta bolånet.'
 const NO_VALUES = 'Kunde inte hämta bostadens värde.'
 
+beforeEach(() => installNativeDialog())
 beforeEach(() => {
   vi.clearAllMocks()
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
@@ -129,8 +134,11 @@ describe('Bolånekoll when the loans cannot be read (plan 204)', () => {
 
   it('shows what is saved, with its figures, after a failed read', async () => {
     open(everything, [...LOANS, VALUES])
+    await waitFor(() => expect(debt()).toBe('1500000'))
+    expect(screen.queryByText(NO_LOANS)).toBeNull()
+    expect(screen.queryByText(NO_VALUES)).toBeNull()
+    await openView('loan')
     expect(await screen.findByText('Del 1', { selector: '.ld-name' })).toBeTruthy()
-    expect(debt()).toBe('1500000')
     expect(screen.queryByText(NO_LOANS)).toBeNull()
     expect(screen.queryByText(NO_VALUES)).toBeNull()
   })
@@ -140,14 +148,15 @@ describe('Bolånekoll when the loans cannot be read (plan 204)', () => {
     open({ ...everything, [missing]: [] }, LOANS)
     expect(await screen.findByText(NO_LOANS)).toBeTruthy()
     expect(debt()).toBeNull()
-    expect(document.querySelector('.metric-chip')).toBeNull()
+    expect(document.querySelector('.own, .fig, .lt, nav a[href*="view"]')).toBeNull()
     expect(screen.queryByText('Räntevillkor saknas.')).toBeNull()
   })
 
   it('has loan parts without payments when the read was good', async () => {
     open({ ...everything, payments: [] }, [])
+    await waitFor(() => expect(debt()).toBe('2000000'))
+    await openView('loan')
     expect(await screen.findByText('Del 1', { selector: '.ld-name' })).toBeTruthy()
-    expect(debt()).toBe('2000000')
   })
 
   it.each(['cloud', 'failed'] as const)('says neither until its own read is in (earlier read: %s)', async (earlier) => {
@@ -167,14 +176,18 @@ describe('Bolånekoll when the loans cannot be read (plan 204)', () => {
 describe('Bolånekoll when only the property value cannot be read (plan 204)', () => {
   it('shows the debt, and nothing that needs the value or asks for a first one', async () => {
     open({ ...everything, valuations: [] }, [VALUES])
+    const nothingAsks = () => {
+      expect(screen.getAllByText(NO_VALUES).length).toBeGreaterThan(0)
+      expect(button(/Lägg till värde/)).toBeNull()
+      expect(screen.queryByText(/Lägg till vad bostaden är värd/)).toBeNull()
+      expect(document.querySelector('.market-empty, .insights-empty')).toBeNull()
+      expect(screen.queryByText(/markera köpeskillingen/)).toBeNull()
+    }
+    await waitFor(() => expect(debt()).toBe('1500000'))
+    nothingAsks()
     // With a purchase price the share is of the price, without one of the loan.
     expect(await partFigures()).toEqual(['1 500 000 kr', '—'])
-    expect(debt()).toBe('1500000')
-    expect(screen.getAllByText(NO_VALUES).length).toBeGreaterThan(0)
-    expect(button(/Lägg till värde/)).toBeNull()
-    expect(screen.queryByText(/Lägg till vad bostaden är värd/)).toBeNull()
-    expect(document.querySelector('.empty-stub, .insights-empty')).toBeNull()
-    expect(screen.queryByText(/markera köpeskillingen/)).toBeNull()
+    nothingAsks()
     fireEvent.click(screen.getByRole('button', { name: 'Försök igen' }))
     expect(reloadApp).toHaveBeenCalledTimes(1)
   })
@@ -182,12 +195,17 @@ describe('Bolånekoll when only the property value cannot be read (plan 204)', (
   it('says it in English', async () => {
     open({ ...everything, valuations: [] }, [VALUES], 'en')
     expect((await screen.findAllByText('Could not fetch the property value.')).length).toBeGreaterThan(0)
-    expect(button(/Add value/)).toBeNull()
+    expect(button(/Add (a )?value/)).toBeNull()
+    await openView('loan')
+    expect((await screen.findAllByText('Could not fetch the property value.')).length).toBeGreaterThan(0)
+    expect(button(/Add (a )?value/)).toBeNull()
   })
 
   it('asks for a first value when there is none', async () => {
     open({ ...everything, valuations: [] }, [])
     expect(await partFigures()).toEqual(['1 500 000 kr', '100,00 %'])
+    expect(screen.queryByText(NO_VALUES)).toBeNull()
+    await openView('overview')
     expect(screen.getAllByRole('button', { name: '+ Lägg till värde' }).length).toBeGreaterThan(0)
     expect(screen.queryByText(NO_VALUES)).toBeNull()
   })
@@ -195,6 +213,8 @@ describe('Bolånekoll when only the property value cannot be read (plan 204)', (
   it('shows the saved value after a failed read', async () => {
     open(everything, [VALUES])
     expect(await partFigures()).toEqual(['1 500 000 kr', '50,00 %'])
+    expect(screen.queryByText(NO_VALUES)).toBeNull()
+    await openView('overview')
     expect(document.querySelector('[data-market-equity]')?.getAttribute('data-market-equity')).toBe('1500000')
     expect(screen.queryByText(NO_VALUES)).toBeNull()
   })

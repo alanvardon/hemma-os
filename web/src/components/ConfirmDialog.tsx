@@ -1,4 +1,4 @@
-import DialogShell from './DialogShell'
+import CentredDialog from './CentredDialog'
 import { useMessages } from './LanguageProvider'
 import { m } from './messages'
 
@@ -30,7 +30,7 @@ export default function ConfirmDialog({
   const o = options
   const t = useMessages(m)
   return (
-    <DialogShell
+    <CentredDialog
       open={open}
       onClose={() => onResolve(false)}
       className="confirm-dialog"
@@ -67,6 +67,6 @@ export default function ConfirmDialog({
           </div>
         </div>
       )}
-    </DialogShell>
+    </CentredDialog>
   )
 }
