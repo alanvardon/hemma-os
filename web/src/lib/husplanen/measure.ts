@@ -1,4 +1,4 @@
-// The Measure tab's registry of coded steps (v41 `walkSteps`, line 1868) as
+// Measure's registry of coded steps (v41 `walkSteps`, line 1868) as
 // data, plus the pure apply/validate/progress logic around it (v41
 // 1971–2036). Titles and instructions are the route's (Swedish) copy, keyed
 // by step code and field key; each step carries what it needs to be worded

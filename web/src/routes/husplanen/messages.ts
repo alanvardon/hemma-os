@@ -26,7 +26,6 @@ export const m = defineMessages({
       leaveFullScreen: 'Lämna helskärm (Esc)',
     },
     cameras: {
-      aria: 'Kamera',
       overview: 'Översikt',
       plan: 'Planritning',
       east: 'Från öster',
@@ -199,7 +198,6 @@ export const m = defineMessages({
       height: 'Höjd',
     },
     realistic: {
-      open: 'Realistisk',
       aria: 'Realistisk vy av huset',
       loading: 'Läser in rummet…',
       failed: 'Rummet kunde inte visas i den här webbläsaren.',
@@ -350,7 +348,6 @@ export const m = defineMessages({
       leaveFullScreen: 'Leave full screen (Esc)',
     },
     cameras: {
-      aria: 'Camera',
       overview: 'Overview',
       plan: 'Floor plan',
       east: 'From the east',
@@ -523,7 +520,6 @@ export const m = defineMessages({
       height: 'Height',
     },
     realistic: {
-      open: 'Realistic',
       aria: 'Realistic view of the house',
       loading: 'Loading the room…',
       failed: 'This browser could not show the room.',

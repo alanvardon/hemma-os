@@ -80,7 +80,7 @@ function dragBed(x: number, z: number) {
 }
 const hide = () => act(() => { window.dispatchEvent(new Event('pagehide')) })
 
-/** The bar on the right: a toast and the pill have an Undo of their own. */
+/** The bar on the right: a toast and the line in a drawer have an Undo of their own. */
 const tool = (name: string) => within(screen.getByRole('group', { name: 'Tools' })).getByRole('button', { name }) as HTMLButtonElement
 const dock = (name: RegExp) => userEvent.click(within(screen.getByRole('navigation', { name: 'Menu' })).getByRole('button', { name }))
 /** Opens "…" and picks a row. */

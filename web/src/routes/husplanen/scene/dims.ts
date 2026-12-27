@@ -56,7 +56,7 @@ export function buildDims(geo: Geometry, plan: Slice, mats: SceneMats, LABEL: Sc
 }
 
 /**
- * What the 3D view highlights: the Measure tab's current step, or where a
+ * What the 3D view highlights: the open step under Measure, or where a
  * warning applies ("Show where", lib/husplanen/warningFocus.ts). Never both.
  */
 export interface MeasureHighlight {

@@ -4,7 +4,7 @@
 // brings it back, and closing leads back to where the person was. "Show where"
 // from Adjust and the building rules keeps its own line in the drawer. The 3D
 // scene is mocked down to its SceneHandle, the store to its calls.
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useImperativeHandle, type Ref } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
@@ -236,6 +236,18 @@ describe('The problems, one at a time', () => {
     expect(h.flights.at(-1)).toEqual(HOME)
   })
 
+  it('opened again during the flight back, it still leads back to where it all began', async () => {
+    await open(dressers('north'))
+    await userEvent.click(corner()!)
+    h.pose = { p: [1, 1, 1], t: [0, 0, 0] } // at the spot
+    await userEvent.keyboard('{Escape}')
+    expect(h.flights.at(-1)).toEqual(HOME)
+    h.pose = { p: [5, 5, 5], t: [0, 0, 0] } // half way there
+    await userEvent.click(corner()!)
+    await userEvent.keyboard('{Escape}')
+    expect(h.flights.at(-1)).toEqual(HOME)
+  })
+
   it('leads to the whole list and to the building rules', async () => {
     await open(dressers('north'))
     await userEvent.click(corner()!)
@@ -302,6 +314,12 @@ describe('“Show where” from Adjust and the building rules', () => {
     const line = rules.getByRole('button', { name: /^Show where: .*Free height 164 cm/ })
     await userEvent.click(line)
     expect(rules.getByText('Free height on the stairs')).toBeTruthy()
+    // Esc in a dialog over it all belongs to the dialog
+    const dialog = document.body.appendChild(document.createElement('dialog'))
+    dialog.open = true
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(h.props!.highlights).not.toBeNull()
+    dialog.remove()
     await userEvent.click(rules.getByRole('button', { name: 'Hide' }))
     expect(h.props!.highlights).toBeNull()
     expect(document.activeElement).toBe(line)

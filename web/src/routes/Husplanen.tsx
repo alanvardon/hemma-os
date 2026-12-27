@@ -122,7 +122,7 @@ export default function Husplanen() {
   /** A camera the scene is asked to fly to, and the one it stands at until the view is dragged. */
   const [cam, setCam] = useState<CameraPresetId | null>(null)
   const [atCam, setAtCam] = useState<CameraPresetId | null>('overview')
-  const [activeStep, setActiveStep] = useState<string | null>(null)
+  const [stepAsked, setActiveStep] = useState<string | null>(null)
   const [walking, setWalking] = useState(false)
   const [realistic, setRealistic] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
@@ -140,7 +140,7 @@ export default function Husplanen() {
   const moreRef = useRef<HTMLButtonElement>(null)
   const showRef = useRef<HTMLButtonElement>(null)
   const { photo, start: beginPhoto, exit: exitPhoto, save: savePhoto } = usePhoto(sceneRef, showToast)
-  const { open: openState, show, close, noteFlown, wasFlown, home } = useOpen(sceneRef)
+  const { open: openState, show, close, settle, noteFlown, wasFlown, home } = useOpen(sceneRef)
   const photoOn = !!photo
   /** The show has the whole window, and so has what is opened from it: walk mode, the realistic room, a photo. */
   const away = walking || realistic || photoOn || showOn
@@ -163,8 +163,10 @@ export default function Husplanen() {
   const selected = plan?.items.find((i) => i.id === selectedId)
   // undo can take away the item that Adjust is about
   const open = isOpen(openState, { kind: 'drawer', id: 'adjust' }) && !selected ? null : openState
+  // and the door whose step is open
+  const activeStep = stepAsked === MEASURE_END || steps.some((s) => s.code === stepAsked) ? stepAsked : null
   const measuring = isOpen(open, { kind: 'drawer', id: 'measure' }) && !!activeStep
-  const step = measuring && activeStep !== MEASURE_END ? steps.find((s) => s.code === activeStep) ?? null : null
+  const step = measuring ? steps.find((s) => s.code === activeStep) ?? null : null
 
   // The problems, one at a time (plan 212): which one the card is at, in the list as it was when it came there
   const [issueAt, setIssueAt] = useState<{ list: readonly Issue[]; at: number; home: string | null } | null>(null)
@@ -298,7 +300,8 @@ export default function Husplanen() {
     // the card stays with its thing, which can be dragged to where it fits
     if (problemsOpen && issue && (id === null || id === issue.itemId)) return
     const next = afterSelect(open, id)
-    if (open && !next) closeThing({ focus: false, fly: false })
+    // `openState`: Adjust is still open for a thing that Undo took away, and must not come back with this one
+    if (openState && !next) closeThing({ focus: false, fly: false })
     else if (where.focus && where.itemId !== id) hideWhere()
     setSelectedId(id)
   }
@@ -308,6 +311,8 @@ export default function Husplanen() {
     selectItem(id)
   }
   function onViewPointerDown(e: PointerEvent) {
+    // before the 3D view picks another thing: that takes the box being typed in off the page
+    settle()
     if (e.button === 0 || e.pointerType !== 'mouse') setAtCam(null)
     if (closesOnView(open)) closeThing({ focus: false })
   }
@@ -362,7 +367,7 @@ export default function Husplanen() {
     wasShowing.current = showOn
   }, [showOn])
   function startShow() {
-    setShowHome(home() ?? sceneRef.current?.getPose() ?? null)
+    setShowHome(home())
     closeThing({ focus: false, fly: false })
     setSelectedId(null)
     setCam(null)
@@ -389,6 +394,17 @@ export default function Husplanen() {
     if (realistic) exitRealistic()
     showToast(tu.show.partFailed)
   }
+
+  // The plan went off the page (reading it again failed, or found none): when one is back, it starts from the plain view
+  const gone = phase.kind !== 'ready'
+  useEffect(() => {
+    if (!gone) return
+    setShowOn(false)
+    setWalking(false)
+    setRealistic(false)
+    setActiveStep(null)
+    close({ focus: false, fly: false })
+  }, [gone, close])
 
   function addNew(type: Parameters<typeof addItem>[1]) {
     const id = newItemId()

@@ -77,7 +77,7 @@ export interface SceneProps {
   /** A fly-to request; set it back to null on `onCameraDone` so the same preset can be asked for again. */
   camera: CameraPresetId | null
   onCameraDone?(): void
-  /** The Measure tab's current step (Stage 5): its lines, boxes and rafters; hides the measurements toggle's lines. */
+  /** The open step under Measure: its lines, boxes and rafters; hides the measurements toggle's lines. */
   highlights?: MeasureHighlight | null
   /** The attic as it is today: no furniture or plasterboard, every knee wall and rafter. */
   shellToday?: boolean

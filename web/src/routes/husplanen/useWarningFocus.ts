@@ -125,7 +125,7 @@ export function useWarningFocus(o: WarningFocusOptions) {
   useEffect(() => {
     if (!on || escBusy) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') hide(true)
+      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) hide(true)
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)

@@ -1335,7 +1335,7 @@ test('Löner: confirming the transfer in-app survives a reload, and an undo puts
 
 // ── Plan 140 — Husplanen ──
 // The 3D scene is not asserted on (SwiftShader WebGL is flaky and its error
-// boundary falls back to a notice); these specs drive the panels only.
+// boundary falls back to a notice); these specs drive the menus only.
 
 const VP_EXAMPLE_INPUT = JSON.parse(
   readFileSync(fileURLToPath(new URL('../src/lib/husplanen/__fixtures__/example.json', import.meta.url)), 'utf8'),
@@ -1344,58 +1344,94 @@ const VP_EXAMPLE_INPUT = JSON.parse(
 const atticItemTypes = (backend: Backend) =>
   ((backend.atticPlans[0]?.plan as { items: { type: string }[] } | undefined)?.items ?? []).map((i) => i.type)
 
+const atticDoorNames = (backend: Backend) =>
+  ((backend.atticPlans[0]?.plan as { options: { below: { doors: { name?: string }[] } } } | undefined)?.options.below.doors ?? []).map((d) => d.name)
+
 // Husplanen loads a 3D scene that, under CI's SwiftShader, blocks the main
 // thread for seconds per page load; give its debounced-save polls and tests
 // room (flaked on PRs #381, #383, #384, #385, #387). Assertions are unchanged.
 const VP_POLL = 30_000
+// The 3D view fills the window (plan 212): a smaller one is less to draw in software.
+const VP_WINDOW = { width: 960, height: 600 }
+
+const vpDock = (page: Page, name: RegExp) => page.getByRole('navigation', { name: 'Meny' }).getByRole('button', { name })
+/** Adds one from the Add tray, which closes behind it. */
+async function vpAdd(page: Page, type: string) {
+  await vpDock(page, /^Lägg till/).click()
+  await page.getByRole('region', { name: 'Lägg till' }).getByRole('button', { name: type, exact: true }).click()
+}
+/** Opens the list of what is in the plan, from the Add tray. */
+async function vpOpenList(page: Page) {
+  await vpDock(page, /^Lägg till/).click()
+  await page.getByRole('region', { name: 'Lägg till' }).getByRole('button', { name: /föremål i planen$/ }).click()
+  const list = page.locator('.vp-list')
+  await expect(list).toBeVisible()
+  return list
+}
+/** Opens Measure at its doors, and gives the line of the third. */
+async function vpDoor3(page: Page) {
+  await vpDock(page, /^Mät/).click()
+  await page.getByRole('tab', { name: /^Dörrar/ }).click()
+  return page.locator('[data-row="D3"]')
+}
 
 test('Husplanen: an example plan edit autosaves and survives reload', async ({ page }) => {
-  test.setTimeout(90_000) // a debounced save + a reload, each slowed by the 3D scene on CI
+  test.setTimeout(120_000) // a debounced save, a reload and the menus on both sides of it, each slowed by the 3D scene on CI
   const errors = trackPageErrors(page)
   const backend = await mockBackend(page)
+  await page.setViewportSize(VP_WINDOW)
   // The pre-rename route (plan 154) must keep working for old bookmarks.
   await page.goto('/#/vindsplanen')
   await expect(page).toHaveURL(/#\/husplanen$/)
 
   await expect(page.getByRole('heading', { name: 'Ingen plan ännu' })).toBeVisible()
   await page.getByRole('button', { name: 'Börja med exemplet' }).click()
-  const list = page.locator('.vp-list')
-  await expect(list).toBeVisible()
-  await expect(list).not.toContainText('Soffa')
-  await page.getByRole('button', { name: '+ Soffa' }).click()
-  await expect(list).toContainText('Soffa')
+  await expect(await vpOpenList(page)).not.toContainText('Soffa')
+  await vpAdd(page, 'Soffa')
+  await expect(await vpOpenList(page)).toContainText('Soffa')
+  // plan 212: a door's name is part of the plan
+  await (await vpDoor3(page)).click()
+  const doorName = page.getByLabel('Namn', { exact: true })
+  await doorName.fill('Badrum')
+  await doorName.press('Enter')
+  await expect(page.getByRole('heading', { level: 2, name: 'Badrum' })).toBeVisible()
 
   // debounced (1.5 s) household save lands in the mocked attic_plans table
   await expect.poll(() => atticItemTypes(backend), { timeout: VP_POLL }).toContain('sofa')
+  await expect.poll(() => atticDoorNames(backend), { timeout: VP_POLL }).toContain('Badrum')
 
   await page.reload()
-  await expect(page.locator('.vp-list')).toContainText('Soffa')
+  await expect(await vpOpenList(page)).toContainText('Soffa')
+  await expect(await vpDoor3(page)).toContainText('Badrum')
   expect(errors).toEqual([])
 })
 
-test('Husplanen: a v41 export imported on the Save tab is saved and shown after reload', async ({ page }) => {
+test('Husplanen: a v41 export brought in under Copies of the plan is saved and shown after reload', async ({ page }) => {
   test.setTimeout(90_000) // a debounced save + a reload, each slowed by the 3D scene on CI
   const errors = trackPageErrors(page)
   const backend = await mockBackend(page)
+  await page.setViewportSize(VP_WINDOW)
   await page.goto('/#/husplanen')
   await page.getByRole('button', { name: 'Börja med exemplet' }).click()
-  await expect(page.locator('.vp-list')).toContainText('Takfönster')
+  await expect(await vpOpenList(page)).toContainText('Takfönster')
 
   // A small v41-shaped export: the example layout reduced to a bed and a dresser.
   const v41 = { ...VP_EXAMPLE_INPUT, example: false, items: VP_EXAMPLE_INPUT.items.filter((i) => ['bed', 'dresser'].includes(i.type)) }
-  await page.getByRole('radio', { name: 'Spara' }).click()
+  await page.getByRole('button', { name: 'Mer', exact: true }).click()
+  await page.getByRole('region', { name: 'Mer' }).getByRole('button', { name: /^Kopior av planen/ }).click()
   await page.getByLabel('Klistra in en kopierad plan här').fill(JSON.stringify(v41))
   await page.getByRole('button', { name: 'Läs in plan' }).click()
   await page.getByRole('button', { name: 'Ersätt planen' }).click()
 
-  await page.getByRole('radio', { name: 'Plan' }).click()
-  await expect(page.locator('.vp-list')).toContainText(/Säng(?!bord)/)
-  await expect(page.locator('.vp-list')).not.toContainText('Takfönster')
+  const list = await vpOpenList(page)
+  await expect(list).toContainText(/Säng(?!bord)/)
+  await expect(list).not.toContainText('Takfönster')
   await expect.poll(() => atticItemTypes(backend).sort(), { timeout: VP_POLL }).toEqual(['bed', 'dresser'])
 
   await page.reload()
-  await expect(page.locator('.vp-list')).toContainText('Byrå')
-  await expect(page.locator('.vp-list')).not.toContainText('Takfönster')
+  await vpOpenList(page)
+  await expect(list).toContainText('Byrå')
+  await expect(list).not.toContainText('Takfönster')
   expect(errors).toEqual([])
 })
 
@@ -1410,12 +1446,12 @@ test('Husplanen: a revision conflict asks which version to keep, and both choice
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/#/husplanen')
   await page.getByRole('button', { name: 'Börja med exemplet' }).click()
-  await page.getByRole('button', { name: '+ Soffa' }).click()
+  await vpAdd(page, 'Soffa')
   await expect.poll(() => atticItemTypes(backend), { timeout: VP_POLL }).toContain('sofa')
 
   // Partner device removes the sofa (revision 2); this tab still holds revision 1.
   backend.remoteUpdateAtticPlan((p) => { p.items = p.items.filter((i) => i.type !== 'sofa') })
-  await page.getByRole('button', { name: '+ Förråd' }).click()
+  await vpAdd(page, 'Förråd')
   await expect(page.locator('.persistence-conflict')).toBeVisible({ timeout: VP_POLL })
   // "Ladda molnversionen" reloads the page: assert on the reloaded page, not
   // on the old one racing its unload.
@@ -1423,26 +1459,27 @@ test('Husplanen: a revision conflict asks which version to keep, and both choice
   await page.getByRole('button', { name: 'Ladda molnversionen' }).click()
   await reloaded
   await expect(page.locator('.persistence-conflict')).not.toBeVisible()
-  await expect(page.locator('.vp-list')).toBeVisible()
-  await expect(page.locator('.vp-list')).not.toContainText('Soffa')
-  await expect(page.locator('.vp-list')).not.toContainText('Förråd')
+  const list = await vpOpenList(page)
+  await expect(list).not.toContainText('Soffa')
+  await expect(list).not.toContainText('Förråd')
   // the dropped local edit must not be re-saved over the cloud after the debounce
   await page.waitForTimeout(2500)
   expect(atticItemTypes(backend)).not.toContain('storage')
 
   // Conflict again from the now-current revision, this time keeping the local plan.
-  await page.getByRole('button', { name: '+ Förråd' }).click()
+  await vpAdd(page, 'Förråd')
   await expect.poll(() => atticItemTypes(backend), { timeout: VP_POLL }).toContain('storage')
   backend.remoteUpdateAtticPlan((p) => { p.items = p.items.filter((i) => i.type !== 'storage') })
-  await page.getByRole('button', { name: '+ Soffa' }).click()
+  await vpAdd(page, 'Soffa')
   await expect(page.locator('.persistence-conflict')).toBeVisible({ timeout: VP_POLL })
   await page.getByRole('button', { name: 'Behåll min version' }).click()
   await expect(page.locator('.persistence-conflict')).not.toBeVisible()
   await expect.poll(() => atticItemTypes(backend), { timeout: VP_POLL }).toEqual(expect.arrayContaining(['storage', 'sofa']))
 
   await page.reload()
-  await expect(page.locator('.vp-list')).toContainText('Förråd')
-  await expect(page.locator('.vp-list')).toContainText('Soffa')
+  await vpOpenList(page)
+  await expect(list).toContainText('Förråd')
+  await expect(list).toContainText('Soffa')
   expect(errors).toEqual([])
 })
 
@@ -1450,43 +1487,49 @@ test('Husplanen: a new copy of the plan survives reload, and so does deleting it
   test.setTimeout(120_000) // a debounced first save + two reloads, each slowed by the 3D scene on CI
   const errors = trackPageErrors(page)
   const backend = await mockBackend(page)
+  await page.setViewportSize(VP_WINDOW)
   await page.goto('/#/husplanen')
   await page.getByRole('button', { name: 'Börja med exemplet' }).click()
-  await expect(page.locator('.vp-list')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Plan: Husplanen', exact: true })).toBeVisible()
 
-  const bar = page.getByRole('region', { name: 'Planvarianter' })
-  const picker = bar.getByLabel('Plan', { exact: true })
+  const menu = page.getByRole('region', { name: 'Planvarianter' })
+  const names = menu.getByRole('list', { name: 'Planer' }).getByRole('listitem')
   // The mock receives the write before the editor processes its response.
-  // Wait for both stages: under SwiftShader the picker can remain disabled
-  // with its old options while the 3D scene is rendering.
-  const expectSettledPlans = async (names: string[]) => {
-    await expect.poll(() => backend.atticPlans.map((r) => r.name), { timeout: VP_POLL }).toEqual(names)
-    await expect(picker).toBeEnabled({ timeout: VP_POLL })
-    await expect(picker.locator('option')).toHaveText(names)
+  // Wait for both stages: under SwiftShader the menu can still be disabled and
+  // show the old plans while the 3D scene is rendering. `openPlan` is the one
+  // on the button; the menu lists the plans when there are several.
+  const expectSettledPlans = async (plans: string[], openPlan: string) => {
+    await expect.poll(() => backend.atticPlans.map((r) => r.name), { timeout: VP_POLL }).toEqual(plans)
+    await expect(page.getByRole('button', { name: `Plan: ${openPlan}`, exact: true })).toBeVisible({ timeout: VP_POLL })
+    // making a copy closes the menu again, some time after the copy is there
+    await expect(async () => {
+      if (!(await menu.isVisible())) await page.getByRole('button', { name: `Plan: ${openPlan}`, exact: true }).click({ timeout: VP_POLL })
+      await expect(menu.getByRole('button', { name: 'Ny kopia av planen' })).toBeEnabled({ timeout: 2000 })
+    }).toPass({ timeout: VP_POLL })
+    await expect(names).toHaveText(plans.length > 1 ? plans : [])
+    if (plans.length > 1) await expect(menu.locator('[aria-current="true"]')).toHaveText(openPlan)
   }
 
-  await expectSettledPlans(['Husplanen'])
-  const originalId = await picker.inputValue()
-  await bar.getByRole('button', { name: 'Ny kopia' }).click()
-  await expectSettledPlans(['Husplanen', 'Husplanen (kopia)'])
-  await expect(picker.locator('option:checked')).toHaveText('Husplanen (kopia)')
+  await expectSettledPlans(['Husplanen'], 'Husplanen')
+  const originalId = backend.atticPlans[0].id
+  await menu.getByRole('button', { name: 'Ny kopia av planen' }).click()
+  await expectSettledPlans(['Husplanen', 'Husplanen (kopia)'], 'Husplanen (kopia)')
 
   await page.reload()
-  await expect(picker.locator('option')).toHaveText(['Husplanen', 'Husplanen (kopia)'])
   // the open variant is remembered on this device
-  await expect(picker.locator('option:checked')).toHaveText('Husplanen (kopia)')
+  await expectSettledPlans(['Husplanen', 'Husplanen (kopia)'], 'Husplanen (kopia)')
 
-  await bar.getByRole('button', { name: 'Ta bort', exact: true }).click()
-  await page.getByRole('button', { name: 'Ta bort planen' }).click()
-  await expectSettledPlans(['Husplanen'])
+  await menu.getByRole('button', { name: 'Ta bort planen' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Ta bort planen' }).click()
+  await expectSettledPlans(['Husplanen'], 'Husplanen')
   expect(backend.atticPlans[0].id).toBe(originalId)
 
   await page.reload()
-  await expect(picker.locator('option')).toHaveText(['Husplanen'])
-  await expect(picker).toHaveValue(originalId)
-  await expect(page.locator('.vp-list')).toContainText('Takfönster')
+  await expectSettledPlans(['Husplanen'], 'Husplanen')
+  expect(await page.evaluate(() => localStorage.getItem('vp-active-plan-v1'))).toBe(originalId)
   // one variant left: delete is not offered
-  await expect(bar.getByRole('button', { name: 'Ta bort', exact: true })).toHaveCount(0)
+  await expect(menu.getByRole('button', { name: 'Ta bort planen' })).toHaveCount(0)
+  await expect(await vpOpenList(page)).toContainText('Takfönster')
   expect(errors).toEqual([])
 })
 

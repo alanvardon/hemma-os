@@ -199,7 +199,7 @@ function crossedBounds(geo: Geometry, pts: readonly Pt[], lim: number): HlBox[] 
  */
 const doorCam = (geo: Geometry, plan: Slice, i: number): Camera | undefined => measureSteps(geo, plan).find((s) => s.code === 'D' + (i + 1))?.cam
 
-/** A door on the floor below as a box in its wall (the Measure tab's D-step box). */
+/** A door on the floor below as a box in its wall (the box of its D step under Measure). */
 function belowDoorBox(geo: Geometry, plan: Slice, i: number): HlBox | null {
   const B = plan.options.below
   const d = B.doors[i]

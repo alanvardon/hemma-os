@@ -159,6 +159,18 @@ describe('Measure', () => {
     expect(toast().queryByRole('button')).toBeNull() // it would take the new door away
   })
 
+  it('undoing a new door takes its form away too, and one Esc then closes Measure', async () => {
+    await open()
+    await userEvent.click(dock(/^Measure/))
+    await userEvent.click(screen.getByRole('tab', { name: /^Doors/ }))
+    await userEvent.click(button('Add a door'))
+    expect(region('Door 8, south wall')).toBeInTheDocument()
+    await undo()
+    expect(region('Measure')).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    expect(region('Measure')).toBeNull()
+  })
+
   it('each value is one step back with Undo', async () => {
     await open()
     const start = plan()
@@ -209,6 +221,33 @@ describe('Adjust', () => {
     expect(east()).toBeCloseTo(0.12, 6)
     await undo()
     expect(item(desk.id)).toEqual(desk)
+  })
+
+  it('keeps a number that was typed when another thing is picked in the 3D view', async () => {
+    await open()
+    const desk = plan().items.find((i) => i.type === 'desk')!.id
+    const form = await adjust(desk, 'Desk')
+    const width = within(form).getByLabelText('Width')
+    await userEvent.clear(width)
+    await userEvent.type(width, '131')
+    // the scene picks at the press itself, before the browser moves the focus
+    const canvas = screen.getByTestId('scene')
+    canvas.addEventListener('pointerdown', () => h.props!.onSelect('b1'), { once: true })
+    fireEvent.pointerDown(canvas)
+    expect(region('Bed')).toBeInTheDocument()
+    expect(plan().items.find((i) => i.id === desk)).toMatchObject({ w: 1.31 })
+  })
+
+  it('does not come back by itself for the next thing, after Undo took its own away', async () => {
+    await open()
+    await userEvent.click(dock(/^Add/))
+    await userEvent.click(button('Sofa'))
+    await userEvent.click(within(bar('Sofa')!).getByRole('button', { name: 'Adjust' }))
+    await undo()
+    expect(region('Sofa')).toBeNull()
+    select('b1')
+    expect(region('Bed')).toBeNull()
+    expect(bar('Bed')).toBeInTheDocument()
   })
 
   it('a slider is one step back however far it was dragged', async () => {

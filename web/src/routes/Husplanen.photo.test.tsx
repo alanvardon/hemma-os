@@ -120,6 +120,12 @@ describe('Photo mode', () => {
 
   it('Esc exits, and so does the scene ending it (a press on the view, a plan change)', async () => {
     await enter()
+    // not the Esc of a dialog over it, such as two versions of the plan to choose from
+    const dialog = document.body.appendChild(document.createElement('dialog'))
+    dialog.open = true
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(h.stops).toBe(0)
+    dialog.remove()
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(h.stops).toBe(1)
     expect(screen.queryByRole('group', { name: 'Photo mode' })).toBeNull()

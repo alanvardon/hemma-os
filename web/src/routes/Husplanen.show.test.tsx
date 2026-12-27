@@ -29,6 +29,7 @@ const h = vi.hoisted(() => ({
   /** The next part to be loaded does not come. */
   broken: false,
   roomStored: false,
+  conflict: null as null | ((c: unknown) => void),
 }))
 
 vi.mock('./husplanen/scene/Scene', async () => {
@@ -77,7 +78,10 @@ vi.mock('../lib/husplanen-store', () => ({
   savePlan: vi.fn(),
   deletePlan: vi.fn(),
   pendingConflict: vi.fn(() => null),
-  onConflictChange: vi.fn(() => () => {}),
+  onConflictChange: vi.fn((l: (c: unknown) => void) => {
+    h.conflict = l
+    return () => {}
+  }),
   newPlanRow: vi.fn(),
   duplicatePlanRow: vi.fn(),
   normalizePlanName: vi.fn((s: string) => s.trim() || null),
@@ -359,6 +363,17 @@ describe('Nothing is left of it', () => {
     key('Escape')
     key('z', { metaKey: true })
     expect(h.props!.plan).toEqual(plan)
+  })
+
+  it('is over when the plan could not be read again, and does not start by itself with the next one', async () => {
+    await start()
+    vi.mocked(store.loadPlans).mockRejectedValueOnce(new Error('offline'))
+    act(() => h.conflict!({ id: 'op-1', resource: 'attic_plans' }))
+    act(() => h.conflict!(null))
+    fireEvent.click(await appears(() => screen.queryByRole('button', { name: 'Try again' })))
+    await appears(() => screen.queryByTestId('scene'))
+    expect(show()).toBeNull()
+    expect(dockShow()).toBeInTheDocument()
   })
 
   it('started from an open problem, it comes back to where the camera was before that', async () => {

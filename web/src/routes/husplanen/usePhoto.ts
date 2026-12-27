@@ -41,7 +41,7 @@ export function usePhoto(sceneRef: RefObject<SceneHandle | null>, showToast: (ms
 
   useEffect(() => {
     if (!on) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') exit() }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) exit() }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [on, exit])
