@@ -628,3 +628,139 @@ describe('useMortgageWorkspace — undo', () => {
     expect(result.current.feedback.toast).toMatchObject({ show: true, msg: expect.stringContaining('Bankprofil för Old bank') })
   })
 })
+
+// A save that is kept on the device throws too. A form that stays open then adds
+// the row once more when Save is pressed again.
+describe('a save that is kept on this device', () => {
+  const offline = () => new PersistenceError('offline', { queued: true })
+  const refused = () => new PersistenceError('validation', { queued: true })
+  const REFUSED = 'Ändringen kunde inte sparas. Kontrollera uppgifterna och försök igen.'
+  type Workspace = Awaited<ReturnType<typeof mountWorkspace>>['current']
+  const partData = { label: 'Del', loan_number: '', start_balance: 400_000, start_date: '2026-02-01', archived: false }
+  const paymentData = { loan_part_id: 'cloud-part', date: '2026-07-01', kind: 'interest', amount: 2_500, paid_by: 'joint', source: 'manual', description: '', balance_after: null } as Omit<Payment, 'id' | 'created_at'>
+  const valueData = { date: '2026-07-01', value: 4_400_000, note: '', is_purchase: false }
+  const rateData = { loan_part_id: 'cloud-part', start_date: '2026-08-01', end_date: null, rate: 4.29, rate_type: 'rörlig' as const }
+  const change = { selection: { kind: 'custom' as const, label: 'Nya banken' }, label: 'Nytt', effective_date: '2026-02-01', parts: [{ label: 'Del', balance: 400_000, planned_amortization: null }] }
+  const agreement = { selection: { kind: 'custom' as const, label: 'Nya banken' }, label: 'Nytt', start_date: '2026-02-01' }
+  const WRITES = ['addPayment', 'updatePayment', 'addPayments', 'addValuation', 'updateValuation', 'addRatePeriod', 'updateRatePeriod', 'addLoanPart', 'updateLoanPart', 'addBank', 'updateBank', 'addMortgage', 'updateMortgage', 'changeMortgageBank'] as const
+
+  beforeEach(() => { for (const name of WRITES) vi.mocked(Store[name]).mockReset().mockResolvedValue({ id: 'new' } as never) })
+
+  const adds = [
+    { name: 'a payment', run: (w: Workspace) => w.actions.payments.save(paymentData, null), write: 'addPayment', done: 'Betalning sparad.' },
+    { name: 'a copied payment', run: (w: Workspace) => w.actions.payments.copy({ ...paymentData, id: 'x', created_at: '' }, ['a', 'b']), write: 'addPayments', done: 'Kopierad till 2 delar.' },
+    { name: 'a value', run: (w: Workspace) => w.actions.valuations.save(valueData, null), write: 'addValuation', done: 'Värdering sparad.' },
+    { name: 'a loan part', run: (w: Workspace) => w.actions.parts.save(partData, null), write: 'addLoanPart', done: 'Lånedel tillagd.' },
+    { name: 'a rate', run: async (w: Workspace) => (await w.actions.parts.savePeriod('cloud-part', rateData)).ok, write: 'addRatePeriod', done: 'Ny räntesats sparad.' },
+    { name: 'an agreement', run: async (w: Workspace) => { await w.actions.agreements.create({ ...agreement, selection: { kind: 'existing', bankId: 'b2' } }); return true }, write: 'addMortgage', done: 'Bolåneavtal skapat.' },
+    { name: 'a bank change', run: async (w: Workspace) => { await w.actions.agreements.changeBank({ ...change, selection: { kind: 'existing', bankId: 'b2' } }); return true }, write: 'changeMortgageBank', done: 'Bankbyte genomfört. Lägg till räntevillkor för de nya lånedelarna.' },
+  ] as const
+
+  it.each(adds)('$name, offline: the form closes, the rows are read again, and the message says where it is', async ({ run, write, done }) => {
+    vi.mocked(Store[write]).mockRejectedValue(offline())
+    const result = await mountWorkspace()
+    const reads = vi.mocked(Store.listPayments).mock.calls.length
+    await act(async () => { expect(await run(result.current)).toBe(true) })
+    expect(Store[write]).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(Store.listPayments).mock.calls.length).toBeGreaterThan(reads)
+    expect(result.current.feedback.toast).toEqual({ msg: done + ' Inte sparat i molnet än.', show: true })
+    expect(result.current.feedback.saved).toBe(false)
+  })
+
+  it.each(adds)('$name that the server refuses: the row is on this device, so the form closes and the message says why', async ({ run, write }) => {
+    vi.mocked(Store[write]).mockRejectedValue(refused())
+    const result = await mountWorkspace()
+    await act(async () => { expect(await run(result.current)).toBe(true) })
+    expect(result.current.feedback.toast).toEqual({ msg: REFUSED, show: true })
+    expect(result.current.feedback.saved).toBe(false)
+  })
+
+  it.each(adds)('$name that the device can not keep: the form stays open', async ({ run, write }) => {
+    vi.mocked(Store[write]).mockRejectedValue(new PersistenceError('unknown'))
+    const result = await mountWorkspace()
+    await act(async () => { expect(await run(result.current).catch(() => false)).toBe(false) })
+    expect(result.current.feedback.saved).toBe(false)
+  })
+
+  const edits = [
+    { name: 'a payment', run: (w: Workspace) => w.actions.payments.save(paymentData, 'x'), write: 'updatePayment', done: 'Betalning sparad.' },
+    { name: 'a value', run: (w: Workspace) => w.actions.valuations.save(valueData, 'x'), write: 'updateValuation', done: 'Värdering sparad.' },
+    { name: 'a loan part', run: (w: Workspace) => w.actions.parts.save(partData, 'x'), write: 'updateLoanPart', done: 'Lånedel uppdaterad.' },
+    { name: 'a rate', run: async (w: Workspace) => (await w.actions.parts.savePeriod('cloud-part', rateData, 'x')).ok, write: 'updateRatePeriod', done: 'Ränteperioden uppdaterad.' },
+  ] as const
+
+  it.each(edits)('a change of $name: closes offline, stays open when refused', async ({ run, write, done }) => {
+    vi.mocked(Store[write]).mockRejectedValueOnce(offline()).mockRejectedValueOnce(refused())
+    const result = await mountWorkspace()
+    await act(async () => { expect(await run(result.current)).toBe(true) })
+    expect(result.current.feedback.toast.msg).toBe(done + ' Inte sparat i molnet än.')
+    await act(async () => { expect(await run(result.current)).toBe(false) })
+    expect(result.current.feedback.toast.msg).toBe(REFUSED)
+  })
+
+  it('a rate offline also closes the one before it', async () => {
+    seedReads([cloudPart], [ratePeriod({ id: 'rp-prev', loan_part_id: 'cloud-part', end_date: null })])
+    vi.mocked(Store.addRatePeriod).mockRejectedValue(offline())
+    vi.mocked(Store.updateRatePeriod).mockRejectedValue(offline())
+    const result = await mountWorkspace()
+    await act(async () => { expect(await result.current.actions.parts.savePeriod('cloud-part', rateData)).toEqual({ ok: true }) })
+    expect(Store.updateRatePeriod).toHaveBeenCalledWith('rp-prev', { end_date: '2026-07-31' })
+    expect(result.current.feedback.toast.msg).toBe('Ny räntesats sparad. Inte sparat i molnet än.')
+  })
+
+  it('a new purchase price takes the place of the old one offline, and is not added again when that fails', async () => {
+    const old: Valuation = { id: 'val-1', created_at: '', date: '2026-01-02', value: 4_000_000, note: '', is_purchase: true }
+    vi.mocked(Store.listValuations).mockResolvedValue([old])
+    vi.mocked(Store.addValuation).mockRejectedValue(offline())
+    vi.mocked(Store.updateValuation).mockRejectedValueOnce(offline()).mockRejectedValueOnce(new PersistenceError('unknown'))
+    const result = await mountWorkspace()
+    const save = () => result.current.actions.valuations.save({ ...valueData, is_purchase: true }, null)
+    await act(async () => { expect(await save()).toBe(true) })
+    expect(Store.updateValuation).toHaveBeenCalledWith('val-1', { is_purchase: false })
+    expect(result.current.feedback.toast.msg).toBe('Köpeskilling sparad. Inte sparat i molnet än.')
+    await act(async () => { expect(await save()).toBe(true) })
+    expect(result.current.feedback.toast.msg).toBe('Kunde inte spara ändringen. Försök igen.')
+  })
+
+  it.each([
+    ['an agreement', 'addMortgage', (w: Workspace) => w.actions.agreements.create(agreement), 'bank_id'],
+    ['a bank change', 'changeMortgageBank', (w: Workspace) => w.actions.agreements.changeBank(change), 'bank_id'],
+  ] as const)('%s with a new bank, offline: one bank, and the agreement has it', async (_name, write, run, key) => {
+    vi.mocked(Store.addBank).mockImplementation(async (bank) => {
+      const before = vi.mocked(Store.cachedSnapshot)()
+      vi.mocked(Store.cachedSnapshot).mockReturnValue({ ...before, banks: [...before.banks, { ...bank, id: 'b-new', created_at: '' } as Bank] })
+      throw offline()
+    })
+    vi.mocked(Store[write]).mockRejectedValue(offline())
+    const result = await mountWorkspace()
+    await act(() => run(result.current))
+    expect(Store.addBank).toHaveBeenCalledTimes(1)
+    expect(Store[write]).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(Store[write]).mock.calls[0][0]).toMatchObject({ [key]: 'b-new' })
+  })
+
+  it('a bank profile with a new bank, offline: everything is kept and the dialog closes', async () => {
+    vi.mocked(Store.addBank).mockImplementation(async (bank) => {
+      const before = vi.mocked(Store.cachedSnapshot)()
+      vi.mocked(Store.cachedSnapshot).mockReturnValue({ ...before, banks: [...before.banks, { ...bank, id: 'b-new', created_at: '' } as Bank] })
+      throw offline()
+    })
+    vi.mocked(Store.updateMortgage).mockRejectedValue(offline())
+    vi.mocked(Store.updateBank).mockRejectedValue(offline())
+    const result = await mountWorkspace()
+    await act(() => result.current.actions.agreements.saveBankProfile({ selection: { kind: 'custom', label: 'Nya banken' }, year_basis: 360 }))
+    expect(Store.updateMortgage).toHaveBeenCalledWith('m1', { bank_id: 'b-new' })
+    expect(Store.updateBank).toHaveBeenCalledWith('b-new', { year_basis: 360, year_basis_source: 'declared' })
+    expect(result.current.feedback.toast.msg).toBe('Bankprofil sparad. Inte sparat i molnet än.')
+  })
+
+  it.each(adds.slice(0, 4))('$name: a second press while it is being saved does nothing', async ({ run, write }) => {
+    let finish!: () => void
+    vi.mocked(Store[write]).mockReturnValue(new Promise<never>((resolve) => { finish = () => resolve([] as never) }))
+    const result = await mountWorkspace()
+    const first = run(result.current)
+    await act(async () => { expect(await run(result.current)).toBe(false) })
+    await act(async () => { finish(); expect(await first).toBe(true) })
+    expect(Store[write]).toHaveBeenCalledTimes(1)
+  })
+})
