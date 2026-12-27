@@ -1,5 +1,4 @@
 import { useEffect } from 'react'
-import { completeLink, BankFeedClientError } from '../lib/bank-feed-store'
 import { useLang, useMessages } from './LanguageProvider'
 import { useSecondFactor } from './useSecondFactor'
 import { m } from './messages'
@@ -27,9 +26,10 @@ export default function BankCallbackHandler() {
       postBankNotice(msg)
     }
     if (cb.kind === 'cancelled') { finish(t.cancelled); return }
-    withSecondFactor(() => completeLink(cb.code, cb.state)).then(
+    // Only now: every visit to the home page would otherwise wait for the bank code.
+    withSecondFactor(async () => (await import('../lib/bank-feed-store')).completeLink(cb.code, cb.state)).then(
       link => finish(link.done ? linkResultMessage(link.value, lang) : t.cancelled),
-      err => finish(err instanceof BankFeedClientError && err.code === 'invalid_state'
+      err => finish((err as { code?: unknown } | null)?.code === 'invalid_state'
         ? t.failedRetry
         : t.failed),
     )

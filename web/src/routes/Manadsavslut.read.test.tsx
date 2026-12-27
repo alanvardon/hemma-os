@@ -1,15 +1,15 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultSettings, type Item } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
 import { reportRead } from '../lib/read-status'
 import { reloadApp } from '../lib/version'
-import Manadsavslut from './Manadsavslut'
+import { cloudResult, importFile, press, renderMonthEnd } from '../test/monthEnd'
 
 vi.mock('../lib/manadsavslut-store')
+vi.mock('@number-flow/react', () => import('../test/numberFlow'))
 vi.mock('../lib/version', () => ({ reloadApp: vi.fn() }))
 
 const settings = defaultSettings()
@@ -33,22 +33,7 @@ const item = (id: string, description = 'Fiktiv mat'): Item => ({
   source: 'manual',
 })
 
-const cloudResult = (rows: Item[] = []): Store.MonthEndItemReadResult => ({
-  rows,
-  source: 'cloud',
-  degraded: false,
-  rejectedRowCount: 0,
-  diagnostics: [],
-  allCloudRowsRejected: false,
-})
-
-function renderRoute() {
-  const router = createMemoryRouter([
-    { path: '/manadsavslut', element: <Manadsavslut /> },
-    { path: '/', element: <div>Home</div> },
-  ], { initialEntries: ['/manadsavslut'] })
-  return render(<RouterProvider router={router} />)
-}
+const FIRST = 'Dela på utgifterna och gör upp en gång i månaden'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -63,13 +48,13 @@ describe('Månadsavslut item read states', () => {
     let resolveRead!: (result: Store.MonthEndItemReadResult) => void
     vi.mocked(Store.listItemsDetailed).mockReturnValue(new Promise((resolve) => { resolveRead = resolve }))
 
-    renderRoute()
+    renderMonthEnd('purchases')
 
     expect(screen.getByText('Läser in sparade poster…')).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: /Importera kontoutdrag/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: FIRST })).not.toBeInTheDocument()
 
     await act(async () => { resolveRead(cloudResult()) })
-    expect(await screen.findByRole('heading', { name: /Importera kontoutdrag/ })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: FIRST })).toBeInTheDocument()
   })
 
   it('shows cached rows immediately and labels them degraded when cloud is unavailable', async () => {
@@ -84,7 +69,7 @@ describe('Månadsavslut item read states', () => {
       allCloudRowsRejected: false,
     })
 
-    renderRoute()
+    renderMonthEnd('purchases')
 
     expect(screen.getByText('Fiktiv mat')).toBeInTheDocument()
     expect(await screen.findByText(/Poster från den senast sparade kopian visas/)).toBeInTheDocument()
@@ -104,11 +89,11 @@ describe('Månadsavslut item read states', () => {
       allCloudRowsRejected: true,
     })
 
-    renderRoute()
+    renderMonthEnd('purchases')
 
     expect(await screen.findByText('Sparade poster finns i molnet men kunde inte läsas säkert.')).toBeInTheDocument()
     expect(screen.getByText(/Diagnos: 2 poster avvisades · ogiltigt köpdatum \(NN\/NN\/NN\), ogiltig skapad tid/)).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: /Importera kontoutdrag/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: FIRST })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Försök igen' })).toBeInTheDocument()
   })
 
@@ -124,7 +109,7 @@ describe('Månadsavslut item read states', () => {
       allCloudRowsRejected: true,
     })
 
-    renderRoute()
+    renderMonthEnd('purchases')
 
     expect(screen.getByText('Fiktiv cachepost')).toBeInTheDocument()
     expect(await screen.findByText('Sparade poster finns i molnet men kunde inte läsas säkert.')).toBeInTheDocument()
@@ -142,11 +127,10 @@ describe('Månadsavslut item read states', () => {
       allCloudRowsRejected: false,
     })
 
-    renderRoute()
+    renderMonthEnd('purchases')
 
     expect(await screen.findByText('Fiktiv bussbiljett')).toBeInTheDocument()
     expect(screen.getByText('En sparad post kunde inte läsas säkert. Övriga poster visas.')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: /Importera kontoutdrag/ })).toBeInTheDocument()
   })
 
   it('retry replaces unavailable state with a healthy cloud result', async () => {
@@ -163,9 +147,9 @@ describe('Månadsavslut item read states', () => {
       .mockResolvedValueOnce(cloudResult([recovered]))
 
     const user = userEvent.setup()
-    renderRoute()
+    renderMonthEnd('purchases')
     expect(await screen.findByText('Kunde inte hämta sparade poster. Försök igen för att avgöra vilka poster som finns.')).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: /Importera kontoutdrag/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: FIRST })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Försök igen' }))
 
     expect(await screen.findByText('Fiktiv återställd post')).toBeInTheDocument()
@@ -179,10 +163,8 @@ describe('Månadsavslut item date write boundaries', () => {
   it('passes the manual date input to addItem as canonical ISO', async () => {
     vi.mocked(Store.addItem).mockResolvedValue(item('manual-saved'))
     const user = userEvent.setup()
-    renderRoute()
-
-    await screen.findByRole('heading', { name: /Importera kontoutdrag/ })
-    await user.click(screen.getByRole('button', { name: '+ Lägg till post manuellt' }))
+    renderMonthEnd()
+    await press('Lägg till ett köp')
     fireEvent.change(screen.getByLabelText('Datum'), { target: { value: '2026-02-01' } })
     await user.type(screen.getByLabelText('Beskrivning'), 'Fiktivt manuellt köp')
     await user.type(screen.getByLabelText('Debiterat belopp — minus för en återbetalning'), '100')
@@ -199,13 +181,11 @@ describe('Månadsavslut item date write boundaries', () => {
   it('previews an exact day-first CSV date as canonical ISO and persists that previewed value', async () => {
     vi.mocked(Store.addItems).mockResolvedValue([item('csv-saved')])
     const user = userEvent.setup()
-    const { container } = renderRoute()
-
-    await screen.findByRole('heading', { name: /Importera kontoutdrag/ })
+    renderMonthEnd()
     const csv = 'Date,Description,Amount\n01/02/2026,Fiktivt CSV-köp,-100\n'
     const file = new File([csv], 'statement.csv', { type: 'text/csv' })
     Object.defineProperty(file, 'text', { value: () => Promise.resolve(csv) })
-    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } })
+    await importFile(file)
 
     expect(await screen.findByText('2026-02-01')).toBeInTheDocument()
     expect(screen.queryByText('01/02/2026')).not.toBeInTheDocument()
@@ -219,13 +199,11 @@ describe('Månadsavslut item date write boundaries', () => {
   })
 
   it('marks an unsupported CSV date invalid and prevents it from being added', async () => {
-    const { container } = renderRoute()
-
-    await screen.findByRole('heading', { name: /Importera kontoutdrag/ })
+    renderMonthEnd()
     const csv = 'Date,Description,Amount\n01/02/26,Fiktivt ogiltigt köp,-100\n'
     const file = new File([csv], 'unsupported-date.csv', { type: 'text/csv' })
     Object.defineProperty(file, 'text', { value: () => Promise.resolve(csv) })
-    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } })
+    await importFile(file)
 
     expect(await screen.findByText('Ogiltigt datum')).toBeInTheDocument()
     expect(screen.getByText('ogiltigt datum')).toBeInTheDocument()
@@ -246,37 +224,35 @@ describe('Månadsavslut settlement history when it cannot be read (plan 204)', (
     reportRead('monthend_payments', source)
     return rows as never
   }
-  const historyCount = () => screen.getByRole('heading', { name: 'Tidigare avslut' }).parentElement!.querySelector('.count-pill')
   afterEach(() => { reportRead('monthend_payments', 'cloud'); vi.mocked(reloadApp).mockClear() })
 
   it('says so instead of claiming there are none, until a later read is good', async () => {
     vi.mocked(Store.listPayments).mockImplementation(answer('failed'))
-    renderRoute()
+    renderMonthEnd()
     expect(await screen.findByText(FAILED)).toBeInTheDocument()
     expect(screen.queryByText(NONE)).not.toBeInTheDocument()
-    expect(historyCount()).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Försök igen' }))
     expect(reloadApp).toHaveBeenCalledTimes(1)
 
     act(() => { reportRead('monthend_payments', 'cloud') })
-    expect(screen.getByText(NONE)).toBeInTheDocument()
-    expect(historyCount()).toHaveTextContent('0')
+    // Now it is known that there is nothing at all.
+    expect(screen.getByRole('heading', { name: FIRST })).toBeInTheDocument()
     expect(screen.queryByText(FAILED)).not.toBeInTheDocument()
   })
 
   it('shows the normal empty history after a good, empty read', async () => {
+    vi.mocked(Store.listItemsDetailed).mockResolvedValue(cloudResult([item('open')]))
     vi.mocked(Store.listPayments).mockImplementation(answer('cloud'))
-    renderRoute()
-    await screen.findByRole('heading', { name: /Importera kontoutdrag/ })
+    renderMonthEnd()
+    await screen.findByText(/är skyldig/, { selector: '.balance-label' })
     expect(screen.getByText(NONE)).toBeInTheDocument()
     expect(screen.queryByText(FAILED)).not.toBeInTheDocument()
   })
 
   it('shows the saved settlements after a failed read', async () => {
     vi.mocked(Store.listPayments).mockImplementation(answer('failed', [payment]))
-    renderRoute()
+    renderMonthEnd()
     expect(await screen.findByText(/Juni/)).toBeInTheDocument()
-    expect(historyCount()).toHaveTextContent('1')
     expect(screen.queryByText(FAILED)).not.toBeInTheDocument()
   })
 })

@@ -6,6 +6,7 @@ import { linkResultMessage } from '../../lib/bank-callback'
 import { monthLabel } from '../../lib/manadsavslut'
 import { bankErrorMessage, consentWarning } from './bankCopy'
 import { m, readErrorText } from './messages'
+import { vm } from './views/messages'
 
 describe('bankCopy in both languages', () => {
   it('maps every error code from the Edge Function to copy', () => {
@@ -40,10 +41,12 @@ describe('settlement direction wording (owed_by = debtor)', () => {
   it('names the debtor first in both languages', () => {
     expect(m.sv.balance.owes('Sam', 'Alex')).toBe('Sam är skyldig Alex')
     expect(m.en.balance.owes('Sam', 'Alex')).toBe('Sam owes Alex')
-    expect(m.sv.history.owes('Sam', '120 kr')).toBe('Sam är skyldig 120 kr')
-    expect(m.en.history.owes('Sam', '120 kr')).toBe('Sam owes 120 kr')
-    expect(m.sv.history.paid('Alex', '240 kr')).toBe('Alex betalade 240 kr')
-    expect(m.en.history.paid('Alex', '240 kr')).toBe('Alex paid 240 kr')
+    expect(vm.sv.settle.owesFor('Sam', 'Alex')).toBe('Sam är skyldig för det Alex har betalat')
+    expect(vm.en.settle.owesFor('Sam', 'Alex')).toBe('Sam owes for what Alex paid')
+    expect(vm.sv.settle.paid('Sam', 'Alex')).toBe('Sam betalade Alex')
+    expect(vm.en.settle.paid('Sam', 'Alex')).toBe('Sam paid Alex')
+    expect(vm.sv.purchases.owes('Sam', '120 kr')).toBe('Sam är skyldig 120 kr')
+    expect(vm.en.purchases.owes('Sam', '120 kr')).toBe('Sam owes 120 kr')
   })
 })
 

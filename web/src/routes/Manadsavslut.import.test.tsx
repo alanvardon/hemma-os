@@ -5,23 +5,19 @@
 // here; only the store is mocked.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defaultSettings, type Item } from '../lib/manadsavslut'
+import { defaultSettings } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
-import Manadsavslut from './Manadsavslut'
+import { cloudResult, importFile, openImport, renderMonthEnd } from '../test/monthEnd'
 
 vi.mock('../lib/manadsavslut-store')
+vi.mock('@number-flow/react', () => import('../test/numberFlow'))
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 const FIXTURES = resolve(__dirname, '../lib/__fixtures__')
 const settings = defaultSettings()
-
-const cloudResult = (rows: Item[] = []): Store.MonthEndItemReadResult => ({
-  rows, source: 'cloud', degraded: false, rejectedRowCount: 0, diagnostics: [], allCloudRowsRejected: false,
-})
 
 // jsdom's Blob may not implement arrayBuffer()/text(), and a Node Buffer's
 // backing store comes from another realm, failing read-excel-file's
@@ -37,17 +33,10 @@ function fileFromBytes(bytes: Uint8Array, name: string, type: string): File {
 }
 const fixture = (name: string) => fileFromBytes(readFileSync(resolve(FIXTURES, name)), name, XLSX_MIME)
 
-function renderRoute() {
-  const router = createMemoryRouter([
-    { path: '/manadsavslut', element: <Manadsavslut /> },
-    { path: '/', element: <div>Home</div> },
-  ], { initialEntries: ['/manadsavslut'] })
-  return render(<RouterProvider router={router} />)
-}
-
-async function drop(container: HTMLElement, file: File) {
-  await screen.findByRole('heading', { name: /Importera kontoutdrag/ })
-  fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } })
+async function drop(file: File) {
+  renderMonthEnd()
+  await importFile(file)
+  return document.body
 }
 
 const triageTable = () => document.querySelector('table.triage-table') as HTMLTableElement | null
@@ -64,14 +53,12 @@ beforeEach(() => {
 
 describe('Månadsavslut statement import — formats', () => {
   it('advertises .xlsx on the dropzone input', async () => {
-    const { container } = renderRoute()
-    await screen.findByRole('heading', { name: /Importera kontoutdrag/ })
-    expect(container.querySelector('input[type="file"]')!.getAttribute('accept')).toContain('.xlsx')
+    renderMonthEnd()
+    expect((await openImport()).accept).toContain('.xlsx')
   })
 
   it('rejects a legacy .xls with the Swedish toast and keeps the dropzone', async () => {
-    const { container } = renderRoute()
-    await drop(container, fileFromBytes(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]), 'kontoutdrag.xls', 'application/vnd.ms-excel'))
+    const container = await drop(fileFromBytes(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]), 'kontoutdrag.xls', 'application/vnd.ms-excel'))
 
     expect(await screen.findByText('.xls stöds inte. Öppna filen i Excel och spara om den som .xlsx eller .csv.')).toBeInTheDocument()
     expect(container.querySelector('.dropzone')).toBeInTheDocument()
@@ -79,8 +66,7 @@ describe('Månadsavslut statement import — formats', () => {
   })
 
   it('shows "Kunde inte läsa filen" for a corrupt .xlsx and opens no config panel', async () => {
-    const { container } = renderRoute()
-    await drop(container, fileFromBytes(new TextEncoder().encode('inte en zip-fil'), 'trasig.xlsx', XLSX_MIME))
+    const container = await drop(fileFromBytes(new TextEncoder().encode('inte en zip-fil'), 'trasig.xlsx', XLSX_MIME))
 
     expect(await screen.findByText(/^Kunde inte läsa filen/)).toBeInTheDocument()
     expect(container.querySelector('.import-config')).not.toBeInTheDocument()
@@ -91,8 +77,7 @@ describe('Månadsavslut statement import — formats', () => {
   it('reads an .xlsx with preamble rows: maps columns, triages rows and says which row the header was on', async () => {
     vi.mocked(Store.addItems).mockResolvedValue([])
     const user = userEvent.setup()
-    const { container } = renderRoute()
-    await drop(container, fixture('statement-preamble.xlsx'))
+    const container = await drop(fixture('statement-preamble.xlsx'))
 
     expect(await screen.findByText(/rubrik på rad 4/)).toBeInTheDocument()
     expect(container.querySelector('.file-pill')!.textContent).toBe('statement-preamble.xlsx · 4 rader · Kontoutdrag · rubrik på rad 4')
@@ -115,8 +100,7 @@ describe('Månadsavslut statement import — formats', () => {
 
   it('offers a sheet picker for a two-sheet book and re-derives rows when switching to Blad2', async () => {
     const user = userEvent.setup()
-    const { container } = renderRoute()
-    await drop(container, fixture('statement-two-sheets.xlsx'))
+    const container = await drop(fixture('statement-two-sheets.xlsx'))
 
     const picker = await screen.findByLabelText('Vilket blad?')
     expect(picker).toHaveDisplayValue('Blad1')
@@ -134,9 +118,8 @@ describe('Månadsavslut statement import — formats', () => {
   it('still imports a CSV exactly as before: delimiter pill and unchanged provenance', async () => {
     vi.mocked(Store.addItems).mockResolvedValue([])
     const user = userEvent.setup()
-    const { container } = renderRoute()
     const csv = 'Datum;Beskrivning;Belopp\n2026-03-04;Fiktiv CSV-butik;-123,45\n'
-    await drop(container, fileFromBytes(new TextEncoder().encode(csv), 'kontoutdrag.csv', 'text/csv'))
+    const container = await drop(fileFromBytes(new TextEncoder().encode(csv), 'kontoutdrag.csv', 'text/csv'))
 
     expect(await screen.findByText('Fiktiv CSV-butik')).toBeInTheDocument()
     expect(container.querySelector('.file-pill')!.textContent).toBe('kontoutdrag.csv · 1 rad · “;”-avgränsad')

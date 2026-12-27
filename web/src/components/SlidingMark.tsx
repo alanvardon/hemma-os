@@ -38,7 +38,8 @@ export default function SlidingMark({ className, at }: {
       let changed = false
       for (const { target, contentRect: { width, height } } of entries) {
         const size = `${width}x${height}`
-        if (sizes.has(target) && sizes.get(target) !== size) changed = true
+        // Also the first time: something can have grown since the mark was placed.
+        if (sizes.get(target) !== size) changed = true
         sizes.set(target, size)
       }
       if (changed) place(false)

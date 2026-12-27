@@ -21,13 +21,15 @@ export interface ToolBarTab {
   to: To
   /** Something waits in this tab: a dot, and this text for those who can't see it. */
   note?: string
+  /** How many things wait: shown instead of the dot. `note` says it in words. */
+  count?: number
 }
 
 /** The top bar of a tool with several views. On a phone the tabs and "+" are a bar
  *  at the bottom of the screen; the space for it is kept free by components.css.
  *  Keep `backdrop-filter`, `transform` and `filter` off everything around it:
  *  they would tie the bottom bar to that element instead of to the screen. */
-export default function ToolBar({ path, title, tabs = [], current, add = [], more = [], saveVisible = false }: {
+export default function ToolBar({ path, title, tabs = [], current, add = [], more = [], figure, saveVisible = false }: {
   /** The tool's address, e.g. '/bolanekoll'. */
   path: string
   title: ReactNode
@@ -37,6 +39,8 @@ export default function ToolBar({ path, title, tabs = [], current, add = [], mor
   current?: string
   add?: readonly MenuEntry[]
   more?: readonly MenuEntry[]
+  /** The page's main number, while the page itself doesn't show it. */
+  figure?: ReactNode
   saveVisible?: boolean
 }) {
   const t = useMessages(m).toolBar
@@ -51,12 +55,17 @@ export default function ToolBar({ path, title, tabs = [], current, add = [], mor
       {!addInTabs && <span>{t.add}</span>}
     </ActionMenu>
   )
-  const tab = ({ id, label, icon, to, note }: ToolBarTab) => (
+  const tab = ({ id, label, icon, to, note, count }: ToolBarTab) => (
     // Back leaves the tool, whatever tabs were opened.
     <Link key={id} className="tool-bar-tab" to={to} replace aria-current={id === current ? 'page' : undefined}>
       <Icon icon={icon} size={20} />
       <span className="tool-bar-tab-label">{label}</span>
-      {note && <span className="tool-bar-dot"><span className="tool-bar-hidden">, {note}</span></span>}
+      {note && (
+        <span className={count ? 'tool-bar-count' : 'tool-bar-dot'}>
+          {count ? <span key={count} aria-hidden="true">{count}</span> : null}
+          <span className="tool-bar-hidden">, {note}</span>
+        </span>
+      )}
     </Link>
   )
   const middle = Math.ceil(tabs.length / 2)
@@ -85,6 +94,7 @@ export default function ToolBar({ path, title, tabs = [], current, add = [], mor
         </nav>
       )}
       <div className="tool-bar-end">
+        {figure !== undefined && <span className={'tool-bar-figure' + (figure ? ' is-on' : '')} aria-hidden="true">{figure}</span>}
         <span className={'save-state' + (saveVisible ? ' show' : '')}>{header.saved}</span>
         {!addInTabs && addMenu}
         {more.length > 0 && (

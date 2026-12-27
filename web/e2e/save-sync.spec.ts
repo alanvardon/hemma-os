@@ -289,8 +289,10 @@ async function mockBackend(page: Page): Promise<Backend> {
         const raw = new URL(req.url()).searchParams.get('id') ?? ''
         const ids = raw.replace(/^in\.\(|\)$/g, '').split(',').map((v) => v.replace(/"/g, ''))
         const { state } = req.postDataJSON() as { state: string }
+        // Only rows in the state the client expects: undecided ones to decide, decided ones to undo.
+        const from = new URL(req.url()).searchParams.get('state') ?? ''
         bank.inboxPatches.push({ ids, state })
-        for (const row of bank.inbox) if (ids.includes(String(row.id)) && row.state === 'new') row.state = state
+        for (const row of bank.inbox) if (ids.includes(String(row.id)) && from.includes(String(row.state))) row.state = state
         return route.fulfill({ status: 204, body: '' })
       }
     }
@@ -1362,7 +1364,7 @@ test('an .xlsx statement import survives reload, and the lazy parser chunk loads
   await mockBackend(page)
   await page.goto('/#/manadsavslut')
 
-  await expect(page.getByRole('heading', { name: /Importera kontoutdrag/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Importera en fil' }).click()
   await page.locator('input[type="file"][accept*=".xlsx"]').setInputFiles(
     fileURLToPath(new URL('../src/lib/__fixtures__/statement-preamble.xlsx', import.meta.url)),
   )
@@ -1372,14 +1374,18 @@ test('an .xlsx statement import survives reload, and the lazy parser chunk loads
   await page.getByRole('button', { name: /^Lägg till \d+ post(er)?$/ }).click()
 
   const imported = ['Nyårsmiddag', 'Taxi Stockholm', 'Apotek Hjärtat', 'Biltvätt']
-  const itemRow = (description: string) => page.locator('table.items-table td.col-desc', { hasText: description })
-  for (const description of imported) await expect(itemRow(description)).toBeVisible()
-  await expect(page.locator('table.items-table td.col-date', { hasText: '2025-12-31' })).toBeVisible()
+  // From the balance it lands on, to the list. The oldest of the months is folded.
+  const purchase = (description: string) => page.getByRole('button', { name: new RegExp(`^${description}`) })
+  await page.getByRole('link', { name: 'Köp', exact: true }).click()
+  await page.getByRole('button', { name: 'Visa äldre' }).click()
+  for (const description of imported) await expect(purchase(description)).toBeVisible()
+  await expect(purchase('Nyårsmiddag')).toContainText('31 dec')
 
   // page.reload(), NOT a same-hash page.goto — see project_web_landmines.md.
   await page.reload()
-  for (const description of imported) await expect(itemRow(description)).toBeVisible()
-  await expect(page.locator('table.items-table td.col-date', { hasText: '2026-03-01' })).toBeVisible()
+  await page.getByRole('button', { name: 'Visa äldre' }).click()
+  for (const description of imported) await expect(purchase(description)).toBeVisible()
+  await expect(purchase('Biltvätt')).toContainText('1 mars')
 
   expect(cspViolations).toEqual([])
   expect(errors).toEqual([])
@@ -1813,7 +1819,7 @@ test('CV editor deletes a tailored copy from the library and keeps the master af
   expect(backend.cvDocuments).toHaveLength(1)
 })
 
-// ── Plan 169 — bank feed → Månadsavslut triage ───────────────────────────────
+// ── Plan 169 — bank feed → Månadsavslut ───────────────────────────────────────
 
 const BANK_ACCOUNT_ID = 'bbbbbbbb-0000-4000-8000-000000000001'
 function seedBank(backend: Backend) {
@@ -1826,7 +1832,10 @@ function seedBank(backend: Backend) {
   })
 }
 
-test('bank feed: fetch → triage (duplicate pre-excluded) → import → reload keeps items → second fetch is empty', async ({ page }) => {
+/** An undecided purchase, by its name. */
+const toSort = (page: Page, name: string) => page.locator('[data-row]').filter({ hasText: name })
+
+test('bank feed: opening asks the bank by itself, and what is sorted is there after a reload', async ({ page }) => {
   const errors = trackPageErrors(page)
   const backend = await mockBackend(page)
   seedBank(backend)
@@ -1843,38 +1852,53 @@ test('bank feed: fetch → triage (duplicate pre-excluded) → import → reload
     { id: 'cccccccc-0000-4000-8000-000000000003', date_purchased: '2026-11-22', description: 'Retur Testkläder', charge: -120.5, created_at: '2026-12-01T10:00:02Z' },
   )
   await page.goto('/#/manadsavslut')
-  await expect(page.getByRole('heading', { name: /Importera kontoutdrag/ })).toBeVisible()
-  await page.getByRole('button', { name: 'Hämta nya transaktioner' }).click()
+  // Not counted before they are sorted: only the saved one is.
+  await page.getByRole('button', { name: 'Gör upp november' }).click()
+  await expect(page.locator('dialog[open] .sum-row', { hasText: 'Köp som stängs' })).toContainText('1')
+  await expect(page.locator('dialog[open] .sum-row', { hasText: 'Inte sorterade' })).toContainText('3')
+  await page.getByRole('button', { name: 'Avbryt' }).click()
+  await page.getByRole('link', { name: /^Att sortera.*3 köp att sortera/ }).click()
 
-  await expect(page.locator('.file-pill')).toHaveText('Bank · 3 transaktioner')
-  const triageRows = page.locator('table.triage-table tbody tr')
-  await expect(triageRows).toHaveCount(3)
-  await expect(page.locator('.triage-summary')).toContainText('2 poster att lägga till')
-  await expect(page.locator('.triage-summary')).toContainText('1 utesluten')
-  await expect(triageRows.filter({ hasText: 'ICA Testbutik' })).toContainText('möjlig dubblett')
-  await expect(triageRows.filter({ hasText: 'Retur Testkläder' })).toContainText('återbetalning')
+  await toSort(page, 'Testbageriet').getByRole('button', { name: 'Dela', exact: true }).click()
+  await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['new', 'imported', 'new'])
+  await expect(toSort(page, 'Retur Testkläder')).toContainText('återbetalning')
+  await toSort(page, 'Retur Testkläder').getByRole('button', { name: 'Dela', exact: true }).click()
+  await toSort(page, 'ICA Testbutik').getByRole('button', { name: 'Ta inte med' }).click()
+  await expect(page.getByRole('heading', { name: 'Allt är sorterat' })).toBeVisible()
+  await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['dismissed', 'imported', 'imported'])
 
-  await page.getByRole('button', { name: /^Lägg till 2 poster$/ }).click()
-  const itemRow = (description: string) => page.locator('table.items-table td.col-desc', { hasText: description })
-  await expect(itemRow('Testbageriet')).toBeVisible()
-  await expect(itemRow('Retur Testkläder')).toBeVisible()
+  await page.goto('/#/manadsavslut?view=purchases')
+  await page.reload()
+  const purchase = (name: string) => page.getByRole('button', { name: new RegExp(`^${name}`) })
+  await expect(purchase('Testbageriet')).toContainText('591,70 kr')
+  await expect(purchase('Retur Testkläder')).toContainText('60,25 kr')
+  // The duplicate stays a single row: it was left out, never added again.
+  await expect(purchase('ICA Testbutik')).toHaveCount(1)
+  expect(backend.monthendItems).toHaveLength(3)
+
+  // The bank has just been asked, so a reload doesn't ask again. The button does.
+  expect(backend.bank.syncCalls).toBe(1)
+  await page.getByRole('link', { name: /^Att sortera/ }).click()
+  await page.getByRole('button', { name: 'Kolla banken' }).click()
+  await expect(page.getByText('Inga nya transaktioner')).toBeVisible()
+  expect(backend.bank.syncCalls).toBe(2)
+  expect(errors).toEqual([])
+})
+
+test('bank feed: undo makes a sorted purchase undecided again, also after a reload', async ({ page }) => {
+  const errors = trackPageErrors(page)
+  const backend = await mockBackend(page)
+  seedBank(backend)
+  backend.bank.feed.push({ id: 'cccccccc-0000-4000-8000-000000000002', date_purchased: '2026-11-21', description: 'Testbageriet', charge: 1183.4, created_at: '2026-12-01T10:00:01Z' })
+  await page.goto('/#/manadsavslut?view=sort')
+  await toSort(page, 'Testbageriet').getByRole('button', { name: 'Dela', exact: true }).click()
+  await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['imported'])
+  await page.getByRole('button', { name: 'Ångra' }).click()
+  await expect(toSort(page, 'Testbageriet')).toBeVisible()
+  await expect.poll(() => [backend.bank.inbox.map((r) => r.state), backend.monthendItems.length]).toEqual([['new'], 0])
 
   await page.reload()
-  await expect(itemRow('Testbageriet')).toBeVisible()
-  await expect(itemRow('Retur Testkläder')).toBeVisible()
-  // The duplicate stays a single row: it was dismissed, never re-added.
-  await expect(itemRow('ICA Testbutik')).toHaveCount(1)
-
-  // Inbox decisions: two imported, the duplicate dismissed.
-  const idsFor = (state: string) => backend.bank.inboxPatches.filter((p) => p.state === state).flatMap((p) => p.ids).sort()
-  expect(idsFor('imported')).toEqual(['cccccccc-0000-4000-8000-000000000002', 'cccccccc-0000-4000-8000-000000000003'])
-  expect(idsFor('dismissed')).toEqual(['cccccccc-0000-4000-8000-000000000001'])
-
-  // Fetch again: nothing new.
-  await page.getByRole('button', { name: 'Hämta nya transaktioner' }).click()
-  await expect(page.getByText(/Inga nya transaktioner/)).toBeVisible()
-  await expect(page.locator('table.triage-table')).toHaveCount(0)
-  expect(backend.bank.syncCalls).toBe(2)
+  await expect(toSort(page, 'Testbageriet')).toBeVisible()
   expect(errors).toEqual([])
 })
 
@@ -1884,23 +1908,23 @@ test('bank feed: an expired consent shows a renewal notice on the account', asyn
   seedBank(backend)
   backend.bank.syncError = 'consent_expired'
   await page.goto('/#/manadsavslut')
-  await page.getByRole('button', { name: 'Hämta nya transaktioner' }).click()
+  // On the first view as well: the sum there can lack purchases.
+  await expect(page.getByText('Kopplingen till Testbanken kort har gått ut.')).toBeVisible()
+  await page.getByRole('button', { name: 'Visa' }).click()
   const notice = page.getByRole('alert').filter({ hasText: 'Kopplingen till Testbanken kort har gått ut' })
-  await expect(notice).toBeVisible()
-  await expect(notice.getByRole('button', { name: 'Förnya' })).toBeVisible()
-  await expect(page.locator('table.triage-table')).toHaveCount(0)
+  await expect(notice.getByRole('button', { name: 'Förnya kopplingen till Testbanken kort' })).toBeVisible()
   expect(errors).toEqual([])
 })
 
 // Plan 170: the app must ask, never answer "nothing new" for purchases it can't see.
-test('bank feed: with an authenticator app, the fetch asks for a code and then goes on to the import', async ({ page }) => {
+test('bank feed: with an authenticator app, the page says that a code is needed, and the code brings the purchases', async ({ page }) => {
   const errors = trackPageErrors(page)
   const backend = await mockBackend(page)
   seedBank(backend)
   backend.bank.secondFactorCode = '246802'
   backend.bank.feed.push({ id: 'cccccccc-0000-4000-8000-000000000002', date_purchased: '2026-11-21', description: 'Testbageriet', charge: 1183.4, created_at: '2026-12-01T10:00:01Z' })
-  await page.goto('/#/manadsavslut')
-  await page.getByRole('button', { name: 'Hämta nya transaktioner' }).click()
+  await page.goto('/#/manadsavslut?view=sort')
+  await page.getByRole('button', { name: 'Skriv koden' }).click()
 
   const question = page.getByRole('dialog', { name: 'Bekräfta med din autentiseringsapp' })
   await question.getByLabel('Kod (6 siffror)').fill('111111')
@@ -1908,19 +1932,16 @@ test('bank feed: with an authenticator app, the fetch asks for a code and then g
   expect(backend.bank.syncCalls).toBe(0)
   await question.getByLabel('Kod (6 siffror)').fill('246802')
 
-  await expect(page.locator('.file-pill')).toHaveText('Bank · 1 transaktion')
+  // The check that was waiting for the code is made at once.
+  await toSort(page, 'Testbageriet').getByRole('button', { name: 'Dela', exact: true }).click()
   await expect(question).toBeHidden()
-  await page.getByRole('button', { name: /^Lägg till 1 post$/ }).click()
-  const itemRow = page.locator('table.items-table td.col-desc', { hasText: 'Testbageriet' })
-  await expect(itemRow).toBeVisible()
   await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['imported'])
   expect(backend.bank.syncCalls).toBe(1)
 
   // The mocked session starts over without a code on a reload, like a new sign-in.
   await page.reload()
-  await expect(itemRow).toBeVisible()
-  await page.getByRole('button', { name: 'Hämta nya transaktioner' }).click()
-  await expect(question).toBeVisible()
-  await expect(page.getByText(/Inga nya transaktioner/)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Skriv koden' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Allt är sorterat' })).toHaveCount(0)
+  await expect(question).toBeHidden()
   expect(errors).toEqual([])
 })

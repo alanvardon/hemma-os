@@ -1,0 +1,122 @@
+/* tool-views.css — what the tools with a ToolBar and several views have in
+   common: the page, its headings, buttons, rows, sums and messages. Imported just
+   before the tools' own sheets, so that they can change any of it. */
+
+:is(.bk-root, .ma-root) {
+  .views {
+    position: relative; z-index: 0;
+    max-width: 980px; margin: 0 auto; padding: 44px 24px 96px;
+    font-size: 15px; line-height: 1.5; font-variant-numeric: tabular-nums;
+  }
+  .views:focus, .views > section:focus { outline: none; }
+  .views > * + section { margin-top: 56px; }
+  .view-head {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+    gap: 12px 20px; margin-bottom: 14px;
+  }
+  .view-head > div:first-child { flex: 1 1 260px; min-width: 0; }
+  .view-head h2 { font-family: var(--font-display); font-size: 26px; font-weight: 400; line-height: 1.2; letter-spacing: -0.005em; margin: 0; }
+  h2.view-soft { font: 400 15px/1.5 var(--font-ui); letter-spacing: 0; margin: 0; }
+  .view-soft { color: var(--ink-soft); }
+  .view-small { font-size: 13px; }
+  .view-note { padding: 12px 16px; border-radius: var(--r-md); background: var(--paper-warm); font-size: 13.5px; color: var(--ink-mid); }
+  .view-empty { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 20px; padding: 18px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); color: var(--ink-soft); }
+  .view-empty > p { flex: 1 1 240px; }
+
+  .btn-go, .btn-quiet {
+    min-height: 40px; padding: 6px 16px; border: 0; border-radius: 10px;
+    font: 600 14.5px/1.25 var(--font-ui); cursor: pointer; transition: background 0.15s;
+  }
+  .btn-go { background: var(--accent); color: var(--on-accent); white-space: nowrap; }
+  .btn-quiet { background: none; color: var(--ink); font-weight: 550; padding: 6px 14px; box-shadow: inset 0 0 0 1px var(--rule); }
+  .views .link-btn { min-height: 40px; padding: 0; font-size: 14.5px; text-decoration: none; text-underline-offset: 3px; }
+  @media (hover: hover) {
+    .btn-go:hover { background: var(--accent-light); }
+    .btn-quiet:hover { background: var(--paper-warm); }
+    .views .link-btn:hover { text-decoration: underline; }
+  }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  :is(.btn-go, .btn-quiet, .line, .views .link-btn):focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
+
+  /* Rows: what it is to the left, the number to the right, a line between them. */
+  .lines { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+  .line {
+    position: relative; width: 100%; min-height: 64px; padding: 10px 0;
+    display: flex; align-items: center; gap: 14px; text-align: left;
+    background: none; border: 0; border-bottom: 1px solid var(--rule);
+    color: inherit; font: inherit;
+  }
+  .line.is-button { cursor: pointer; }
+  .line.is-button::before { content: ''; position: absolute; inset: 0 -12px; z-index: -1; border-radius: 10px; }
+  @media (hover: hover) { .line.is-button:hover::before { background: var(--paper-warm); } }
+  .line.is-small { min-height: 48px; padding: 6px 0; }
+  .line-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .line-text b, .line-number b { font-weight: 600; }
+  .line-text small { display: block; font-size: 13px; line-height: 1.45; color: var(--ink-soft); }
+  .line-number { flex: none; text-align: right; white-space: nowrap; }
+  .line-number small { display: block; font-size: 13px; color: var(--ink-soft); }
+  .line-number small.is-up { color: var(--accent); font-weight: 600; }
+  .line-icon, .line-warn, .line-chevron { flex: none; color: var(--ink-soft); }
+  .line-warn { color: var(--warn); }
+  .line-chevron { transition: transform 0.2s; }
+  [aria-expanded="true"] > .line-chevron { transform: rotate(90deg); }
+  .line-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+  .line > .line-actions { max-width: 50%; }
+
+  /* What folds out clips its content: room for the hover and the focus ring. */
+  .fold { margin-inline: -12px; padding-inline: 12px; }
+
+  .big {
+    margin: 0; font-family: var(--font-display); font-weight: 400; font-size: clamp(52px, 8vw, 84px);
+    line-height: 1; letter-spacing: -0.02em; color: var(--accent); white-space: nowrap;
+  }
+
+  /* ── Panels and sums ── */
+  .sum { margin: 0 0 18px; }
+  .sum-row { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 16px; padding: 10px 0; border-bottom: 1px solid var(--rule); font-size: 15px; }
+  .sum-row dt { min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
+  .sum-row dt small { display: block; font-size: 13px; color: var(--ink-soft); }
+  .sum-row dd { margin: 0; flex: none; max-width: 62%; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .sum-row.is-total { border-bottom: 0; font: 400 24px/1.3 var(--font-display); }
+  .sum-row.is-total dd { font-weight: 400; white-space: nowrap; }
+  .panel-note { font-size: 13.5px; line-height: 1.5; color: var(--ink-soft); margin: 0 0 14px; }
+
+  /* Files held over the page. */
+  .drop-veil {
+    position: fixed; inset: 14px; z-index: 240; pointer-events: none;
+    display: grid; place-items: center; border: 2px dashed var(--accent-light); border-radius: 18px;
+    background: color-mix(in oklab, var(--paper) 86%, transparent);
+  }
+  .drop-veil p { font: 400 26px/1.3 var(--font-display); color: var(--accent); text-align: center; padding: 0 24px; }
+
+  @media (max-width: 820px) {
+    .views { padding: 26px 18px 48px; }
+    .views > * + section { margin-top: 44px; }
+    .views > .card { margin-inline: -6px; }
+    .btn-go, .btn-quiet, .views .link-btn { min-height: 44px; }
+    .views .segmented .seg { min-height: 40px; min-width: 40px; }
+    .view-head > div:first-child { flex-basis: 190px; }
+    .view-head > .segmented { width: 100%; }
+    .view-head .segmented .seg { flex: 1 1 auto; padding-inline: 8px; text-align: center; }
+    .line-warn, .line-icon { align-self: flex-start; margin-top: 2px; }
+  }
+
+  /* ── Toast (fixed to the viewport) ──────────────────────────────────────── */
+  .bk-toast {
+    position: fixed; left: 50%; bottom: calc(26px + var(--bottom-bar-h, 0px)); transform: translate(-50%, 12px);
+    background: var(--ink); color: var(--paper);
+    font-size: 13.5px; font-weight: 550;
+    padding: 10px 18px; border-radius: 999px; box-shadow: var(--shadow-md);
+    opacity: 0; pointer-events: none; transition: opacity 0.22s, transform 0.22s; z-index: 100;
+  }
+  .bk-toast.show { opacity: 1; transform: translate(-50%, 0); }
+  /* Above the save notice while that shows: both can be read and pressed. */
+  html:has(.persistence-notice.show) & :is(.undo-toast, .bk-toast):not(dialog *) {
+    bottom: calc(1.25rem + env(safe-area-inset-bottom) + var(--notice-h, 3.25rem) + 10px);
+  }
+  @media (max-width: 820px) {
+    html:has(.persistence-notice.show) & :is(.undo-toast, .bk-toast):not(dialog *) {
+      bottom: calc(max(var(--bottom-bar-h, 0px), env(safe-area-inset-bottom)) + 14px + var(--notice-h, 3.25rem) + 10px);
+    }
+  }
+}

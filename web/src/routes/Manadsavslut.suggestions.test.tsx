@@ -1,50 +1,31 @@
 // @vitest-environment jsdom
-// Treatment suggestions in the import triage: rows start on the card owner's
-// last decision for the same merchant and carry a "Förslag" tag while kept.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+// What was chosen last time for the same merchant and card: marked among the
+// choices for a purchase from the bank, and already chosen for a row in a file.
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultSettings, makeItem, type Item } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
 import * as Bank from '../lib/bank-feed-store'
-import Manadsavslut from './Manadsavslut'
+import { bankAccount, cloudResult, importFile, inboxRow, lastTime, ME, press, renderMonthEnd, reviewRows } from '../test/monthEnd'
 
 vi.mock('../lib/manadsavslut-store')
+vi.mock('@number-flow/react', () => import('../test/numberFlow'))
 vi.mock('./manadsavslut/redirect', () => ({ redirectTo: vi.fn() }))
 vi.mock('../lib/bank-feed-store', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/bank-feed-store')>()
   return {
     ...actual,
-    listBankAccounts: vi.fn(), currentUserId: vi.fn(), syncBanks: vi.fn(), listNewInbox: vi.fn(), requireBankAccess: vi.fn(), listDismissedInbox: vi.fn(),
+    listBankAccounts: vi.fn(), currentUserId: vi.fn(), syncBanks: vi.fn(), listNewInbox: vi.fn(), requireBankAccess: vi.fn(), restoreInbox: vi.fn(), listDismissedInbox: vi.fn(),
     markInbox: vi.fn(), updateBankAccount: vi.fn(), listBanks: vi.fn(), startLink: vi.fn(), disconnectBank: vi.fn(),
   }
 })
 
 const settings = defaultSettings()
-const ME = 'user-me'
 const saved = (over: Partial<Item>): Item => ({ ...makeItem(over), id: 's-' + over.description, created_at: '2026-10-06T00:00:00Z' })
 // History: Spotify on Person A's card was "owes all" in October.
 const history: Item[] = [saved({ description: 'SPOTIFY P0Q9', date_purchased: '2026-10-05', enter_amount: 119, split: false, fronted_by: 'a', owed_by: 'b' })]
-const cloudResult = (rows: Item[]): Store.MonthEndItemReadResult => ({
-  rows, source: 'cloud', degraded: false, rejectedRowCount: 0, diagnostics: [], allCloudRowsRejected: false,
-})
-const account: Bank.BankAccount = {
-  id: 'acc1', user_id: ME, household_id: 'h', display_name: 'Kort 1', masked_identifier: '•••• 1234', currency: 'SEK', fronted_by: 'a',
-  synced_through: null, last_sync_at: null, last_sync_error: null, aspsp_name: null, aspsp_country: null, consent_valid_until: null,
-}
-const inboxRow = (id: string, description: string, charge: number): Bank.InboxRow =>
-  ({ id, account_id: 'acc1', date_purchased: '2026-11-20', description, charge, frontedBy: 'a', accountName: 'Kort' })
-
-function renderRoute() {
-  const router = createMemoryRouter([
-    { path: '/manadsavslut', element: <Manadsavslut /> },
-    { path: '/', element: <div>Home</div> },
-  ], { initialEntries: ['/manadsavslut'] })
-  return render(<RouterProvider router={router} />)
-}
-const triageRows = () => Array.from(document.querySelectorAll('table.triage-table tbody tr')) as HTMLElement[]
-const rowFor = (desc: string) => triageRows().find(r => r.querySelector('td.col-desc')?.firstChild?.textContent === desc)!
+const rowFor = (desc: string) => reviewRows().find(r => r.querySelector('td.col-desc')?.firstChild?.textContent === desc)!
 const checkedLabel = (row: HTMLElement) => row.querySelector('[aria-checked="true"]')?.textContent
 const hasTag = (row: HTMLElement) => within(row).queryByText('Förslag') !== null
 
@@ -58,8 +39,7 @@ beforeEach(() => {
   vi.mocked(Store.getSettings).mockResolvedValue(settings)
   vi.mocked(Store.addItems).mockImplementation(async (d) => d.map((x, i) => ({ ...x, id: 'i' + i, created_at: '' }) as Item))
   vi.mocked(Bank.currentUserId).mockResolvedValue(ME)
-  vi.mocked(Bank.listBankAccounts).mockResolvedValue([account])
-  vi.mocked(Bank.syncBanks).mockResolvedValue([{ id: 'acc1', inserted: 3, pending: 0, skipped: 0 }])
+  vi.mocked(Bank.listBankAccounts).mockResolvedValue([bankAccount('acc1', 'Kort 1', 'a')])
   vi.mocked(Bank.listNewInbox).mockResolvedValue([
     inboxRow('n1', 'Spotify X7Y8', 119),
     inboxRow('n2', 'STEAM PURCHASE 55', 200),
@@ -73,46 +53,29 @@ beforeEach(() => {
 })
 afterEach(() => { vi.useRealTimers() })
 
-async function fetchNew() {
-  await userEvent.setup().click(await screen.findByRole('button', { name: 'Hämta nya transaktioner' }))
-  await waitFor(() => expect(triageRows().length).toBe(3))
-}
+describe('purchases from the bank', () => {
+  it('show what was chosen last time, and take all of it with one press', async () => {
+    renderMonthEnd('sort')
+    expect(await lastTime('Spotify X7Y8')).toBe('Person B betalar allt')
+    expect(await lastTime('STEAM PURCHASE 55')).toBe('Delas inte')
+    expect(await lastTime('Coop')).toBeNull()
+    expect(Store.addItems).not.toHaveBeenCalled()
 
-describe('bank triage suggestions', () => {
-  it('pre-selects the last decision per merchant, tags it, and imports what is shown', async () => {
-    renderRoute()
-    await fetchNew()
-    expect(checkedLabel(rowFor('Spotify X7Y8'))).toBe('Allt')
-    expect(checkedLabel(rowFor('STEAM PURCHASE 55'))).toBe('Hoppa över')
-    expect(checkedLabel(rowFor('Coop'))).toBe('Dela')
-    expect([hasTag(rowFor('Spotify X7Y8')), hasTag(rowFor('STEAM PURCHASE 55')), hasTag(rowFor('Coop'))]).toEqual([true, true, false])
-
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Lägg till 2 poster' }))
+    await press('Använd de 2 förslagen')
     await waitFor(() => expect(Bank.markInbox).toHaveBeenCalledWith(['n2'], 'dismissed'))
-    const drafts = vi.mocked(Store.addItems).mock.calls[0][0]
-    expect(drafts.map(d => [d.description, d.split, d.fronted_by, d.owed_by])).toEqual([
-      ['Spotify X7Y8', false, 'a', 'b'],
-      ['Coop', true, 'a', 'b'],
+    expect(Bank.markInbox).toHaveBeenCalledWith(['n1'], 'imported')
+    expect(vi.mocked(Store.addItems).mock.calls.map(([drafts]) => drafts.map((d) => [d.description, d.split, d.fronted_by, d.owed_by]))).toEqual([
+      [['Spotify X7Y8', false, 'a', 'b']],
     ])
-    expect(Bank.markInbox).toHaveBeenCalledWith(['n1', 'n3'], 'imported')
+    // The one without a last time is still to be decided.
+    expect(await lastTime('Coop')).toBeNull()
   })
 
-  it('drops the tag once the owner picks something else', async () => {
-    renderRoute()
-    await fetchNew()
-    const spotify = rowFor('Spotify X7Y8')
-    await userEvent.setup().click(within(spotify).getByRole('radio', { name: 'Dela' }))
-    expect(checkedLabel(rowFor('Spotify X7Y8'))).toBe('Dela')
-    expect(hasTag(rowFor('Spotify X7Y8'))).toBe(false)
-  })
-
-  it('still suggests from saved items when the skipped-rows read fails', async () => {
+  it('still suggest from saved items when the skipped ones can’t be read', async () => {
     vi.mocked(Bank.listDismissedInbox).mockRejectedValue(new Error('offline'))
-    renderRoute()
-    await fetchNew()
-    expect(checkedLabel(rowFor('Spotify X7Y8'))).toBe('Allt')
-    expect(checkedLabel(rowFor('STEAM PURCHASE 55'))).toBe('Dela')
-    expect(hasTag(rowFor('STEAM PURCHASE 55'))).toBe(false)
+    renderMonthEnd('sort')
+    expect(await lastTime('Spotify X7Y8')).toBe('Person B betalar allt')
+    expect(await lastTime('STEAM PURCHASE 55')).toBeNull()
   })
 })
 
@@ -123,12 +86,11 @@ describe('file triage suggestions', () => {
     const bHistory = [saved({ description: 'Spotify', date_purchased: '2026-10-05', enter_amount: 119, split: false, fronted_by: 'b', owed_by: 'a' })]
     vi.mocked(Store.cachedSnapshot).mockReturnValue({ items: bHistory, payments: [], settings })
     vi.mocked(Store.listItemsDetailed).mockResolvedValue(cloudResult(bHistory))
-    const { container } = renderRoute()
-    await screen.findByRole('heading', { name: /Importera kontoutdrag/ })
+    renderMonthEnd()
     await waitFor(() => expect(Store.listItemsDetailed).toHaveBeenCalled())
     const csv = new File(['Datum;Text;Belopp\n2026-11-05;Spotify ABC1;119\n2026-11-06;Coop;80\n'], 'kort.csv', { type: 'text/csv' })
-    fireEvent.change(container.querySelector('input[type="file"][accept^=".csv"]')!, { target: { files: [csv] } })
-    await waitFor(() => expect(triageRows().length).toBe(2))
+    await importFile(csv)
+    await waitFor(() => expect(reviewRows().length).toBe(2))
     // The import starts on Person A's card: no suggestion yet.
     expect(checkedLabel(rowFor('Spotify ABC1'))).toBe('Dela')
     expect(hasTag(rowFor('Spotify ABC1'))).toBe(false)
@@ -137,6 +99,9 @@ describe('file triage suggestions', () => {
     await userEvent.setup().click(within(cardField).getByRole('radio', { name: settings.person_b_name }))
     await waitFor(() => expect(checkedLabel(rowFor('Spotify ABC1'))).toBe('Allt'))
     expect(hasTag(rowFor('Spotify ABC1'))).toBe(true)
+    // The tag goes with the first choice of one's own.
+    await userEvent.setup().click(within(rowFor('Spotify ABC1')).getByRole('radio', { name: 'Dela' }))
+    expect(hasTag(rowFor('Spotify ABC1'))).toBe(false)
     expect(checkedLabel(rowFor('Coop'))).toBe('Dela')
   })
 })

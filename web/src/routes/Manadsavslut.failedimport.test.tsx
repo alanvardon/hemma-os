@@ -1,17 +1,13 @@
 // @vitest-environment jsdom
 // Plan 204: an import that stops half-way. The page and both stores are real, on
 // the in-memory Supabase, so what is shown is what this device has kept.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
-import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { LanguageProvider } from '../components/LanguageProvider'
-import { ConfirmProvider } from '../components/useConfirm'
-import type { Lang } from '../lib/i18n/lang'
 import { activateSyncIdentity, quarantineSyncIdentity, syncCoordinator } from '../lib/sync'
 import type { createSupabaseMock } from '../lib/testSupabaseMock'
-import Manadsavslut from './Manadsavslut'
+import { fresh, group, hoursAgo, importFile, press, renderMonthEnd, review, sortAs } from '../test/monthEnd'
 
+vi.mock('@number-flow/react', () => import('../test/numberFlow'))
 const cloud = vi.hoisted(() => ({ current: undefined as unknown as ReturnType<typeof createSupabaseMock>, marks: 0, failMark: 0 }))
 vi.mock('../lib/supabase', async () => {
   const { createSupabaseMock: create } = await import('../lib/testSupabaseMock')
@@ -57,10 +53,6 @@ function online() {
   control.errors = {}
 }
 
-function renderPage(lang: Lang = 'sv') {
-  const router = createMemoryRouter([{ path: '/manadsavslut', element: <Manadsavslut /> }], { initialEntries: ['/manadsavslut'] })
-  return render(<LanguageProvider initial={lang}><ConfirmProvider><RouterProvider router={router} /></ConfirmProvider></LanguageProvider>)
-}
 function textFile(text: string, name: string, type: string) {
   const file = new File([text], name, { type })
   Object.defineProperty(file, 'text', { value: () => Promise.resolve(text) })
@@ -70,8 +62,8 @@ const importBackup = (backup: string) => {
   const input = document.querySelector('dialog input[type="file"][accept*="json"]')!
   fireEvent.change(input, { target: { files: [textFile(backup, 'backup.json', 'application/json')] } })
 }
-const shown = () => Array.from(document.querySelectorAll('table.items-table td.col-desc')).map((td) => td.textContent)
-const triage = () => document.querySelector<HTMLTableElement>('table.triage-table')
+const shown = () => [...document.querySelectorAll('.lines li:not([inert]) .line-text b')].map((name) => name.textContent)
+const states = () => cloud.current.tables.bank_inbox.map((row) => row.state)
 const cloudItems = () => (cloud.current.tables.monthend_items ?? []).map((row) => row.description)
 
 beforeEach(() => {
@@ -81,7 +73,7 @@ beforeEach(() => {
   cloud.marks = cloud.failMark = 0
   cloud.current.control.user = { id: 'me' }
   cloud.current.tables.bank_accounts = [{
-    id: 'acc1', user_id: 'me', household_id: 'h', display_name: 'Kort', masked_identifier: null, currency: 'SEK', fronted_by: 'a', created_at: CREATED,
+    id: 'acc1', user_id: 'me', household_id: 'h', display_name: 'Kort', masked_identifier: null, currency: 'SEK', fronted_by: 'a', created_at: CREATED, last_sync_at: hoursAgo(1),
   }]
   activateSyncIdentity({ userId: 'me', householdId: 'h' })
 })
@@ -91,7 +83,7 @@ describe('a backup', () => {
   const backup = JSON.stringify({ version: 1, items: [item('i1'), item('i2')], payments: [], settings: { person_a_name: 'Alex', person_b_name: 'Sam' } })
 
   it.each(['sv', 'en'] as const)('offline: shows the rows that wait on this device and the save error (%s)', async (lang) => {
-    renderPage(lang)
+    renderMonthEnd('purchases', lang)
     await waitFor(() => expect(cloud.current.tables.bank_accounts).toHaveLength(1))
     offlineAfter(0)
     importBackup(backup)
@@ -108,8 +100,8 @@ describe('a backup', () => {
   })
 
   it('on a full device: a save error, and never the browser\'s own text', async () => {
-    renderPage('en')
-    await screen.findByRole('heading', { name: 'Month-end settlement' })
+    renderMonthEnd('settle', 'en')
+    await screen.findByRole('link', { name: 'Settle up' })
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('exceeded the quota', 'QuotaExceededError') })
     importBackup(backup)
     expect(await screen.findByText('Couldn’t save the change. Try again.')).toBeInTheDocument()
@@ -117,8 +109,8 @@ describe('a backup', () => {
   })
 
   it('keeps the text for a file that is not a backup', async () => {
-    renderPage()
-    await screen.findByRole('heading', { name: /Importera kontoutdrag/ })
+    renderMonthEnd()
+    await screen.findByRole('link', { name: 'Gör upp' })
     importBackup('inte json')
     expect(await screen.findByText('That file isn’t valid JSON.')).toBeInTheDocument()
   })
@@ -126,24 +118,24 @@ describe('a backup', () => {
 
 describe('a statement', () => {
   const statement = textFile('Datum;Beskrivning;Belopp\n2026-11-28;Fiktiv butik;-120\n2026-11-29;Fiktiv kiosk;-30\n', 'utdrag.csv', 'text/csv')
-  async function openStatement(container: HTMLElement) {
-    fireEvent.change(container.querySelector('.dropzone input[type="file"], input[type="file"][accept*="csv"]')!, { target: { files: [statement] } })
-    await waitFor(() => expect(triage()).not.toBeNull())
+  async function openStatement() {
+    await importFile(statement)
+    await waitFor(() => expect(review()).not.toBeNull())
   }
 
   it('offline: the rows are shown as saved here, and can\'t be added once more', async () => {
-    const { container } = renderPage()
-    await screen.findByRole('heading', { name: /Importera kontoutdrag/ })
-    await openStatement(container)
+    renderMonthEnd('purchases')
+    await openStatement()
     offlineAfter(0)
-    await userEvent.click(screen.getByRole('button', { name: 'Lägg till 2 poster' }))
+    await press('Lägg till 2 poster')
     expect(await screen.findByText(OFFLINE.sv)).toBeInTheDocument()
+    await waitFor(() => expect(review()).toBeNull())
+    act(() => screen.getByRole('link', { name: 'Köp' }).click())
     await waitFor(() => expect(shown().sort()).toEqual(['Fiktiv butik', 'Fiktiv kiosk']))
-    expect(triage()).toBeNull()
 
     // The same file again: both rows are recognised.
-    await openStatement(container)
-    expect(within(triage()!).getAllByText('möjlig dubblett')).toHaveLength(2)
+    await openStatement()
+    expect(within(review()!).getAllByText('möjlig dubblett')).toHaveLength(2)
 
     online()
     await syncCoordinator.replay()
@@ -152,41 +144,55 @@ describe('a statement', () => {
 })
 
 describe('purchases from the bank', () => {
-  const fetchAndAdd = async (count: number) => {
-    await userEvent.click(await screen.findByRole('button', { name: 'Hämta nya transaktioner' }))
-    await userEvent.click(await screen.findByRole('button', { name: `Lägg till ${count} poster` }))
-  }
-
-  it('offline while the rows are saved: they are shown, the inbox is left alone, and a new fetch skips them', async () => {
+  it('offline while one is saved: it is shown, its row is left alone, and it is marked once it is in the cloud', async () => {
     cloud.current.tables.bank_inbox = [inboxRow(1), inboxRow(2)]
-    renderPage()
+    const first = renderMonthEnd('sort')
+    await waitFor(() => expect(fresh()).toHaveLength(2))
     offlineAfter(0)
-    await fetchAndAdd(2)
+    await sortAs('Köp 1', 'Dela')
     expect(await screen.findByText(OFFLINE.sv)).toBeInTheDocument()
-    await waitFor(() => expect(shown().sort()).toEqual(['Köp 1', 'Köp 2']))
-    expect(triage()).toBeNull()
-    expect(cloud.marks).toBe(0)
-
-    await userEvent.click(screen.getByRole('button', { name: 'Hämta nya transaktioner' }))
-    await waitFor(() => expect(triage()).not.toBeNull())
-    expect(within(triage()!).getAllByText('möjlig dubblett')).toHaveLength(2)
-  })
-
-  it('an error while the second hundred are marked: those are offered again, already excluded', async () => {
-    cloud.current.tables.bank_inbox = Array.from({ length: 150 }, (_, n) => inboxRow(n))
-    cloud.failMark = 2
-    renderPage()
-    await fetchAndAdd(150)
-    expect(await screen.findByText('Sparat, men banklistan kunde inte uppdateras')).toBeInTheDocument()
-    expect(cloudItems()).toHaveLength(150)
-    expect(cloud.current.tables.bank_inbox.filter((row) => row.state === 'imported')).toHaveLength(100)
+    await waitFor(() => expect(fresh()).toEqual(['Köp 2']))
+    expect(group('Redan med?')).toEqual([])
+    expect(states()).toEqual(['new', 'new'])
+    first.unmount()
 
     online()
-    await userEvent.click(screen.getByRole('button', { name: 'Hämta nya transaktioner' }))
-    await waitFor(() => expect(triage()?.querySelectorAll('tbody tr')).toHaveLength(50))
-    expect(within(triage()!).getAllByText('möjlig dubblett')).toHaveLength(50)
-    await userEvent.click(screen.getByRole('button', { name: 'Avfärda alla' }))
-    await waitFor(() => expect(cloud.current.tables.bank_inbox.filter((row) => row.state === 'new')).toEqual([]))
-    expect(cloudItems()).toHaveLength(150)
+    await syncCoordinator.replay()
+    expect(cloudItems()).toEqual(['Köp 1'])
+    renderMonthEnd('sort')
+    await waitFor(() => expect(states()).toEqual(['imported', 'new']))
+    expect(fresh()).toEqual(['Köp 2'])
+    expect(cloudItems()).toHaveLength(1)
+  })
+
+  it('an error while the second hundred are marked: all are saved once, and the rest are marked on the next visit', async () => {
+    // Sorted in October, so all of them have a suggestion.
+    cloud.current.tables.monthend_items = [item('old', { description: 'Fiktivt kafé', date_purchased: '2026-10-01', enter_amount: 1 })]
+    cloud.current.tables.bank_inbox = Array.from({ length: 150 }, (_, n) => inboxRow(n, { description: 'Fiktivt kafé' }))
+    cloud.failMark = 2
+    const first = renderMonthEnd('sort')
+    await press('Använd de 150 förslagen')
+    expect(await screen.findByText('Sparat, men banklistan kunde inte uppdateras')).toBeInTheDocument()
+    expect(cloudItems()).toHaveLength(151)
+    expect(states().filter((state) => state === 'imported')).toHaveLength(100)
+    expect(fresh()).toEqual([])
+    first.unmount()
+
+    online()
+    renderMonthEnd('sort')
+    await waitFor(() => expect(states().filter((state) => state === 'new')).toEqual([]))
+    expect(cloudItems()).toHaveLength(151)
+    expect(fresh()).toEqual([])
   }, 20_000)
+
+  it('undo takes the item out of the cloud and makes the row undecided again', async () => {
+    cloud.current.tables.bank_inbox = [inboxRow(1), inboxRow(2)]
+    renderMonthEnd('sort')
+    await sortAs('Köp 1', 'Dela')
+    await waitFor(() => expect(states()).toEqual(['imported', 'new']))
+    await press('Ångra')
+    await waitFor(() => expect(fresh()).toHaveLength(2))
+    expect(states()).toEqual(['new', 'new'])
+    expect(cloudItems()).toEqual([])
+  })
 })

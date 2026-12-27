@@ -55,8 +55,9 @@ interface MoneyProps {
    */
   currencySuffix?: string
   /**
-   * Max decimal places in `currencySuffix` mode (min stays 0, so trailing zeros
-   * drop). Default 0 (whole kronor); pass 2 for öre-aware tools (Månadsavslut).
+   * Decimal places in `currencySuffix` mode for a value that has decimals; whole
+   * numbers have none. Default 0 (whole kronor); pass 2 for öre-aware tools
+   * (Månadsavslut): "1 293,50 kr".
    */
   maxDecimals?: number
   className?: string
@@ -79,7 +80,7 @@ export function Money({ value, signed, prefix, suffix, currencySuffix, maxDecima
       <NumberFlow
         value={display}
         locales="sv-SE"
-        format={{ minimumFractionDigits: 0, maximumFractionDigits: maxDecimals, ...signFmt }}
+        format={{ minimumFractionDigits: Number.isInteger(Number(value.toFixed(maxDecimals))) ? 0 : maxDecimals, maximumFractionDigits: maxDecimals, ...signFmt }}
         prefix={prefix}
         suffix={(suffix ?? '') + ' ' + currencySuffix}
         className={className}
