@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// "Show where" (Owner 2026-11-29): a warning in the item editor, or a rules
+// "Show where" (Owner 2026-11-29): a warning in Adjust, or a rules
 // row that points at a place, is a button. Clicking it selects the item, flies
 // the 3D view to the spot (the scene's flyTo with warningFocus's camera) and
 // sets the highlight; Esc, Hide, clicking it again or selecting another item
@@ -16,7 +16,9 @@ import { checkRules } from '../../lib/husplanen/rules'
 import { ruleFocus, warningFocus } from '../../lib/husplanen/warningFocus'
 import { planWarnings } from '../../lib/husplanen/warnings'
 import { computeZones } from '../../lib/husplanen/zones'
-import LayoutPanel from './LayoutPanel'
+import AdjustDrawer from './menu/adjust/AdjustDrawer'
+import ListDrawer from './menu/ListDrawer'
+import RulesDrawer from './menu/RulesDrawer'
 import type { SceneHandle } from './scene/Scene'
 import { useWarningFocus } from './useWarningFocus'
 
@@ -33,6 +35,11 @@ function Harness({ plan, flyTo, showBelow = () => {} }: { plan: PlanV2; flyTo: S
   const warnings = planWarnings(geo, plan)
   const rules = checkRules(geo, plan)
   const where = useWarningFocus({ geo, plan, warnings, rules, sceneRef, stageRef, select: setSel, showBelow, beforeShow: () => {}, escBusy: false })
+  const item = plan.items.find((i) => i.id === sel)
+  const select = (id: string) => {
+    setSel(id)
+    if (where.itemId !== id) where.hide()
+  }
   return (
     <>
       <section ref={stageRef} aria-label="3D view">
@@ -44,26 +51,23 @@ function Harness({ plan, flyTo, showBelow = () => {} }: { plan: PlanV2; flyTo: S
         )}
       </section>
       <output data-testid="hl">{where.focus ? JSON.stringify(where.focus) : ''}</output>
-      <LayoutPanel
-        geo={geo}
-        plan={plan}
-        zones={computeZones(geo, plan)}
-        warnings={warnings}
-        rules={rules}
-        holesOk={new Set()}
-        selectedId={sel}
-        onSelect={(id) => {
-          setSel(id)
-          if (where.itemId !== id) where.hide()
-        }}
-        onAdd={() => {}}
-        onPatch={() => {}}
-        onDuplicate={() => {}}
-        onDelete={() => {}}
-        onLocate={where.locateWarning}
-        onLocateRule={where.locateRule}
-        located={where.located}
-      />
+      {item && (
+        <AdjustDrawer
+          geo={geo}
+          plan={plan}
+          item={item}
+          warnings={warnings[item.id] ?? []}
+          holesOk={new Set()}
+          onPatch={() => {}}
+          onSlide={() => {}}
+          onDuplicate={() => {}}
+          onDelete={() => {}}
+          onLocate={(w) => where.locateWarning(item.id, w)}
+          locatedCode={where.located?.itemId === item.id ? where.located.code ?? null : null}
+        />
+      )}
+      <RulesDrawer rules={rules} items={plan.items} selectedId={sel} onSelect={select} onLocate={where.locateRule} locatedKey={where.located?.ruleKey ?? null} />
+      <ListDrawer geo={geo} plan={plan} zones={computeZones(geo, plan)} problems={new Map()} selectedId={sel} onSelect={select} onAdd={() => {}} />
     </>
   )
 }
@@ -126,7 +130,7 @@ describe('Show where', () => {
   it('a rules row with a place shows it: free height above the old stairs', async () => {
     const flyTo = vi.fn()
     render(<Harness plan={base} flyTo={flyTo} />)
-    await userEvent.click(screen.getByRole('button', { name: /Show where: Not OK\. Turning stairs\. Free height 164 cm/ }))
+    await userEvent.click(screen.getByRole('button', { name: /Show where: Does not meet the rules\. Turning stairs\. Free height 164 cm/ }))
     const row = checkRules(geo, base).find((r) => r.id === 'stair-free-height' && r.itemId === 'c1')!
     const f = ruleFocus(geo, base, row)!
     expect(flyTo).toHaveBeenCalledWith(f.cam)

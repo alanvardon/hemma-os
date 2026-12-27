@@ -3,7 +3,7 @@
 // see sun.test.ts); altitude 7.2° at 12:00 on 21 Dec.
 import { describe, expect, it } from 'vitest'
 import { SITE_DEF } from '../../lib/husplanen/plan'
-import { compassLabel, parseMonthDay, stockholmYear, sunReadout } from './sunText'
+import { parseMonthDay, stockholmYear, sunReadout } from './sunText'
 import { mt } from './textMessages'
 const T = mt.en
 
@@ -44,16 +44,6 @@ describe('sunReadout', () => {
   })
   it('pads minutes on a quarter hour', () => {
     expect(sunReadout(2026, '03-20', 495, SITE_DEF, T).label).toMatch(/^20 Mar 08:15 · /)
-  })
-})
-
-describe('compassLabel', () => {
-  it('names the eight points and wraps', () => {
-    expect([0, 45, 90, 135, 180, 225, 270, 315].map((b) => compassLabel(b, T))).toEqual(['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'])
-    expect(compassLabel(359, T)).toBe('N')
-    expect(compassLabel(22, T)).toBe('N')
-    expect(compassLabel(23, T)).toBe('NE')
-    expect(compassLabel(-90, T)).toBe('W')
   })
 })
 

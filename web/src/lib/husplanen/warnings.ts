@@ -348,7 +348,7 @@ export function doorsInFront(geo: Geometry, B: PlanV2['options']['below'], it: U
  * 'door-swing-blocked' per item: the doors whose leaf, opening 90°, hits it
  * (doorSwingConflicts). One warning per item, on the thing in the way, never
  * also on the door: a door is not a plan item, and the fix is usually to move
- * the item or turn the door (Room → Floor below; the wall's own editor).
+ * the item or turn the door (Measure → Doors; the wall's own editor).
  *
  * Not double-reported with 'up-door-blocked': for curved and spiral stairs, a
  * door below that 'up-door-blocked' already lists for the same stairs is left

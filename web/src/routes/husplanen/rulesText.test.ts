@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ATTIC_DEF, deriveGeometry } from '../../lib/husplanen/attic'
 import { examplePlan } from '../../lib/husplanen/plan'
 import { checkRules, type RuleId, type RuleResult } from '../../lib/husplanen/rules'
-import { RULE_IDS, ruleText, statusLabel } from './rulesText'
+import { RULE_IDS, ruleText } from './rulesText'
 import { mt } from './textMessages'
 
 const T = mt.en
@@ -61,9 +61,5 @@ describe('ruleText', () => {
 
   it('leaves the change-of-use call to the kommun', () => {
     expect(ruleText(row({ id: 'alterations' }), T)).toContain('change of use is for the kommun to decide')
-  })
-
-  it('labels every status', () => {
-    expect({ ok: statusLabel('ok', T), fail: statusLabel('fail', T), unknown: statusLabel('unknown', T), info: statusLabel('info', T) }).toEqual({ ok: 'OK', fail: 'Not OK', unknown: 'Can’t tell', info: 'Info' })
   })
 })

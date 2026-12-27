@@ -6,7 +6,7 @@
 // 199, never 200). BFS section references (`ref`) are citations and stay as
 // the regulations write them.
 
-import type { RuleId, RuleResult, RuleStatus } from '../../lib/husplanen/rules'
+import type { RuleId, RuleResult } from '../../lib/husplanen/rules'
 import type { RuleFmt, TextMessages } from './textMessages'
 
 const nf = new Intl.NumberFormat('sv-SE', { maximumFractionDigits: 1 })
@@ -22,8 +22,6 @@ const F: RuleFmt = {
   cm: (m) => n(Math.round(Number(m) * 1000) / 10),
   m2: (v) => nf.format(Math.round(Number(v) * 10) / 10),
 }
-
-export const statusLabel = (s: RuleStatus, t: TextMessages): string => t.rules.status[s]
 
 /** Rows tied to a plan item are headed by the item's name in the panel; the gable window has no item, so it names itself. */
 const lead = (r: RuleResult, t: TextMessages): string => {
@@ -76,16 +74,6 @@ export function ruleText(r: RuleResult, t: TextMessages): string {
 }
 
 export const RULE_IDS = Object.keys(TEXT) as RuleId[]
-
-/** "1 not OK · 4 can’t tell", or "All checks OK" when nothing is open. */
-export function rulesSummary(rules: readonly RuleResult[], t: TextMessages): string {
-  const fail = rules.filter((r) => r.status === 'fail').length
-  const unknown = rules.filter((r) => r.status === 'unknown').length
-  const parts = []
-  if (fail) parts.push(t.rules.notOk(fail))
-  if (unknown) parts.push(t.rules.cantTell(unknown))
-  return parts.length ? parts.join(' · ') : t.rules.allOk
-}
 
 /** Tells rules rows apart: several rows share an id (one per stair or window). */
 export const ruleKey = (r: Pick<RuleResult, 'id' | 'itemId' | 'params'>): string => `${r.id}|${r.itemId ?? ''}|${r.params?.window ?? ''}`

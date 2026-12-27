@@ -39,12 +39,6 @@ export const ITEM_TYPES = [
   'wardrobe', 'desk', 'sofa', 'dresser', 'nightstand', 'rug',
 ] as const
 
-/** The add-item menu order (v41 `ADD_ORDER`). */
-export const ADD_ORDER = [
-  'skylight', 'wall', 'storage', 'closet', 'curved', 'spiral', 'stairs',
-  'bed', 'wardrobe', 'desk', 'sofa', 'dresser', 'nightstand', 'rug',
-] as const
-
 export const isItemType = (t: unknown): t is ItemType => typeof t === 'string' && (ITEM_TYPES as readonly string[]).includes(t)
 
 /** Material option ids per category (v41 `MATS`), first-listed order. */

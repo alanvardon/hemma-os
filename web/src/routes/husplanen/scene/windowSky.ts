@@ -93,9 +93,11 @@ export function createWindowSky(load: (mode: Mode) => Promise<Pixels> = meadow) 
     return pending
   }
 
+  const inside = (geo: Geometry, { x, y, z }: THREE.Vector3) => x > 0 && x < geo.L && y > 0 && y < roofY(geo, z)
+
   return {
-    at(geo: Geometry, { x, y, z }: THREE.Vector3, light: Daylight | null, mode: Mode = 'standard') {
-      if (!light || x <= 0 || x >= geo.L || y <= 0 || y >= roofY(geo, z)) return null
+    at(geo: Geometry, eye: THREE.Vector3, light: Daylight | null, mode: Mode = 'standard') {
+      if (!light || !inside(geo, eye)) return null
       if (mode === 'high' && highFailed) mode = 'standard'
       selected = request(mode)
       if (active?.mode === mode && active.light === light) return active.sky
@@ -109,6 +111,9 @@ export function createWindowSky(load: (mode: Mode) => Promise<Pixels> = meadow) 
       active = { mode, light, sky: panorama(pixels, light, mode === 'photo') }
       return active.sky
     },
+    /** The live sky, if it is already there for another eye: a small picture is not worth the download. */
+    loaded: (geo: Geometry, eye: THREE.Vector3, light: Daylight | null) =>
+      active && active.mode !== 'photo' && active.light === light && inside(geo, eye) ? active.sky : null,
     artwork: () => selected ? [selected] : [],
     dispose() {
       requests.clear()

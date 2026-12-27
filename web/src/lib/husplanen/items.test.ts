@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { ADD_ORDER, closetFittedSize, closetGeom, gableWindowFit, makeItem, skyHolesOk, skyRect, storageFit, storageGeom, withFittedClosets } from './items'
+import { closetFittedSize, closetGeom, gableWindowFit, ITEM_TYPES, makeItem, skyHolesOk, skyRect, storageFit, storageGeom, withFittedClosets } from './items'
 import { expectClose, FIXTURE_NAMES, goldPlan } from './testkit'
 
 describe('makeItem — v41 defaults for every type, against this plan', () => {
   it.each(FIXTURE_NAMES)('%s', (name) => {
     const { gold, plan, geo } = goldPlan(name)
-    for (const t of ADD_ORDER) {
+    for (const t of ITEM_TYPES) {
       const { id, ...rest } = makeItem(geo, plan, t, 'new')
       expect(id).toBe('new')
       // v41 had no door swings: a new partition wall opens east, hinged on the north jamb

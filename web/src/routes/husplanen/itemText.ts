@@ -1,4 +1,4 @@
-// Labels, one-line descriptions and the info lines under an item's editor,
+// Labels, one-line descriptions and what is good to know about an item,
 // from v41 `TYPES`, `describe` (1578) and `infoHtml` (1636). The numbers come
 // from the pure core; only the words are here (./textMessages.ts, sv + en).
 
@@ -40,44 +40,56 @@ export function describeItem(geo: Geometry, plan: Slice, it: Item, t: TextMessag
   }
 }
 
-export function infoLines(geo: Geometry, plan: Slice, it: Item, holesOk: ReadonlySet<string>, t: TextMessages): string[] {
-  const I = t.item
+/** One thing that is good to know about an item, and the number for it. */
+export interface Fact { name: string; value: string }
+
+export function itemFacts(geo: Geometry, plan: Slice, it: Item, holesOk: ReadonlySet<string>, t: TextMessages): Fact[] {
+  const F = t.item.facts
+  const cms = (metres: number) => `${cm(metres)} cm`
   if (it.type === 'closet') {
     const C = closetGeom(geo, plan, it)
-    return [I.closetInside(cm(C.d - 0.1), cm(Math.abs(C.zb - C.zd) - 0.04), cm(C.hD)), I.closetDoor(cm(C.dw), cm(C.dh))]
+    return [
+      { name: F.inside, value: `${cm(C.d - 0.1)} × ${cm(Math.abs(C.zb - C.zd) - 0.04)} cm` },
+      { name: F.atDoor, value: cms(C.hD) },
+      { name: F.endDoor, value: `${cm(C.dw)} × ${cm(C.dh)} cm` },
+    ]
   }
   if (it.type === 'storage') {
     const S = storageGeom(geo, plan, it)
-    const eaves = Math.abs(S.zb) > geo.KZ + 0.01
     const floor = it.w * it.d + (S.ext ? (S.ext.x2 - S.x1) * Math.abs(S.ext.zn - S.zf) : 0)
     return [
-      I.storageFloor(fmt(floor, 1), !!S.ext, eaves ? fmt(it.w * (geo.HALF - geo.KZ), 1) : null),
-      I.storageFront(cm(S.hF), cm(S.dw), cm(S.dh)),
+      { name: S.ext ? F.floorCorner : F.floor, value: `${fmt(floor, 1)} m²` },
+      ...(Math.abs(S.zb) > geo.KZ + 0.01 ? [{ name: F.eaves, value: `${fmt(it.w * (geo.HALF - geo.KZ), 1)} m²` }] : []),
+      { name: F.front, value: cms(S.hF) },
+      { name: F.door, value: `${cm(S.dw)} × ${cm(S.dh)} cm` },
     ]
   }
   if (isUpStair(it)) {
     const c = curvedInfo(geo, plan, it, new Set())
     const P = c.P
-    const out = [
-      I.upStairSteps(P.n, fmt(P.r * 100, 1), fmt(P.g * 100, 0), !!P.spiral, fmt((2 * P.r + P.g) * 100, 0)),
-      I.floorToFloor(cm(P.F)),
-      I.tightestHead(cm(c.head)),
+    return [
+      { name: F.rise, value: `${fmt(P.r * 100, 1)} cm` },
+      { name: P.spiral ? F.goingWalk : F.going, value: `${fmt(P.g * 100, 0)} cm` },
+      { name: F.twoRise, value: `${fmt((2 * P.r + P.g) * 100, 0)} cm` },
+      { name: F.floorToFloor, value: cms(P.F) },
+      { name: F.headCeiling, value: cms(c.head) },
+      ...(Number.isFinite(c.downHead) ? [{ name: F.aboveOld, value: cms(c.downHead) }] : []),
+      { name: F.walkway, value: cms(c.minFree) },
     ]
-    if (Number.isFinite(c.downHead)) out.push(I.aboveExisting(cm(c.downHead)))
-    out.push(I.narrowestWalkway(cm(c.minFree)))
-    return out
   }
   if (it.type === 'stairs') {
     const s = stairInfo(geo, it, plan.options.board)
     return [
-      I.stairSteps(s.n, fmt(s.rise * 100, 1), fmt(s.going * 100, 1)),
-      I.blondel(fmt(s.blondel * 100, 0)),
-      I.tightestFlight(cm(s.minHead)),
+      { name: F.steps, value: String(s.n) },
+      { name: F.rise, value: `${fmt(s.rise * 100, 1)} cm` },
+      { name: F.going, value: `${fmt(s.going * 100, 1)} cm` },
+      { name: F.twoRiseComfort, value: `${fmt(s.blondel * 100, 0)} cm` },
+      { name: F.headFlight, value: cms(s.minHead) },
     ]
   }
   if (it.type === 'skylight') {
     const s = skyInfo(geo, it, holesOk)
-    return [I.skyGap(fmt(s.bay.clear * 100, 1)), I.skyTop(cm(s.topY))]
+    return [{ name: F.skyGap, value: `${fmt(s.bay.clear * 100, 1)} cm` }, { name: F.skyTop, value: cms(s.topY) }]
   }
   return []
 }

@@ -84,6 +84,14 @@ describe('measure logic', () => {
     expect(out?.items.find((i) => i.id === 'k1')).toMatchObject({ x: 7 })
   })
 
+  it('a door step carries the name of its door, and measuring it keeps the name', () => {
+    const named = { ...plan, options: { ...plan.options, below: { ...plan.options.below, doors: plan.options.below.doors.map((d, i) => (i === 2 ? { ...d, name: 'Badrum' } : d)) } } }
+    const doors = measureSteps(geo, named).filter((s) => s.door).map((s) => s.door)
+    expect(doors[2]).toEqual({ index: 2, wall: 'N', kind: 'door', name: 'Badrum' })
+    expect(doors[0]).toEqual({ index: 0, wall: 'S', kind: 'door' })
+    expect(applyMeasureStep(geo, named, 'D3', [150, 90], '2026-12-26')?.options.below.doors[2]).toMatchObject({ at: 1.95, w: 0.9, name: 'Badrum' })
+  })
+
   it('a door step turns "edge + width" into the door centre', () => {
     const out = applyMeasureStep(geo, plan, 'D1', [150, 90], '2026-11-25')
     expect(out?.options.below.doors[0]).toMatchObject({ at: 1.95, w: 0.9 })

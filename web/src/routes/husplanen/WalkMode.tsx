@@ -38,11 +38,13 @@ const NO_INPUT: WalkInput = { f: 0, sd: 0, turn: 0 }
 type Start = 'below' | 'attic'
 
 export default function WalkMode({
-  sceneRef, geo, plan, onExit,
+  sceneRef, geo, plan, back, onExit,
 }: {
   sceneRef: RefObject<SceneHandle | null>
   geo: Geometry
   plan: PlanV2
+  /** What leaving leads back to, on the button. */
+  back: string
   onExit: () => void
 }) {
   const t = useMessages(m).walk
@@ -209,7 +211,7 @@ export default function WalkMode({
         <div className="vp-walk-acts">
           <button type="button" className="btn btn-ghost" onClick={() => place('below')}>{t.below}</button>
           <button type="button" className="btn btn-ghost" onClick={() => place('attic')}>{t.attic}</button>
-          <button ref={exitBtn} type="button" className="btn btn-primary" onClick={onExit} title="Esc">{t.stop}</button>
+          <button ref={exitBtn} type="button" className="btn btn-primary" onClick={onExit} title="Esc">{back}</button>
         </div>
       </div>
       <WalkStick onChange={(v) => { stick.current = v }} />

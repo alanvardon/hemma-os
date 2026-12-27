@@ -57,7 +57,7 @@ function timber(width: number, height: number, length: number, index: number) {
 /**
  * The rafters of both slopes (v41 line 681). `board`: a rafter between two
  * insulated bays is hidden (v41 buildBoard 723); `today` shows every rafter
- * (the Measure tab's attic steps).
+ * (the attic steps under Measure).
  */
 export function buildRafters(geo: Geometry, mats: SceneMats, board: readonly number[], today: boolean): Record<SideKey, THREE.Group> {
   const { RAFT_X, RAFT_W, RAFT_D, SLEN, THETA, H, HALF, EDGES } = geo

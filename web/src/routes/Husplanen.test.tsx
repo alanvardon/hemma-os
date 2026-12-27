@@ -24,6 +24,7 @@ const h = vi.hoisted(() => ({
     view: { locked: boolean }
     onMoveItem: (id: string, patch: { x: number; z?: number }) => void
     onDragEnd: () => void
+    onSelect: (id: string | null) => void
     ghost?: { itemId: string | null; plan: PlanV2 } | null
   },
   listener: null as null | ((c: unknown) => void),
@@ -79,6 +80,22 @@ function dragBed(x: number, z: number) {
 }
 const hide = () => act(() => { window.dispatchEvent(new Event('pagehide')) })
 
+/** The bar on the right: a toast and the line in a drawer have an Undo of their own. */
+const tool = (name: string) => within(screen.getByRole('group', { name: 'Tools' })).getByRole('button', { name }) as HTMLButtonElement
+const dock = (name: RegExp) => userEvent.click(within(screen.getByRole('navigation', { name: 'Menu' })).getByRole('button', { name }))
+/** Opens "…" and picks a row. */
+async function more(name: RegExp) {
+  await userEvent.click(tool('More'))
+  await userEvent.click(within(screen.getByRole('region', { name: 'More' })).getByRole('button', { name }))
+}
+/** Finds a thing in the list, and opens Adjust for it from its bar. */
+async function adjust(name: RegExp) {
+  await dock(/^Add/)
+  await userEvent.click(screen.getByRole('button', { name: /items in the plan/ }))
+  await userEvent.click(within(screen.getByRole('region', { name: 'In the plan' })).getAllByRole('button', { name })[0])
+  await userEvent.click(screen.getByRole('button', { name: 'Adjust' }))
+}
+
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function () { this.open = true }
   HTMLDialogElement.prototype.close = function () { this.open = false }
@@ -130,9 +147,9 @@ describe('Husplanen route', () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(1600) })
       expect(savePlan).toHaveBeenCalledTimes(1)
 
-      await userEvent.click(screen.getByRole('button', { name: /Undo/ }))
+      await userEvent.click(tool('Undo'))
       expect(bed().x).toBe(x0)
-      await userEvent.click(screen.getByRole('button', { name: /Redo/ }))
+      await userEvent.click(tool('Redo'))
       expect(bed().x).toBe(2.05)
     } finally {
       vi.useRealTimers()
@@ -144,7 +161,7 @@ describe('Husplanen route', () => {
     await screen.findByTestId('scene')
     const x0 = bed().x
     dragBed(2.05, 0.5)
-    await userEvent.click(screen.getByRole('radio', { name: 'Save' }))
+    await more(/^Copies of the plan/)
     const box = screen.getByLabelText('Paste a copied plan here')
     fireEvent.keyDown(box, { key: 'z', ctrlKey: true })
     expect(bed().x).toBe(2.05)
@@ -201,7 +218,7 @@ describe('Husplanen route', () => {
 
     await waitFor(() => expect(h.props!.plan.items).toHaveLength(2))
     expect(loadPlans).toHaveBeenCalledTimes(2)
-    expect((screen.getByRole('button', { name: /Undo/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect(tool('Undo').disabled).toBe(true)
   })
 
   it('keeps edits made after a conflict appeared (and saves them) when it clears', async () => {
@@ -261,7 +278,7 @@ describe('Husplanen route', () => {
       await userEvent.click(await screen.findByRole('button', { name: 'Import plan' }))
       fireEvent.change(screen.getByLabelText('Paste a copied plan here'), { target: { value: JSON.stringify(old) } })
       await userEvent.click(screen.getByRole('button', { name: 'Load plan' }))
-      expect(await screen.findByText('Open the plan in the artifact first and copy it again.')).toBeTruthy()
+      expect(await screen.findByText('This plan is from an early version of the old House plan. Open it there first and copy it again.')).toBeTruthy()
       expect(screen.queryByTestId('scene')).toBeNull()
       expect(savePlan).not.toHaveBeenCalled()
     })
@@ -278,13 +295,13 @@ describe('Husplanen route', () => {
   it('replaces an existing plan on import only after confirming, and it can be undone', async () => {
     renderRoute()
     await screen.findByTestId('scene')
-    await userEvent.click(screen.getByRole('radio', { name: 'Save' }))
+    await more(/^Copies of the plan/)
     fireEvent.change(screen.getByLabelText('Paste a copied plan here'), { target: { value: JSON.stringify(ownerLike.input) } })
     await userEvent.click(screen.getByRole('button', { name: 'Load plan' }))
     await userEvent.click(await screen.findByRole('button', { name: 'Replace the plan' }))
     await waitFor(() => expect(h.props!.plan.items).toHaveLength(ownerLike.input.items.length))
     await waitFor(() => expect(savePlan).toHaveBeenCalledTimes(1))
-    await userEvent.click(screen.getByRole('button', { name: /Undo/ }))
+    await userEvent.click(tool('Undo'))
     await waitFor(() => expect(h.props!.plan.items).toHaveLength(11))
   })
 
@@ -293,29 +310,40 @@ describe('Husplanen route', () => {
     renderRoute()
     expect(await screen.findByText('The 3D view cannot be shown in this browser')).toBeTruthy()
     expect(screen.queryByTestId('scene')).toBeNull()
-    expect(screen.getByText('In the plan')).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: '+ Bed' }))
-    expect(screen.getByRole('region', { name: 'Edit bed' })).toBeTruthy()
+    await dock(/^Add/)
+    await userEvent.click(screen.getByRole('button', { name: 'Bed' }))
+    // its bar has nothing to stand beside, and is there all the same
+    await userEvent.click(within(screen.getByRole('toolbar', { name: 'Bed, selected' })).getByRole('button', { name: 'Adjust' }))
+    expect(screen.getByRole('region', { name: 'Bed' })).toBeTruthy()
     hide()
     await waitFor(() => expect(savePlan).toHaveBeenCalledTimes(1))
   })
 
-  it('lists items with their warning counts and English warning text', async () => {
+  it('lists things with how many problems each has, and the item’s own bar opens them at its first', async () => {
     const r = ownerLike.input
     loadPlans.mockResolvedValue({ rows: [row(importOwnerLike(r))], fromCache: false, invalid: [] })
     renderRoute()
     await screen.findByTestId('scene')
-    expect(document.querySelectorAll('.vp-badge').length).toBeGreaterThan(0)
-    await userEvent.click(screen.getAllByRole('button', { name: /^Bed/ })[0])
+    // the button in the corner counts what the list shows, thing by thing
+    const all = parseInt(screen.getByRole('button', { name: /^\d+ problems$/ }).textContent!, 10)
+    await dock(/^Add/)
+    await userEvent.click(screen.getByRole('button', { name: /^See all/ }))
+    const list = within(screen.getByRole('region', { name: 'In the plan' }))
+    const counts = Array.from(document.querySelectorAll('.vp-listrow em')).map((e) => parseInt(e.textContent!, 10))
+    expect(all).toBeGreaterThan(0)
+    expect(counts.reduce((a, b) => a + b, 0)).toBe(all)
+    await userEvent.click(list.getAllByRole('button', { name: /^Bed.*problem/ })[0])
+    await userEvent.click(within(screen.getByRole('toolbar', { name: 'Bed, selected' })).getByRole('button', { name: /problem/ }))
+    expect(screen.getByRole('region', { name: /^Bed \d+ of \d+$/ })).toBeTruthy()
     expect(screen.getByText('Sticks out behind a knee wall or through a gable.')).toBeTruthy()
   })
 
-  it('persists view preferences per device in vp-view-v1', async () => {
+  it('persists view preferences per device in vp-view-v2', async () => {
     renderRoute()
     await screen.findByTestId('scene')
-    await userEvent.click(screen.getByRole('radio', { name: 'Room' }))
-    await userEvent.click(screen.getByLabelText('Show rafters'))
-    expect(JSON.parse(localStorage.getItem('vp-view-v1')!)).toMatchObject({ rafters: false })
+    await dock(/^View/)
+    await userEvent.click(screen.getByRole('switch', { name: 'Rafters' }))
+    expect(JSON.parse(localStorage.getItem('vp-view-v2')!)).toMatchObject({ rafters: false })
     // the plan itself is untouched by a view change
     expect(savePlan).not.toHaveBeenCalled()
   })
@@ -326,31 +354,34 @@ describe('Husplanen route', () => {
     try {
       renderRoute()
       await screen.findByTestId('scene')
-      await userEvent.click(screen.getByRole('radio', { name: 'Room' }))
-      await userEvent.click(screen.getByLabelText('Show rafters'))
-      expect(screen.getByText('Attic measurements')).toBeTruthy()
+      await dock(/^View/)
+      await userEvent.click(screen.getByRole('switch', { name: 'Rafters' }))
+      expect(screen.getByRole('switch', { name: 'Rafters' }).getAttribute('aria-checked')).toBe('false')
     } finally {
       get.mockRestore()
       set.mockRestore()
     }
   })
 
-  it('changing an attic measurement updates the plan without a reload', async () => {
+  it('a measurement without a step of its own is under Measure, and updates the plan', async () => {
     renderRoute()
     await screen.findByTestId('scene')
-    await userEvent.click(screen.getByRole('radio', { name: 'Room' }))
-    const len = screen.getByLabelText('A1 · Attic length, gable to gable')
-    await userEvent.clear(len)
-    await userEvent.type(len, '900')
+    await dock(/^Measure/)
+    await userEvent.click(screen.getByRole('tab', { name: /^Floor below/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'More measurements by the stairwell' }))
+    const east = screen.getByLabelText(/^Landing, from the top step/)
+    await userEvent.clear(east)
+    await userEvent.type(east, '210')
     await userEvent.tab()
-    expect(h.props!.plan.options.attic.len).toBe(9)
+    expect(h.props!.plan.options.below.east).toBe(2.1)
+    expect(tool('Undo').disabled).toBe(false)
   })
 
   it('opens a measure step, validates the input and records it as measured', async () => {
     renderRoute()
     await screen.findByTestId('scene')
-    await userEvent.click(screen.getByRole('radio', { name: 'Measure' }))
-    await userEvent.click(screen.getByRole('button', { name: /^A4, Ridge height/ }))
+    await dock(/^Measure/)
+    await userEvent.click(within(screen.getByRole('list')).getByRole('button', { name: /^A4, Ridge height/ }))
     const input = screen.getByLabelText('Floor to ceiling at the top')
     await userEvent.clear(input)
     await userEvent.type(input, '9999')
@@ -369,8 +400,18 @@ describe('Plan variants (plan 149)', () => {
   const planB: PlanV2 = { ...examplePlan(), items: examplePlan().items.slice(0, 3) }
   const rowA: store.AtticPlanRow = { ...row(planA), id: 'row-a', name: 'Plan A' }
   const rowB: store.AtticPlanRow = { id: 'row-b', name: 'Plan B', schema_version: 2, plan: planB, created_at: '2026-11-25T11:00:00.000Z' }
-  const picker = () => screen.getByLabelText('Plan') as HTMLSelectElement
-  const optionNames = () => Array.from(picker().options).map((o) => o.textContent)
+  const planButton = () => screen.getByRole('button', { name: /^Plan:/ })
+  const openName = () => document.querySelector('.vp-planname-text')!.textContent
+  /** The plan menu, opened if it is not. */
+  async function menu() {
+    if (planButton().getAttribute('aria-expanded') !== 'true') await userEvent.click(planButton())
+    return within(screen.getByRole('region', { name: 'Plan variants' }))
+  }
+  const pick = async (name: string) => userEvent.click((await menu()).getByRole('button', { name }))
+  const names = async () => {
+    await menu()
+    return Array.from(document.querySelectorAll('.vp-plans .vp-menurow-name')).map((e) => e.textContent)
+  }
 
   beforeEach(() => {
     loadPlans.mockResolvedValue({ rows: [rowA, rowB], fromCache: false, invalid: [] })
@@ -380,14 +421,14 @@ describe('Plan variants (plan 149)', () => {
     localStorage.setItem('vp-active-plan-v1', 'row-b')
     const first = renderRoute()
     await screen.findByTestId('scene')
-    expect(picker().value).toBe('row-b')
+    expect(openName()).toBe('Plan B')
     expect(h.props!.plan.items).toHaveLength(3)
     first.unmount()
 
     localStorage.setItem('vp-active-plan-v1', 'row-gone')
     renderRoute()
     await screen.findByTestId('scene')
-    expect(picker().value).toBe('row-a')
+    expect(openName()).toBe('Plan A')
     expect(localStorage.getItem('vp-active-plan-v1')).toBe('row-a')
   })
 
@@ -396,18 +437,19 @@ describe('Plan variants (plan 149)', () => {
     await screen.findByTestId('scene')
     dragBed(2.05, 0.5)
     expect(savePlan).not.toHaveBeenCalled() // still inside the debounce
-    await userEvent.selectOptions(picker(), 'row-b')
+    await pick('Plan B')
     await waitFor(() => expect(h.props!.plan.items).toHaveLength(3))
     expect(savePlan).toHaveBeenCalledTimes(1)
     const sent = savePlan.mock.calls[0][0]
     expect(sent.id).toBe('row-a')
     expect((sent.plan.items.find((i) => i.id === 'b1') as { x: number }).x).toBe(2.05)
     expect(localStorage.getItem('vp-active-plan-v1')).toBe('row-b')
-    expect((screen.getByRole('button', { name: /Undo/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByRole('region', { name: 'Plan variants' })).toBeNull() // picking closed the menu
+    expect(tool('Undo').disabled).toBe(true)
     // conflicts are watched for the open variant only
     expect(vi.mocked(store.onConflictChange)).toHaveBeenLastCalledWith(expect.any(Function), 'row-b')
     // back again: the saved edit is what Plan A shows
-    await userEvent.selectOptions(picker(), 'row-a')
+    await pick('Plan A')
     await waitFor(() => expect(bed().x).toBe(2.05))
   })
 
@@ -416,19 +458,19 @@ describe('Plan variants (plan 149)', () => {
     renderRoute()
     await screen.findByTestId('scene')
     dragBed(2.05, 0.5)
-    await userEvent.selectOptions(picker(), 'row-b')
+    await pick('Plan B')
     expect(await screen.findByText(/not saved yet/)).toBeTruthy()
-    expect(picker().value).toBe('row-a')
+    expect(openName()).toBe('Plan A')
     expect(bed().x).toBe(2.05)
   })
 
-  it('"New copy" saves a copy of the open variant and opens it', async () => {
+  it('"New copy of this plan" saves a copy of the open variant and opens it', async () => {
     renderRoute()
     await screen.findByTestId('scene')
     dragBed(2.05, 0.5)
-    await userEvent.click(screen.getByRole('button', { name: 'New copy' }))
-    await waitFor(() => expect(picker().value).toBe('copy-1'))
-    expect(optionNames()).toEqual(['Plan A', 'Plan B', 'Plan A (copy)'])
+    await pick('New copy of this plan')
+    await waitFor(() => expect(openName()).toBe('Plan A (copy)'))
+    expect(await names()).toEqual(['Plan A', 'Plan B', 'Plan A (copy)'])
     // the open variant's edit lands first, then the copy (with that edit)
     expect(savePlan.mock.calls.map((c) => c[0].id)).toEqual(['row-a', 'copy-1'])
     expect((savePlan.mock.calls[1][0].plan.items.find((i) => i.id === 'b1') as { x: number }).x).toBe(2.05)
@@ -438,7 +480,7 @@ describe('Plan variants (plan 149)', () => {
   it('renames the open variant with a trimmed name, refuses an empty one, and Esc cancels', async () => {
     renderRoute()
     await screen.findByTestId('scene')
-    await userEvent.click(screen.getByRole('button', { name: 'Rename' }))
+    await pick('Rename')
     const input = screen.getByLabelText('Plan name')
     await userEvent.clear(input)
     await userEvent.type(input, '   {Enter}')
@@ -448,89 +490,94 @@ describe('Plan variants (plan 149)', () => {
 
     await userEvent.type(input, '{Escape}')
     expect(screen.queryByLabelText('Plan name')).toBeNull()
-    expect(optionNames()).toEqual(['Plan A', 'Plan B'])
+    expect(await names()).toEqual(['Plan A', 'Plan B'])
     expect(savePlan).not.toHaveBeenCalled()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Rename' }))
+    await pick('Rename')
     await userEvent.clear(screen.getByLabelText('Plan name'))
     await userEvent.type(screen.getByLabelText('Plan name'), '  Two rooms  {Enter}')
     await waitFor(() => expect(savePlan).toHaveBeenCalledTimes(1))
     expect(savePlan.mock.calls[0][0]).toMatchObject({ id: 'row-a', name: 'Two rooms' })
-    expect(optionNames()).toEqual(['Two rooms', 'Plan B'])
+    expect(await names()).toEqual(['Two rooms', 'Plan B'])
   })
 
   it('deletes the open variant after confirming: it leaves the list and the other one opens', async () => {
     renderRoute()
     await screen.findByTestId('scene')
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await pick('Delete this plan')
     expect(await screen.findByText('Delete “Plan A”?')).toBeTruthy()
     expect(screen.getByText('This can’t be undone.')).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Delete plan' }))
     await waitFor(() => expect(deletePlan).toHaveBeenCalledWith('row-a'))
-    await waitFor(() => expect(optionNames()).toEqual(['Plan B']))
-    expect(picker().value).toBe('row-b')
+    await waitFor(() => expect(openName()).toBe('Plan B'))
+    expect(await names()).toEqual([]) // one plan: nothing to switch to
     expect(h.props!.plan.items).toHaveLength(3)
     expect(await screen.findByText('“Plan A” deleted.')).toBeTruthy()
     // one variant left: delete is no longer offered
-    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
+    expect((await menu()).queryByRole('button', { name: 'Delete this plan' })).toBeNull()
   })
 
   it('cancelling the confirmation deletes nothing', async () => {
     renderRoute()
     await screen.findByTestId('scene')
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await pick('Delete this plan')
     await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
     expect(deletePlan).not.toHaveBeenCalled()
-    expect(optionNames()).toEqual(['Plan A', 'Plan B'])
+    expect(await names()).toEqual(['Plan A', 'Plan B'])
   })
 
   it('shows a failed delete as a toast and keeps the variant listed', async () => {
     deletePlan.mockRejectedValueOnce(new PersistenceError('offline'))
     renderRoute()
     await screen.findByTestId('scene')
-    await userEvent.selectOptions(picker(), 'row-b')
-    await waitFor(() => expect(picker().value).toBe('row-b'))
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await pick('Plan B')
+    await waitFor(() => expect(openName()).toBe('Plan B'))
+    await pick('Delete this plan')
     await userEvent.click(await screen.findByRole('button', { name: 'Delete plan' }))
     expect(await screen.findByText('No connection. The change wasn’t saved to the cloud.')).toBeTruthy()
     expect(deletePlan).toHaveBeenCalledWith('row-b')
-    expect(optionNames()).toEqual(['Plan A', 'Plan B'])
-    expect(screen.getByRole('button', { name: 'Delete' })).toBeTruthy()
+    expect(await names()).toEqual(['Plan A', 'Plan B'])
+    expect((await menu()).getByRole('button', { name: 'Delete this plan' })).toBeTruthy()
   })
 
   it('words a refused delete (server without the delete arm) and a conflicted one in English', async () => {
     deletePlan.mockRejectedValueOnce(new PersistenceError('validation')).mockRejectedValueOnce(new PersistenceError('conflict'))
     renderRoute()
     await screen.findByTestId('scene')
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await pick('Delete this plan')
     await userEvent.click(await screen.findByRole('button', { name: 'Delete plan' }))
     expect(await screen.findByText('This plan can’t be deleted right now. Nothing was removed.')).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await pick('Delete this plan')
     await userEvent.click(await screen.findByRole('button', { name: 'Delete plan' }))
     expect(await screen.findByText('Someone else changed this plan — reload and try again.')).toBeTruthy()
-    expect(optionNames()).toEqual(['Plan A', 'Plan B'])
+    expect(await names()).toEqual(['Plan A', 'Plan B'])
   })
 
   it('does not offer delete with a single variant, nor for a list served from the cache', async () => {
     loadPlans.mockResolvedValue({ rows: [rowA], fromCache: false, invalid: [{ id: 'row-x', raw: {} }] })
     const first = renderRoute()
     await screen.findByTestId('scene')
-    expect(screen.getByRole('button', { name: 'New copy' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
-    expect(screen.getByText('1 saved plan can’t be read and is left untouched.')).toBeTruthy()
+    // a plan that can't be read is marked on the name without opening anything, and spelled out in the menu
+    expect(within(planButton()).getByText('1 saved plan can’t be read and is left untouched.')).toBeTruthy()
+    const one = await menu()
+    expect(one.getByText('1 saved plan can’t be read and is left untouched.')).toBeTruthy()
+    expect(one.getByRole('button', { name: 'New copy of this plan' })).toBeTruthy()
+    expect(one.queryByRole('button', { name: 'Compare plans' })).toBeNull()
+    expect(one.queryByRole('button', { name: 'Delete this plan' })).toBeNull()
     first.unmount()
 
     loadPlans.mockResolvedValue({ rows: [rowA, rowB], fromCache: true, invalid: [] })
     renderRoute()
     await screen.findByTestId('scene')
-    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
+    expect(within(planButton()).queryByText(/can’t be read/)).toBeNull()
+    expect((await menu()).queryByRole('button', { name: 'Delete this plan' })).toBeNull()
   })
 
-  it('compares the variants side by side on the Save tab', async () => {
+  it('compares the plans side by side', async () => {
     renderRoute()
     await screen.findByTestId('scene')
-    await userEvent.click(screen.getByRole('radio', { name: 'Save' }))
-    const table = screen.getByRole('region', { name: 'Compare variants' })
+    await pick('Compare plans')
+    const table = screen.getByRole('group', { name: 'Compare plans' })
     const heads = Array.from(table.querySelectorAll('thead th')).map((t) => t.textContent)
     expect(heads).toEqual(['Plan Aopen', 'Plan B'])
     const windows = Array.from(table.querySelectorAll('tbody tr')).find((tr) => tr.textContent?.startsWith('Roof windows'))!
@@ -554,16 +601,16 @@ describe('Suggested fixes (plan 152)', () => {
     loadPlans.mockResolvedValue({ rows: [row(importOwnerLike(ownerLike.input))], fromCache: false, invalid: [] })
     renderRoute()
     await screen.findByTestId('scene')
-    await userEvent.click(screen.getAllByRole('button', { name: /^Dresser/ })[0])
+    await adjust(/^Dresser/)
     await userEvent.click(screen.getByRole('button', { name: ROOF }))
-    const editor = screen.getByRole('region', { name: 'Edit dresser' })
+    const editor = screen.getByRole('region', { name: 'Dresser' })
     return within(editor)
   }
 
   it('lists the fixes under the warning: description and effect, smallest first', async () => {
     const ed = await showRoofClash()
     await ed.findByRole('button', { name: 'Apply fix 1' })
-    const items = ed.getAllByRole('listitem')
+    const items = within(ed.getByRole('region', { name: 'Suggested fixes' })).getAllByRole('listitem')
     expect(items.map((li) => li.querySelector('.vp-fix-text')?.textContent)).toEqual(['Make it 65 cm tall', 'Move 15 cm toward the middle', 'Make it 20 cm deep'])
     expect(items[0].querySelector('.vp-fix-effect')?.textContent).toBe('Clears the warning')
   })
@@ -584,7 +631,7 @@ describe('Suggested fixes (plan 152)', () => {
     expect(h.props!.ghost ?? null).toBeNull()
   })
 
-  it('Apply makes one undo step: the toast offers Undo, the pill says Fixed, one Undo restores the plan', async () => {
+  it('Apply makes one undo step: the toast offers Undo, the drawer says Fixed, one Undo restores the plan', async () => {
     const ed = await showRoofClash()
     const before = JSON.stringify(h.props!.plan)
     await userEvent.click(await ed.findByRole('button', { name: 'Apply fix 1' }))
@@ -592,13 +639,13 @@ describe('Suggested fixes (plan 152)', () => {
     expect(h.props!.ghost ?? null).toBeNull()
     expect(await screen.findByText(/^Fixed: Where it hits the roof/)).toBeTruthy()
     expect(document.querySelector('.vp-toast')?.textContent).toContain('Fix applied')
-    // keyboard focus lands on the pill's Undo; the warning is gone
+    // keyboard focus lands on Undo beside it; the warning is gone
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Undo the fix' })))
     expect(screen.queryByRole('button', { name: ROOF })).toBeNull()
     // exactly one history step: one undo restores the plan and leaves nothing to undo
-    await userEvent.click(screen.getByRole('button', { name: /↶ Undo/ }))
+    await userEvent.click(tool('Undo'))
     expect(JSON.stringify(h.props!.plan)).toBe(before)
-    expect((screen.getByRole('button', { name: /↶ Undo/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect(tool('Undo').disabled).toBe(true)
     // the warning is back, still shown in 3D
     expect(await screen.findByRole('button', { name: ROOF })).toBeTruthy()
     await waitFor(() => expect(screen.queryByText(/^Fixed:/)).toBeNull())
@@ -616,35 +663,36 @@ describe('Suggested fixes (plan 152)', () => {
   it('says so when no simple fix is found', async () => {
     renderRoute()
     await screen.findByTestId('scene')
-    await userEvent.click(screen.getAllByRole('button', { name: /^Turning stairs/ })[0])
+    await adjust(/^Turning stairs/)
     await userEvent.click(screen.getByRole('button', { name: /Show where: Each step is/ }))
     expect(await screen.findAllByText('No simple fix found — try moving it by hand.')).not.toHaveLength(0)
   })
 })
 
 describe('Viewing: lock and full screen', () => {
-  it('Lock stops items being dragged, is remembered per device and never saves the plan', async () => {
+  it('Lock furniture stops items being dragged, is remembered per device and never saves the plan', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       renderRoute()
       await screen.findByTestId('scene')
-      const lock = screen.getByRole('button', { name: 'Lock items in place' })
-      expect(lock.getAttribute('aria-pressed')).toBe('false')
+      await dock(/^View/)
+      const lock = screen.getByRole('switch', { name: 'Lock furniture' })
+      expect(lock.getAttribute('aria-checked')).toBe('false')
       await userEvent.click(lock)
-      expect(lock.getAttribute('aria-pressed')).toBe('true')
+      expect(lock.getAttribute('aria-checked')).toBe('true')
       // the scene reads the lock from its view prop
       expect(h.props!.view).toMatchObject({ locked: true })
-      expect(JSON.parse(localStorage.getItem('vp-view-v1')!)).toMatchObject({ locked: true })
+      expect(JSON.parse(localStorage.getItem('vp-view-v2')!)).toMatchObject({ locked: true })
 
       const before = { ...bed() }
       dragBed(before.x + 0.5, before.z)
       expect(bed()).toEqual(before)
       await act(async () => { await vi.advanceTimersByTimeAsync(1600) })
       expect(savePlan).not.toHaveBeenCalled()
-      expect((screen.getByRole('button', { name: /Undo/ }) as HTMLButtonElement).disabled).toBe(true)
+      expect(tool('Undo').disabled).toBe(true)
 
       await userEvent.click(lock)
-      expect(lock.getAttribute('aria-pressed')).toBe('false')
+      expect(lock.getAttribute('aria-checked')).toBe('false')
       dragBed(2.05, before.z)
       expect(bed().x).toBe(2.05)
     } finally {
@@ -656,11 +704,21 @@ describe('Viewing: lock and full screen', () => {
     localStorage.setItem('vp-view-v1', JSON.stringify({ locked: true }))
     renderRoute()
     await screen.findByTestId('scene')
-    expect(screen.getByRole('button', { name: 'Lock items in place' }).getAttribute('aria-pressed')).toBe('true')
+    await dock(/^View/)
+    expect(screen.getByRole('switch', { name: 'Lock furniture' }).getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('a locked item says so on its bar, which unlocks', async () => {
+    localStorage.setItem('vp-view-v1', JSON.stringify({ locked: true }))
+    renderRoute()
+    await screen.findByTestId('scene')
+    act(() => h.props!.onSelect('b1'))
+    await userEvent.click(screen.getByRole('button', { name: 'Locked. Unlock to move' }))
+    expect(h.props!.view).toMatchObject({ locked: false })
+    expect(within(screen.getByRole('toolbar', { name: 'Bed, selected' })).getByText('Fits')).toBeTruthy()
   })
 
   describe('full screen', () => {
-    const root = () => document.querySelector('.vp-root')!
     // jsdom has no Fullscreen API: each test adds (or leaves out) its own
     const html = document.documentElement
     const doc = html as unknown as { requestFullscreen?: () => Promise<void> }
@@ -674,50 +732,47 @@ describe('Viewing: lock and full screen', () => {
       delete (document as { exitFullscreen?: unknown }).exitFullscreen
     })
 
-    it('fills the window, asks the browser for fullscreen, and leaves with the browser (Esc there)', async () => {
+    it('asks the browser for it, and the same row leaves it, also after the browser left on its own', async () => {
       doc.requestFullscreen = vi.fn(async () => { fsEl = html; document.dispatchEvent(new Event('fullscreenchange')) })
       const exit = vi.fn(async () => { fsEl = null; document.dispatchEvent(new Event('fullscreenchange')) })
       ;(document as { exitFullscreen?: unknown }).exitFullscreen = exit
-      renderRoute()
+      const { unmount } = renderRoute()
       await screen.findByTestId('scene')
-      const btn = screen.getByRole('button', { name: 'Full screen' })
-      await userEvent.click(btn)
-      expect(root().classList.contains('vp-full')).toBe(true)
-      expect(btn.getAttribute('aria-pressed')).toBe('true')
+      await more(/^Full screen$/)
       expect(doc.requestFullscreen).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole('region', { name: 'More' })).toBeNull() // the menu made way
 
-      // the browser leaves fullscreen on its own (its Esc): so do we
+      // the browser leaves full screen on its own (its Esc): the row offers it again
       act(() => { fsEl = null; document.dispatchEvent(new Event('fullscreenchange')) })
-      expect(root().classList.contains('vp-full')).toBe(false)
-      expect(exit).not.toHaveBeenCalled()
-
-      // the button leaves both
-      await userEvent.click(btn)
+      await more(/^Full screen$/)
       await waitFor(() => expect(fsEl).toBe(html))
-      await userEvent.click(btn)
-      expect(root().classList.contains('vp-full')).toBe(false)
+      await more(/^Leave full screen/)
       expect(exit).toHaveBeenCalledTimes(1)
+      expect(fsEl).toBeNull()
+
+      // leaving the page leaves it too
+      await more(/^Full screen$/)
+      await waitFor(() => expect(fsEl).toBe(html))
+      unmount()
+      expect(exit).toHaveBeenCalledTimes(2)
     })
 
-    it('without browser fullscreen (iPhone) it still fills the window, and Esc leaves', async () => {
+    it('is not offered by a browser without it (iPhone): the 3D view fills the window anyway', async () => {
       renderRoute()
       await screen.findByTestId('scene')
-      await userEvent.click(screen.getByRole('button', { name: 'Full screen' }))
-      expect(root().classList.contains('vp-full')).toBe(true)
-      // undo, lock and the cameras are still there
-      expect(screen.getByRole('button', { name: 'Lock items in place' })).toBeTruthy()
-      expect(screen.getByRole('button', { name: /Undo/ })).toBeTruthy()
-      await userEvent.keyboard('{Escape}')
-      expect(root().classList.contains('vp-full')).toBe(false)
+      await userEvent.click(tool('More'))
+      expect(screen.getByRole('button', { name: 'Light or dark' })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Full screen' })).toBeNull()
     })
 
-    it('a refused fullscreen request still fills the window', async () => {
+    it('a refused request changes nothing', async () => {
       doc.requestFullscreen = vi.fn(() => Promise.reject(new Error('denied')))
       renderRoute()
       await screen.findByTestId('scene')
-      await userEvent.click(screen.getByRole('button', { name: 'Full screen' }))
+      await more(/^Full screen$/)
       await act(async () => {})
-      expect(root().classList.contains('vp-full')).toBe(true)
+      await userEvent.click(tool('More'))
+      expect(screen.getByRole('button', { name: 'Full screen' })).toBeTruthy()
     })
   })
 })

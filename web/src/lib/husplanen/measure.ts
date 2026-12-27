@@ -1,4 +1,4 @@
-// The Measure tab's registry of coded steps (v41 `walkSteps`, line 1868) as
+// Measure's registry of coded steps (v41 `walkSteps`, line 1868) as
 // data, plus the pure apply/validate/progress logic around it (v41
 // 1971–2036). Titles and instructions are the route's (Swedish) copy, keyed
 // by step code and field key; each step carries what it needs to be worded
@@ -52,7 +52,7 @@ export interface MeasureStep {
   /** Rafters to highlight: [rafter x, slope]. */
   hl: [number, 'S' | 'N'][]
   /** D steps: the door being measured. */
-  door?: { index: number; wall: BelowDoor['wall']; kind: BelowDoor['kind'] }
+  door?: { index: number } & Pick<BelowDoor, 'wall' | 'kind' | 'name'>
 }
 
 const dim = (a: Pt3, b: Pt3, v: number, sill?: true): MeasureDim => (sill ? { a, b, cm: cm(v), sill } : { a, b, cm: cm(v) })
@@ -183,7 +183,7 @@ export function measureSteps(geo: Geometry, plan: Pick<PlanV2, 'options'>): Meas
       dims = [dim([L, y0 + 0.05, wz + s2 * 0.12], [L - edge, y0 + 0.05, wz + s2 * 0.12], edge)]
       boxes = [[x - d.w / 2, x + d.w / 2, y0, y0 + 2.04, wz - 0.04, wz + 0.04]]
     }
-    steps.push(step({ code: 'D' + (i + 1), attic: false, fields: [{ key: 'edge', v: edge, min: 0, max: 850 }, { key: 'w', v: d.w, min: 30, max: 200 }], cam, dims, boxes, door: { index: i, wall: d.wall, kind: d.kind } }))
+    steps.push(step({ code: 'D' + (i + 1), attic: false, fields: [{ key: 'edge', v: edge, min: 0, max: 850 }, { key: 'w', v: d.w, min: 30, max: 200 }], cam, dims, boxes, door: { index: i, wall: d.wall, kind: d.kind, ...(d.name ? { name: d.name } : {}) } }))
   })
   return steps
 }

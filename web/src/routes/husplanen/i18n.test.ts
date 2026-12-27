@@ -9,18 +9,21 @@ import { planDrawing } from '../../lib/husplanen/drawing'
 import { SITE_DEF } from '../../lib/husplanen/plan'
 import { md } from './drawingMessages'
 import { fixEffect } from './fixText'
-import { describeItem, infoLines, typeLabel } from './itemText'
-import { groups, stepText } from './measureText'
+import { describeItem, itemFacts, typeLabel } from './itemText'
+import { doorLabel, stepText } from './measureText'
 import { m } from './messages'
+import { mu, type MenuMessages } from './menuMessages'
 import { photoStatus } from './photoMode'
 import { parsePlanText } from './importPlan'
-import { rulesSummary, ruleText } from './rulesText'
-import { compassLabel, sunReadout } from './sunText'
-import { mt } from './textMessages'
+import { ruleText } from './rulesText'
+import { sunReadout } from './sunText'
+import { mt, type TextMessages } from './textMessages'
 import { headText, whereText } from './walkText'
 import { focusCaption, warningText } from './warningText'
 import { makeLabels } from './scene/labels'
 import { measureSteps } from '../../lib/husplanen/measure'
+import { tour } from '../../lib/husplanen/tour'
+import { shotText } from './show/shotText'
 
 const geo = deriveGeometry(ATTIC_DEF)
 const plan = examplePlan()
@@ -42,13 +45,14 @@ describe('Husplanen text helpers, sv and en', () => {
     expect(fixEffect(fix, mt.sv)).toBe('Fri höjd 163 → 209 cm')
   })
 
-  it('item labels and info lines', () => {
+  it('item labels and what is good to know about one', () => {
     expect(typeLabel('skylight', mt.en)).toBe('Roof window')
     expect(typeLabel('skylight', mt.sv)).toBe('Takfönster')
     const sky = plan.items.find((i) => i.type === 'skylight')!
     expect(describeItem(geo, plan, sky, mt.en)).toMatch(/slope · bay \d/)
     expect(describeItem(geo, plan, sky, mt.sv)).toMatch(/takfallet · fack \d/)
-    expect(infoLines(geo, plan, sky, new Set(), mt.sv)[0]).toMatch(/^Avstånd mellan sparrarna här: /)
+    expect(itemFacts(geo, plan, sky, new Set(), mt.sv)[0]).toEqual({ name: 'Avstånd mellan sparrarna här', value: '117,5 cm' })
+    expect(itemFacts(geo, plan, sky, new Set(), mt.en)[0]).toEqual({ name: 'Gap between rafters here', value: '117,5 cm' })
   })
 
   it('measure steps', () => {
@@ -62,22 +66,66 @@ describe('Husplanen text helpers, sv and en', () => {
     expect(stepText(b5, 'S', mt.sv).how).toContain('från södra väggen')
     const d = steps.find((s) => s.code[0] === 'D')
     if (d) expect(stepText(d, 'S', mt.sv).fields).toHaveLength(2)
-    expect(groups(mt.sv).map((g) => g.title)).toEqual(['A · Vinden', 'B · Våningen under', 'W · Fönster', 'D · Dörrar på våningen under'])
+  })
+
+  it('a door is called by its name, else by its number and wall', () => {
+    const door = (wall: 'N' | 'S' | 'W', kind: 'door' | 'panel' = 'door', name?: string) => ({ wall, kind, name })
+    expect(doorLabel(door('N'), 2, mt.sv)).toBe('Dörr 3, norra väggen')
+    expect(doorLabel(door('N'), 2, mt.en)).toBe('Door 3, north wall')
+    expect(doorLabel(door('S'), 0, mt.sv)).toBe('Dörr 1, södra väggen')
+    expect(doorLabel(door('S'), 0, mt.en)).toBe('Door 1, south wall')
+    expect(doorLabel(door('W', 'panel'), 5, mt.sv)).toBe('Skåp 6, västra änden')
+    expect(doorLabel(door('W', 'panel'), 5, mt.en)).toBe('Cupboard 6, west end')
+    expect(doorLabel(door('N', 'door', 'Badrum'), 2, mt.sv)).toBe('Badrum')
+    expect(doorLabel(door('W', 'panel', 'Städskåp'), 5, mt.en)).toBe('Städskåp')
+  })
+
+  it('the door steps carry the names too, and still say what to measure from', () => {
+    const doors = plan.options.below.doors.map((d, i) => (i === 2 ? { ...d, name: 'Badrum' } : d))
+    const steps = measureSteps(geo, { ...plan, options: { ...plan.options, below: { ...plan.options.below, doors } } })
+    const of = (code: string, t: TextMessages) => stepText(steps.find((s) => s.code === code)!, 'S', t)
+    expect([of('D3', mt.sv).title, of('D3', mt.en).title]).toEqual(['Badrum', 'Badrum'])
+    expect([of('D4', mt.sv).title, of('D4', mt.en).title]).toEqual(['Dörr 4, norra väggen', 'Door 4, north wall'])
+    expect([of('D6', mt.sv).title, of('D6', mt.en).title]).toEqual(['Skåp 6, västra änden', 'Cupboard 6, west end'])
+    expect(of('D3', mt.sv).fields).toEqual(['Från östra väggen till kanten', 'Öppningens bredd'])
+    expect(of('D3', mt.sv).how).toBe('Mät längs golvet från östra väggen till närmaste kant på dörröppningen (innanför karmen), sedan öppningens bredd.')
+  })
+
+  it('directions name the places that exist now (plan 212)', () => {
+    const over = { code: 'up-over-well', params: { reach: 13, need: 15 } } as const
+    expect(warningText(over, mt.sv)).toContain('(Mät → Våningen under)')
+    expect(warningText(over, mt.en)).toContain('(Measure → Floor below)')
+    const w2 = measureSteps(geo, plan).find((s) => s.code === 'W2')!
+    // turning the window off is a switch in this very step
+    expect(stepText(w2, 'S', mt.sv).how + stepText(w2, 'S', mt.en).how).not.toMatch(/inget fönster|no window/)
+    // every text, in both languages, the ones with numbers included
+    const texts = (v: unknown): string[] => {
+      if (typeof v === 'string') return [v]
+      if (typeof v === 'function') {
+        const p = new Proxy({}, { get: (_, k) => (typeof k === 'string' ? 1 : undefined) })
+        for (const args of [[p, String, p], [1, 1, 1, 1], ['x', 'x', 'x', 'x']]) {
+          try {
+            const out: unknown = (v as (...a: unknown[]) => unknown)(...args)
+            if (typeof out === 'string') return [out]
+          } catch { /* not these arguments */ }
+        }
+        return []
+      }
+      return v && typeof v === 'object' ? Object.values(v).flatMap(texts) : []
+    }
+    const all = [m.sv, m.en, mt.sv, mt.en].flatMap(texts)
+    expect(all.length).toBeGreaterThan(1000)
+    const old = /\b(Room|Rum) →|East gable window\.|Fönster i östra gaveln\.|\bartifact\b|artefakt|\b(Room|Measure|Material|Save|Plan) tab\b|fliken/
+    expect(all.filter((s) => old.test(s))).toEqual([])
   })
 
   it('rules', () => {
     const r = { id: 'stair-free-height', ref: 'x', status: 'fail', have: 1.965, need: 2, params: { limit: 'roof' } } as never
     expect(ruleText(r, mt.en)).toBe('Free height 196 cm under the ceiling — at least 200 cm needed.')
     expect(ruleText(r, mt.sv)).toBe('Fri höjd 196 cm under taket — minst 200 cm behövs.')
-    const rows = [{ status: 'fail' }, { status: 'unknown' }] as never
-    expect(rulesSummary(rows, mt.en)).toBe('1 not OK · 1 can’t tell')
-    expect(rulesSummary(rows, mt.sv)).toBe('1 ej OK · 1 går inte att avgöra')
-    expect(rulesSummary([], mt.sv)).toBe('Alla kontroller OK')
   })
 
-  it('sun and compass', () => {
-    expect(compassLabel(225, mt.en)).toBe('SW')
-    expect(compassLabel(225, mt.sv)).toBe('SV')
+  it('sun', () => {
     expect(sunReadout(2026, '06-21', 780, SITE_DEF, mt.en).label).toMatch(/^21 Jun 13:00 · sun \d+° high$/)
     expect(sunReadout(2026, '06-21', 780, SITE_DEF, mt.sv).label).toMatch(/^21 jun 13:00 · solen \d+° hög$/)
     expect(sunReadout(2026, '12-21', 1320, SITE_DEF, mt.sv).label).toBe('21 dec 22:00 · Solen är nere')
@@ -111,8 +159,48 @@ describe('Husplanen text helpers, sv and en', () => {
     expect(makeLabels(md.sv.scene).a1(850)).toBe('A1 · 850 cm lång')
   })
 
+  it('the words over the show', () => {
+    const shots = tour(geo, plan)
+    const say = (t: MenuMessages, tt: TextMessages) => shots.map((x) => Object.values(shotText(x, 'Huset', geo, plan, t, tt)))
+    expect(say(mu.sv, mt.sv)).toEqual([
+      ['Huset', '23,2 m² under taket'],
+      ['Sovrummet', '11,4 m², 5,7 m² med ståhöjd'],
+      ['Takfönstren', '3 fönster, 78 × 118 cm'],
+      ['Trappan', 'Svänger höger efter 4 steg'],
+      ['Kväll', 'Lamporna tända'],
+      ['Ovanifrån', 'Golvet är 8,5 × 2,9 m'],
+    ])
+    expect(say(mu.en, mt.en)[2]).toEqual(['The roof windows', '3 windows, 78 × 118 cm'])
+    // one window, and rooms with no bed in them
+    const other = { ...plan, items: plan.items.filter((i) => i.type === 'wall' || i.id === 's1') }
+    const titles = (t: MenuMessages, tt: TextMessages) => tour(geo, other).map((x) => shotText(x, 'Huset', geo, other, t, tt).title)
+    expect(titles(mu.sv, mt.sv)).toEqual(['Huset', 'Rum 1', 'Takfönstret', 'Rum 2', 'Kväll', 'Ovanifrån'])
+    expect(titles(mu.en, mt.en)).toEqual(['Huset', 'Room 1', 'The roof window', 'Room 2', 'Evening', 'From above'])
+    const empty = { ...plan, items: [] }
+    expect(shotText(tour(geo, empty)[1], 'Huset', geo, empty, mu.sv, mt.sv).title).toBe('Rummet')
+  })
+
   it('Swedish has no English left in the key chrome', () => {
-    expect(m.sv.tabs).toEqual({ aria: 'Avsnitt', plan: 'Plan', material: 'Material', room: 'Rum', measure: 'Mät', save: 'Spara' })
+    const { dock } = mu.sv
+    expect([dock.show, dock.add, dock.finishes, dock.view, dock.measure]).toEqual(['Visa', 'Lägg till', 'Ytskikt', 'Vy', 'Mät'])
     expect(m.en.page.title).toBe('House plan')
+  })
+
+  it('the menus say something else in each language, and leave nothing empty', () => {
+    /** Every text of one language by its path; a text that takes values is written with 2 for each. */
+    const texts = (o: object, path = ''): [string, string][] =>
+      Object.entries(o).flatMap(([k, v]): [string, string][] => {
+        const at = `${path}/${k}`
+        if (typeof v === 'string') return [[at, v]]
+        if (typeof v === 'function') return [[at, String((v as (...a: unknown[]) => unknown)(2, 2, 2, 2))]]
+        return texts(v as object, at)
+      })
+    const en = new Map(texts(mu.en))
+    const sv = texts(mu.sv)
+    expect(sv.map(([at]) => at)).toEqual([...en.keys()])
+    for (const [at, text] of sv) expect(text.trim(), at).not.toBe('')
+    const same = sv.filter(([at, text]) => en.get(at) === text).map(([, text]) => text)
+    // what is the same in both, and nothing else
+    expect(same).toEqual(['Plan: ', mu.en.list.size(2, 2), 'OK', mu.en.cost.perM2, 'N', 'S'])
   })
 })

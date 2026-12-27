@@ -1,9 +1,10 @@
-// "Compare variants" (plan 149, Save tab): one column per plan variant with
-// the numbers that tell two layouts apart. Values come from summarizeVariant
+// "Compare plans" (plan 149): one column per plan variant with the numbers
+// that tell two layouts apart. Offered when there are at least two. Values come from summarizeVariant
 // (the pure core); the table scrolls sideways inside its own box on a phone.
 
 import { useMemo } from 'react'
 import { useMessages } from '../../components/LanguageProvider'
+import { mu } from './menuMessages'
 import { m } from './messages'
 import type { PlanV2 } from '../../lib/husplanen/plan'
 import { summarizeVariant, type VariantSummary } from './compare'
@@ -26,39 +27,33 @@ export default function ComparePanel({
   openId: string | null
 }) {
   const t = useMessages(m).compare
+  const title = useMessages(mu).drawers.compare
   const cols = useMemo(() => variants.map((v) => ({ id: v.id, name: v.name, s: summarizeVariant(v.plan) })), [variants])
   return (
-    <div className="vp-group">
-      <h2>{t.title}</h2>
-      {cols.length < 2 ? (
-        <p className="vp-note">{t.hint}</p>
-      ) : (
-        <div className="vp-compare" role="region" aria-label={t.title} tabIndex={0}>
-          <table>
-            <thead>
-              <tr>
-                <td />
-                {cols.map((c) => (
-                  <th key={c.id} scope="col" aria-current={c.id === openId ? 'true' : undefined}>
-                    {c.name}
-                    {c.id === openId && <small>{t.open}</small>}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {ROWS.map((r) => (
-                <tr key={r.key}>
-                  <th scope="row">{t[r.key]}</th>
-                  {cols.map((c) => (
-                    <td key={c.id}>{r.value(c.s)}</td>
-                  ))}
-                </tr>
+    <div className="vp-compare" role="group" aria-label={title} tabIndex={0}>
+      <table>
+        <thead>
+          <tr>
+            <td />
+            {cols.map((c) => (
+              <th key={c.id} scope="col" aria-current={c.id === openId ? 'true' : undefined}>
+                {c.name}
+                {c.id === openId && <small>{t.open}</small>}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {ROWS.map((r) => (
+            <tr key={r.key}>
+              <th scope="row">{t[r.key]}</th>
+              {cols.map((c) => (
+                <td key={c.id}>{r.value(c.s)}</td>
               ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }
