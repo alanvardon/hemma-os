@@ -7,16 +7,16 @@ import {
 } from '../lib/studentloan'
 import * as studentLoanStore from '../lib/studentloan-store'
 import { stockholmTodayISO } from '../lib/date'
-import { Money, Num } from '../components/AnimatedNumber'
+import { Money } from '../components/AnimatedNumber'
 import ExpandableChartCard from '../components/charts/ExpandableChartCard'
 import ChartLegend from '../components/charts/ChartLegend'
 import StudentLoanChart from '../components/charts/StudentLoanChart'
 import { useTheme } from '../App'
 import { useToolPageActive } from '../lib/toolTransition'
-import { parseFormatted } from '../lib/format'
+import { parseFormatted, withDecimals } from '../lib/format'
 import Collapse from '../components/Collapse'
 import HydratedTextInput from '../components/HydratedTextInput'
-import { RotateCcw } from 'lucide-react'
+import { ChevronDown, RotateCcw } from 'lucide-react'
 import Icon from '../components/Icon'
 import PageHeader from '../components/PageHeader'
 import YearlyFiguresNotice from '../components/YearlyFiguresNotice'
@@ -242,7 +242,7 @@ export default function StudentLoan() {
             <div className="mini-readout">
               <div className="mini-stat">
                 <span className="mini-stat-label">{t.writtenOff}</span>
-                <span className="mini-stat-val">{hydrated ? <Num value={result.writeoff_year} /> : '—'}</span>
+                <span className="mini-stat-val">{hydrated ? result.writeoff_year : '—'}</span>
               </div>
               <div className="mini-stat">
                 <span className="mini-stat-label">{t.effectiveRate}</span>
@@ -262,7 +262,7 @@ export default function StudentLoan() {
             <div className="stress-slider-wrap">
               <div className="stress-slider-header">
                 <span className="stress-slider-label">{t.rateStress}</span>
-                <span className="stress-slider-rate">+{inputs.rate_stress.toFixed(2)}%</span>
+                <span className="stress-slider-rate">+{withDecimals(inputs.rate_stress, 2)}&nbsp;%</span>
               </div>
               <input
                 type="range"
@@ -277,8 +277,8 @@ export default function StudentLoan() {
                 aria-label={t.rateStressAria}
               />
               <div className="stress-slider-bounds">
-                <span>{RATE_STRESS_MIN}%</span>
-                <span>{RATE_STRESS_MAX}%</span>
+                <span>{RATE_STRESS_MIN}&nbsp;%</span>
+                <span>{RATE_STRESS_MAX}&nbsp;%</span>
               </div>
             </div>
           </div>
@@ -343,7 +343,7 @@ export default function StudentLoan() {
                 aria-hidden="true"
                 animate={{ rotate: advancedOpen ? 180 : 0 }}
                 transition={{ duration: reduceMotion ? 0 : 0.2 }}
-              >▾</motion.span>
+              ><Icon icon={ChevronDown} size={16} /></motion.span>
             </button>
             <Collapse open={advancedOpen}>
               <p className="section-note">
@@ -478,7 +478,7 @@ export default function StudentLoan() {
           </div>
           <div className="mobile-stat">
             <span className="mobile-stat-label">{t.writtenOff}</span>
-            <span className="mobile-stat-val">{hydrated ? <Num value={result.writeoff_year} /> : '—'}</span>
+            <span className="mobile-stat-val">{hydrated ? result.writeoff_year : '—'}</span>
           </div>
         </div>
       </div>

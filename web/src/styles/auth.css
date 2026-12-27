@@ -333,7 +333,7 @@
   padding: 9px 12px;
   border-radius: 10px;
   border: 1px solid var(--rule);
-  background: var(--paper);
+  background-color: var(--paper);
   color: var(--ink);
   transition: border-color 0.18s, box-shadow 0.18s;
 }
@@ -536,7 +536,7 @@
   font-weight: 400;
   color: var(--ink);
 }
-.hh-people-select { flex-shrink: 0; width: 45%; padding: 7px 10px; }
+.hh-people-select { flex-shrink: 0; width: 45%; padding: 7px 32px 7px 10px; }
 
 .hh-people-review {
   display: flex;

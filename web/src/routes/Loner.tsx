@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import Icon from '../components/Icon'
+import { ChevronDown } from 'lucide-react'
 import { useToolPageActive } from '../lib/toolTransition'
 import { computeBudget, money as fmt } from '../lib/hushallsbudget'
 import type { IncomeItem, SalarySubmission } from '../lib/hushallsbudget'
@@ -864,7 +866,7 @@ export default function Loner() {
                           <span className="ln-chip" data-status={view.status}>{statusOf(view)}</span>
                           {row && <span className="history-amount">{transferOf(row)}</span>}
                           {row && historyMarker(row)}
-                          <span className="history-chevron" aria-hidden="true">⌄</span>
+                          <span className="history-chevron" aria-hidden="true"><Icon icon={ChevronDown} size={16} /></span>
                         </button>
                       </div>
                       <div className="history-detail">

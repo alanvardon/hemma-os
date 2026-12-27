@@ -10,7 +10,7 @@ import { useToolPageActive } from '../lib/toolTransition'
 import { parseFormatted } from '../lib/format'
 import Collapse from '../components/Collapse'
 import HydratedTextInput from '../components/HydratedTextInput'
-import { RotateCcw } from 'lucide-react'
+import { ChevronDown, RotateCcw } from 'lucide-react'
 import Icon from '../components/Icon'
 import PageHeader from '../components/PageHeader'
 import YearlyFiguresNotice from '../components/YearlyFiguresNotice'
@@ -218,7 +218,7 @@ export default function Konsultkalkyl() {
                 aria-hidden="true"
                 animate={{ rotate: ratesOpen ? 180 : 0 }}
                 transition={{ duration: reduceMotion ? 0 : 0.2 }}
-              >▾</motion.span>
+              ><Icon icon={ChevronDown} size={16} /></motion.span>
             </button>
             <Collapse open={ratesOpen}>
               <p className="section-note">

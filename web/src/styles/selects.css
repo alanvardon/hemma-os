@@ -1,0 +1,53 @@
+/* Every dropdown. Safari ignores padding on one with the browser's own look, and
+   squeezed those in the forms. So the look is ours, with an arrow; the pages set
+   colour, size and border (with `background-color`: `background` removes the arrow). */
+select {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  text-overflow: ellipsis;
+}
+
+/* The list that opens, where the browser lets us (Chrome and Edge). With touch the
+   device's own picker is better, so it stays. */
+@supports (appearance: base-select) {
+  @media (hover: hover) and (pointer: fine) {
+    select, ::picker(select) { appearance: base-select; }
+    select { align-items: center; white-space: nowrap; overflow: hidden; }
+    select::picker-icon { display: none; }
+    ::picker(select) {
+      margin-block: 6px;
+      padding: 6px;
+      max-height: min(360px, 60svh);
+      border: 1px solid var(--rule);
+      border-radius: var(--r-md);
+      background: var(--paper-card);
+      color: var(--ink);
+      box-shadow: var(--shadow-lg);
+      scrollbar-width: thin;
+    }
+    option {
+      gap: 8px;
+      min-height: 36px;
+      padding: 6px 12px 6px 8px;
+      border-radius: 8px;
+      font: 500 14px/1.35 var(--font-ui);
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    option:hover, option:focus-visible { background: var(--accent-faint); outline: none; }
+    option:checked { color: var(--accent); font-weight: 600; }
+    option:disabled { color: var(--ink-soft); cursor: default; background: none; }
+    option::checkmark { color: var(--accent); }
+  }
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    ::picker(select) {
+      opacity: 0;
+      translate: 0 -8px;
+      transition: opacity 0.18s, translate 0.26s var(--ease-out), display 0.18s allow-discrete, overlay 0.18s allow-discrete;
+    }
+    select:open::picker(select) { opacity: 1; translate: none; }
+    @starting-style { select:open::picker(select) { opacity: 0; translate: 0 -8px; } }
+  }
+}

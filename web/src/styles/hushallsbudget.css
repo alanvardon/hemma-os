@@ -510,6 +510,13 @@
   @media (hover: none) {
     .name-edit-btn { opacity: 1; }
   }
+  /* A finger needs more than the small marks these are drawn as: the area around
+     them counts too, without moving anything. */
+  @media (pointer: coarse) {
+    .name-edit-btn, .link-btn { position: relative; }
+    .name-edit-btn::after, .link-btn::after { content: ''; position: absolute; inset: -11px -6px; }
+    .hb-donut-key { min-height: 36px; }
+  }
 
   /* Padding / type parity with the inputs they replace, per context. */
   .b-row .name-display { padding: 7px 9px; font-size: 13px; }
@@ -1118,8 +1125,8 @@
   /* On a phone, names are the content people need to recognise. Let them
      wrap while the amount field yields to a compact, still usable width. */
   .hb-root .b-row,
-  .hb-root .b-row.b-draggable { grid-template-columns: minmax(0, 1fr) 72px auto; }
-  .hb-root .b-row.b-draggable { grid-template-columns: auto minmax(0, 1fr) 72px auto; }
+  .hb-root .b-row.b-draggable { grid-template-columns: minmax(0, 1fr) 88px auto; }
+  .hb-root .b-row.b-draggable { grid-template-columns: auto minmax(0, 1fr) 88px auto; }
   .hb-root .b-row-amount { min-width: 0; }
   .hb-root .b-row .name-display { align-items: flex-start; }
   .hb-root .b-row .name-text,
@@ -1130,15 +1137,15 @@
     overflow-wrap: anywhere;
   }
   .hb-root .bolan-row,
-  .hb-root .bolan-card .cat-head { grid-template-columns: minmax(0, 1fr) 72px 26px; }
+  .hb-root .bolan-card .cat-head { grid-template-columns: minmax(0, 1fr) 88px 26px; }
 
   /* Income columns go full-width; their rows return to a single wide line. */
   .hb-root .income-cols { grid-template-columns: 1fr; }
   .hb-root .income-col .b-row,
-  .hb-root .owner-col .b-row { grid-template-columns: minmax(0, 1fr) 72px 26px; }
+  .hb-root .owner-col .b-row { grid-template-columns: minmax(0, 1fr) 88px 26px; }
   .hb-root .income-col .b-row-amount { grid-column: auto; }
   .hb-root .income-col .b-row-remove { grid-column: auto; grid-row: auto; }
-  .hb-root .owner-col .owner-block-head { grid-template-columns: minmax(0, 1fr) 72px 26px; }
+  .hb-root .owner-col .owner-block-head { grid-template-columns: minmax(0, 1fr) 88px 26px; }
   .hb-root .bolan-ghost,
   .hb-root .bolan-hint { align-items: flex-start; flex-direction: column; }
 }

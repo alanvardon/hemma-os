@@ -1,4 +1,4 @@
-import { useEffect, useRef, type InputHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useRef, type CSSProperties, type InputHTMLAttributes, type ReactNode } from 'react'
 
 /**
  * A slider and a number field for the same value. `onMove` is called for every
@@ -67,6 +67,7 @@ export default function WhatIfSlider({ id, label, value, max, step, fine, text, 
         </span>
       </div>
       <input type="range" id={id + '-slider'} ref={slider} min={0} max={max} step={step} value={Math.min(value, max)} aria-valuetext={valueText}
+        style={{ '--fill': `${Math.min(value / max, 1) * 100}%` } as CSSProperties}
         onPointerDown={onGrab} onPointerCancel={onCancel}
         onChange={e => onMove(Number(e.target.value))} onKeyDown={() => { keyIsDown.current = true }} onKeyUp={released} onBlur={released} />
       {children}

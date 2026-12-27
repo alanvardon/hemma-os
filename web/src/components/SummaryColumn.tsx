@@ -158,7 +158,7 @@ export default function SummaryColumn({ inputs: i, setField, figures: f, constan
             <span>
               {t.equity}{' '}
               <strong>
-                <Percent value={f.equityShare} />
+                <Percent value={f.equityShare} space locale="sv-SE" />
               </strong>
             </span>
             <span>{t.min(c.minDownPaymentPct)}</span>

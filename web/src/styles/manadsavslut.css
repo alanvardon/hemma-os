@@ -16,8 +16,7 @@
     display: flex; align-items: center; justify-content: space-between;
     gap: 1.2rem; flex-wrap: wrap;
     background:
-      radial-gradient(600px 200px at 0% 0%, var(--accent-faint), transparent 70%),
-      var(--paper-card);
+      radial-gradient(600px 200px at 0% 0%, var(--accent-faint), var(--paper-card) 70%);
   }
   .balance-label { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); }
   .balance-amount {
@@ -58,7 +57,7 @@
      tool shell (components.css); the responsive collapse-to-<select> below is
      Månadsavslut-specific. */
   .segmented-responsive { flex-wrap: nowrap; }
-  .seg-select { display: none; font-family: var(--font-ui); font-size: 13px; color: var(--ink); background: var(--input-bg); border: 1px solid var(--rule); border-radius: var(--r-sm); padding: 5px 8px; cursor: pointer; width: 100%; }
+  .seg-select { display: none; font-family: var(--font-ui); font-size: 13px; color: var(--ink); background-color: var(--input-bg); border: 1px solid var(--rule); border-radius: var(--r-sm); padding: 5px 30px 5px 8px; cursor: pointer; width: 100%; }
   @media (max-width: 640px) { .segmented-responsive { display: none; } .seg-select { display: inline-block; } }
 
   /* The triage's four-option treatment control needs ~23rem on one line, more
@@ -232,10 +231,10 @@ dialog.ma-dialog {
 .ma-dialog .form-field input:focus { outline: none; border-color: var(--accent-light); box-shadow: var(--ring); background: var(--input-focus-bg); }
 .ma-dialog .select {
   font-family: var(--font-ui); font-size: 14px; color: var(--ink);
-  background: var(--input-bg); border: 1px solid var(--rule);
-  border-radius: var(--r-sm); padding: 8px 10px; width: 100%; cursor: pointer;
+  background-color: var(--input-bg); border: 1px solid var(--rule);
+  border-radius: var(--r-sm); padding: 8px 32px 8px 10px; width: 100%; cursor: pointer;
 }
-.ma-dialog .select:focus { outline: none; border-color: var(--accent-light); box-shadow: var(--ring); background: var(--input-focus-bg); }
+.ma-dialog .select:focus { outline: none; border-color: var(--accent-light); box-shadow: var(--ring); background-color: var(--input-focus-bg); }
 .ma-dialog .segmented { display: inline-flex; background: var(--input-bg); border: 1px solid var(--rule); border-radius: var(--r-sm); padding: 3px; gap: 2px; flex-wrap: wrap; }
 .ma-dialog .segmented .seg {
   position: relative;
@@ -244,7 +243,7 @@ dialog.ma-dialog {
   padding: 6px 12px; border-radius: 6px; transition: color 0.15s; white-space: nowrap;
 }
 .ma-dialog .segmented .seg.is-active { color: var(--on-accent); }
-.ma-dialog .seg-pill { position: absolute; inset: 0; z-index: 0; background: var(--accent); border-radius: 6px; }
+.ma-dialog .seg-pill { background: var(--accent); border-radius: 6px; }
 .ma-dialog .seg-label { position: relative; z-index: 1; }
 .ma-dialog .form-hint { font-size: 12.5px; color: var(--ink-soft); margin-top: 0.7rem; min-height: 1em; }
 .ma-dialog .form-error { font-size: 12.5px; color: var(--warn); margin-top: 0.7rem; min-height: 1em; }

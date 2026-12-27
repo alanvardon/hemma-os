@@ -50,7 +50,7 @@ function M(value: number, opts?: { signed?: boolean; prefix?: string }) {
   return <Money value={value} signed={opts?.signed} prefix={opts?.prefix} />
 }
 function Pct1(value: number) {
-  return <Percent value={value} decimals={1} />
+  return <Percent value={value} decimals={1} space locale="sv-SE" />
 }
 
 // Slices for the "where the pot goes" donut, in the same order/colours as the

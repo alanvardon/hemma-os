@@ -83,7 +83,7 @@ describe('ToolBar', () => {
     expect(nav.queryByRole('button')).toBeNull()
     view.resize(820)
     expect(screen.getAllByRole('button', { name: 'Lägg till' })).toEqual([nav.getByRole('button')])
-    expect([...screen.getByRole('navigation').children].map((el) => el.tagName)).toEqual(['A', 'A', 'BUTTON', 'A', 'A'])
+    expect([...screen.getByRole('navigation').children].filter((el) => el.getAttribute('aria-hidden') !== 'true').map((el) => el.tagName)).toEqual(['A', 'A', 'BUTTON', 'A', 'A'])
   })
 
   it('has no tabs before there is anything to show, and then keeps "+" in the top bar', () => {

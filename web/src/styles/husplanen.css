@@ -256,8 +256,8 @@
   .vp-itembar-who button { position: relative; font-size: 12.5px; font-weight: 600; color: var(--vp-warn); text-decoration: underline; text-underline-offset: 2px; border-radius: 4px; }
   /* small words, big enough to hit */
   .vp-itembar-who button::after { content: ''; position: absolute; inset: -20px -8px -8px; }
-  .vp-itembar select { height: 40px; border-radius: 10px; border: 0; background: transparent; color: var(--ink); font: 550 14px var(--font-ui); padding: 0 6px; cursor: pointer; }
-  .vp-itembar select:hover { background: var(--vp-line); }
+  .vp-itembar select { height: 40px; border-radius: 10px; border: 0; background-color: transparent; color: var(--ink); font: 550 14px var(--font-ui); padding: 0 26px 0 6px; background-position: right 6px center; cursor: pointer; }
+  .vp-itembar select:hover { background-color: var(--vp-line); }
   .vp-itembar option { background: var(--paper-card); }
   .vp-deg { min-width: 46px; height: 40px; border-radius: 10px; font-weight: 550; font-variant-numeric: tabular-nums; }
   .vp-lbl { height: 40px; padding: 0 12px; border-radius: 10px; font-weight: 550; }
@@ -457,7 +457,7 @@
   .vp-segs button[aria-pressed='true'] { background: var(--accent); color: var(--vp-on-accent); }
   .vp-pair { display: grid; grid-template-columns: 1.3fr 1fr; gap: 12px; }
   .vp-sel { position: relative; display: block; }
-  .vp-sel select { width: 100%; height: 42px; border-radius: 10px; border: 0; box-shadow: inset 0 0 0 1px var(--vp-line); background: var(--input-bg); color: var(--ink); font: 550 14px var(--font-ui); padding: 0 36px 0 12px; appearance: none; cursor: pointer; }
+  .vp-sel select { width: 100%; height: 42px; border-radius: 10px; border: 0; box-shadow: inset 0 0 0 1px var(--vp-line); background: var(--input-bg) none; color: var(--ink); font: 550 14px var(--font-ui); padding: 0 36px 0 12px; cursor: pointer; }
   .vp-sel svg { position: absolute; right: 12px; top: 13px; color: var(--vp-soft); pointer-events: none; }
   .vp-stepper { display: flex; align-items: center; gap: 8px; }
   .vp-stepper .vp-ic { box-shadow: inset 0 0 0 1px var(--vp-line); }
@@ -744,7 +744,7 @@
   }
   .segmented .seg:hover { color: var(--ink-mid); }
   .segmented .seg.is-active { color: var(--on-accent); }
-  .seg-pill { position: absolute; inset: 0; z-index: 0; background: var(--accent); border-radius: 6px; }
+  .seg-pill { background: var(--accent); border-radius: 6px; }
   .seg-label { position: relative; z-index: 1; }
 
 
