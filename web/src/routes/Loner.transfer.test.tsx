@@ -101,7 +101,7 @@ beforeEach(() => {
   vi.mocked(usePersonIdentity).mockReturnValue(identityView('a'))
   vi.mocked(draftsStore.listDrafts).mockResolvedValue([])
   vi.mocked(settingsStore.loadSalaryReminderSettings).mockResolvedValue({
-    settings: { enabled: true, send_day: 25, notify_partner: true, email_results: true, request_transfer_confirm: true }, unknown: false,
+    settings: { enabled: true, send_day: 25, notify_partner: true, email_results: true }, unknown: false,
   })
   vi.mocked(emailStore.listResultsEmailStatus).mockResolvedValue(new Map())
   vi.mocked(transferStore.list).mockResolvedValue(withConfirmation(requested))
@@ -329,14 +329,10 @@ describe('History marker and the count line (D8)', () => {
 })
 
 describe('Setting', () => {
-  it('"Be om bekräftad överföring" saves request_transfer_confirm', async () => {
+  it('one toggle covers the results email and its confirm button', async () => {
     renderRoute()
-    const toggle = await screen.findByRole('checkbox', { name: /be om bekräftad överföring/i })
-    await waitFor(() => expect(toggle).not.toBeDisabled())
-    expect(toggle).toBeChecked()
-    await userEvent.setup().click(toggle)
-    await waitFor(() => expect(settingsStore.saveSalaryReminderSettings).toHaveBeenCalledWith({
-      enabled: true, send_day: 25, notify_partner: true, email_results: true, request_transfer_confirm: false,
-    }))
+    expect(await screen.findByRole('checkbox', { name: /mejla resultatet när månaden är klar/i })).toBeInTheDocument()
+    expect(screen.getByText(/Den som ska betala får också en knapp för att bekräfta överföringen/)).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /bekräftad överföring/i })).not.toBeInTheDocument()
   })
 })

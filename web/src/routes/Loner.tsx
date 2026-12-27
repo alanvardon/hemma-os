@@ -934,12 +934,10 @@ export default function Loner() {
             )}
           </div>
 
-          {(['notify_partner', 'email_results', 'request_transfer_confirm'] as const).map((key) => {
+          {(['notify_partner', 'email_results'] as const).map((key) => {
             const copy = key === 'notify_partner'
               ? { id: 'salary-notify-partner', title: t.reminder.notifyTitle, sub: t.reminder.notifySub }
-              : key === 'email_results'
-                ? { id: 'salary-email-results', title: t.reminder.resultsTitle, sub: t.reminder.resultsSub }
-                : { id: 'salary-transfer-confirm', title: t.reminder.transferTitle, sub: t.reminder.transferSub }
+              : { id: 'salary-email-results', title: t.reminder.resultsTitle, sub: t.reminder.resultsSub }
             return (
               <div
                 key={key}
