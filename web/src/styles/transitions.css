@@ -114,6 +114,15 @@ html[data-vt-dir='back']::view-transition-new(root) {
   animation: vt-solid var(--vt-dur) var(--vt-ease) both; /* the hub is just there behind it — no fade-in */
 }
 
+/* ── SWITCH: from one tool straight to another (the tool search). There is no card
+      to grow from, so the two pages only cross-fade. ─────────────────────────── */
+html[data-vt-dir='switch']::view-transition-group(*),
+html[data-vt-dir='switch']::view-transition-old(*),
+html[data-vt-dir='switch']::view-transition-new(*) {
+  animation-duration: 240ms;
+  animation-timing-function: ease;
+}
+
 @keyframes vt-solid {
   from { opacity: 1; }
   to { opacity: 1; }

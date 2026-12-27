@@ -249,6 +249,25 @@
 @media (max-width: 900px) {
   .undo-toast { bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
 }
+/* Above the tabs of a ToolBar, on a phone. --bottom-bar-h holds the safe area. */
+@media (max-width: 820px) {
+  html:has(.tool-bar-tabs) :is(.persistence-notice, .update-notice) { bottom: calc(var(--bottom-bar-h) + 14px); }
+  /* Undo stays clear of the save notice, which has room for two rows when a save failed. */
+  html:has(.tool-bar-tabs) .undo-toast:not(dialog *) { bottom: calc(var(--bottom-bar-h) + 14px + 3.25rem); }
+  html:has(.tool-bar-tabs):has(.persistence-notice.show .persistence-retry) .undo-toast:not(dialog *) { bottom: calc(var(--bottom-bar-h) + 104px); }
+}
+
+/* While a panel is open, messages keep to the free part of the page beside it. */
+@media (min-width: 821px) {
+  html:has(dialog.side-panel[open]) :is(.persistence-notice, .update-notice, .undo-toast, .bk-toast) {
+    left: calc((100vw - var(--side-panel-w) - 18px) / 2);
+    max-width: calc(100vw - var(--side-panel-w) - 50px);
+  }
+}
+/* A sheet covers the bottom of a phone, and is above everything on the page. */
+@media (max-width: 820px) {
+  html:has(.tool-bar):has(dialog.side-panel[open]) .persistence-notice { top: calc(10px + env(safe-area-inset-top)); bottom: auto; }
+}
 
 /* ── Drift breakdown + savings line-item modals (Phase 7) ─────────── */
 .modal.modal-narrow { width: 520px; }
@@ -485,3 +504,232 @@
 .code-form-feedback { min-height: 2.9rem; padding-top: 0.45rem; }
 .code-form-error { font-size: 13px; line-height: 1.45; color: var(--warn); }
 .code-form .confirm-actions { margin-top: 0.5rem; }
+
+/* ── Side panel (`<DialogShell variant="panel">`, plan 213) ───────────────────
+   Beside the page on a computer, a sheet from below at 820px and less (the width
+   in components/sheetQuery.ts). No transform, filter or containment on it when it
+   is still: the page's messages are shown inside some panels and are fixed to
+   the screen. */
+html { --side-panel-w: 432px; }
+
+dialog.side-panel {
+  position: fixed;
+  z-index: 60; /* beside the page (not modal): over its header, below the messages */
+  inset: calc(max(18px, var(--tool-bar-h, 0px) + 14px) + var(--offline-banner-h, 0px)) 18px 18px auto;
+  width: min(var(--side-panel-w), calc(100vw - 36px));
+  max-width: none;
+  height: auto;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--paper-card);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: 18px;
+  box-shadow: var(--shadow-lg);
+}
+dialog.side-panel::backdrop { background: transparent; }
+dialog.side-panel[open], dialog.side-panel > form {
+  display: flex;
+  flex-direction: column;
+}
+dialog.side-panel > form { flex: 1; min-height: 0; }
+
+.panel-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 12px 6px 24px;
+}
+/* Outweighs what each tool's dialogs do with .dialog-title. */
+dialog.side-panel .panel-head .panel-title {
+  min-width: 0;
+  margin: 0;
+  font: 400 24px/1.2 var(--font-display);
+  letter-spacing: -0.005em;
+  overflow-wrap: anywhere;
+}
+.panel-title:focus { outline: none; }
+.panel-body {
+  flex: 1;
+  min-height: 0;
+  padding: 10px 24px 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.panel-foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--rule);
+}
+.panel-foot-start { margin-right: auto; }
+.panel-foot .btn { min-height: 40px; font-size: 14px; }
+.panel-foot .btn-primary { background: var(--accent); box-shadow: none; }
+.panel-foot .btn-primary:hover:not(:disabled) { background: var(--accent-light); transform: none; box-shadow: none; filter: none; }
+
+/* Forms: one field a row, the same in every tool's panels. */
+dialog.side-panel .panel-body .form-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+dialog.side-panel .panel-body .form-field:not(.checkbox-field) { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+dialog.side-panel .panel-body .form-field:not(.checkbox-field) > span:first-child {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 550;
+  letter-spacing: 0;
+  text-transform: none;
+}
+dialog.side-panel .panel-body .form-field :is(input:not([type="checkbox"]), select) {
+  width: 100%;
+  min-width: 0;
+  height: 46px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 16px;
+}
+
+/* The space between a hint and what is around it comes from here, not from both. */
+dialog.side-panel .panel-body .form-grid > .form-hint, dialog.side-panel .panel-body > .form-hint:first-child { margin-top: 0; }
+dialog.side-panel .panel-body > .form-hint + .form-grid { margin-top: 16px; }
+
+@media (min-width: 1180px) {
+  /* The page moves over. Put .panel-room on the element that holds the page's
+     header and content; the header keeps its full width. */
+  html:has(dialog.side-panel[open]) .panel-room { padding-right: calc(var(--side-panel-w) + 18px); }
+  html:has(dialog.side-panel[open]) .panel-room > .page-header { margin-right: calc(-1 * (var(--side-panel-w) + 18px)); }
+}
+
+@media (max-width: 820px) {
+  dialog.side-panel {
+    inset: auto 0 0;
+    width: 100%;
+    max-height: 88svh;
+    border-width: 1px 0 0;
+    border-radius: 22px 22px 0 0;
+  }
+  dialog.side-panel::backdrop { background: var(--modal-backdrop); }
+  .panel-head {
+    position: relative;
+    padding-top: 18px;
+    touch-action: none; /* this row drags the sheet */
+    -webkit-user-select: none;
+    user-select: none;
+    cursor: grab;
+  }
+  .panel-head::before {
+    content: '';
+    position: absolute;
+    top: 8px;
+    left: calc(50% - 20px);
+    width: 40px;
+    height: 4px;
+    border-radius: 4px;
+    background: var(--ink-faint);
+  }
+  .panel-foot { padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+  .panel-foot .btn { min-height: 44px; }
+  .panel-body:last-child { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+  /* Messages shown inside a sheet stay above its buttons. */
+  dialog.side-panel :is(.undo-toast, .bk-toast) { bottom: calc(88px + env(safe-area-inset-bottom)); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.side-panel { --side-panel-away: translateX(calc(100% + 30px)); }
+  dialog.side-panel, dialog.side-panel::backdrop {
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease,
+      overlay 0.28s ease allow-discrete, display 0.28s ease allow-discrete;
+  }
+  dialog.side-panel:not([open]) { transform: var(--side-panel-away); }
+  dialog.side-panel:not([open])::backdrop { opacity: 0; }
+  @starting-style {
+    dialog.side-panel[open] { transform: var(--side-panel-away); }
+    dialog.side-panel[open]::backdrop { opacity: 0; }
+  }
+  .panel-room { transition: padding-right 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
+  .panel-room > .page-header { transition: margin-right 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
+}
+@media (prefers-reduced-motion: no-preference) and (max-width: 820px) {
+  dialog.side-panel { --side-panel-away: translateY(105%); }
+}
+
+/* ── Tool search (plan 213) ───────────────────────────────────────────────── */
+dialog.tool-search {
+  width: min(440px, calc(100vw - 16px));
+  max-width: none;
+  max-height: min(660px, 100svh - 88px);
+  margin: 72px auto auto;
+  padding: 0;
+  overflow: hidden;
+  background: var(--paper-card);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  box-shadow: var(--shadow-lg);
+}
+dialog.tool-search[open] { display: flex; }
+dialog.tool-search::backdrop { background: var(--modal-backdrop); }
+.tool-search-box { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tool-search-head { flex: none; display: flex; align-items: center; gap: 4px; padding: 12px 8px 8px 12px; }
+.tool-search-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 46px;
+  padding: 0 14px;
+  background: var(--input-bg);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  color: var(--ink-soft);
+}
+.tool-search-field:focus-within { border-color: var(--accent-light); box-shadow: var(--ring); }
+.tool-search-field > svg { flex: none; }
+.tool-search-field input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  outline: none;
+  color: var(--ink);
+  font: 550 16px var(--font-ui);
+}
+.tool-search-field input::placeholder { color: var(--ink-soft); font-weight: 400; }
+.tool-search-list { min-height: 0; margin: 0; padding: 0 8px 8px; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+.tool-search-list a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  color: var(--ink);
+  font-weight: 550;
+  text-decoration: none;
+}
+.tool-search-list a:focus-visible { background: var(--paper-warm); outline-offset: -2px; }
+.tool-search-name { flex: 1; min-width: 0; }
+.tool-search-name small { display: block; font-size: 13px; font-weight: 400; color: var(--ink-soft); }
+.tool-search-note { font-size: 13px; font-weight: 400; color: var(--ink-soft); }
+.tool-search-none:not(:empty) { padding: 4px 20px 20px; color: var(--ink-soft); }
+@media (hover: hover) {
+  .tool-search-list a:hover { background: var(--paper-warm); }
+}
+@media (max-width: 820px) {
+  dialog.tool-search { margin-top: 8px; max-height: calc(100svh - 16px); }
+  .tool-search-list a { min-height: 50px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog.tool-search, dialog.tool-search::backdrop { transition: opacity 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1); }
+  @starting-style {
+    dialog.tool-search[open] { opacity: 0; transform: translateY(-6px); }
+    dialog.tool-search[open]::backdrop { opacity: 0; }
+  }
+}

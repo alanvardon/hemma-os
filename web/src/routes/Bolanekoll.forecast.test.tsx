@@ -13,6 +13,8 @@ import { ConfirmProvider } from '../components/useConfirm'
 import * as Store from '../lib/mortgage-store'
 import { defaultSettings } from '../lib/mortgage'
 import type { LoanPart, Mortgage, Payment, RatePeriod } from '../lib/mortgage'
+import { openCharge, openImport, openLedger, openPart, openView } from '../test/bolanekoll'
+import { installNativeDialog } from '../test/nativeDialog'
 
 vi.mock('../lib/mortgage-store')
 vi.mock('../lib/hushallsbudget-store', () => ({ loadBudget: vi.fn(async () => null) }))
@@ -82,18 +84,19 @@ function seedStore(payments: Payment[], part: LoanPart = PART, ratePeriods: Rate
   vi.mocked(Store.listCatalogBanks).mockResolvedValue([])
 }
 
-// Route a CSV through the hidden dropzone input. jsdom's File may lack .text(),
+// Route a CSV through the dropzone's hidden input. jsdom's File may lack .text(),
 // which loadFile() awaits — pin it on the instance either way.
 async function importCsv(csv: string) {
+  const input = await openImport()
   const file = new File([csv], 'bank.csv', { type: 'text/csv' })
   Object.defineProperty(file, 'text', { value: () => Promise.resolve(csv) })
-  const input = document.querySelector('input[type="file"]') as HTMLInputElement
-  expect(input).not.toBeNull()
   fireEvent.change(input, { target: { files: [file] } })
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
+  Element.prototype.scrollIntoView = vi.fn()
+  return installNativeDialog()
 })
 
 describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
@@ -108,6 +111,7 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     })
     const user = userEvent.setup()
     renderBolanekoll()
+    await openView('payments')
 
     const logBtn = await screen.findByRole('button', { name: 'Godkänn rad' })
     expect(logBtn).toBeEnabled()
@@ -124,9 +128,10 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     // July is now covered, so the block ROLLS to August instead of going
     // quiet — there is always a next avisering. Pending rows show a MONTH,
     // not a date: the bank sets the exact day, so a date is false precision.
+    const panel = await openCharge()
     await waitFor(() =>
       expect(document.querySelector('.prognos-row .col-date')?.textContent).toBe('aug 2026'))
-    expect(screen.getByRole('button', { name: 'Godkänn rad' })).toBeEnabled()
+    expect(within(panel).getByRole('button', { name: 'Godkänn rad' })).toBeEnabled()
   })
 
   it('renders ränta and amortering as separate line items and logs both via Logga alla', async () => {
@@ -147,7 +152,8 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     renderBolanekoll()
 
     // Ränta and amortering are SEPARATE line items, each with its own kind
-    // chip and its own log button.
+    // chip and its own log button, in the part's panel.
+    await openCharge()
     await screen.findAllByRole('button', { name: 'Godkänn rad' })
     const rows = document.querySelectorAll('.prognos-row')
     expect(rows).toHaveLength(2)
@@ -183,6 +189,7 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     })
     const user = userEvent.setup()
     renderBolanekoll()
+    await openCharge()
 
     // Click the ränta line's own button — only the interest row is written…
     const buttons = await screen.findAllByRole('button', { name: 'Godkänn rad' })
@@ -223,6 +230,7 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
       records.map((r, i) => ({ ...r, id: 'new' + i, created_at: '' } as Payment)))
     const user = userEvent.setup()
     renderBolanekoll()
+    await openCharge()
 
     await screen.findAllByRole('button', { name: 'Godkänn rad' })
     const rows = document.querySelectorAll('.prognos-row')
@@ -272,6 +280,7 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     // The listed rate this flat ledger was billed at: 3 971 × 12 / 1 350 000 = 3,53 %.
     seedStore(ledger, PART, [{ ...PERIOD, rate: 3.53 }])
     renderBolanekoll()
+    await openView('payments')
 
     // The banner states a fact and names the self-healing path…
     const banner = await screen.findByText(/godkända prognosrader beräknades med en äldre modell/)
@@ -297,6 +306,7 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     ]
     seedStore(ledger)
     renderBolanekoll()
+    await openView('payments')
 
     expect(await screen.findByText(/godkänd prognosrad beräknades med en äldre modell/))
       .toHaveTextContent('Bankens nästa import ersätter den.')
@@ -310,18 +320,20 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
   it('shows the month AFTER one already covered, without logging anything', async () => {
     seedStore([...HISTORY, PREDICTED])
     renderBolanekoll()
+    await openLedger()
     // Settle on the ledger showing the predicted row's tag…
     expect((await screen.findAllByText('godkänd prognos')).length).toBeGreaterThan(0)
     // …and the block offers August (July is covered by the predicted row).
+    const panel = await openCharge()
     await waitFor(() =>
       expect(document.querySelector('.prognos-row .col-date')?.textContent).toBe('aug 2026'))
-    expect(screen.getByRole('button', { name: 'Godkänn rad' })).toBeEnabled()
+    expect(within(panel).getByRole('button', { name: 'Godkänn rad' })).toBeEnabled()
     expect(Store.addPayments).not.toHaveBeenCalled()
   })
 
   it('filters the expected charges by loan part via the toggle', async () => {
     // Two parts, each with its own ränta history → two pending charges. The
-    // block's loan-part toggle should narrow the list to one part.
+    // toggle over the coming months should narrow them to one part.
     const part2: LoanPart = { ...PART, id: 'p2', label: 'Lånedel 2' }
     const period2: RatePeriod = { ...PERIOD, id: 'r2', loan_part_id: 'p2', rate: 4 }
     const p2Rows = HISTORY.map(r => ({ ...r, id: r.id + '-p2', loan_part_id: 'p2' }))
@@ -339,10 +351,12 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     vi.mocked(Store.listMortgages).mockResolvedValue([])
     const user = userEvent.setup()
     renderBolanekoll()
+    await openView('payments')
 
     // Both parts show up front (All).
-    await screen.findAllByRole('button', { name: 'Godkänn rad' })
-    const parts = () => [...document.querySelectorAll('.prognos-row .col-part')].map(n => n.textContent)
+    await waitFor(() => expect([...document.querySelectorAll('.charge-line .col-part')].map(n => n.textContent)).toEqual(['Lånedel 1', 'Lånedel 2']))
+    await user.click(screen.getByRole('button', { name: /Visa kommande månader/ }))
+    const parts = () => [...new Set([...document.querySelectorAll('.prognos-row .col-part')].map(n => n.textContent))]
     expect(parts()).toEqual(['Lånedel 1', 'Lånedel 2'])
 
     // Scope to the expected-charge toggle (the payments filter carries the same
@@ -385,16 +399,19 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
 
     renderBolanekoll()
 
-    const approveButtons = await screen.findAllByRole('button', { name: 'Godkänn rad' })
-    expect(approveButtons).toHaveLength(2)
+    await openView('payments')
+    await waitFor(() => expect(document.querySelectorAll('.charge-line')).toHaveLength(2))
     const block = document.querySelector('.prognos-block') as HTMLElement
     expect(block).not.toBeNull()
-    expect([...block.querySelectorAll('.prognos-row .col-part')].map(n => n.textContent))
+    expect([...block.querySelectorAll('.charge-line .col-part')].map(n => n.textContent))
       .toEqual(['Lånedel 2', 'Lånedel 3'])
-    expect(block.querySelector('.count-pill')?.textContent).toBe('2')
     expect(block.querySelector('.metric-val')?.textContent?.replace(/\s/g, '')).toBe('~10500kr')
     expect(within(block).getByRole('button', { name: 'Godkänn alla rader' })).toBeEnabled()
+    for (const id of ['p2', 'p3']) {
+      expect(within(await openCharge(id)).getAllByRole('button', { name: 'Godkänn rad' })).toHaveLength(1)
+    }
 
+    await userEvent.click(within(block).getByRole('button', { name: /Visa kommande månader/ }))
     const filter = within(block).getByRole('radiogroup', { name: 'Filtrera kommande debiteringar' })
     expect(within(filter).queryByRole('radio', { name: 'Lånedel 1' })).not.toBeInTheDocument()
     expect(within(filter).getByRole('radio', { name: 'Lånedel 2' })).toBeInTheDocument()
@@ -405,10 +422,12 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     seedStore(HISTORY)
     const user = userEvent.setup()
     renderBolanekoll()
+    await openView('payments')
 
     // Collapsed by default: only the next (loggable) month is shown.
     await screen.findByRole('button', { name: 'Godkänn rad' })
-    expect(document.querySelectorAll('.prognos-row')).toHaveLength(1)
+    expect(document.querySelectorAll('.charge-line')).toHaveLength(1)
+    expect(document.querySelectorAll('.prognos-row.is-future')).toHaveLength(0)
 
     const toggle = screen.getByRole('button', { name: /Visa kommande månader/ })
     await user.click(toggle)
@@ -423,7 +442,7 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     expect(screen.getAllByRole('button', { name: 'Godkänn rad' })).toHaveLength(1)
 
     await user.click(screen.getByRole('button', { name: 'Dölj kommande månader' }))
-    expect(document.querySelectorAll('.prognos-row.is-future')).toHaveLength(0)
+    await waitFor(() => expect(document.querySelectorAll('.prognos-row.is-future')).toHaveLength(0))
   })
 })
 
@@ -437,6 +456,7 @@ describe('Bolånekoll forecast — import supersede (plan 23 phase C)', () => {
       records.map((r, i) => ({ ...r, id: 'new' + i, created_at: '' } as Payment)))
     const user = userEvent.setup()
     renderBolanekoll()
+    await openLedger()
     await screen.findAllByText('godkänd prognos') // page settled: accepted prediction visible in the ledger
 
     await importCsv(CSV(3010)) // drift 10 kr — inside max(50 kr, 1 %)
@@ -458,6 +478,7 @@ describe('Bolånekoll forecast — import supersede (plan 23 phase C)', () => {
     seedStore([...HISTORY, PREDICTED])
     const user = userEvent.setup()
     renderBolanekoll()
+    await openLedger()
     await screen.findAllByText('godkänd prognos') // page settled: accepted prediction visible in the ledger
 
     await importCsv(CSV(3175)) // drift 175 kr — outside max(50 kr, 1 %)
@@ -477,6 +498,7 @@ describe('Bolånekoll forecast — import supersede (plan 23 phase C)', () => {
   it('shows the read-only reconcile badge when nothing was pre-logged', async () => {
     seedStore(HISTORY) // no predicted row in the ledger
     renderBolanekoll()
+    await openView('payments')
     await screen.findByRole('button', { name: 'Godkänn rad' })
 
     await importCsv(CSV(3010))
@@ -553,10 +575,14 @@ describe('Bolånekoll — missing current rate terms (plan 126 §2)', () => {
     seedAgreement([p1, p2], [covering('r1', 'p1', 3.5), covering('r2', 'p2', 4.0)])
     renderBolanekoll()
 
-    // Both parts are loaded and grouped (rörlig, so the catch-all group)…
-    const group = await screen.findByText('Inget villkorsändringsdatum satt')
-    expect(group.closest('tr')?.querySelector('.ld-count')?.textContent).toBe('2 delar')
-    // …and neither triggers the warning.
+    // Neither triggers the warning…
+    await waitFor(() => expect(document.querySelector('.own')).toBeInTheDocument())
+    expect(screen.queryByText(/Räntevillkor saknas för idag/)).not.toBeInTheDocument()
+    // …and both parts are there, rörlig and without a date of change.
+    await openView('loan')
+    expect(document.querySelector('.agreement-parts-count')?.textContent).toBe('2 lånedelar')
+    expect(await openPart('p1')).toHaveTextContent('Inget villkorsändringsdatum satt')
+    expect(await openPart('p2')).toHaveTextContent('Inget villkorsändringsdatum satt')
     expect(screen.queryByText(/Räntevillkor saknas för idag/)).not.toBeInTheDocument()
   })
 

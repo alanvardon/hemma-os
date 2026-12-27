@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defaultSettings, type Bank, type LoanPart, type Mortgage, type RatePeriod } from '../../lib/mortgage'
+import { defaultSettings, type Bank, type ExpectedCharge, type LoanPart, type Mortgage, type Payment, type RatePeriod, type Valuation } from '../../lib/mortgage'
 import * as Store from '../../lib/mortgage-store'
+import { PersistenceError } from '../../lib/persistence-error'
 import { useMortgageWorkspace } from './useMortgageWorkspace'
 
 vi.mock('../../lib/mortgage-store')
@@ -424,5 +425,206 @@ describe('useMortgageWorkspace.savePeriod — sequential create with a visible f
 
     expect(outcome).toEqual({ ok: false, message: 'Villkorsändringsdagen kan inte infalla före startdatumet.' })
     expect(Store.updateRatePeriod).not.toHaveBeenCalled()
+  })
+})
+
+// ── Plan 213 — undo instead of a question ────────────────────────────────────
+describe('useMortgageWorkspace — undo', () => {
+  const payment = {
+    id: 'pay-1', created_at: '2026-01-31T10:00:00Z', loan_part_id: 'cloud-part', date: '2026-01-31', kind: 'payment',
+    description: 'Avi', amount: 7_500, balance_after: 495_000, paid_by: 'joint', source: 'csv', is_insats: false,
+    paid_split: null, mortgage_id: 'm1',
+  } as Payment
+  const closedDownPayment = {
+    ...payment, id: 'pay-2', loan_part_id: null, kind: 'down_payment', is_insats: true, paid_by: 'a',
+    paid_split: { a: 300_000, b: 100_000 }, amount: 400_000, balance_after: null, mortgage_id: 'm-closed',
+  } as Payment
+  const legacyDownPayment = { ...closedDownPayment, id: 'pay-3', mortgage_id: null } as Payment
+  const valuation: Valuation = { id: 'val-1', created_at: '2026-01-02T10:00:00Z', date: '2026-01-02', value: 4_000_000, note: 'Köp', is_purchase: true }
+  const middle = ratePeriod({ id: 'rp-2', created_at: '2026-03-01T00:00:00Z', loan_part_id: 'cloud-part', start_date: '2026-03-01', end_date: '2026-04-30', rate_type: 'bunden' })
+  const charge = (part: string) => ({
+    loan_part_id: part, next_date: '2026-07-31', balance: 500_000, amortization: 1_000,
+  } as ExpectedCharge)
+  const entries = ['p1', 'p2', 'p3'].map(part => ({ charge: charge(part), kind: 'payment' as const, amount: 2_500 }))
+
+  const queued = () => new PersistenceError('offline', { queued: true })
+  const without = <T extends { id: string }>({ id: _id, ...rest }: T) => rest
+
+  beforeEach(() => {
+    seedReads([cloudPart], [middle])
+    vi.mocked(Store.listPayments).mockResolvedValue([payment, closedDownPayment, legacyDownPayment])
+    vi.mocked(Store.listValuations).mockResolvedValue([valuation])
+    // clearAllMocks keeps implementations, so each write starts again as a success.
+    for (const name of ['removePayment', 'removeValuation', 'removeRatePeriod', 'removePayments'] as const) vi.mocked(Store[name]).mockReset().mockResolvedValue(0)
+    vi.mocked(Store.addPayment).mockReset().mockResolvedValue(payment)
+    vi.mocked(Store.addValuation).mockReset().mockResolvedValue(valuation)
+    vi.mocked(Store.addRatePeriod).mockReset().mockResolvedValue(middle)
+    vi.mocked(Store.addPayments).mockReset().mockImplementation(async rows => rows.map((row, i) => ({ ...row, id: 'new-' + i, created_at: '' } as Payment)))
+  })
+
+  type Workspace = Awaited<ReturnType<typeof mountWorkspace>>['current']
+  const deletes = [
+    { name: 'a payment', run: (w: Workspace) => w.actions.payments.remove('pay-1'), remove: 'removePayment', add: 'addPayment', row: payment, message: 'Betalning borttagen.' },
+    { name: 'a closed agreement\'s down payment', run: (w: Workspace) => w.actions.payments.remove('pay-2'), remove: 'removePayment', add: 'addPayment', row: closedDownPayment, message: 'Betalning borttagen.' },
+    { name: 'the purchase price', run: (w: Workspace) => w.actions.valuations.remove('val-1'), remove: 'removeValuation', add: 'addValuation', row: valuation, message: 'Värdering borttagen.' },
+    { name: 'a rate period', run: (w: Workspace) => w.actions.parts.removePeriod('rp-2'), remove: 'removeRatePeriod', add: 'addRatePeriod', row: middle, message: 'Ränteperiod borttagen.' },
+  ] as const
+
+  it.each(deletes)('$name: one message, and the undo adds the same row without its id', async ({ run, add, row, message }) => {
+    const result = await mountWorkspace()
+    await act(async () => { expect(await run(result.current)).toBe(true) })
+    expect(result.current.feedback.undo).toMatchObject({ open: true, canUndo: true, message })
+    expect(result.current.feedback.toast.show).toBe(false)
+
+    await act(() => result.current.feedback.undo.undo())
+    expect(Store[add]).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(Store[add]).mock.calls[0][0]).toStrictEqual(without(row))
+    expect(Store.updateRatePeriod).not.toHaveBeenCalled()
+    expect(Store.updateValuation).not.toHaveBeenCalled()
+    expect(result.current.feedback.undo).toMatchObject({ open: false, canUndo: false })
+    expect(result.current.feedback.toast).toEqual({ msg: 'Ångrat.', show: true })
+  })
+
+  it.each(deletes)('$name, queued offline: reads the rows again, says it is not in the cloud, and can be undone', async ({ run, remove, add, message }) => {
+    vi.mocked(Store[remove]).mockRejectedValue(queued())
+    const result = await mountWorkspace()
+    const reads = vi.mocked(Store.listPayments).mock.calls.length
+    await act(async () => { expect(await run(result.current)).toBe(true) })
+    expect(vi.mocked(Store.listPayments).mock.calls.length).toBeGreaterThan(reads)
+    expect(result.current.feedback.undo).toMatchObject({ open: true, message: message + ' Inte sparat i molnet än.' })
+
+    vi.mocked(Store[add]).mockRejectedValue(queued())
+    await act(() => result.current.feedback.undo.undo())
+    await act(() => result.current.feedback.undo.undo())
+    expect(Store[add]).toHaveBeenCalledTimes(1)
+    expect(result.current.feedback.undo.canUndo).toBe(false)
+    expect(result.current.feedback.toast).toEqual({ msg: 'Ångrat. Inte sparat i molnet än.', show: true })
+    expect(result.current.feedback.saved).toBe(false)
+  })
+
+  it.each([
+    ['not stored on the device', new PersistenceError('unknown'), 'Kunde inte spara ändringen. Försök igen.'],
+    ['refused by the server', new PersistenceError('conflict', { queued: true }), 'Ändringen krockade med en nyare version. Ladda om och försök igen.'],
+  ])('a delete that is %s keeps the row and offers no undo, and can be tried again', async (_name, error, message) => {
+    vi.mocked(Store.removePayment).mockRejectedValueOnce(error)
+    const result = await mountWorkspace()
+    await act(async () => { expect(await result.current.actions.payments.remove('pay-1')).toBe(false) })
+    expect(result.current.state.payments).toContainEqual(payment)
+    expect(result.current.feedback.undo).toMatchObject({ open: false, canUndo: false })
+    expect(result.current.feedback.toast).toEqual({ msg: message, show: true })
+    await act(async () => { expect(await result.current.actions.payments.remove('pay-1')).toBe(true) })
+  })
+
+  it('a refused undo says so, keeps the action, and works the second time', async () => {
+    vi.mocked(Store.addPayment).mockRejectedValueOnce(new PersistenceError('auth'))
+    const result = await mountWorkspace()
+    await act(async () => { await result.current.actions.payments.remove('pay-1') })
+    await act(() => result.current.feedback.undo.undo())
+    expect(result.current.feedback.undo).toMatchObject({ open: true, canUndo: true, message: 'Kunde inte ångra. Försök igen.' })
+    await act(() => result.current.feedback.undo.undo())
+    expect(Store.addPayment).toHaveBeenCalledTimes(2)
+    expect(result.current.feedback.undo.canUndo).toBe(false)
+  })
+
+  it('an undo that is queued but refused by the server shows why, and is not repeated', async () => {
+    vi.mocked(Store.addPayment).mockRejectedValue(new PersistenceError('validation', { queued: true }))
+    const result = await mountWorkspace()
+    await act(async () => { await result.current.actions.payments.remove('pay-1') })
+    await act(() => result.current.feedback.undo.undo())
+    await act(() => result.current.feedback.undo.undo())
+    expect(Store.addPayment).toHaveBeenCalledTimes(1)
+    expect(result.current.feedback.toast).toEqual({ msg: 'Ändringen kunde inte sparas. Kontrollera uppgifterna och försök igen.', show: true })
+  })
+
+  it('a second press on delete, before the row is gone, deletes once', async () => {
+    const result = await mountWorkspace()
+    const { payments } = result.current.actions
+    await act(async () => { await Promise.all([payments.remove('pay-1'), payments.remove('pay-1')]) })
+    expect(Store.removePayment).toHaveBeenCalledTimes(1)
+  })
+
+  it('a down payment without an agreement is deleted without an undo, and ends the one before it', async () => {
+    const result = await mountWorkspace()
+    await act(async () => { await result.current.actions.payments.remove('pay-1') })
+    await act(async () => { expect(await result.current.actions.payments.remove('pay-3')).toBe(true) })
+    expect(result.current.feedback.undo).toMatchObject({ open: false, canUndo: false })
+    expect(result.current.feedback.toast).toEqual({ msg: 'Betalning borttagen.', show: true })
+  })
+
+  it('undoing an approval removes exactly the rows it added', async () => {
+    const result = await mountWorkspace()
+    await act(async () => { await result.current.actions.payments.logPredicted(entries) })
+    expect(result.current.feedback.undo).toMatchObject({ open: true, message: '3 rader godkända och tillagda i Betalningar.' })
+    await act(() => result.current.feedback.undo.undo())
+    expect(Store.removePayments).toHaveBeenCalledExactlyOnceWith(['new-0', 'new-1', 'new-2'])
+  })
+
+  it('an approval that is queued offers no undo, but shows the rows and today\'s message', async () => {
+    const result = await mountWorkspace()
+    await act(async () => { await result.current.actions.payments.remove('pay-1') })
+    vi.mocked(Store.addPayments).mockRejectedValue(queued())
+    const reads = vi.mocked(Store.listPayments).mock.calls.length
+    await act(async () => { expect(await result.current.actions.payments.logPredicted(entries)).toBe(false) })
+    expect(vi.mocked(Store.listPayments).mock.calls.length).toBeGreaterThan(reads)
+    expect(result.current.feedback.undo.canUndo).toBe(false)
+    expect(result.current.feedback.toast).toEqual({ msg: 'Ingen anslutning. Ändringen sparades inte i molnet.', show: true })
+  })
+
+  it('two quick presses on approve add the rows once', async () => {
+    const result = await mountWorkspace()
+    const { logPredicted } = result.current.actions.payments
+    await act(async () => { await Promise.all([logPredicted(entries), logPredicted(entries.slice(0, 1))]) })
+    expect(Store.addPayments).toHaveBeenCalledTimes(1)
+  })
+
+  const { id: _id, created_at: _created, ...paymentData } = payment
+  const writes: { name: string; run: (w: Workspace) => Promise<unknown>; store: keyof typeof Store }[] = [
+    { name: 'a payment', run: w => w.actions.payments.save(paymentData, null), store: 'addPayment' },
+    { name: 'a changed payment', run: w => w.actions.payments.save(paymentData, 'pay-2'), store: 'updatePayment' },
+    { name: 'copies', run: w => w.actions.payments.copy(payment, ['p2']), store: 'addPayments' },
+    { name: 'all payments deleted', run: w => w.actions.payments.clear([closedDownPayment]), store: 'removePayment' },
+    { name: 'a value', run: w => w.actions.valuations.save({ date: '2026-02-01', value: 1, note: '', is_purchase: false }, null), store: 'addValuation' },
+    { name: 'a rate', run: w => w.actions.parts.savePeriod('part-1', newRate), store: 'addRatePeriod' },
+    { name: 'a loan part', run: w => w.actions.parts.save(cachedPart, 'cloud-part'), store: 'updateLoanPart' },
+    { name: 'a deleted loan part', run: w => w.actions.parts.remove('cloud-part'), store: 'removeLoanPart' },
+    { name: 'settings', run: w => w.actions.settings.save({ ranteavdrag: false }), store: 'saveSettings' },
+    { name: 'tracking', run: w => w.actions.settings.enableContributionTracking(), store: 'saveSettings' },
+    { name: 'the bank profile', run: w => w.actions.agreements.saveBankProfile({ selection: null, year_basis: 360 }), store: 'updateBank' },
+    { name: 'the surcharge answer', run: w => w.actions.agreements.saveIncomeSurcharge('m1', true), store: 'updateMortgage' },
+    { name: 'an agreement', run: w => w.actions.agreements.create({ selection: { kind: 'existing', bankId: 'b1' }, label: '', start_date: '' }), store: 'addMortgage' },
+    { name: 'a bank change', run: w => w.actions.agreements.changeBank({ selection: { kind: 'existing', bankId: 'b2' }, label: '', effective_date: '2026-02-01', parts: [] }), store: 'changeMortgageBank' },
+    { name: 'a reverted bank change', run: w => w.actions.agreements.revertBankChange(), store: 'revertMortgageBankChange' },
+    { name: 'an import in the route', run: w => w.actions.write(() => Store.importJSON('{}')), store: 'importJSON' },
+  ]
+
+  describe.each(writes)('another write: $name', ({ run, store }) => {
+    const fail = (error: unknown) => (Store[store] as unknown as ReturnType<typeof vi.fn>).mockRejectedValueOnce(error)
+
+    it.each([
+      ['saved', null, false],
+      ['queued', queued(), false],
+      ['not saved', new PersistenceError('unknown'), true],
+    ])('%s', async (_name, error, canUndo) => {
+      const result = await mountWorkspace()
+      await act(async () => { await result.current.actions.payments.remove('pay-1') })
+      expect(result.current.feedback.undo.canUndo).toBe(true)
+      vi.mocked(Store.removePayment).mockClear()
+      if (error) fail(error)
+      await act(async () => { await run(result.current).catch(() => {}) })
+      expect(Store[store]).toHaveBeenCalled()
+      expect(result.current.feedback.undo).toMatchObject(canUndo ? { canUndo } : { canUndo, open: false })
+    })
+  })
+
+  it('the bank profile message waits until the undo toast has closed', async () => {
+    const result = await mountWorkspace()
+    vi.mocked(Store.autoFitBankProfiles).mockResolvedValue([autoFit()])
+    await act(async () => { await result.current.actions.payments.remove('pay-1') })
+    await waitFor(() => expect(result.current.state.banks[0].year_basis).toBe(360))
+    expect(result.current.feedback.undo.open).toBe(true)
+    expect(result.current.feedback.toast.show).toBe(false)
+    act(() => result.current.feedback.undo.dismiss())
+    expect(result.current.feedback.undo.canUndo).toBe(true)
+    expect(result.current.feedback.toast).toMatchObject({ show: true, msg: expect.stringContaining('Bankprofil för Old bank') })
   })
 })

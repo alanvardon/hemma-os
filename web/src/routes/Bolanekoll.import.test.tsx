@@ -15,6 +15,8 @@ import { autoMapColumns, defaultSettings, headerSignature, parseCsv } from '../l
 import type { Bank, LoanPart, Mortgage, Payment, RatePeriod } from '../lib/mortgage'
 import { PersistenceError } from '../lib/persistence-error'
 import { readTabular } from '../lib/tabular'
+import { openImport, openView } from '../test/bolanekoll'
+import { installNativeDialog } from '../test/nativeDialog'
 
 vi.mock('../lib/mortgage-store')
 vi.mock('../lib/hushallsbudget-store', () => ({ loadBudget: vi.fn(async () => null) }))
@@ -60,8 +62,6 @@ const covering: RatePeriod = { id: 'r1', created_at: '2026-01-01', loan_part_id:
 function seedStore(settings = defaultSettings()) {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() })
-  HTMLDialogElement.prototype.showModal = function () { this.open = true }
-  HTMLDialogElement.prototype.close = function () { this.open = false }
   vi.mocked(Store.cachedSnapshot).mockReturnValue({
     version: 6, banks: [bank], mortgages: [agreement], loan_parts: [part], payments: [], valuations: [], rate_periods: [covering], contributions: [], settings,
   })
@@ -81,13 +81,15 @@ function renderBolanekoll() {
   return render(<ConfirmProvider><RouterProvider router={router} /></ConfirmProvider>)
 }
 
-async function drop(container: HTMLElement, files: File[]) {
-  await screen.findByRole('heading', { name: /Importera betalningar/ })
-  fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files } })
+async function choose(files: File[]) {
+  const input = await openImport()
+  expect(screen.getByRole('heading', { name: /Importera betalningar/ })).toBeInTheDocument()
+  fireEvent.change(input, { target: { files } })
 }
 
 const XLS_TOAST = '.xls stöds inte. Öppna filen i Excel och spara om den som .xlsx eller .csv.'
 
+beforeEach(() => installNativeDialog())
 beforeEach(() => {
   vi.clearAllMocks()
   seedStore()
@@ -95,14 +97,15 @@ beforeEach(() => {
 
 describe('Bolånekoll payment import — formats', () => {
   it('advertises .xlsx on the dropzone input', async () => {
-    const { container } = renderBolanekoll()
-    await screen.findByRole('heading', { name: /Importera betalningar/ })
-    expect(container.querySelector('input[type="file"]')!.getAttribute('accept')).toContain('.xlsx')
+    renderBolanekoll()
+    const input = await openImport()
+    expect(screen.getByRole('heading', { name: /Importera betalningar/ })).toBeInTheDocument()
+    expect(input.getAttribute('accept')).toContain('.xlsx')
   })
 
   it('toasts instead of silently ignoring a file that is neither .csv nor .xlsx', async () => {
     const { container } = renderBolanekoll()
-    await drop(container, [fileFromBytes(new Uint8Array([0x25, 0x50, 0x44, 0x46]), 'utdrag.pdf', 'application/pdf')])
+    await choose([fileFromBytes(new Uint8Array([0x25, 0x50, 0x44, 0x46]), 'utdrag.pdf', 'application/pdf')])
 
     expect(await screen.findByText('Bara .csv och .xlsx kan importeras.')).toBeInTheDocument()
     expect(container.querySelector('.import-config')).not.toBeInTheDocument()
@@ -110,7 +113,7 @@ describe('Bolånekoll payment import — formats', () => {
 
   it('rejects a lone legacy .xls with the specific Swedish toast', async () => {
     const { container } = renderBolanekoll()
-    await drop(container, [fileFromBytes(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]), 'lan.xls', 'application/vnd.ms-excel')])
+    await choose([fileFromBytes(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]), 'lan.xls', 'application/vnd.ms-excel')])
 
     expect(await screen.findByText(XLS_TOAST)).toBeInTheDocument()
     expect(container.querySelector('.import-config')).not.toBeInTheDocument()
@@ -119,7 +122,7 @@ describe('Bolånekoll payment import — formats', () => {
 
   it('shows "Kunde inte läsa filen" for a corrupt .xlsx and opens no config panel', async () => {
     const { container } = renderBolanekoll()
-    await drop(container, [fileFromBytes(new TextEncoder().encode('inte en zip-fil'), 'trasig.xlsx', XLSX_MIME)])
+    await choose([fileFromBytes(new TextEncoder().encode('inte en zip-fil'), 'trasig.xlsx', XLSX_MIME)])
 
     expect(await screen.findByText(/^Kunde inte läsa filen/)).toBeInTheDocument()
     expect(container.querySelector('.import-config')).not.toBeInTheDocument()
@@ -128,7 +131,7 @@ describe('Bolånekoll payment import — formats', () => {
 
   it('opens the import config for an .xlsx with columns mapped and a sheet-aware file pill', async () => {
     const { container } = renderBolanekoll()
-    await drop(container, [fixture('statement-preamble.xlsx')])
+    await choose([fixture('statement-preamble.xlsx')])
 
     await waitFor(() => expect(container.querySelector('.import-config')).toBeInTheDocument())
     expect(container.querySelector('.file-pill')!.textContent).toBe('statement-preamble.xlsx · 4 rader · Kontoutdrag · rubrik på rad 4')
@@ -140,7 +143,7 @@ describe('Bolånekoll payment import — formats', () => {
 
   it('offers a sheet picker for a two-sheet book and re-reads on Blad2', async () => {
     const { container } = renderBolanekoll()
-    await drop(container, [fixture('statement-two-sheets.xlsx')])
+    await choose([fixture('statement-two-sheets.xlsx')])
 
     const picker = await screen.findByLabelText('Vilket blad?')
     expect(within(picker).getAllByRole('option').map(o => o.textContent)).toEqual(['Blad1', 'Blad2'])
@@ -153,7 +156,7 @@ describe('Bolånekoll payment import — formats', () => {
 
   it('still reads a CSV as before: delimiter pill, and the queue of further files is kept', async () => {
     const { container } = renderBolanekoll()
-    await drop(container, [csvFile('lan.csv'), csvFile('lan2.csv')])
+    await choose([csvFile('lan.csv'), csvFile('lan2.csv')])
 
     await waitFor(() => expect(container.querySelector('.import-config')).toBeInTheDocument())
     expect(container.querySelector('.file-pill')!.textContent).toBe('lan.csv · 4 rader · “;”-avgränsad')
@@ -174,13 +177,13 @@ describe('Bolånekoll — an import that stops half-way', () => {
   const keptOnDevice = () => vi.mocked(Store.listPayments).mockResolvedValue([waiting])
   async function openStatement(container: HTMLElement) {
     vi.mocked(Store.saveSettings).mockResolvedValue(defaultSettings())
-    await drop(container, [csvFile('lan.csv')])
+    await choose([csvFile('lan.csv')])
     await waitFor(() => expect(container.querySelector('.import-config')).toBeInTheDocument())
   }
 
   it('a backup: shows the rows that wait on this device and the save error', async () => {
     const { container } = renderBolanekoll()
-    await screen.findByRole('heading', { name: /Importera betalningar/ })
+    await openView('payments')
     expect(payments(container)).toHaveLength(0)
     vi.mocked(Store.importJSON).mockImplementation(async () => { keptOnDevice(); throw queued() })
     const backup = fileFromBytes(new TextEncoder().encode('{}'), 'backup.json', 'application/json')
@@ -192,7 +195,7 @@ describe('Bolånekoll — an import that stops half-way', () => {
   it('a statement whose payments are queued: shows them, and goes on so they can\'t be added twice', async () => {
     vi.mocked(Store.saveSettings).mockResolvedValue(defaultSettings())
     const { container } = renderBolanekoll()
-    await drop(container, [csvFile('lan.csv'), csvFile('lan2.csv')])
+    await choose([csvFile('lan.csv'), csvFile('lan2.csv')])
     await waitFor(() => expect(container.querySelector('.file-pill')?.textContent).toContain('lan.csv'))
     vi.mocked(Store.addPayments).mockImplementation(async () => { keptOnDevice(); throw queued() })
     fireEvent.click(button())
@@ -250,7 +253,7 @@ describe('Bolånekoll payment import — saved column presets', () => {
     }
     seedStore(settings)
     const { container } = renderBolanekoll()
-    await drop(container, [fixture('statement-clean.xlsx')])
+    await choose([fixture('statement-clean.xlsx')])
 
     await waitFor(() => expect(container.querySelector('.import-config')).toBeInTheDocument())
     expect(screen.getByLabelText('Typkolumn (Specifikation)')).toHaveDisplayValue('Belopp')
@@ -286,7 +289,7 @@ describe('Bolånekoll payment import — rows that are already imported', () => 
     vi.mocked(Store.addPayments).mockResolvedValue([])
     vi.mocked(Store.saveSettings).mockResolvedValue(defaultSettings())
     const { container } = renderBolanekoll()
-    await drop(container, [statement('q1.csv', [...JANUARY, ...FEBRUARY])])
+    await choose([statement('q1.csv', [...JANUARY, ...FEBRUARY])])
     await opened(container, 'q1.csv')
 
     expect(rows(container)).toEqual([
@@ -304,7 +307,7 @@ describe('Bolånekoll payment import — rows that are already imported', () => 
   it('has nothing to add from the same file, but lets the user include a row anyway', async () => {
     seedPayments(january)
     const { container } = renderBolanekoll()
-    await drop(container, [statement('januari.csv', JANUARY)])
+    await choose([statement('januari.csv', JANUARY)])
     await opened(container, 'januari.csv')
 
     expect(container.querySelector<HTMLButtonElement>('.import-actions .btn-primary')).toBeDisabled()
@@ -315,7 +318,7 @@ describe('Bolånekoll payment import — rows that are already imported', () => 
   it('takes one saved row for one row of the file', async () => {
     seedPayments([january[1]])
     const { container } = renderBolanekoll()
-    await drop(container, [statement('tva.csv', [JANUARY[1], JANUARY[1]])])
+    await choose([statement('tva.csv', [JANUARY[1], JANUARY[1]])])
     await opened(container, 'tva.csv')
 
     expect(rows(container)).toEqual(['2026-01-31 dubblett Hoppa över', '2026-01-31 ny Inkludera'])
@@ -327,7 +330,7 @@ describe('Bolånekoll payment import — rows that are already imported', () => 
   ])('keeps a row that differs: %s', async (_name, over) => {
     seedPayments([{ ...january[1], ...over }])
     const { container } = renderBolanekoll()
-    await drop(container, [statement('en.csv', [JANUARY[1]])])
+    await choose([statement('en.csv', [JANUARY[1]])])
     await opened(container, 'en.csv')
 
     expect(rows(container)).toEqual(['2026-01-31 ny Inkludera'])
@@ -336,7 +339,7 @@ describe('Bolånekoll payment import — rows that are already imported', () => 
   it('still replaces an approved forecast with the same date and amount', async () => {
     seedPayments([saved('f1', '2026-01-31', 'interest', 2900, { source: 'predicted' })])
     const { container } = renderBolanekoll()
-    await drop(container, [statement('en.csv', [JANUARY[0]])])
+    await choose([statement('en.csv', [JANUARY[0]])])
     await opened(container, 'en.csv')
 
     expect(rows(container)).toEqual(['2026-01-31 ny Inkludera'])
@@ -348,7 +351,7 @@ describe('Bolånekoll payment import — rows that are already imported', () => 
     vi.mocked(Store.saveSettings).mockResolvedValue(defaultSettings())
     vi.mocked(Store.addPayments).mockImplementation(async () => { seedPayments(january); return january })
     const { container } = renderBolanekoll()
-    await drop(container, [statement('januari.csv', JANUARY), statement('q1.csv', [...JANUARY, ...FEBRUARY])])
+    await choose([statement('januari.csv', JANUARY), statement('q1.csv', [...JANUARY, ...FEBRUARY])])
     await opened(container, 'januari.csv')
     fireEvent.click(screen.getByRole('button', { name: /^Lägg till 2/ }))
     await opened(container, 'q1.csv')

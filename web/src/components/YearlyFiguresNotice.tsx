@@ -2,7 +2,7 @@ import { useId } from 'react'
 import type { StudentLoanInputs } from '../lib/studentloan'
 import { outdatedFigures, swedishFigures, swedishHistory, ukPlan1, ukPlan1History } from '../lib/yearly-figures'
 import { useLang, useMessages } from './LanguageProvider'
-import { m } from './messages'
+import { m } from './YearlyFiguresNotice.messages'
 
 // Says when a saved value is still an earlier official one, and when this year's
 // amounts are not in the app yet (plan 207). Saved values are never changed
@@ -25,7 +25,7 @@ const amount = (n: number): string => n.toString().replace(/\B(?=(\d{3})+(?!\d))
 const percent = (n: number): string => n.toString().replace('.', ',')
 
 export default function YearlyFiguresNotice(props: Props) {
-  const t = useMessages(m).yearlyFigures
+  const t = useMessages(m)
   const { lang } = useLang()
   const titleId = useId()
   const items: Item[] = []

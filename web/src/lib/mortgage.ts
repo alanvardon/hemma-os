@@ -907,12 +907,23 @@ export function declaredMonthlyAmortization(parts: LoanPart[], asOf?: string): n
   return r2(declared.reduce((s: number, v) => s + (v ?? 0), 0))
 }
 
+/**
+ * The monthly amortisation that both the pay-off date and the monthly cost in the
+ * what-if count with (plan 213, Q1): the amount set on the loan parts. Only when
+ * none of them has one is it the average paid so far, which also holds one-off
+ * extra amortisations.
+ */
+export function plannedAmortization(parts: LoanPart[], payments: Payment[], today: string): { amount: number; source: 'set' | 'paid' } {
+  const set = declaredMonthlyAmortization(parts, today)
+  return set != null ? { amount: set, source: 'set' } : { amount: monthlyAmortizationRate(parts, payments), source: 'paid' }
+}
+
 function projectBalance(
   parts: LoanPart[], payments: Payment[],
   opts?: { startBalance?: number; monthlyAmortization?: number; extraMonthly?: number; maxMonths?: number }
 ) {
   const balance = opts?.startBalance ?? totalBalance(parts, payments)
-  const base = opts?.monthlyAmortization ?? declaredMonthlyAmortization(parts, todayISO()) ?? monthlyAmortizationRate(parts, payments)
+  const base = opts?.monthlyAmortization ?? plannedAmortization(parts, payments, todayISO()).amount
   const per = r2((Number(base) || 0) + (Number(opts?.extraMonthly) || 0))
   const horizon = opts?.maxMonths || 1200
   if (per <= 0) return { flat: true, per_month: per, months: null as number | null, start_balance: r2(balance), schedule: [] as Array<{ month_index: number; balance: number }> }
@@ -920,6 +931,11 @@ function projectBalance(
   let b = balance, m = 0
   while (b > 0 && m < horizon) { b = r2(b - per); m++; if (b < 0) b = 0; sched.push({ month_index: m, balance: b }) }
   return { flat: false, per_month: per, months: b <= 0 ? m : null as number | null, start_balance: r2(balance), schedule: sched }
+}
+
+/** The debt month by month from today, for a chart. */
+export function projectDebt(parts: LoanPart[], payments: Payment[], opts?: Parameters<typeof projectBalance>[2]) {
+  return projectBalance(parts, payments, opts)
 }
 
 export function projectMilestones(parts: LoanPart[], payments: Payment[], valuations: Valuation[], _s: Partial<MortgageSettings>, opts?: Parameters<typeof projectBalance>[2]) {
@@ -954,12 +970,12 @@ export function monthlyCost(payments: Payment[], opts?: { ranteavdrag?: boolean 
 // ── Rate what-if ─────────────────────────────────────────────────────────────
 // "What would I pay per month at rate X instead of today's blended rate?"
 // Both legs are COMPUTED with the same formula (balance × rate/100 / 12 + the
-// observed monthly amortization) so the delta is a pure rate effect — this is a
+// monthly amortization it is given) so the delta is a pure rate effect — this is a
 // hypothetical applied to the whole balance, not a forecast (bunden lock-ins
 // are deliberately ignored; see plan 82).
 export interface RateWhatIf {
   balance: number
-  amortization: number   // observed monthly amortization (rate-independent)
+  amortization: number   // monthly amortization (rate-independent)
   base_rate: number      // today's blended rate, %
   rate: number           // the hypothetical rate, %
   now: { interest: number; gross: number; deduction: number; net: number }

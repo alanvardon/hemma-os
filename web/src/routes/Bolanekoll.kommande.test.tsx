@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Plan 127 §4 — the Kommande band: a default-collapsed, separate preview of
-// rate periods that have not started yet, sitting above the Lånedelar table.
+// Plan 127 §4 — rate periods that have not started yet, listed under their part
+// in Loan & rates.
 // Dates are built relative to `today` (via addDaysISO/todayISO), never
 // hard-coded, so the suite doesn't rot as the wall clock moves — the same
 // discipline Stage 3's Bolanekoll.rateperiod.test.tsx uses, and it matters
@@ -13,6 +13,8 @@ import Bolanekoll from './Bolanekoll'
 import { ConfirmProvider } from '../components/useConfirm'
 import * as Store from '../lib/mortgage-store'
 import { defaultSettings, addDaysISO, todayISO } from '../lib/mortgage'
+import { openView } from '../test/bolanekoll'
+import { installNativeDialog } from '../test/nativeDialog'
 
 vi.mock('../lib/mortgage-store')
 vi.mock('../lib/hushallsbudget-store', () => ({ loadBudget: vi.fn(async () => null) }))
@@ -114,77 +116,60 @@ function mockSnapshot(parts: typeof upcomingFixtureParts, periods: typeof upcomi
   vi.mocked(Store.listRatePeriods).mockResolvedValue(periods)
 }
 
-describe('Bolanekoll — Kommande band (plan 127 §4)', () => {
+describe('Bolanekoll — coming rate periods (plan 127 §4)', () => {
   beforeEach(() => {
     setupCommon()
     mockSnapshot(upcomingFixtureParts, upcomingFixturePeriods)
+    return installNativeDialog()
   })
+  const upcoming = () => [...document.querySelectorAll<HTMLElement>('.lt-upcoming')]
 
-  it('is collapsed by default: the toggle reads aria-expanded=false and the table is not in the document', async () => {
+  it('are listed under the part they belong to, the earliest first with its countdown', async () => {
     renderBolanekoll()
-    const toggle = await screen.findByRole('button', { name: /kommande ränteperioder/i })
-    expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByText('Startdatum')).not.toBeInTheDocument()
-  })
-
-  it('the collapsed chip shows the earliest countdown and the UNIQUE part count, not the group count', async () => {
-    renderBolanekoll()
-    const toggle = await screen.findByRole('button', { name: /kommande ränteperioder/i })
+    await openView('loan')
     // Earliest upcoming start is d(10) → "om 10 dagar".
-    expect(within(toggle).getByText('om 10 dagar')).toBeInTheDocument()
-    // Two groups exist (d(10) and d(40)), but both belong to part1 alone —
-    // the chip must read "1 lånedel", not "2".
-    expect(within(toggle).getByText('1 lånedel')).toBeInTheDocument()
+    expect(upcoming()[0]).toHaveTextContent('om 10 dagar')
+    expect(upcoming()[0]).toHaveTextContent('4,29 %')
+    expect(upcoming()[1]).toHaveTextContent('4,61 %')
+    // Both belong to part1 alone.
+    expect(upcoming().map((row) => row.closest<HTMLElement>('.lt')!.dataset.part)).toEqual(['p1', 'p1'])
+    expect(upcoming()[0].closest('.lt')).toHaveTextContent('Lånedel 1')
   })
 
-  it('expanding reveals every group and each row carries no balance/share values', async () => {
-    const user = userEvent.setup()
+  it('carry no balance or share values', async () => {
     renderBolanekoll()
-    const toggle = await screen.findByRole('button', { name: /kommande ränteperioder/i })
-    await user.click(toggle)
-
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    const table = (await screen.findByText('Startdatum')).closest('table')!
-    // Only the Kommande-specific columns — no Balance/Share header at all.
-    const headerText = within(table).getByRole('row', { name: /Startdatum/ }).textContent || ''
-    expect(headerText).not.toMatch(/Balance/i)
-    expect(headerText).not.toMatch(/Share/i)
-
-    // Both future periods on part1 appear as separate rows (two groups).
-    expect(within(table).getByText(/4,29 %/)).toBeInTheDocument()
-    expect(within(table).getByText(/4,61 %/)).toBeInTheDocument()
-    expect(within(table).getAllByText('Lånedel 1')).toHaveLength(2)
-    // No money figure (kr) or percentage-share figure is rendered anywhere
-    // in the expanded table — only the rate badges above, which are %, not kr.
-    expect(within(table).queryByText(/kr\b/)).not.toBeInTheDocument()
+    await openView('loan')
+    expect(upcoming()).toHaveLength(2)
+    for (const row of upcoming()) {
+      expect(row).not.toHaveTextContent(/kr\b/)
+      expect(row).not.toHaveTextContent(/Balance/i)
+      expect(row).not.toHaveTextContent(/Share/i)
+    }
   })
 
-  it('the edit action opens the standalone PeriodDialog in edit mode with that period', async () => {
+  it('open the standalone PeriodDialog in edit mode with that period', async () => {
     const user = userEvent.setup()
     renderBolanekoll()
-    const toggle = await screen.findByRole('button', { name: /kommande ränteperioder/i })
-    await user.click(toggle)
-
-    const table = (await screen.findByText('Startdatum')).closest('table')!
-    const row = within(table).getByText(/4,61 %/).closest('tr')!
-    await user.click(within(row).getByRole('button', { name: /redigera/i }))
+    await openView('loan')
+    await user.click(screen.getByRole('button', { name: /4,61 %/ }))
 
     const dialog = (await screen.findByRole('heading', { name: 'Redigera ränteperiod', level: 3 })).closest('dialog')!
     expect(dialog.open).toBe(true)
     expect(within(dialog).getByLabelText('Räntesats %')).toHaveValue('4.61')
-    // Exactly one dialog — never stacked on the Kommande band itself.
+    // Exactly one dialog is open — never stacked.
     expect(document.querySelectorAll('dialog[open]').length).toBe(1)
   })
 })
 
-describe('Bolanekoll — Kommande band absence (plan 127 §4)', () => {
-  it('renders no band at all when nothing is upcoming', async () => {
+describe('Bolanekoll — no coming rate period (plan 127 §4)', () => {
+  beforeEach(() => installNativeDialog())
+  it('lists nothing at all when nothing is upcoming', async () => {
     setupCommon()
     mockSnapshot([part1], [p1Current])
     renderBolanekoll()
-    // Let the initial async load settle on something we know renders.
-    await screen.findByRole('heading', { name: /Bolåneavtal/, level: 2 })
-    expect(screen.queryByRole('button', { name: /kommande ränteperioder/i })).not.toBeInTheDocument()
-    expect(screen.queryByText('Startdatum')).not.toBeInTheDocument()
+    await openView('loan')
+    await screen.findByRole('region', { name: /Bolåneavtal/ })
+    expect(document.querySelector('.lt')).toBeInTheDocument()
+    expect(document.querySelector('.lt-upcoming')).toBeNull()
   })
 })
