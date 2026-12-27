@@ -1040,6 +1040,15 @@ header.tool-bar {
 .tool-bar-mark { border-radius: 10px; background: var(--accent-faint); }
 .tool-bar-tab > :is(svg, .tool-bar-tab-label) { position: relative; }
 .tool-bar-dot { position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--copper); }
+/* The same corner, with how many. */
+.tool-bar-count > span:first-child {
+  display: block; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px;
+  background: var(--warn); color: var(--paper-card); font: 600 12px/20px var(--font-ui); text-align: center; font-variant-numeric: tabular-nums;
+}
+.tool-bar-count { position: relative; margin-left: 7px; }
+/* The page's main number, once it has been scrolled away. */
+.tool-bar-figure { margin-right: 8px; font: 400 24px/1 var(--font-display); color: var(--accent); white-space: nowrap; opacity: 0; transform: translateY(16px); transition: opacity 0.25s, transform 0.4s var(--ease-spring); }
+.tool-bar-figure.is-on { opacity: 1; transform: none; }
 .tool-bar-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 .tool-bar-add, .tool-bar-plus { border: 0; background: var(--accent); color: var(--on-accent); cursor: pointer; }
@@ -1123,6 +1132,9 @@ header.tool-bar {
   .tool-bar-mark::before { content: ''; position: absolute; top: 0; left: calc(50% - 16px); width: 32px; height: 3px; border-radius: 3px; background: var(--accent); }
   .tool-bar-tab-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .tool-bar-dot { top: 5px; right: calc(50% - 17px); }
+  .tool-bar-count { position: absolute; top: 2px; left: 50%; margin-left: 5px; }
+  .tool-bar-count > span:first-child { min-width: 18px; height: 18px; padding: 0 5px; font-size: 11px; line-height: 18px; }
+  .tool-bar-figure { margin-right: 0; font-size: 21px; }
   .tool-bar-plus {
     flex: none;
     display: grid;

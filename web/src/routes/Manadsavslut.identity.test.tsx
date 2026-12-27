@@ -1,19 +1,20 @@
 // @vitest-environment jsdom
 // Plan 111, Stage 4 — the signed-in-person "Du" treatment on Månadsavslut.
-// Proves: mapped-to-A and mapped-to-B both mark the right person (same column
-// order + identical figures, only the marker moves), and an unmapped household
-// shows today's plain A/B names with no Du. usePersonIdentity is mocked with the
+// Proves: mapped-to-A and mapped-to-B both mark the right person (identical figures
+// and direction, only the marker moves), and an unmapped household shows the plain
+// A/B names with no Du. usePersonIdentity is mocked with the
 // same identityView(slot) shape the Bolånekoll suite uses.
-import { render, screen, within } from '@testing-library/react'
-import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultSettings, type Item } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
 import { usePersonIdentity } from '../components/usePersonIdentity'
 import type { PersonIdentityView } from '../components/usePersonIdentity'
-import Manadsavslut from './Manadsavslut'
+import { renderMonthEnd } from '../test/monthEnd'
 
 vi.mock('../lib/manadsavslut-store')
+vi.mock('@number-flow/react', () => import('../test/numberFlow'))
 vi.mock('../components/usePersonIdentity')
 
 const PA = { id: 'p-a', slot: 'a' as const, display_name: 'Alex', assigned_email: null }
@@ -40,20 +41,12 @@ const openItem: Item = {
   note: '', personal_items: [], personal_a: 0, personal_b: 0, source: 'manual',
 }
 
-function renderRoute() {
-  const router = createMemoryRouter([
-    { path: '/manadsavslut', element: <Manadsavslut /> },
-    { path: '/', element: <div>Home</div> },
-  ], { initialEntries: ['/manadsavslut'] })
-  return render(<RouterProvider router={router} />)
-}
-
-async function itemsRow() {
-  const table = await screen.findByRole('table', { name: undefined })
-  // The items table is the one with a "Paid by" column header.
-  const tables = screen.getAllByRole('table')
-  const items = tables.find((t) => within(t).queryByText('Betalad av')) ?? table
-  return within(items).getAllByRole('row')[1] // first data row
+/** The purchase in the list, and its panel. */
+async function open() {
+  renderMonthEnd('purchases')
+  const row = await screen.findByRole('button', { name: /Fiktiv mat/ })
+  await userEvent.click(row)
+  return { row, panel: within(document.querySelector<HTMLElement>('dialog.ma-dialog[open]')!) }
 }
 
 beforeEach(() => {
@@ -68,36 +61,21 @@ beforeEach(() => {
 })
 
 describe('Månadsavslut — signed-in person treatment', () => {
-  it('unmapped household shows plain A/B names and no Du', async () => {
-    vi.mocked(usePersonIdentity).mockReturnValue(identityView(null))
-    renderRoute()
-    const row = await itemsRow()
-    expect(within(row).getByText('Alex')).toBeInTheDocument()
-    expect(within(row).getByText('Sam')).toBeInTheDocument()
-    expect(screen.queryByText(/\(du\)/)).not.toBeInTheDocument()
-  })
-
-  it('mapped to A marks the payer (A) as "Alex (du)", partner unmarked', async () => {
-    vi.mocked(usePersonIdentity).mockReturnValue(identityView('a'))
-    renderRoute()
-    const row = await itemsRow()
-    // Paid by = A (self) → "(du)"; Owes = B (partner) → plain.
-    expect(within(row).getByText('Alex (du)')).toBeInTheDocument()
-    expect(within(row).getByText('Sam')).toBeInTheDocument()
-    expect(within(row).queryByText('Sam (du)')).not.toBeInTheDocument()
-  })
-
-  it('mapped to B marks the debtor (B) as "Sam (du)" without moving columns or values', async () => {
-    vi.mocked(usePersonIdentity).mockReturnValue(identityView('b'))
-    renderRoute()
-    const row = await itemsRow()
-    const cells = within(row).getAllByRole('cell')
-    // Same column order: payer cell still A, owes cell still B — only the Du
-    // marker sits on the signed-in person (B).
-    expect(within(row).getByText('Alex')).toBeInTheDocument()
-    expect(within(row).getByText('Sam (du)')).toBeInTheDocument()
-    // The charge / owed figures are person-independent and unchanged.
-    expect(cells.some((c) => c.textContent?.includes('120'))).toBe(true)
-    expect(cells.some((c) => c.textContent?.includes('240'))).toBe(true)
+  it.each([
+    ['unmapped household shows plain A/B names and no Du', null, ['Alex', 'Sam'], 'Sam blir skyldig 120 kr (hälften av 240 kr)'],
+    ['mapped to A marks the payer (A) as "Alex (du)", partner unmarked', 'a', ['Alex (du)', 'Sam'], 'Sam blir skyldig 120 kr (hälften av 240 kr)'],
+    ['mapped to B marks the debtor (B) as "Sam (du)" without moving anything', 'b', ['Alex', 'Sam (du)'], 'Sam (du) blir skyldig 120 kr (hälften av 240 kr)'],
+  ] as const)('%s', async (_what, slot, names, hint) => {
+    vi.mocked(usePersonIdentity).mockReturnValue(identityView(slot))
+    const { row, panel } = await open()
+    // The list has the names alone, whoever is signed in.
+    expect(row).toHaveTextContent('Alex betalade')
+    expect(row).toHaveTextContent('Sam är skyldig 120 kr')
+    expect(row).toHaveTextContent('240 kr')
+    // Paid by: A first, B second, and A is the one who paid.
+    const payers = names.map((name) => panel.getByRole('radio', { name }))
+    expect(payers.map((payer) => payer.getAttribute('aria-checked'))).toEqual(['true', 'false'])
+    expect(payers[0].compareDocumentPosition(payers[1])).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(panel.getByText(hint)).toBeInTheDocument()
   })
 })

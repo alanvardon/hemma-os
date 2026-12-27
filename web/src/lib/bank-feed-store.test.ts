@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { createSupabaseMock } from './testSupabaseMock'
 import {
   BANK_ACCOUNT_COLUMNS, BankFeedClientError, completeLink, currentUserId, disconnectBank, listBankAccounts, listBanks, listDismissedInbox, listNewInbox,
-  markInbox, requireBankAccess, startLink, syncBanks, updateBankAccount,
+  markInbox, requireBankAccess, restoreInbox, startLink, syncBanks, updateBankAccount,
 } from './bank-feed-store'
 
 const state = vi.hoisted(() => ({
@@ -279,6 +279,28 @@ describe('bank accounts and inbox', () => {
     })
   })
 
+  describe('restoreInbox, the undo of a decision', () => {
+    beforeEach(() => {
+      state.mock.tables.bank_inbox = [
+        inbox('1', ACC_A, '2026-11-28', 249, '2026-12-01T10:00:00Z'),
+        inbox('2', ACC_A, '2026-11-29', 10, '2026-12-01T10:00:01Z'),
+      ]
+    })
+    it('makes the rows undecided again, without the time of the decision', async () => {
+      await markInbox(['1', '2'], 'dismissed')
+      expect(await listNewInbox()).toEqual([])
+      await restoreInbox(['1'])
+      expect((await listNewInbox()).map((row) => row.id)).toEqual(['1'])
+      expect(state.mock.tables.bank_inbox[0]).toMatchObject({ state: 'new', decided_at: null })
+      expect(state.mock.tables.bank_inbox[1]).toMatchObject({ state: 'dismissed' })
+    })
+    it('does nothing without ids, and throws when it fails', async () => {
+      await expect(restoreInbox([])).resolves.toBeUndefined()
+      state.mock.control.failing.add('bank_inbox')
+      await expect(restoreInbox(['1'])).rejects.toMatchObject({ code: 'db_error' })
+    })
+  })
+
   it('updateBankAccount writes the patch', async () => {
     await updateBankAccount(ACC_A, { display_name: 'Mitt kort', fronted_by: 'b' })
     expect(state.mock.tables.bank_accounts[0]).toMatchObject({ display_name: 'Mitt kort', fronted_by: 'b' })
@@ -300,6 +322,7 @@ describe('the inbox and the second factor (plan 170)', () => {
     ['listNewInbox', () => listNewInbox()],
     ['listDismissedInbox', () => listDismissedInbox()],
     ['markInbox', () => markInbox(['1'], 'imported')],
+    ['restoreInbox', () => restoreInbox(['2'])],
     ['requireBankAccess', () => requireBankAccess()],
   ] as const
   beforeEach(() => {

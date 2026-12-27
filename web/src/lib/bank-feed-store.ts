@@ -259,6 +259,18 @@ export async function markInbox(ids: string[], state: 'imported' | 'dismissed'):
   }
 }
 
+/** Undo of a decision: the rows are undecided again. Those that already are don't change. */
+export async function restoreInbox(ids: string[]): Promise<void> {
+  if (!ids.length) return
+  await requireBankAccess()
+  for (let start = 0; start < ids.length; start += IDS_PER_REQUEST) {
+    const { error } = await supabase.from('bank_inbox')
+      .update({ state: 'new', decided_at: null })
+      .in('id', ids.slice(start, start + IDS_PER_REQUEST)).in('state', ['imported', 'dismissed'])
+    if (error) throw dbError(error.message)
+  }
+}
+
 export async function updateBankAccount(id: string, patch: { display_name?: string; fronted_by?: BankPerson }): Promise<void> {
   // RLS silently filters a row the caller does not own, so ask for the row back
   // and treat "nothing updated" as a failure instead of a phantom success.

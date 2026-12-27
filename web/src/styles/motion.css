@@ -73,10 +73,10 @@
   .bk-toast.show, .undo-toast.open { transition: opacity 0.18s ease, transform 0.55s var(--ease-spring), visibility 0.18s; }
 
   /* ── What is pressed gives way, and springs back ────────────── */
-  html :is(.btn, .icon-button, .icon-btn, .tool-bar-add, .tool-bar-plus, .tool-bar-title, .tool-bar-tab, .bk-root .btn-go, .bk-root .btn-quiet, .bk-root .fig, .bk-root .lt-who) {
+  html :is(.btn, .icon-button, .icon-btn, .tool-bar-add, .tool-bar-plus, .tool-bar-title, .tool-bar-tab, .btn-go, .btn-quiet, .ma-choice, .bk-root .fig, .bk-root .lt-who) {
     transition: background-color 0.15s, color 0.15s, border-color 0.15s, box-shadow 0.2s, filter 0.15s, opacity 0.15s, transform 0.2s, scale 0.45s var(--ease-spring);
   }
-  html :is(.btn, .icon-button, .icon-btn, .tool-bar-add, .tool-bar-plus, .tool-bar-title, .tool-bar-tab, .bk-root .btn-go, .bk-root .btn-quiet, .bk-root .fig, .bk-root .lt-who):active:not(:disabled) {
+  html :is(.btn, .icon-button, .icon-btn, .tool-bar-add, .tool-bar-plus, .tool-bar-title, .tool-bar-tab, .btn-go, .btn-quiet, .ma-choice, .bk-root .fig, .bk-root .lt-who):active:not(:disabled) {
     scale: 0.94;
     transition-duration: 0.08s;
   }
@@ -87,8 +87,8 @@
 
   @media (hover: hover) {
     .tool-bar-title:hover > svg { translate: 0 3px; }
-    .bk-root .line-chevron { transition: transform 0.25s var(--ease-out), translate 0.3s var(--ease-spring); }
-    .bk-root .line.is-button:not([aria-expanded]):hover > .line-chevron { translate: 5px 0; }
+    .line-chevron { transition: transform 0.25s var(--ease-out), translate 0.3s var(--ease-spring); }
+    .line.is-button:not([aria-expanded]):hover > .line-chevron { translate: 5px 0; }
     .bk-root .fig:hover { transform: translateY(-3px); }
   }
 }

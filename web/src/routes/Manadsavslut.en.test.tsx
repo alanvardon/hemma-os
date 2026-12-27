@@ -3,25 +3,17 @@
 // direction wording follows the owed_by = debtor model: the DEBTOR is named
 // first ("X owes Y" / "X är skyldig Y"), and the net-transfer line "X → Y"
 // runs debtor → creditor. Both languages must say the same thing.
-import { render, screen, within } from '@testing-library/react'
+import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultSettings, type Item, type Payment } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
 import { usePersonIdentity } from '../components/usePersonIdentity'
 import type { PersonIdentityView } from '../components/usePersonIdentity'
-import { LanguageProvider } from '../components/LanguageProvider'
-import type { Lang } from '../lib/i18n/lang'
-import { ConfirmProvider } from '../components/useConfirm'
-import Manadsavslut from './Manadsavslut'
+import { renderMonthEnd } from '../test/monthEnd'
 
 vi.mock('../lib/manadsavslut-store')
-// NumberFlow's custom element is not implemented in jsdom; keep the figure as text.
-vi.mock('../components/AnimatedNumber', async (importActual) => {
-  const actual = await importActual<typeof import('../components/AnimatedNumber')>()
-  return { ...actual, Money: ({ value }: { value: number }) => <strong>{String(value)}</strong> }
-})
+vi.mock('@number-flow/react', () => import('../test/numberFlow'))
 vi.mock('../components/usePersonIdentity')
 
 const PA = { id: 'p-a', slot: 'a' as const, display_name: 'Alex', assigned_email: null }
@@ -48,14 +40,6 @@ const payment: Payment = {
 
 const openDialog = () => Array.from(document.querySelectorAll('dialog.ma-dialog')).find(d => d.hasAttribute('open')) as HTMLElement
 
-function renderRoute(lang: Lang) {
-  const router = createMemoryRouter([
-    { path: '/manadsavslut', element: <Manadsavslut /> },
-    { path: '/', element: <div>Home</div> },
-  ], { initialEntries: ['/manadsavslut'] })
-  return render(<LanguageProvider initial={lang}><ConfirmProvider><RouterProvider router={router} /></ConfirmProvider></LanguageProvider>)
-}
-
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(usePersonIdentity).mockReturnValue(identity)
@@ -69,44 +53,47 @@ beforeEach(() => {
 })
 
 describe('Månadsavslut language', () => {
+  const words = () => document.querySelector('.ma-root')!.textContent ?? ''
+  const SWEDISH = ['Importera', 'Köp', 'Utgifter', 'Så funkar', 'är skyldig', 'Gör upp', 'betalade', 'betalar', 'Räknas', 'Delas']
+  const ENGLISH = ['Import a', 'Purchases', 'Spending', 'How it', 'owes', 'Settle', 'paid', 'Split', 'Not counted']
+
   it('reads as English with the debtor first: Sam owes Alex 120', async () => {
-    renderRoute('en')
-    expect(await screen.findByText('Sam owes Alex (you)', { selector: '.balance-label' })).toBeInTheDocument()
-    expect(screen.getByText('Settle up', { selector: '.balance-settle' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Import a statement' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Items' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Insights' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'History' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument()
+    renderMonthEnd('settle', 'en')
+    expect(await screen.findByText('Sam owes Alex', { selector: '.balance-label' })).toBeInTheDocument()
+    expect(document.querySelector('.balance-amount')).toHaveTextContent('120 kr')
+    expect(screen.getByRole('button', { name: 'Settle July' })).toBeInTheDocument()
+    expect(screen.getByText('Sam owes for what Alex paid')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Settled months' })).toBeInTheDocument()
+    // The settled transfer runs debtor → creditor as well.
+    expect(screen.getByRole('button', { name: /Juni 2026.*Sam paid Alex/ })).toBeInTheDocument()
     expect(document.title).toBe('Month-end settlement — Hemma·OS')
-    // Net transfer line: debtor → creditor, in history.
-    expect(screen.getByText(/Sam → Alex \(you\)/)).toBeInTheDocument()
-    const text = document.body.textContent ?? ''
-    for (const swedish of ['Importera', 'Poster', 'Insikter', 'Tidigare', 'är skyldig', 'Gör upp', 'Betalad av']) {
-      expect(text).not.toContain(swedish)
-    }
   })
 
   it('reads as Swedish with the same direction: Sam är skyldig Alex', async () => {
-    renderRoute('sv')
-    expect(await screen.findByText('Sam är skyldig Alex (du)', { selector: '.balance-label' })).toBeInTheDocument()
-    expect(screen.getByText('Gör upp', { selector: '.balance-settle' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Importera kontoutdrag' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Tidigare avslut' })).toBeInTheDocument()
-    expect(screen.getByText(/Sam → Alex \(du\)/)).toBeInTheDocument()
+    renderMonthEnd('settle', 'sv')
+    expect(await screen.findByText('Sam är skyldig Alex', { selector: '.balance-label' })).toBeInTheDocument()
+    expect(screen.getByText('Sam är skyldig för det Alex har betalat')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Juni 2026.*Sam betalade Alex/ })).toBeInTheDocument()
     expect(document.title).toBe('Månadsavslut — Hemma·OS')
-    const text = document.body.textContent ?? ''
-    for (const english of ['Import a statement', 'Items', 'Insights', 'History', 'owes', 'Settle up']) {
-      expect(text).not.toContain(english)
+  })
+
+  it.each(['settle', 'sort', 'purchases', 'spending'] as const)('has no word of the other language: %s', async (view) => {
+    for (const [lang, others] of [['en', SWEDISH], ['sv', ENGLISH]] as const) {
+      const { unmount } = renderMonthEnd(view, lang)
+      await screen.findByRole('link', { name: lang === 'en' ? /^To sort/ : /^Att sortera/ })
+      expect(words().length).toBeGreaterThan(200)
+      for (const word of others) expect(words()).not.toContain(word)
+      unmount()
     }
   })
 
   it('opens the item dialog in English and states the debt direction in the hint', async () => {
-    renderRoute('en')
+    renderMonthEnd('settle', 'en')
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: '+ Add item' }))
+    await user.click(await screen.findByRole('button', { name: 'Add' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Purchase' }))
     const dialog = within(openDialog())
-    expect(dialog.getByText('Add item', { selector: '.dialog-title' })).toBeInTheDocument()
+    expect(dialog.getByRole('heading', { name: 'Add item' })).toBeInTheDocument()
     await user.type(dialog.getByLabelText('Charge — minus for a refund'), '100')
     // Alex (the payer) fronted the charge, so Sam will owe half.
     expect(dialog.getByText('Sam will owe 50 kr (half of 100 kr)', { selector: '.form-hint' })).toBeInTheDocument()
@@ -116,22 +103,24 @@ describe('Månadsavslut language', () => {
   })
 
   it('opens the item dialog in Swedish with the same direction', async () => {
-    renderRoute('sv')
+    renderMonthEnd('settle', 'sv')
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: '+ Lägg till post' }))
+    await user.click(await screen.findByRole('button', { name: 'Lägg till' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Köp' }))
     const dialog = within(openDialog())
     await user.type(dialog.getByLabelText('Debiterat belopp — minus för en återbetalning'), '100')
     expect(dialog.getByText('Sam blir skyldig 50 kr (hälften av 100 kr)', { selector: '.form-hint' })).toBeInTheDocument()
   })
 
-  it('settle dialog states the transfer debtor → creditor in both languages', async () => {
-    for (const [lang, settle, even] of [['en', 'Settle up', 'Settle which month?'], ['sv', 'Gör upp', 'Vilken månad ska göras upp?']] as const) {
-      const { unmount } = renderRoute(lang)
-      const user = userEvent.setup()
-      await user.click(await screen.findByText(settle, { selector: '.balance-settle' }))
+  it('settle panel states the transfer debtor → creditor in both languages', async () => {
+    for (const [lang, what, text] of [['en', 'What do you want to settle?', /^Sam sends this to Alex/], ['sv', 'Vad vill ni göra upp?', /^Sam skickar det här till Alex/]] as const) {
+      const { unmount } = renderMonthEnd('settle', lang)
+      await userEvent.click(await screen.findByText(lang === 'en' ? /^Settle/ : /^Gör upp/, { selector: '.balance-settle' }))
       const dialog = within(openDialog())
-      expect(dialog.getByText(even)).toBeInTheDocument()
-      expect(dialog.getByText(/Sam → Alex/, { selector: '.settle-line' })).toBeInTheDocument()
+      expect(dialog.getByLabelText(what)).toHaveDisplayValue(lang === 'en' ? /^July 2026/ : /^juli 2026/i)
+      expect(dialog.getByText(text)).toBeInTheDocument()
+      expect(openDialog().querySelector('.ma-send > p')).toHaveTextContent(lang === 'en' ? 'Sam→Alex (you)' : 'Sam→Alex (du)')
+      expect(openDialog().querySelector('.settle-amount')).toHaveTextContent('120 kr')
       unmount()
     }
   })

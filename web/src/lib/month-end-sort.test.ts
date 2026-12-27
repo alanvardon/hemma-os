@@ -1,0 +1,147 @@
+import { describe, expect, it } from 'vitest'
+import { buildTreatmentHistory, makeItem, netBalance, type Item } from './manadsavslut'
+import {
+  addOrigins, AUTO_CHECK_EVERY_MS, groupInbox, inboxIdOf, itemsByMonth, owedFor, shouldAutoCheck, sortDraft, withOrigins, type SortableRow,
+} from './month-end-sort'
+
+const HOUR = 3_600_000
+const NOW = Date.parse('2026-12-27T12:00:00Z')
+const ago = (hours: number) => new Date(NOW - hours * HOUR).toISOString()
+const account = (last_sync_at: string | null, consent_valid_until: string | null = null, last_sync_error: string | null = null) =>
+  ({ last_sync_at, consent_valid_until, last_sync_error })
+
+let n = 0
+const item = (over: Partial<Item>): Item => ({ ...makeItem(over), id: 'i' + ++n, created_at: '2026-12-01T00:00:00Z', ...over } as Item)
+const row = (id: string, description: string, charge: number, date_purchased = '2026-11-28', frontedBy: 'a' | 'b' = 'a'): SortableRow =>
+  ({ id, description, charge, date_purchased, frontedBy })
+
+describe('shouldAutoCheck: the bank is asked by itself at most a few times a day', () => {
+  it('asks for a card that has never been checked, or not for six hours', () => {
+    expect(AUTO_CHECK_EVERY_MS).toBe(6 * HOUR)
+    expect(shouldAutoCheck([account(null)], null, NOW)).toBe(true)
+    expect(shouldAutoCheck([account(ago(6))], null, NOW)).toBe(true)
+    expect(shouldAutoCheck([account(ago(5.99))], null, NOW)).toBe(false)
+    expect(shouldAutoCheck([account('nonsense')], null, NOW)).toBe(true)
+  })
+  it('asks when one of several cards is old', () => {
+    expect(shouldAutoCheck([account(ago(1)), account(ago(9))], null, NOW)).toBe(true)
+  })
+  it('waits just as long after its own last try, so a bank that does not answer is not asked again and again', () => {
+    expect(shouldAutoCheck([account(null)], NOW - HOUR, NOW)).toBe(false)
+    expect(shouldAutoCheck([account(null)], NOW - 6 * HOUR, NOW)).toBe(true)
+    // A clock that has been moved back does not turn it off.
+    expect(shouldAutoCheck([account(null)], NOW + 48 * HOUR, NOW)).toBe(true)
+  })
+  it('never asks for a link that has run out, or without a card', () => {
+    expect(shouldAutoCheck([], null, NOW)).toBe(false)
+    expect(shouldAutoCheck([account(null, ago(1))], null, NOW)).toBe(false)
+    expect(shouldAutoCheck([account(ago(24), null, 'consent_expired')], null, NOW)).toBe(false)
+    expect(shouldAutoCheck([account(ago(24), ago(1)), account(ago(24), ago(-240))], null, NOW)).toBe(true)
+  })
+})
+
+describe('groupInbox', () => {
+  const none = new Set<string>()
+  it('puts what looks like a saved purchase by itself, and the rest with what was chosen last time', () => {
+    const items = [
+      item({ description: 'ICA Maxi', date_purchased: '2026-11-28', enter_amount: 249 }),
+      item({ description: 'Spotify', date_purchased: '2026-10-28', enter_amount: 119, split: false, owed_by: 'b' }),
+    ]
+    const g = groupInbox([row('r1', 'ICA Maxi', 249), row('r2', 'Spotify P1', 119), row('r3', 'Coop', 80)], items, buildTreatmentHistory(items), none, none)
+    expect(g.duplicates.map((r) => r.id)).toEqual(['r1'])
+    expect(g.fresh.map((r) => [r.id, r.suggested])).toEqual([['r2', 'full'], ['r3', null]])
+    expect(g.saved).toEqual([])
+  })
+  it('moves a duplicate to the new ones when the user says that it is one', () => {
+    const items = [item({ description: 'ICA Maxi', date_purchased: '2026-11-28', enter_amount: 249 })]
+    const g = groupInbox([row('r1', 'ICA Maxi', 249)], items, new Map(), new Set(['r1']), none)
+    expect(g.duplicates).toEqual([])
+    expect(g.fresh.map((r) => r.id)).toEqual(['r1'])
+  })
+  it('hides a row whose purchase is already saved from it, and names it so that it can be marked', () => {
+    const items = [item({ description: 'Coop', date_purchased: '2026-11-28', enter_amount: 80, source: 'bank:r3' })]
+    const g = groupInbox([row('r3', 'Coop', 80)], items, new Map(), none, none)
+    expect(g).toEqual({ fresh: [], duplicates: [], saved: ['r3'] })
+  })
+  it('two equal purchases on one day: sorting the first does not make the second a duplicate', () => {
+    const items = [item({ description: 'Kaffebaren', date_purchased: '2026-11-28', enter_amount: 45, source: 'bank:r1' })]
+    const second = row('r2', 'Kaffebaren', 45)
+    expect(groupInbox([second], items, new Map(), none, new Set(['r1'])).fresh.map((r) => r.id)).toEqual(['r2'])
+    // Not sorted here: it can be the same purchase, fetched again after the card was linked anew.
+    expect(groupInbox([second], items, new Map(), none, none).duplicates.map((r) => r.id)).toEqual(['r2'])
+  })
+  it('never treats an "ask later" item as a decision', () => {
+    const items = [item({ description: 'Bio Rio', date_purchased: '2026-10-01', enter_amount: 300, pending: true })]
+    expect(groupInbox([row('r1', 'Bio Rio', 300)], items, buildTreatmentHistory(items), none, none).fresh[0].suggested).toBeNull()
+  })
+})
+
+describe('sortDraft', () => {
+  it('saves the purchase with the card’s person, the bank row it came from, and the chosen share', () => {
+    expect(sortDraft(row('r1', 'ICA Maxi', 249), 'split', 'saknas')).toMatchObject({
+      source: 'bank:r1', fronted_by: 'a', owed_by: 'b', enter_amount: 249, amount: 124.5, split: true, pending: false,
+    })
+    expect(sortDraft(row('r2', 'Bensin', 600, '2026-11-02', 'b'), 'full', 'saknas')).toMatchObject({ fronted_by: 'b', owed_by: 'a', amount: 600, split: false })
+    expect(sortDraft(row('r3', '  ', 100), 'pending', 'saknas')).toMatchObject({ description: 'saknas', pending: true, split: true, amount: 50 })
+    expect(sortDraft(row('r4', 'Retur', -50.5), 'split', 'saknas')).toMatchObject({ enter_amount: -50.5, amount: -25.25 })
+    expect(sortDraft(row('r5', 'Eget', 100), 'exclude', 'saknas')).toBeNull()
+  })
+  it('reads the bank row back from the source', () => {
+    expect(inboxIdOf('bank:r1')).toBe('r1')
+    expect(inboxIdOf('kort.csv')).toBeNull()
+    expect(inboxIdOf(undefined)).toBeNull()
+  })
+})
+
+describe('origins: the cloud does not keep which bank row an item was made from', () => {
+  const made = item({ id: 'x1', description: 'Coop', date_purchased: '2026-11-28', enter_amount: 80, source: 'bank:r3' })
+  const typed = item({ id: 'x2', source: 'manual' })
+  it('are learnt from the items, and put back on them after a read', () => {
+    const origins = addOrigins({}, [made, typed])
+    expect(origins).toEqual({ x1: 'r3' })
+    expect(addOrigins(origins, [made, typed])).toBe(origins)
+    const read = [made, typed].map(({ source: _source, ...rest }) => rest as Item)
+    const known = withOrigins(read, origins)
+    expect(known.map((i) => inboxIdOf(i.source))).toEqual(['r3', null])
+    expect(groupInbox([row('r3', 'Coop', 80)], known, new Map(), new Set(), new Set()).saved).toEqual(['r3'])
+  })
+  it('a row whose item has been deleted is undecided again', () => {
+    expect(groupInbox([row('r3', 'Coop', 80)], withOrigins([typed], { x1: 'r3' }), new Map(), new Set(), new Set()).fresh).toHaveLength(1)
+  })
+})
+
+describe('owedFor: what the other one owes for what one has paid', () => {
+  const items = [
+    item({ description: 'ICA', enter_amount: 1284, fronted_by: 'a' }),
+    item({ description: 'Bauhaus', enter_amount: 1490, fronted_by: 'a' }),
+    item({ description: 'Retur', enter_amount: -100, fronted_by: 'a' }),
+    item({ description: 'SL', enter_amount: 1020, fronted_by: 'b', split: false }),
+  ]
+  it('adds up to the balance, with refunds taken off', () => {
+    const a = owedFor(items, 'a'), b = owedFor(items, 'b')
+    expect([a.total, b.total]).toEqual([1337, 1020])
+    expect(netBalance(items)).toEqual({ from: 'b', to: 'a', amount: a.total - b.total })
+  })
+  it('has one part per purchase, together as long as the total', () => {
+    const { parts, total } = owedFor(items, 'a')
+    expect(parts.map((p) => p.item.description)).toEqual(['ICA', 'Bauhaus'])
+    expect(parts.reduce((s, p) => s + p.size, 0)).toBeCloseTo(total, 6)
+  })
+  it('has no parts when refunds are larger, and none for a purchase nobody owes for', () => {
+    expect(owedFor([item({ enter_amount: 10 }), item({ enter_amount: -100 })], 'a')).toEqual({ total: -45, parts: [] })
+    expect(owedFor([item({ enter_amount: 10, fronted_by: 'a', owed_by: 'a' })], 'a')).toEqual({ total: 0, parts: [] })
+  })
+  it('rounds to öre', () => {
+    expect(owedFor([item({ enter_amount: 0.1, split: false }), item({ enter_amount: 0.2, split: false })], 'a').total).toBe(0.3)
+  })
+})
+
+describe('itemsByMonth', () => {
+  it('newest month and day first, those without a date last', () => {
+    const list = [
+      item({ description: '1', date_purchased: '2026-10-05' }), item({ description: '2', date_purchased: '' }),
+      item({ description: '3', date_purchased: '2026-11-02' }), item({ description: '4', date_purchased: '2026-11-20' }),
+    ]
+    expect(itemsByMonth(list).map(([k, rows]) => [k, rows.map((r) => r.description)])).toEqual([['2026-11', ['4', '3']], ['2026-10', ['1']], ['', ['2']]])
+  })
+})
