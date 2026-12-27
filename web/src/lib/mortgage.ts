@@ -1000,8 +1000,9 @@ export function rateWhatIf(balance: number, baseRate: number, rate: number, amor
 // ── Rate periods ───────────────────────────────────────────────────────────
 
 // Steady-state monthly figures synced into Hushållsbudget. Interest uses the
-// same balance × rate/100 / 12 convention as rateWhatIf; amortization is the
-// observed monthly balance reduction.
+// same balance × rate/100 / 12 convention as rateWhatIf. The amortisation is the
+// amount set on the loan parts, and the average paid only when none is set, as in
+// Bolånekoll's what-if. An amount still set on a part that is paid off is no cost.
 //
 // Plan 126 §7 — the result is a three-way outcome rather than "figures or
 // null", because the caller writes to the budget on load and the two null
@@ -1050,7 +1051,7 @@ export function mortgageMonthlyFigures(
     status: 'ok',
     figures: {
       ranta: r2(balance * blended / 100 / 12),
-      amortering: monthlyAmortizationRate(active, payments, asOf),
+      amortering: declaredMonthlyAmortization(funded, asOf) ?? monthlyAmortizationRate(active, payments, asOf),
     },
   }
 }
