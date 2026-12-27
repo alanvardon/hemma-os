@@ -14,11 +14,12 @@ import type { BridgePeriod } from '../growth'
 import { m as bk } from '../messages'
 import { currencyState, fmtMoney, fmtPct, kindLabel, M, P } from '../shared'
 import type { MortgageFigures } from '../useMortgageFigures'
+import { debtByYear } from '../whatIf'
 import Rows from './Rows'
 
 /** What the panel explains: a number on Overview, the next charge of a part, or a loan part. */
 export type Explained =
-  | { what: 'equity' | 'debt' | 'paid' | 'interest' | 'rate' | 'req' | 'table' }
+  | { what: 'equity' | 'debt' | 'paid' | 'interest' | 'rate' | 'req' | 'table' | 'debts' }
   | { what: 'charge' | 'part'; partId: string }
 
 const explainedKey = (e: Explained) => e.what + ('partId' in e ? ':' + e.partId : '')
@@ -65,6 +66,7 @@ export default function ExplainPanel({
       case 'rate': return <RateWhy {...shared} />
       case 'req': return <RequirementWhy {...shared} onAskSurcharge={onAskSurcharge} />
       case 'table': return <OwnershipTable {...shared} />
+      case 'debts': return <DebtTable {...shared} />
       case 'charge': return <ChargeDetails {...shared} partId={explained.partId} onApprove={onApprove} />
       case 'part': return <PartDetails {...shared} partId={explained.partId} onEditPart={onEditPart} onNewRate={onNewRate} />
     }
@@ -282,6 +284,28 @@ function OwnershipTable({ figures }: Shared) {
         </thead>
         <tbody>
           {rows.map((r, i) => <tr key={i}><th scope="row">{r.label}</th><td>{cell(r.mine)}</td><td>{cell(r.partner)}</td><td>{cell(r.bank)}</td></tr>)}
+        </tbody>
+      </table>
+      <p className="panel-note">{t.why.tableNote}</p>
+    </PanelBody>
+  </>)
+}
+
+function DebtTable({ figures }: Shared) {
+  const t = useMessages(bk)
+  const { debtOverTime, today } = figures
+  const cell = (n: number) => Math.round(n).toLocaleString('sv-SE')
+  return (<>
+    <PanelHeader title={t.proj.tableTitle} />
+    <PanelBody>
+      <table className="own-table">
+        <thead>
+          <tr><th scope="col">{t.proj.yearColumn}</th><th scope="col">{t.proj.today}</th><th scope="col">{t.proj.hyp}</th></tr>
+        </thead>
+        <tbody>
+          {debtOverTime && debtByYear(debtOverTime, today).map(r => (
+            <tr key={r.year}><th scope="row">{r.year}</th><td>{cell(r.today)}</td><td>{cell(r.hyp)}</td></tr>
+          ))}
         </tbody>
       </table>
       <p className="panel-note">{t.why.tableNote}</p>

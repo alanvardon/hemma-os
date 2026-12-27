@@ -5,7 +5,7 @@ const VIEWS = {
   overview: { name: /^(Översikt|Overview)/, shown: '.own' },
   payments: { name: /^(Betalningar|Payments)/, shown: '#betalningar' },
   loan: { name: /^(Lån & räntor|Loan & rates)/, shown: '.agreement-summary' },
-  whatif: { name: /^(Tänk om|What if)/, shown: '.proj-input' },
+  whatif: { name: /^(Tänk om|What if)/, shown: '#extraAmort' },
 }
 
 /** Opens one of Bolånekoll's four views by its tab. */

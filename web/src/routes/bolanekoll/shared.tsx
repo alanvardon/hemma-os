@@ -36,7 +36,8 @@ export function periodFrom(period: string): string | null {
 export function monthsToWhen(months: number | null, lang: Lang): string {
   if (months == null) return '—'
   if (months <= 0) return lang === 'en' ? 'now' : 'nu'
-  const d = new Date(); d.setMonth(d.getMonth() + months)
+  // From the 1st: a month after 31 January is February, not March.
+  const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + months)
   const s = d.toLocaleDateString(dateLocale(lang), { month: 'short', year: 'numeric' })
   return s.charAt(0).toUpperCase() + s.slice(1)
 }

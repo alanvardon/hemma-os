@@ -47,7 +47,6 @@ import LoanRatesView from './bolanekoll/views/LoanRatesView'
 import OverviewView from './bolanekoll/views/OverviewView'
 import PaymentsView from './bolanekoll/views/PaymentsView'
 import WhatIfView from './bolanekoll/views/WhatIfView'
-import { parseScenarioRate } from './bolanekoll/format'
 import { interestIn, type BridgePeriod } from './bolanekoll/growth'
 import { fmtMoney, currencyState, type TriageRow, type ImportCfg } from './bolanekoll/shared'
 import { useLang, useMessages } from '../components/LanguageProvider'
@@ -58,6 +57,7 @@ import { useMortgageFigures } from './bolanekoll/useMortgageFigures'
 import { useMortgageWorkspace } from './bolanekoll/useMortgageWorkspace'
 import { useNoticeHeight } from './bolanekoll/useNoticeHeight'
 import { usePolicyRate } from './bolanekoll/usePolicyRate'
+import { useWhatIfRate } from './bolanekoll/useWhatIfRate'
 
 // ── Main component ─────────────────────────────────────────────────────────
 
@@ -120,10 +120,7 @@ export default function Bolanekoll() {
   const confirm = useConfirm()
   const [bridgePeriod, setBridgePeriod] = useState<BridgePeriod>('ytd')
   const [extraAmort, setExtraAmort] = useState('')
-  // Rate what-if: null means no local draft. The display then follows the saved
-  // household assumption, or the live blended prefill when that is also null.
-  const [whatIfRate, setWhatIfRate] = useState<string | null>(null)
-  const [scenarioRateError, setScenarioRateError] = useState('')
+  const whatIfRate = useWhatIfRate({ saved: settings.what_if_rate_pct, save: settingsActions.saveWhatIfRate })
   // Whole-household shared costs (joint costs only) pulled from Hushållsbudget,
   // for the rate what-if's "total per month" chips. null until loaded / no budget.
   const [householdCosts, setHouseholdCosts] = useState<number | null>(null)
@@ -137,9 +134,6 @@ export default function Bolanekoll() {
   // Bumped per read so a slow earlier read can never overwrite a later one.
   const readSeq = useRef(0)
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const whatIfRateRef = useRef<HTMLInputElement>(null)
-  const savedScenarioRateRef = useRef<number | null>(settings.what_if_rate_pct)
-  const scenarioRateSavingRef = useRef<number | null>(null)
 
   const [partDlg, setPartDlg] = useState<{ open: boolean; id: string | null }>({ open: false, id: null })
   // Plan 127 §2 — the ONE standalone PeriodDialog instance for the whole page:
@@ -166,15 +160,14 @@ export default function Bolanekoll() {
   currencyState.current = settings.currency || 'SEK'
 
   useEffect(() => { document.title = (settings.property_name || t.toolName) + ' · Hemma·OS' }, [settings.property_name, t])
-  useEffect(() => { savedScenarioRateRef.current = settings.what_if_rate_pct }, [settings.what_if_rate_pct])
   // Pull the household's shared-cost total from Hushållsbudget once, for the
   // rate what-if's "total per month" chips. Read-only: never writes the budget.
   useEffect(() => { let live = true; loadBudget().then(b => { if (live && b) setHouseholdCosts(computeBudget(b).costsJoint) }); return () => { live = false } }, [])
   // ── Derived data ───────────────────────────────────────────────────────────
-  const figures = useMortgageFigures({ workspace, today, valuesUnknown, extraAmort, whatIfRate, householdCosts })
+  const figures = useMortgageFigures({ workspace, today, valuesUnknown, extraAmort, whatIfRate: whatIfRate.draft, householdCosts })
   const {
     activeViewParts, activeViewPayments, activeParts, activeAgreementParts, partNameById,
-    estimatedPaymentIds, hypRate, prognos, effectiveProfile, bankSuggestion, agreementCount, activeBankFit,
+    estimatedPaymentIds, prognos, effectiveProfile, bankSuggestion, agreementCount, activeBankFit,
     canRevertBankChange, identityView, mappedSlot, ownerName,
   } = figures
 
@@ -210,46 +203,6 @@ export default function Bolanekoll() {
   const closeExplained = () => setExplained(e => ({ ...e, open: false }))
   /** One panel or dialog at a time: what an explanation leads to takes its place. */
   const instead = <A extends unknown[]>(open: (...args: A) => void) => (...args: A) => { closeExplained(); open(...args) }
-
-  async function commitScenarioRate(draft: string): Promise<void> {
-    const rate = parseScenarioRate(draft)
-    if (rate == null) {
-      setScenarioRateError(t.page.scenarioRateInvalid)
-      whatIfRateRef.current?.focus()
-      return
-    }
-    // Enter may be followed by blur. Once this exact value is persisted (or is
-    // already being written), that second browser event must not create a
-    // second cloud mutation or a misleading second success flash.
-    if (rate === savedScenarioRateRef.current || rate === scenarioRateSavingRef.current) {
-      setWhatIfRate(rate.toFixed(2))
-      setScenarioRateError('')
-      return
-    }
-    setScenarioRateError('')
-    scenarioRateSavingRef.current = rate
-    try {
-      const saved = await settingsActions.save({ what_if_rate_pct: rate })
-      if (saved) {
-        savedScenarioRateRef.current = rate
-        setWhatIfRate(rate.toFixed(2))
-        return
-      }
-      // The workspace action surfaces the persistence category in its existing
-      // toast. Keep this targeted message beside the draft as a retry cue.
-      setScenarioRateError(t.page.scenarioRateFailed)
-      whatIfRateRef.current?.focus()
-    } finally {
-      scenarioRateSavingRef.current = null
-    }
-  }
-
-  function adjustScenarioRate(delta: number): void {
-    const draft = Math.max(0, hypRate + delta).toFixed(2)
-    setWhatIfRate(draft)
-    setScenarioRateError('')
-    void commitScenarioRate(draft)
-  }
 
   // ── Import ───────────────────────────────────────────────────────────────
   function buildTriage(parsed: CsvResult, mapping: ColMapping, importPart: string): TriageRow[] {
@@ -667,10 +620,9 @@ export default function Bolanekoll() {
             onChangeBank={() => setChangeDlg(true)} onOpenHistory={() => setHistoryDlg(true)} onOpenValuation={openValuation} />
         )}
         {view === 'whatif' && (
-          <WhatIfView figures={figures} parts={parts} valuations={valuations} settings={settings}
-            extraAmort={extraAmort} setExtraAmort={setExtraAmort} setWhatIfRate={setWhatIfRate} whatIfRateRef={whatIfRateRef}
-            scenarioRateError={scenarioRateError} setScenarioRateError={setScenarioRateError}
-            commitScenarioRate={commitScenarioRate} adjustScenarioRate={adjustScenarioRate} />
+          <WhatIfView figures={figures} hasValuation={valuations.length > 0} deduct={settings.ranteavdrag}
+            rate={whatIfRate} extraAmort={extraAmort} setExtraAmort={setExtraAmort}
+            onShowTable={() => explain({ what: 'debts' })} />
         )}
 
         </>)}

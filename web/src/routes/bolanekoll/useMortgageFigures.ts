@@ -11,7 +11,7 @@ import {
   weightedAvgRate, amorteringskravStatus,
   partsForMortgage, paymentsForMortgage, partsMissingRateTerms, partsMissingCurrentRateTerms,
   activeAgreementParts as activeAgreementPartsScope, activeAgreementPayments as activeAgreementPaymentsScope,
-  equityTimeline, projectMilestones, monthlyAmortizationRate, monthlyCost, rateWhatIf,
+  equityTimeline, plannedAmortization, effectiveDeclaredAmortization, projectDebt, projectMilestones, monthlyCost,
   expectedCharges, forecastInterest, hasChargeInMonth, pendingChargeSeries, stalePredictedRows,
   reconcileBalance,
   bankForPart, suggestBankProfile, effectiveBankProfile, fitBankProfile,
@@ -22,6 +22,8 @@ import { parseScenarioRate } from './format'
 import { m as bk } from './messages'
 import { fmtPct, monthLabelFor } from './shared'
 import type { PendingChargeKind, useMortgageWorkspace } from './useMortgageWorkspace'
+import { rateText, type RateDraft } from './useWhatIfRate'
+import { compareWhatIf, debtByMonth } from './whatIf'
 
 /**
  * Every value Bolånekoll derives from the stored workspace. It only reads: no
@@ -33,7 +35,7 @@ export function useMortgageFigures({ workspace, today, valuesUnknown, extraAmort
   today: string
   valuesUnknown: boolean
   extraAmort: string
-  whatIfRate: string | null
+  whatIfRate: RateDraft
   householdCosts: number | null
 }) {
   const t = useMessages(bk)
@@ -135,22 +137,29 @@ export function useMortgageFigures({ workspace, today, valuesUnknown, extraAmort
   const blended = useMemo(() => weightedAvgRate(activeViewParts, periods, activeViewPayments, today), [activeViewParts, periods, activeViewPayments, today])
   const krav = useMemo(() => amorteringskravStatus(activeViewParts, activeViewPayments, valuations, settings, activeMortgage), [activeViewParts, activeViewPayments, valuations, settings, activeMortgage])
 
+  // The what-if (plan 213, D9 and Q1): today beside a changed rate and an extra
+  // amortisation, which only the changed side has. A rate that is neither typed nor
+  // saved follows today's average.
   const extra = Math.max(0, parseAmount(extraAmort) || 0)
-  const base = useMemo(() => monthlyAmortizationRate(activeViewParts, activeViewPayments), [activeViewParts, activeViewPayments])
-  const ms = useMemo(() => projectMilestones(activeViewParts, activeViewPayments, valuations, settings, { extraMonthly: extra }), [activeViewParts, activeViewPayments, valuations, settings, extra])
-  // Rate what-if — derive the editable value rather than seeding via effect, so
-  // an untouched null setting continues to track an async-loaded blended rate.
-  // Takes `base` (observed amortization), NOT `extra`: the rate comparison
-  // ignores the extra-amortering input (plan 82, decision 7).
-  const savedScenarioRate = settings.what_if_rate_pct
-  const fallbackScenarioRate = savedScenarioRate ?? blended
-  const shownScenarioRate = whatIfRate ?? fallbackScenarioRate.toFixed(2)
-  const draftScenarioRate = whatIfRate == null ? null : parseScenarioRate(whatIfRate)
-  const hypRate = draftScenarioRate ?? fallbackScenarioRate
-  // Amortering in the what-if = observed monthly amortering + whatever's typed in
-  // "Extra amortering", so nu/vid read as the full monthly payment (interest +
-  // amortering), not interest alone.
-  const whatIf = useMemo(() => rateWhatIf(balance, blended, hypRate, base + extra, householdCosts ?? 0), [balance, blended, hypRate, base, extra, householdCosts])
+  const amortization = useMemo(() => plannedAmortization(activeViewParts, activeViewPayments, today), [activeViewParts, activeViewPayments, today])
+  const partsWithoutAmount = useMemo(
+    () => amortization.source === 'paid' ? []
+      : activeParts.filter(p => effectiveDeclaredAmortization(p, today) == null && (balanceResolutions.get(p.id)?.balance ?? 0) > 0),
+    [amortization, activeParts, today, balanceResolutions])
+  const savedRate = whatIfRate === null ? null : settings.what_if_rate_pct
+  const shownRate = typeof whatIfRate === 'string' ? whatIfRate : savedRate != null ? rateText(savedRate) : blended.toFixed(2)
+  const hypRate = (typeof whatIfRate === 'string' ? parseScenarioRate(whatIfRate) : null) ?? savedRate ?? blended
+  const whatIf = useMemo(
+    () => compareWhatIf({ balance, blended, rate: hypRate, amortization: amortization.amount, extra, householdCosts, deduct: settings.ranteavdrag }),
+    [balance, blended, hypRate, amortization, extra, householdCosts, settings.ranteavdrag])
+  const debtPlan = useMemo(() => {
+    const plan = (extraMonthly: number) => ({
+      ...projectMilestones(activeViewParts, activeViewPayments, valuations, settings, { extraMonthly }),
+      debt: projectDebt(activeViewParts, activeViewPayments, { extraMonthly }),
+    })
+    return { today: plan(0), hyp: plan(extra) }
+  }, [activeViewParts, activeViewPayments, valuations, settings, extra])
+  const debtOverTime = useMemo(() => debtByMonth(debtPlan.today.debt, debtPlan.hyp.debt), [debtPlan])
 
   // Expected next charge (plan 23): arithmetic from stored data — balance ×
   // rate × days/365 — calibrated against the real charge history. Read-only
@@ -331,7 +340,7 @@ export function useMortgageFigures({ workspace, today, valuesUnknown, extraAmort
     // Rates and cost
     upcoming, lastCost, blended, krav, missingRate, missingCurrentRate,
     // What if
-    extra, base, ms, shownScenarioRate, hypRate, whatIf,
+    extra, amortization, partsWithoutAmount, shownRate, hypRate, whatIf, debtPlan, debtOverTime,
     // Coming charges
     prognos, forecast, pendingCharges, pendingEntries, futureEntries, staleRows,
     // Bank profile and bank change

@@ -207,7 +207,7 @@ describe('a payment', () => {
     const user = await open()
     await deleteExtra(user)
     await openView('whatif')
-    await user.click(screen.getByLabelText('Ränta i scenariot / %'))
+    await user.click(screen.getByLabelText('Snittränta i procent'))
     await user.keyboard('{Control>}z{/Control}')
     expect(rows('mortgage_payments')).toHaveLength(5)
     act(() => (document.activeElement as HTMLElement).blur())

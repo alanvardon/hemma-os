@@ -173,7 +173,7 @@ describe('what a change of view keeps', () => {
     await openView('loan')
     act(() => document.querySelector<HTMLElement>('.avslutade-toggle')!.click())
     await openView('whatif')
-    const extra = document.querySelector<HTMLInputElement>('.proj-input')!
+    const extra = document.querySelector<HTMLInputElement>('#extraAmort')!
     fireEvent.change(extra, { target: { value: '2000' } })
     const typed = extra.value
 
@@ -184,7 +184,7 @@ describe('what a change of view keeps', () => {
     await openView('loan')
     expect(text(document.querySelector('.closed-parts'))).toContain('Löst del')
     await openView('whatif')
-    expect(document.querySelector<HTMLInputElement>('.proj-input')!.value).toBe(typed)
+    expect(document.querySelector<HTMLInputElement>('#extraAmort')!.value).toBe(typed)
   })
 
   it('closes the panel of the view it left', async () => {
@@ -524,7 +524,7 @@ describe('before there is a loan', () => {
   const noViews = () => {
     expect(screen.queryByRole('navigation', { name: 'Vyer' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Lägg till' })).toBeNull()
-    expect(document.querySelector('.own, #betalningar, .timeline, .proj-input')).toBeNull()
+    expect(document.querySelector('.own, #betalningar, .timeline, #extraAmort')).toBeNull()
   }
   const nothing = { banks: [], mortgages: [], loan_parts: [], rate_periods: [], payments: [], valuations: [] }
 

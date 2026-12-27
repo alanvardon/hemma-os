@@ -107,7 +107,7 @@ describe('Bolånekoll in English (plan 159)', () => {
     noSwedish()
 
     await openView('whatif')
-    expect(screen.getByRole('heading', { name: 'Projection', level: 2 })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Try other numbers', level: 2 })).toBeInTheDocument()
     noSwedish()
 
     await choose('Add', /^Import from the bank/)

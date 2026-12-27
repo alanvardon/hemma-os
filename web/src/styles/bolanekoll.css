@@ -170,46 +170,12 @@
   .triage-sep { color: var(--ink-faint); }
   .import-actions { display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 1.2rem; }
 
-  /* ── Projection ─────────────────────────────────────────────── */
-  .proj-field { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--ink-soft); }
-  .proj-input {
-    font-family: var(--font-ui); font-size: 14px; color: var(--ink);
-    background: var(--input-bg); border: 1px solid var(--rule);
-    border-radius: var(--r-sm); padding: 7px 10px; width: 130px;
-  }
-  .proj-input:focus { outline: none; border-color: var(--accent-light); box-shadow: var(--ring); background: var(--input-focus-bg); }
-  .proj-note { font-size: 13px; color: var(--ink-soft); margin-bottom: 0.9rem; }
-
-  /* Rate what-if: netto/år sub-figures, a "savings" chip (green mirror of
-     is-warn), and the −/+ 0.25 pp stepper wrapped around a narrow rate field. */
-  .metric-chip .metric-sub { font-size: 11px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-  .metric-chip.is-good { background: var(--accent-faint); border-color: var(--accent-light); }
-  .metric-chip.is-good .metric-val { color: var(--accent); }
-  .whatif-divider { border: none; border-top: 1px solid var(--rule); margin: 1.1rem 0 0.9rem; }
-  .whatif-group-label {
-    font-size: 11.5px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase;
-    color: var(--ink-soft); margin: 0 0 0.5rem;
-  }
-  .whatif-row { margin-top: 0.75rem; }
   .conf-badge {
     font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; white-space: nowrap;
     color: var(--ink-soft); background: var(--paper-warm);
     border: 1px solid var(--rule); border-radius: 999px; padding: 1px 7px;
   }
   .conf-badge.is-exact { color: var(--accent); background: var(--accent-faint); border-color: var(--accent-light); }
-  .prognos-forward { margin-bottom: 0; }
-  .prognos-assumed { color: var(--ink-faint); }
-  .whatif-note { margin-top: 0.55rem; margin-bottom: 0; font-size: 12px; }
-  .rate-stepper { display: inline-flex; align-items: stretch; gap: 4px; }
-  .rate-step {
-    display: inline-flex; align-items: center; justify-content: center;
-    width: 28px; flex: 0 0 28px; padding: 0; border-radius: var(--r-sm);
-    background: var(--input-bg); border: 1px solid var(--rule); color: var(--ink-soft);
-    font-size: 16px; line-height: 1; cursor: pointer;
-    transition: background 0.15s, color 0.15s, border-color 0.15s;
-  }
-  .rate-step:hover { background: var(--accent-faint); color: var(--ink); border-color: var(--accent-light); }
-  .proj-input.rate-input { width: 74px; text-align: center; }
 
   /* ── Rate history (inside the loan-part dialog) & contributions ── */
   .rate-history { border-top: 1px solid var(--rule); margin-top: 1.1rem; padding-top: 0.9rem; }
@@ -424,6 +390,48 @@
   .lt-axis .is-today { color: var(--ink); font-weight: 600; padding: 0 5px; background: var(--paper); }
   .closed-parts { margin-top: 6px; }
 
+  /* ── What if ────────────────────────────────────────────────── */
+  .whatif { display: grid; grid-template-columns: 1fr 1fr; gap: 28px 56px; align-items: start; }
+  .whatif-controls { display: grid; gap: 22px; min-width: 0; }
+  .whatif-control-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .whatif-control-head label { font-weight: 550; min-width: 0; }
+  .whatif-field {
+    flex: none; display: flex; align-items: baseline; gap: 7px; padding: 2px 10px;
+    border: 1px solid var(--rule); border-radius: var(--r-sm); background: var(--input-bg);
+    font: 400 28px/1.3 var(--font-display); color: var(--accent);
+  }
+  .whatif-field:focus-within { border-color: var(--accent-light); box-shadow: var(--ring); background: var(--input-focus-bg); }
+  .whatif-field:has([aria-invalid]) { border-color: var(--warn); }
+  .whatif-field input {
+    width: 3.4em; min-height: 40px; padding: 0; border: 0; outline: none; background: none; color: inherit;
+    font: inherit; text-align: right; font-variant-numeric: tabular-nums;
+  }
+  /* touch-inputs.css sets 16px as the least, for iOS. This is larger; the ids are what outranks it. */
+  .whatif-field input:is(#whatIfRate, #extraAmort) { font-size: 28px !important; }
+  .whatif-field input:is(:focus, :focus-visible) { outline: none; box-shadow: none; }
+  .whatif-field input::placeholder { color: inherit; opacity: 1; }
+  /* A finger that starts on the slider and moves up or down scrolls the page. */
+  .whatif-control input[type="range"] { display: block; width: 100%; height: 44px; margin: 6px 0 0; accent-color: var(--accent); cursor: pointer; touch-action: pan-y; }
+  .whatif-control input[type="range"]:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 0; border-radius: 8px; }
+  .whatif-error { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; font-size: 13.5px; color: var(--warn); font-weight: 550; }
+  .whatif-tries { display: flex; flex-wrap: wrap; gap: 8px; }
+  .whatif-result .big { margin-block: -6px; }
+  .whatif-difference { font-weight: 600; }
+  .whatif-table { width: 100%; margin-top: 28px; border-collapse: collapse; border-top: 1px solid var(--rule); }
+  .whatif-table :is(th, td) { padding: 11px 0 11px 28px; border-bottom: 1px solid var(--rule); font-weight: 400; text-align: right; vertical-align: baseline; white-space: nowrap; }
+  .whatif-table :is(th, td):first-child { padding-left: 0; text-align: left; white-space: normal; color: var(--ink-mid); }
+  .whatif-table :is(td, thead th) { width: 21%; }
+  .whatif-table thead td:first-child { width: 37%; }
+  .whatif-table thead th { padding-block: 8px; font-size: 13px; color: var(--ink-soft); }
+  .whatif-table small { display: block; font-size: 13px; font-weight: 400; color: var(--ink-soft); }
+  .whatif-table .is-hyp, .whatif-table .is-sum > * { font-weight: 600; }
+  .whatif-table .is-sum > th:first-child { color: var(--ink); }
+  .whatif-table .whatif-group > th { padding-top: 24px; font: 600 15px/1.4 var(--font-ui); color: var(--ink); }
+  .whatif-table thead + tbody .whatif-group > th { padding-top: 14px; }
+  .whatif-notes { display: grid; gap: 4px; margin-top: 14px; font-size: 13px; color: var(--ink-soft); }
+  .debt-chart { height: 300px; margin-bottom: 8px; }
+  .whatif-forecast { margin-top: 22px; }
+
   /* ── The panels ─────────────────────────────────────────────── */
   .sum { margin: 0 0 18px; }
   .sum-row { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 16px; padding: 10px 0; border-bottom: 1px solid var(--rule); font-size: 15px; }
@@ -489,6 +497,30 @@
     @container (min-width: 64px) { .lt-bar.is-current > .lt-short { display: block; } }
     .lt-axis { grid-template-columns: minmax(0, 1fr); }
     .lt-axis > div { grid-column: 1; }
+    .whatif { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+    .whatif > .whatif-result, .whatif > .view-note { order: -1; }
+    .whatif-result { padding-bottom: 14px; border-bottom: 1px solid var(--rule); }
+    .whatif-result .big { font-size: 46px; }
+    .whatif-table { font-size: 14px; }
+    .whatif-table :is(th, td) { padding-left: 12px; }
+    /* Four columns: a date's difference and the amount per year go on several lines. */
+    .whatif-table :is(td:last-child, .whatif-group > th) { white-space: normal; }
+    .whatif-table small { font-size: 12px; }
+    .debt-chart { height: 260px; margin-inline: -8px; }
+  }
+}
+
+@media (max-width: 360px) {
+  .bk-root .whatif-table { font-size: 12.5px; letter-spacing: -0.02em; }
+  .bk-root .whatif-table :is(th, td) { padding-left: 6px; }
+  .bk-root .whatif-table tr:not(.whatif-group) > th:first-child { hyphens: auto; overflow-wrap: anywhere; }
+}
+
+/* The result stays in sight while the sliders under it are dragged. */
+@media (max-width: 820px) and (min-height: 600px) {
+  .bk-root .whatif-result {
+    position: sticky; top: calc(var(--tool-bar-h) + var(--offline-banner-h, 0px)); z-index: 3;
+    margin: -10px -18px 0; padding: 12px 18px; background: var(--paper);
   }
 }
 

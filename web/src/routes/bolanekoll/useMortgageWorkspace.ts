@@ -563,6 +563,28 @@ export function useMortgageWorkspace() {
     }
   }
 
+  /**
+   * The rate in the what-if. True when it is kept, also when only on this device:
+   * it is sent later, and trying again would queue it twice.
+   */
+  async function saveWhatIfRate(rate: number | null): Promise<boolean> {
+    try {
+      await write(() => Store.saveSettings({ what_if_rate_pct: rate }))
+    } catch (error) {
+      if (!isQueued(error) || isRefused(error)) {
+        saveError(error)
+        return false
+      }
+      await refresh()
+      showToast(t.toast.notInCloud(t.toast.whatIfRateSet))
+      return true
+    }
+    await refresh()
+    flashSaved()
+    showToast(t.toast.settingsSaved)
+    return true
+  }
+
   // Charges being approved now. A second press before the page shows the rows
   // would add them twice, and an undo would then take back only one of them.
   const approving = useRef(new Set<string>())
@@ -649,7 +671,7 @@ export function useMortgageWorkspace() {
       agreements: { saveBankProfile, saveIncomeSurcharge, create: createAgreement, changeBank, revertBankChange },
       valuations: { save: saveValuation, remove: removeValuation },
       payments: { save: savePayment, remove: removePayment, copy: copyPayment, logPredicted, clear: clearPayments },
-      settings: { save: saveSettings, enableContributionTracking },
+      settings: { save: saveSettings, saveWhatIfRate, enableContributionTracking },
     },
   }
 }

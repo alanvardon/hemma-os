@@ -204,16 +204,16 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     renderBolanekoll()
     await openView('whatif')
 
-    expect(await screen.findByLabelText('Ränta i scenariot / %')).toHaveValue('2.34')
+    expect(await screen.findByLabelText('Snittränta i procent')).toHaveValue('2.34')
     expect(Store.saveSettings).not.toHaveBeenCalled()
   })
 
-  it('persists comma-decimal scenario rates on blur, Enter, and both steppers', async () => {
+  it('persists comma-decimal scenario rates on blur, Enter, and the arrow keys', async () => {
     seedScenarioCard()
     const user = userEvent.setup()
     renderBolanekoll()
     await openView('whatif')
-    const input = await screen.findByLabelText('Ränta i scenariot / %')
+    const input = await screen.findByLabelText('Snittränta i procent')
 
     await user.clear(input)
     await user.type(input, '3,45')
@@ -225,9 +225,9 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     await user.keyboard('{Enter}')
     expect(Store.saveSettings).toHaveBeenLastCalledWith({ what_if_rate_pct: 3.5 })
 
-    await user.click(screen.getByRole('button', { name: '+0,01 procentenheter' }))
+    await user.type(input, '{ArrowUp}')
     expect(Store.saveSettings).toHaveBeenLastCalledWith({ what_if_rate_pct: 3.51 })
-    await user.click(screen.getByRole('button', { name: '−0,01 procentenheter' }))
+    await user.type(input, '{ArrowDown}')
     expect(Store.saveSettings).toHaveBeenLastCalledWith({ what_if_rate_pct: 3.5 })
   })
 
@@ -242,11 +242,11 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     const user = userEvent.setup()
     const first = renderBolanekoll()
     await openView('whatif')
-    const input = await screen.findByLabelText('Ränta i scenariot / %')
+    const input = await screen.findByLabelText('Snittränta i procent')
     await user.clear(input)
     await user.type(input, '3,45')
     await user.keyboard('{Enter}')
-    await user.click(screen.getByRole('heading', { name: /Prognos/i }))
+    await user.click(screen.getByRole('heading', { name: 'Testa andra siffror' }))
 
     expect(Store.saveSettings).toHaveBeenCalledTimes(1)
     expect(await screen.findByText('Inställningar sparade.')).toBeInTheDocument()
@@ -256,7 +256,7 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     seedScenarioCard(savedSettings)
     renderBolanekoll()
     await openView('whatif')
-    expect(await screen.findByLabelText('Ränta i scenariot / %')).toHaveValue('3.45')
+    expect(await screen.findByLabelText('Snittränta i procent')).toHaveValue('3.45')
   })
 
   it('changes only the what-if figures, not observed mortgage, forecast, or ledger displays', async () => {
@@ -287,17 +287,21 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     await openLedger()
     const ledger = ledgerRows()[0].textContent
     await openView('whatif')
-    const input = await screen.findByLabelText('Ränta i scenariot / %')
-    const observedRate = screen.getByText('Nu (2,50 %)')
+    const input = await screen.findByLabelText('Snittränta i procent')
+    const today = () => [...document.querySelectorAll('.whatif-table :is(thead th, td):nth-child(2)')].map((cell) => cell.textContent)
+    const scenario = () => document.querySelector('.whatif-table .is-sum .is-hyp')!.textContent
+    const observedRate = today()
+    expect(observedRate[0]).toBe('Idag2,50 %')
     const forecast = screen.getByText(/ränta över 12 mån/).textContent
-    const beforeScenario = screen.getByText('Vid 2,50 %').closest('.metric-chip')!.textContent
+    const beforeScenario = scenario()
 
     await user.clear(input)
     await user.type(input, '3,45')
     await user.tab()
 
-    expect(screen.getByText('Vid 3,45 %').closest('.metric-chip')!.textContent).not.toBe(beforeScenario)
-    expect(screen.getByText('Nu (2,50 %)')).toBe(observedRate)
+    expect(screen.getByRole('columnheader', { name: /Tänk om/ })).toHaveTextContent('3,45 %')
+    expect(scenario()).not.toBe(beforeScenario)
+    expect(today()).toEqual(observedRate)
     expect(screen.getByText(/ränta över 12 mån/).textContent?.replace(/\s/g, ' ')).toBe(forecast?.replace(/\s/g, ' '))
     await openView('overview')
     expect(document.querySelector('[data-current-debt]')).toHaveAttribute('data-current-debt', debt!)
@@ -310,7 +314,7 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     const user = userEvent.setup()
     renderBolanekoll()
     await openView('whatif')
-    const input = await screen.findByLabelText('Ränta i scenariot / %')
+    const input = await screen.findByLabelText('Snittränta i procent')
     await user.clear(input)
     await user.type(input, '2,')
     await user.tab()
@@ -327,7 +331,7 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     const user = userEvent.setup()
     const first = renderBolanekoll()
     await openView('whatif')
-    const input = await screen.findByLabelText('Ränta i scenariot / %')
+    const input = await screen.findByLabelText('Snittränta i procent')
     await user.clear(input)
     await user.type(input, '4,25')
     await user.tab()
@@ -340,7 +344,7 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     first.unmount()
     renderBolanekoll()
     await openView('whatif')
-    expect(await screen.findByLabelText('Ränta i scenariot / %')).toHaveValue('2.50')
+    expect(await screen.findByLabelText('Snittränta i procent')).toHaveValue('2.50')
   })
 
   it('shows the failure and retains the loan part when atomic deletion rejects', async () => {
