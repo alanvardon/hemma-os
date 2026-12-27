@@ -14,6 +14,8 @@ import { mu } from '../menuMessages'
 import { m } from '../messages'
 import type { SceneHandle } from '../scene/Scene'
 import { mt } from '../textMessages'
+import { quarterFrom } from '../../../lib/husplanen/moving'
+import { keyNames } from '../useItemKeys'
 import { placeBar, type BarPlace } from './placeBar'
 
 const ICON = { size: 18, strokeWidth: 1.6, 'aria-hidden': true } as const
@@ -88,6 +90,8 @@ export default function ItemBar({ item, problems, locked, besideDrawer, hidden, 
 
   const size = sizesOf(item)
   const rot = isFurniture(item) ? item.rot : null
+  const keys = keyNames()
+  const withKey = (words: string, key: string) => `${words} (${key})`
   const turn = (by: number) => onPatch({ rot: ((rot ?? 0) + by + 360) % 360 })
   return (
     <div ref={ref} className="vp-itembar vp-glass" hidden={hidden} role="toolbar" aria-label={t.item.aria(name)}>
@@ -105,7 +109,7 @@ export default function ItemBar({ item, problems, locked, besideDrawer, hidden, 
       {rot !== null && (
         <>
           <button type="button" className="vp-ic" aria-label={t.item.turnLeft} title={t.item.turnLeft} onClick={() => turn(-STEP)}><RotateCcw {...ICON} /></button>
-          <button type="button" className="vp-deg" aria-label={t.item.turnQuarter(rot)} title={t.item.turnQuarter(rot)} onClick={() => turn(90 - (rot % 90))}>{rot}°</button>
+          <button type="button" className="vp-deg" aria-label={t.item.turnQuarter(rot)} title={withKey(t.item.turnQuarter(rot), keys.turn)} onClick={() => onPatch({ rot: quarterFrom(rot, false) })}>{rot}°</button>
           <button type="button" className="vp-ic" aria-label={t.item.turnRight} title={t.item.turnRight} onClick={() => turn(STEP)}><RotateCw {...ICON} /></button>
           <i className="vp-sep" aria-hidden="true" />
         </>
@@ -119,8 +123,8 @@ export default function ItemBar({ item, problems, locked, besideDrawer, hidden, 
         </>
       )}
       <button type="button" className="vp-lbl" onClick={(e) => onAdjust(e.currentTarget)}>{t.item.adjust}</button>
-      <button type="button" className="vp-ic" aria-label={t.item.duplicate} title={t.item.duplicate} onClick={onDuplicate}><Copy {...ICON} /></button>
-      <button type="button" className="vp-ic" aria-label={t.item.delete} title={t.item.delete} onClick={onDelete}><Trash2 {...ICON} /></button>
+      <button type="button" className="vp-ic" aria-label={t.item.duplicate} title={withKey(t.item.duplicate, keys.duplicate)} onClick={onDuplicate}><Copy {...ICON} /></button>
+      <button type="button" className="vp-ic" aria-label={t.item.delete} title={withKey(t.item.delete, keys.delete)} onClick={onDelete}><Trash2 {...ICON} /></button>
     </div>
   )
 }

@@ -99,3 +99,10 @@ fresh process as the generator starts with an empty Blender scene. The app
 and its build use the checked-in GLBs and need no Python or Blender install.
 From `web/`, run `npm run test -- modelFit.test.ts furnitureModels.test.ts`
 to check size selection and the exported geometry in Three.js.
+
+## Finish samples
+
+`swatch/{oak,pine,panel,chip}.jpg` (264 × 174) are the pictures on the samples
+in the Finishes tray: a window of the `tex/{floor-oak,floor-pine,panel,chipboard}/1k`
+colour map in grey, its mean moved to mid-grey (128) so that the CSS `overlay`
+blend keeps the option's own colour. Same sources and licence as those sets.

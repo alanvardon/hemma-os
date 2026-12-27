@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
   props: null as null | SceneProps,
   flights: [] as unknown[],
   aside: [] as boolean[],
+  floor: null as null | { x: number; z: number },
   listener: null as null | ((c: unknown) => void),
 }))
 
@@ -38,6 +39,7 @@ vi.mock('./husplanen/scene/Scene', () => ({
       snapshot: () => true,
       getCamera: () => null,
       getCanvas: () => null,
+      floorAt: () => h.floor,
       setOrbitEnabled: () => {},
       setFrameHook: () => {},
       startPhoto: () => {},
@@ -96,7 +98,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  Object.assign(h, { props: null, flights: [], aside: [], listener: null })
+  Object.assign(h, { props: null, flights: [], aside: [], floor: null, listener: null })
   localStorage.clear()
   HTMLCanvasElement.prototype.getContext = (() => ({})) as never // WebGL "available"
   loadPlans.mockResolvedValue({ rows: [row(examplePlan())], fromCache: false, invalid: [] })

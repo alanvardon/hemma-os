@@ -186,6 +186,9 @@
   }
   .vp-thing svg { color: var(--ink-mid); }
   .vp-thing:hover svg { color: var(--vp-lit); }
+  @media (hover: hover) and (pointer: fine) { .vp-thing { cursor: grab; } }
+  .vp-add-hint { margin: 10px 8px 0; font-size: 13px; color: var(--vp-soft); }
+  @media (pointer: coarse) { .vp-add-hint { display: none; } }
 
   /* finishes */
   .vp-tray-top { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin-bottom: 14px; }
@@ -194,7 +197,7 @@
   .vp-tabs [aria-selected='true'] { color: var(--ink); background: var(--vp-line); }
   .vp-swatches { display: flex; gap: 10px; align-items: flex-start; }
   .vp-swatches button { flex: 0 1 124px; width: 124px; min-width: 84px; font-size: 13px; line-height: 1.3; text-align: left; border-radius: 12px; }
-  .vp-swatches i { display: block; height: 82px; border-radius: 12px; margin-bottom: 8px; box-shadow: inset 0 0 0 1px var(--vp-line); transition: translate 0.18s; }
+  .vp-swatches i { background-size: cover; background-blend-mode: overlay; display: block; height: 82px; border-radius: 12px; margin-bottom: 8px; box-shadow: inset 0 0 0 1px var(--vp-line); transition: translate 0.18s; }
   .vp-swatches button:hover i { translate: 0 -3px; }
   .vp-swatches [aria-pressed='true'] { font-weight: 600; }
   .vp-swatches [aria-pressed='true'] i { outline: 2px solid var(--vp-lit); outline-offset: 3px; }
@@ -974,3 +977,6 @@ body.vp-sheet-open { overflow: hidden; }
 @keyframes vp-shot { from { transform: scaleX(0); } }
 @keyframes vp-up { from { opacity: 0; transform: translateY(10px); } }
 @keyframes vp-down { from { opacity: 0; transform: translateY(-8px); } }
+
+/* A new thing is on its way from the Add tray into the room: on <html>, as the pointer goes anywhere. */
+.vp-is-placing, .vp-is-placing * { cursor: grabbing !important; user-select: none; }
