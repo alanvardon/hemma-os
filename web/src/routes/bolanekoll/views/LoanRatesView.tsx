@@ -1,6 +1,7 @@
 import { useMemo, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { ArrowRightLeft, ChevronRight, History, Landmark, Percent, TriangleAlert } from 'lucide-react'
 import ActionMenu from '../../../components/ActionMenu'
+import AnimatedRows from '../../../components/AnimatedRows'
 import Collapse from '../../../components/Collapse'
 import Icon from '../../../components/Icon'
 import { useLang, useMessages } from '../../../components/LanguageProvider'
@@ -226,12 +227,11 @@ function Values({ valuations, loaded, valuesUnknown, onOpenValuation }: {
           <button type="button" className="btn-go" onClick={() => onOpenValuation(null)}>{l.addValue}</button>
         </div>
       ) : (
-        <ul className="lines">
-          {newest.map((v, i) => {
+        <AnimatedRows rows={newest} className="lines">
+          {(v, i) => {
             const before = newest[i + 1]
             const change = before ? (Number(v.value) || 0) - (Number(before.value) || 0) : 0
             return (
-              <li key={v.id}>
                 <button type="button" className={'line is-button value-row' + (v.is_purchase ? ' is-purchase' : '')} aria-haspopup="dialog" onClick={() => onOpenValuation(v.id)}>
                   <span className="line-text">
                     <b>{fmtMoney(v.value)}</b>
@@ -242,10 +242,9 @@ function Values({ valuations, loaded, valuesUnknown, onOpenValuation }: {
                       : change !== 0 && <small className={change > 0 ? 'is-up' : ''}>{(change > 0 ? '+' : '') + fmtMoney(change)}</small>}
                   </span>
                 </button>
-              </li>
             )
-          })}
-        </ul>
+          }}
+        </AnimatedRows>
       )}
     </section>
   )

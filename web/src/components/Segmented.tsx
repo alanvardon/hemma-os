@@ -1,8 +1,6 @@
 import { useId } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 
-const EASE = [0.22, 1, 0.36, 1] as const
-
 // Segmented radio-group control shared by the tool pages. With `responsive`
 // set, a sibling <select class="seg-select"> renders as the narrow-viewport
 // fallback (CSS decides which of the two is visible).
@@ -32,7 +30,7 @@ export default function Segmented<T extends string>({ value, options, onChange, 
                 <motion.span
                   className="seg-pill"
                   layoutId={pillId}
-                  transition={reduce ? { duration: 0 } : { duration: 0.28, ease: EASE }}
+                  transition={reduce ? { duration: 0 } : { type: 'spring', bounce: 0.22, duration: 0.45 }}
                 />
               )}
               <span className="seg-label">{o.label}</span>

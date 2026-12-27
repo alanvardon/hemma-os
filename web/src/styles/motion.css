@@ -1,0 +1,99 @@
+/* motion.css — how things move, in every tool.
+
+   Only `transform`, `scale`, `translate`, `opacity` and `clip-path`, so nothing
+   is laid out again while it moves, and nothing waits for a movement: buttons
+   and fields work from the first frame. All of it is off for those who ask for
+   less motion. What is shown while a page grows out of its card on Home stays
+   still until it has landed (html[data-vt-dir]). */
+
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* A little past the end and back. */
+  --ease-spring: linear(0, 0.012 1.5%, 0.17 6.5%, 0.603 16.5%, 0.853 23.5%, 1.003 31%, 1.05 38%, 1.054 44%, 1.013 62%, 0.998 78%, 1);
+}
+
+@keyframes motion-rise { from { opacity: 0; transform: translate(var(--reveal-x, 0), var(--rise, 0)); } }
+@keyframes motion-wipe { from { clip-path: inset(-4px 100% -4px -4px); } to { clip-path: inset(-4px); } }
+@keyframes motion-drop { from { transform: scaleY(0); } }
+@keyframes motion-pop { 40% { transform: translateY(-3px) scale(1.14); } }
+@keyframes motion-turn { from { opacity: 0; transform: rotate(-70deg) scale(0.82); } }
+@keyframes motion-fresh { from { background-color: var(--accent-faint); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* ── Pages: useReveal says when ─────────────────────────────── */
+  [data-reveal="wait"] { opacity: 0; }
+  [data-reveal="in"] {
+    --rise: 26px;
+    animation: motion-rise 0.65s var(--ease-out) calc(var(--reveal-order, 0) * 80ms) backwards;
+  }
+  /* The rows in it follow, one after the other. The same when a list folds out. */
+  [data-reveal="in"] :is(.lines, .entries, .timeline > ul, .figs, .hk-nodes, .data-table tbody) > *, .cv-document-list > * {
+    --rise: 14px;
+    --reveal-x: 0;
+    animation: motion-rise 0.5s var(--ease-out) calc(var(--step) * 45ms + 60ms) backwards;
+  }
+  :is(.lines, .entries, .timeline > ul, .figs, .hk-nodes, .data-table tbody, .cv-document-list, .panel-body, .panel-body > .form-grid, .dialog-body, .confirm-body, .action-menu, .tool-search-list) > * {
+    --step: 8;
+    &:nth-child(1) { --step: 0; }
+    &:nth-child(2) { --step: 1; }
+    &:nth-child(3) { --step: 2; }
+    &:nth-child(4) { --step: 3; }
+    &:nth-child(5) { --step: 4; }
+    &:nth-child(6) { --step: 5; }
+    &:nth-child(7) { --step: 6; }
+    &:nth-child(8) { --step: 7; }
+  }
+  [data-reveal="in"] .entries > .is-fresh, .is-fresh {
+    border-radius: 10px;
+    animation: motion-fresh 1.8s ease-out;
+  }
+
+  /* ── What is drawn: bars and charts ─────────────────────────── */
+  .own, .grown-bar, .chart-draw { animation: motion-wipe 1s var(--ease-out) 0.15s backwards; }
+  .chart-draw { animation-duration: 1.3s; }
+  .chart-turn { animation: motion-turn 0.9s var(--ease-out) 0.1s backwards; }
+  :is(.lt-bar, .lt-new) { animation: motion-wipe 0.8s var(--ease-out) 0.2s backwards; }
+  .lt:nth-child(2) :is(.lt-bar, .lt-new) { animation-delay: 0.3s; }
+  .lt:nth-child(n + 3) :is(.lt-bar, .lt-new) { animation-delay: 0.4s; }
+  .lt-now { transform-origin: top; animation: motion-drop 0.5s var(--ease-out) 0.75s backwards; }
+  :is(html[data-vt-dir], [data-reveal="wait"]) :is(.own, .grown-bar, .chart-draw, .chart-turn, .lt-bar, .lt-new, .lt-now, .cv-document-list > *) { animation-play-state: paused; }
+
+  /* ── Panels, dialogs and menus fill up ──────────────────────── */
+  dialog[open] :is(.panel-body, .panel-body > .form-grid, .dialog-body, .confirm-body) > * {
+    --rise: 14px;
+    animation: motion-rise 0.42s var(--ease-out) calc(var(--step) * 32ms + 50ms) backwards;
+  }
+  .action-menu[data-state="open"] > *, dialog.tool-search[open] .tool-search-list > * {
+    --rise: -8px;
+    animation: motion-rise 0.28s var(--ease-out) calc(var(--step) * 22ms) backwards;
+  }
+
+  /* ── Messages ───────────────────────────────────────────────── */
+  .bk-toast:not(.show), .undo-toast:not(.open) { transform: translate(-50%, 26px) scale(0.94); }
+  .bk-toast.show, .undo-toast.open { transition: opacity 0.18s ease, transform 0.55s var(--ease-spring), visibility 0.18s; }
+
+  /* ── What is pressed gives way, and springs back ────────────── */
+  html :is(.btn, .icon-button, .icon-btn, .tool-bar-add, .tool-bar-plus, .tool-bar-title, .tool-bar-tab, .bk-root .btn-go, .bk-root .btn-quiet, .bk-root .fig, .bk-root .lt-who) {
+    transition: background-color 0.15s, color 0.15s, border-color 0.15s, box-shadow 0.2s, filter 0.15s, opacity 0.15s, transform 0.2s, scale 0.45s var(--ease-spring);
+  }
+  html :is(.btn, .icon-button, .icon-btn, .tool-bar-add, .tool-bar-plus, .tool-bar-title, .tool-bar-tab, .bk-root .btn-go, .bk-root .btn-quiet, .bk-root .fig, .bk-root .lt-who):active:not(:disabled) {
+    scale: 0.94;
+    transition-duration: 0.08s;
+  }
+  .tool-bar-plus > svg, .tool-bar-add > svg { transition: rotate 0.4s var(--ease-spring); }
+  :is(.tool-bar-plus, .tool-bar-add)[data-state="open"] > svg { rotate: 45deg; }
+  .tool-bar-title > svg { transition: translate 0.3s var(--ease-spring); }
+  .tool-bar-tab[aria-current="page"] > svg { animation: motion-pop 0.45s var(--ease-out); }
+
+  @media (hover: hover) {
+    .tool-bar-title:hover > svg { translate: 0 3px; }
+    .bk-root .line-chevron { transition: transform 0.25s var(--ease-out), translate 0.3s var(--ease-spring); }
+    .bk-root .line.is-button:not([aria-expanded]):hover > .line-chevron { translate: 5px 0; }
+    .bk-root .fig:hover { transform: translateY(-3px); }
+  }
+}
+
+/* On paper everything is there, scrolled to or not. */
+@media print {
+  [data-reveal="wait"] { opacity: 1; }
+}

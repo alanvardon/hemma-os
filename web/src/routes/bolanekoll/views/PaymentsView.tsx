@@ -1,5 +1,6 @@
 import { useMemo, type ReactNode } from 'react'
 import { ChevronRight, TriangleAlert } from 'lucide-react'
+import AnimatedRows from '../../../components/AnimatedRows'
 import Collapse from '../../../components/Collapse'
 import Icon from '../../../components/Icon'
 import { useLang, useMessages } from '../../../components/LanguageProvider'
@@ -206,7 +207,8 @@ function Ledger({ figures, settings, ledger, onOpenPayment, onAdd, onImport }: {
           </span>
         </div>
       ) : (
-        <div id={kind === 'down' ? 'kontantinsatser' : kind === 'extra' ? 'extra-amorteringar' : undefined}>
+        // Another filter is another list: its rows don't fold in and out of this one.
+        <div key={kind + part} id={kind === 'down' ? 'kontantinsatser' : kind === 'extra' ? 'extra-amorteringar' : undefined}>
           {years.map((year, i) => {
             const open = folds[year.year] ?? i === 0
             const flat = kind !== 'all' || !year.year
@@ -260,11 +262,10 @@ function Entries({ rows, figures, settings, onOpenPayment }: {
   const t = useMessages(bk)
   const { estimatedPaymentIds, partNameById } = figures
   return (
-    <ul className="entries">
-      {rows.map(p => {
+    <AnimatedRows rows={rows} className="entries">
+      {p => {
         const capital = p.kind === 'down_payment' || p.is_insats
         return (
-          <li key={p.id}>
             <button type="button" className={'line is-button is-small pay-row' + (p.is_insats ? ' is-insats' : '')} aria-haspopup="dialog"
               data-payment-id={p.id} data-source-payment-id={capital ? p.id : undefined} onClick={() => onOpenPayment(p.id)}>
               <span className="line-text">
@@ -284,10 +285,9 @@ function Entries({ rows, figures, settings, onOpenPayment }: {
               </span>
               <span className="line-number"><b className="col-amount">{fmtMoney(p.amount)}</b></span>
             </button>
-          </li>
         )
-      })}
-    </ul>
+      }}
+    </AnimatedRows>
   )
 }
 

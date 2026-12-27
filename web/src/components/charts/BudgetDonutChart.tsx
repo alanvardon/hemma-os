@@ -80,6 +80,7 @@ export default function BudgetDonutChart({
             return (
               <svg width={width} height={height} role="img" aria-label={t.donutAria}>
                 <Group top={height / 2} left={width / 2}>
+                  <g className="chart-turn">
                   <Pie
                     data={segments}
                     pieValue={(d) => d.value}
@@ -109,6 +110,7 @@ export default function BudgetDonutChart({
                       })
                     }
                   </Pie>
+                  </g>
                   {showCenter && (
                     <>
                       <text

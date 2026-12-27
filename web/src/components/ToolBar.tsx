@@ -1,9 +1,11 @@
-import type { ReactNode } from 'react'
+import { useId, useRef, type ReactNode } from 'react'
 import { ChevronDown, ChevronLeft, Ellipsis, Plus, type LucideIcon } from 'lucide-react'
+import { motion, useReducedMotion } from 'motion/react'
 import { Link, type To } from 'react-router-dom'
 import { shortcutLabel } from '../lib/shortcut'
 import { openToolSearch } from '../lib/tool-search'
 import { useMedia } from '../lib/useMedia'
+import { useReveal } from '../lib/useReveal'
 import { markVtTransition } from '../lib/viewTransition'
 import ActionMenu, { type MenuEntry } from './ActionMenu'
 import Icon from './Icon'
@@ -39,6 +41,10 @@ export default function ToolBar({ path, title, tabs = [], current, add = [], mor
 }) {
   const t = useMessages(m).toolBar
   const header = useMessages(sharedM).pageHeader
+  const bar = useRef<HTMLElement>(null)
+  useReveal(bar, tabs.findIndex((tab) => tab.id === current))
+  const mark = useId()
+  const reduce = useReducedMotion()
   const addInTabs = useMedia(SHEET_QUERY) && tabs.length > 0
 
   const addMenu = add.length > 0 && (
@@ -50,6 +56,10 @@ export default function ToolBar({ path, title, tabs = [], current, add = [], mor
   const tab = ({ id, label, icon, to, note }: ToolBarTab) => (
     // Back leaves the tool, whatever tabs were opened.
     <Link key={id} className="tool-bar-tab" to={to} replace aria-current={id === current ? 'page' : undefined}>
+      {id === current && (
+        <motion.span className="tool-bar-mark" layoutId={mark} aria-hidden="true"
+          transition={reduce ? { duration: 0 } : { type: 'spring', bounce: 0.22, duration: 0.5 }} />
+      )}
       <Icon icon={icon} size={20} />
       <span className="tool-bar-tab-label">{label}</span>
       {note && <span className="tool-bar-dot"><span className="tool-bar-hidden">, {note}</span></span>}
@@ -58,7 +68,7 @@ export default function ToolBar({ path, title, tabs = [], current, add = [], mor
   const middle = Math.ceil(tabs.length / 2)
 
   return (
-    <header className="page-header tool-bar">
+    <header ref={bar} className="page-header tool-bar">
       <div className="tool-bar-start">
         <Link className="icon-button" to="/" viewTransition aria-label={header.backLabel} title={header.backLabel}
           onClick={() => markVtTransition(path, 'back')}>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useReveal } from '../lib/useReveal'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Copy, Moon, Settings2, Sun } from 'lucide-react'
 import { derive, isBeforeTax, withCurrentRules, type Constants } from '../lib/calc'
@@ -224,6 +225,9 @@ export default function Bostadskalkyl() {
     }
   }, [loadCurrentSharedCosts, refreshCurrentComparator])
 
+  const header = useRef<HTMLElement>(null)
+  useReveal(header, unfetched ? -1 : 0)
+
   if (unfetched) {
     return (
       <div className="bostad-root">
@@ -253,7 +257,7 @@ export default function Bostadskalkyl() {
 
   return (
     <div className="bostad-root">
-      <header className="page-header">
+      <header ref={header} className="page-header">
         <div className="header-brand">
           <Link className="hub-link" to="/bostadskalkyl" aria-label={t.backLabel}>‹<span className="hide-sm">{t.back}</span></Link>
           <div>
