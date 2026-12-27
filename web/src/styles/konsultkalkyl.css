@@ -305,13 +305,6 @@
   max-width: 60ch;
 }
 
-/* ── Entrance animation — extra section + ledger column ─────── */
-@media (prefers-reduced-motion: no-preference) {
-  .konsult-layout .inputs-col .section:nth-child(4) { animation-delay: 0.15s; }
-  .ledger-col > * { animation: rise-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
-  .ledger-col > *:nth-child(2) { animation-delay: 0.08s; }
-}
-
 /* ── Responsive ─────────────────────────────────────────────── */
 @media (max-width: 1080px) {
   .konsult-layout { grid-template-columns: 320px 1fr; }

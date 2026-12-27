@@ -172,6 +172,7 @@ export default function LineAreaChart({
           {/* Series clipped to the plot rect so a zoomed x-domain hides the
               out-of-window portion of the line/area (no-op without xDomain). */}
           <Group clipPath={clip ? `url(#${clipId})` : undefined}>
+            <g className="chart-draw">
             {series.map((s) =>
               s.area ? (
                 <AreaClosed<number>
@@ -202,6 +203,7 @@ export default function LineAreaChart({
                 strokeLinecap="round"
               />
             ))}
+            </g>
           </Group>
 
           {!compact && series.map((s) => {

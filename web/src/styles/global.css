@@ -510,21 +510,4 @@ html.calc-layout #root {
 
 /* Summary column + all component styles live in components.css */
 
-/* ── Section / card entrance ────────────────────────────────── */
-@media (prefers-reduced-motion: no-preference) {
-  .inputs-col .section { animation: rise-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
-  .inputs-col .section:nth-child(2) { animation-delay: 0.06s; }
-  .inputs-col .section:nth-child(3) { animation-delay: 0.12s; }
-
-  .summary-col .sum-card { animation: rise-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
-  .summary-col .sum-card:nth-of-type(2) { animation-delay: 0.05s; }
-  .summary-col .sum-card:nth-of-type(3) { animation-delay: 0.1s; }
-  .summary-col .sum-card:nth-of-type(4) { animation-delay: 0.15s; }
-}
-
-@keyframes rise-in {
-  from { opacity: 0; transform: translateY(14px); }
-  to   { opacity: 1; transform: none; }
-}
-
 /* Responsive rules live in components.css */

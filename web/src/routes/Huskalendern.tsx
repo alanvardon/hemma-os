@@ -184,6 +184,7 @@ export default function Huskalendern() {
     <div className={'hk-root' + (active ? ' vt-page' : '')}>
       <PageHeader
         backTo="/huskalendern"
+        ready={loaded}
         title={t.title}
         tagline={t.tagline}
         saveVisible={saved}

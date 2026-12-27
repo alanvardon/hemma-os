@@ -148,6 +148,7 @@ function StackSvg({
         <Group left={m.left} top={m.top}>
           <GridRows scale={yScale} width={innerW} height={innerH} stroke={theme.grid} strokeWidth={0.5} numTicks={5} />
 
+          <g className="chart-draw">
           {bands.map((band) => (
             <Area<CumRow>
               key={`a-${band.key}`}
@@ -174,6 +175,7 @@ function StackSvg({
               strokeLinecap="round"
             />
           ))}
+          </g>
 
           <AxisLeft
             scale={yScale}

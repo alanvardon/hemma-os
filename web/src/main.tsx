@@ -22,6 +22,7 @@ import './styles/loner.css'
 import './styles/salary-submit.css'
 import './styles/touch-inputs.css'
 import './styles/error.css'
+import './styles/motion.css'
 import App from './App.tsx'
 
 createRoot(document.getElementById('root')!).render(

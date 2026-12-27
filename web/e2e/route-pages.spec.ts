@@ -346,6 +346,30 @@ test('a slow tool shows the line, and further taps navigate only once', async ({
   expect(errors).toEqual([])
 })
 
+// ── Motion ───────────────────────────────────────────────────────────────────
+
+test('with motion on, a tool stands still when it opens, and shows every block that is scrolled to', async ({ page }) => {
+  const errors = trackPageErrors(page)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await mockBackend(page)
+  await page.goto('/#/')
+  await expectHome(page)
+  await page.locator('a[href="#/konsultkalkyl"]').first().click()
+  const waiting = page.locator('[data-reveal="wait"]')
+  await expect(waiting).not.toHaveCount(0)
+  // What was seen while the page grew out of its card doesn't come in once more.
+  await expect(page.locator('.section').first()).not.toHaveAttribute('data-reveal')
+
+  await page.mouse.move(195, 500)
+  await expect(async () => {
+    await page.mouse.wheel(0, 500)
+    await expect(waiting).toHaveCount(0, { timeout: 100 })
+  }).toPass({ timeout: 15_000 })
+  for (const block of await page.locator('[data-reveal="in"]').all()) await expect(block).toHaveCSS('opacity', '1')
+  expect(errors).toEqual([])
+})
+
 // ── Size ─────────────────────────────────────────────────────────────────────
 
 /* The home page waits for this much JavaScript before it can be used. Tools are
