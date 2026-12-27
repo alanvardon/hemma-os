@@ -1334,8 +1334,8 @@ test('Löner: confirming the transfer in-app survives a reload, and an undo puts
 })
 
 // ── Plan 140 — Husplanen ──
-// The 3D scene is not asserted on (SwiftShader WebGL is flaky and its error
-// boundary falls back to a notice); these specs drive the menus only.
+// These specs drive the menus and check what is saved, so they run without the
+// 3D view (withoutWebGL). Nothing here checks the view itself.
 
 const VP_EXAMPLE_INPUT = JSON.parse(
   readFileSync(fileURLToPath(new URL('../src/lib/husplanen/__fixtures__/example.json', import.meta.url)), 'utf8'),
@@ -1347,12 +1347,20 @@ const atticItemTypes = (backend: Backend) =>
 const atticDoorNames = (backend: Backend) =>
   ((backend.atticPlans[0]?.plan as { options: { below: { doors: { name?: string }[] } } } | undefined)?.options.below.doors ?? []).map((d) => d.name)
 
-// Husplanen loads a 3D scene that, under CI's SwiftShader, blocks the main
-// thread for seconds per page load; give its debounced-save polls and tests
-// room (flaked on PRs #381, #383, #384, #385, #387). Assertions are unchanged.
-const VP_POLL = 30_000
-// The 3D view fills the window (plan 212): a smaller one is less to draw in software.
-const VP_WINDOW = { width: 960, height: 600 }
+/** Makes the browser say it has no WebGL, so that Husplanen shows its notice in
+ *  place of the 3D view. Drawing the view in software, as on CI, took most of the
+ *  whole suite's time and made these tests run out of theirs. */
+async function withoutWebGL(page: Page) {
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...rest: unknown[]) {
+      return kind.startsWith('webgl') ? null : Reflect.apply(getContext, this, [kind, ...rest])
+    } as typeof getContext
+  })
+}
+
+/** Room for a save that waits 1.5 s for more changes before it is sent. */
+const VP_POLL = 10_000
 
 const vpDock = (page: Page, name: RegExp) => page.getByRole('navigation', { name: 'Meny' }).getByRole('button', { name })
 /** Adds one from the Add tray, which closes behind it. */
@@ -1376,10 +1384,9 @@ async function vpDoor3(page: Page) {
 }
 
 test('Husplanen: an example plan edit autosaves and survives reload', async ({ page }) => {
-  test.setTimeout(120_000) // a debounced save, a reload and the menus on both sides of it, each slowed by the 3D scene on CI
   const errors = trackPageErrors(page)
   const backend = await mockBackend(page)
-  await page.setViewportSize(VP_WINDOW)
+  await withoutWebGL(page)
   // The pre-rename route (plan 154) must keep working for old bookmarks.
   await page.goto('/#/vindsplanen')
   await expect(page).toHaveURL(/#\/husplanen$/)
@@ -1407,10 +1414,9 @@ test('Husplanen: an example plan edit autosaves and survives reload', async ({ p
 })
 
 test('Husplanen: a v41 export brought in under Copies of the plan is saved and shown after reload', async ({ page }) => {
-  test.setTimeout(90_000) // a debounced save + a reload, each slowed by the 3D scene on CI
   const errors = trackPageErrors(page)
   const backend = await mockBackend(page)
-  await page.setViewportSize(VP_WINDOW)
+  await withoutWebGL(page)
   await page.goto('/#/husplanen')
   await page.getByRole('button', { name: 'Börja med exemplet' }).click()
   await expect(await vpOpenList(page)).toContainText('Takfönster')
@@ -1436,13 +1442,12 @@ test('Husplanen: a v41 export brought in under Copies of the plan is saved and s
 })
 
 test('Husplanen: a revision conflict asks which version to keep, and both choices work', async ({ page }) => {
-  // Four debounced saves, two conflicts and TWO full page loads after the
-  // first ("Ladda molnversionen" itself calls window.location.reload()). Each
-  // load restarts the 3D scene, which on SwiftShader blocks the page's main
-  // thread for several seconds; 60 s left no headroom on CI.
-  test.setTimeout(120_000)
+  // Four debounced saves, two conflicts and two page loads after the first
+  // ("Ladda molnversionen" itself calls window.location.reload()).
+  test.setTimeout(60_000)
   const errors = trackPageErrors(page)
   const backend = await mockBackend(page)
+  await withoutWebGL(page)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/#/husplanen')
   await page.getByRole('button', { name: 'Börja med exemplet' }).click()
@@ -1484,10 +1489,9 @@ test('Husplanen: a revision conflict asks which version to keep, and both choice
 })
 
 test('Husplanen: a new copy of the plan survives reload, and so does deleting it', async ({ page }) => {
-  test.setTimeout(120_000) // a debounced first save + two reloads, each slowed by the 3D scene on CI
   const errors = trackPageErrors(page)
   const backend = await mockBackend(page)
-  await page.setViewportSize(VP_WINDOW)
+  await withoutWebGL(page)
   await page.goto('/#/husplanen')
   await page.getByRole('button', { name: 'Börja med exemplet' }).click()
   await expect(page.getByRole('button', { name: 'Plan: Husplanen', exact: true })).toBeVisible()
@@ -1495,8 +1499,8 @@ test('Husplanen: a new copy of the plan survives reload, and so does deleting it
   const menu = page.getByRole('region', { name: 'Planvarianter' })
   const names = menu.getByRole('list', { name: 'Planer' }).getByRole('listitem')
   // The mock receives the write before the editor processes its response.
-  // Wait for both stages: under SwiftShader the menu can still be disabled and
-  // show the old plans while the 3D scene is rendering. `openPlan` is the one
+  // Wait for both stages: until then the menu can still be disabled and show
+  // the old plans. `openPlan` is the one
   // on the button; the menu lists the plans when there are several.
   const expectSettledPlans = async (plans: string[], openPlan: string) => {
     await expect.poll(() => backend.atticPlans.map((r) => r.name), { timeout: VP_POLL }).toEqual(plans)
