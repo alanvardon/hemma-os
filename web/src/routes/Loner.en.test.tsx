@@ -70,7 +70,7 @@ beforeEach(() => {
   vi.mocked(salaryStore.list).mockResolvedValue([baseRow()])
   vi.mocked(usePersonIdentity).mockReturnValue(identity)
   vi.mocked(draftsStore.listDrafts).mockResolvedValue([])
-  vi.mocked(settingsStore.loadSalaryReminderSettings).mockResolvedValue({ settings: { enabled: true, send_day: 25, notify_partner: true, email_results: true, request_transfer_confirm: true }, unknown: false })
+  vi.mocked(settingsStore.loadSalaryReminderSettings).mockResolvedValue({ settings: { enabled: true, send_day: 25, notify_partner: true, email_results: true }, unknown: false })
   vi.mocked(emailStore.listResultsEmailStatus).mockResolvedValue(new Map())
   vi.mocked(transferStore.list).mockResolvedValue(new Map())
 })
@@ -124,7 +124,7 @@ describe('Löner transfer confirmation language (plan 172)', () => {
     expect(screen.getByRole('button', { name: 'Mark as transferred' })).toBeInTheDocument()
     expect(screen.getByText('waiting')).toBeInTheDocument()
     expect(screen.getByText('1 month is waiting for a confirmed transfer')).toBeInTheDocument()
-    expect(screen.getByRole('checkbox', { name: 'Ask for a confirmed transfer' })).toBeInTheDocument()
+    expect(screen.getByText(/The person who pays also gets a button to confirm the transfer/)).toBeInTheDocument()
     const text = document.body.textContent ?? ''
     for (const swedish of ['överför', 'Överför', 'väntar', 'Väntar', 'Bekräfta', 'bekräfta']) {
       expect(text).not.toContain(swedish)
