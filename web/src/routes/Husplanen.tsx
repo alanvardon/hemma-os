@@ -22,7 +22,9 @@ import { removeDoor } from '../lib/husplanen/doorEdits'
 import { indexOfSame, issuesOf, nextIndexAfter, type Issue } from '../lib/husplanen/issues'
 import { skyHolesOk, type SunId } from '../lib/husplanen/items'
 import { measureProgress, measureSteps, type Camera } from '../lib/husplanen/measure'
-import { examplePlan, type PlanV2, type ViewPrefs } from '../lib/husplanen/plan'
+import { arrowWay, distanceLines, isMovable, nudge, NUDGE, NUDGE_FAR, quarterFrom, type ArrowKey } from '../lib/husplanen/moving'
+import { isFurniture } from '../lib/husplanen/placement'
+import { examplePlan, type Materials, type PlanV2, type ViewPrefs } from '../lib/husplanen/plan'
 import { applyFixAll, fixPreview, type Fix } from '../lib/husplanen/fixes'
 import { checkRules, type RuleResult } from '../lib/husplanen/rules'
 import { warningFocus } from '../lib/husplanen/warningFocus'
@@ -72,9 +74,11 @@ import { mt } from './husplanen/textMessages'
 import { useBedroomPack } from './husplanen/useBedroomPack'
 import { fixTarget, useFixes } from './husplanen/useFixes'
 import { useFullScreen } from './husplanen/useFullScreen'
+import { useItemKeys } from './husplanen/useItemKeys'
 import { useMedia } from './husplanen/useMedia'
 import { usePhoto } from './husplanen/usePhoto'
-import { usePlanEditor } from './husplanen/usePlanEditor'
+import { usePlacing } from './husplanen/usePlacing'
+import { isTextEntry, usePlanEditor } from './husplanen/usePlanEditor'
 import { useWarningFocus } from './husplanen/useWarningFocus'
 import { loadViewPrefs, saveViewPrefs } from './husplanen/viewPrefs'
 import { warningText } from './husplanen/warningText'
@@ -85,6 +89,10 @@ const WalkMode = lazy(() => import('./husplanen/WalkMode'))
 const RealisticView = lazy(() => import('./husplanen/realistic/RealisticView'))
 
 const PROBLEMS: OpenThing = { kind: 'drawer', id: 'problems' }
+/** The `code` of the distances round a moved thing (scene/dims.ts, which is in the 3D view's own chunk). */
+const DISTANCES = 'distances'
+/** How long the distances stay after an arrow key. */
+const NUDGE_MS = 1400
 const NO_ISSUES: readonly Issue[] = []
 const NO_WARNINGS: Record<string, Warning[]> = {}
 const NO_RULES: readonly RuleResult[] = []
@@ -104,7 +112,7 @@ export default function Husplanen() {
   useEffect(() => { document.title = t.page.documentTitle }, [t.page.documentTitle])
 
   const { toast, showToast } = useToast(4200)
-  /** The plan just after a fix, or after a door was taken away: while it is still that one, Undo beside the news takes back just that. */
+  /** The plan just after a fix, or after a door or a thing was taken away: while it is still that one, Undo beside the news takes back just that. */
   const [justDone, setJustDone] = useState<PlanV2 | null>(null)
   /** "Show" is on, with the light it has the room in. */
   const [showOn, setShowOn] = useState(false)
@@ -148,7 +156,16 @@ export default function Husplanen() {
   // Everything derived comes from the pure core. The heavy parts follow a
   // deferred copy so dragging stays smooth.
   const geo = useMemo(() => (plan ? deriveGeometry(plan.options.attic) : null), [plan])
-  const lag = useDeferredValue(plan)
+  /** A new thing on its way in from the Add tray: seen and checked like the rest, but not in the plan until it is let go. */
+  const { placing, item: arriving, grab } = usePlacing({
+    plan,
+    sceneRef,
+    onStart: (id) => { closeThing({ focus: false, fly: false }); setSelectedId(id) },
+    onDrop: (it) => { editor.editStep((p) => ({ ...p, items: [...p.items, it] })); setSelectedId(it.id) },
+    onCancel: () => setSelectedId(null),
+  })
+  const shown = useMemo(() => (plan && arriving ? { ...plan, items: [...plan.items, arriving] } : plan), [plan, arriving])
+  const lag = useDeferredValue(shown)
   const lagGeo = useMemo(() => (lag ? deriveGeometry(lag.options.attic) : null), [lag])
   const derived = useMemo(() => {
     if (!lag || !lagGeo) return null
@@ -160,13 +177,36 @@ export default function Husplanen() {
   }, [lag, lagGeo])
   const steps = useMemo(() => (plan && geo ? measureSteps(geo, plan) : []), [plan, geo])
 
-  const selected = plan?.items.find((i) => i.id === selectedId)
+  const selected = shown?.items.find((i) => i.id === selectedId)
   // undo can take away the item that Adjust is about
   const open = isOpen(openState, { kind: 'drawer', id: 'adjust' }) && !selected ? null : openState
   // and the door whose step is open
   const activeStep = stepAsked === MEASURE_END || steps.some((s) => s.code === stepAsked) ? stepAsked : null
   const measuring = isOpen(open, { kind: 'drawer', id: 'measure' }) && !!activeStep
   const step = measuring ? steps.find((s) => s.code === activeStep) ?? null : null
+
+  // How far the thing being moved is from the walls round it: while it is dragged, and for a moment after an arrow key
+  const [movingId, setMovingId] = useState<string | null>(null)
+  const dragging = useRef(false)
+  const movingTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(movingTimer.current), [])
+  function showMoving(id: string | null, ms?: number) {
+    clearTimeout(movingTimer.current)
+    setMovingId(id)
+    if (ms) movingTimer.current = setTimeout(() => setMovingId(null), ms)
+  }
+  const moving = arriving ?? (selected && selected.id === movingId ? selected : null)
+  const distances = useMemo(
+    () => (geo && shown && moving && isFurniture(moving) ? { code: DISTANCES, dims: distanceLines(geo, shown, moving), boxes: [], hl: [] } : null),
+    [geo, shown, moving],
+  )
+
+  // A finish the mouse is over in its tray, seen in the room before it is chosen. Never in the plan
+  const [finish, setFinish] = useState<Materials | null>(null)
+  const scenePlan = useMemo(
+    () => (shown && finish && isOpen(open, { kind: 'tray', id: 'finishes' }) ? { ...shown, materials: finish } : shown),
+    [shown, finish, open],
+  )
 
   // The problems, one at a time (plan 212): which one the card is at, in the list as it was when it came there
   const [issueAt, setIssueAt] = useState<{ list: readonly Issue[]; at: number; home: string | null } | null>(null)
@@ -331,14 +371,16 @@ export default function Husplanen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fly once per step, not on every plan edit
   }, [step?.code])
 
-  // Esc closes the top thing: a measuring step, then what is open. A shown spot (useWarningFocus), walk mode,
+  // Esc closes the top thing: a measuring step, then what is open, then it lets go of the selected thing. A shown spot (useWarningFocus), walk mode,
   // a photo, the realistic room, the drawing sheet and dialogs have their own Esc.
   const escElsewhere = away || sheetOpen || (!problemsOpen && (!!where.focus || !!where.fixed))
   useEffect(() => {
-    if (escElsewhere || !open) return
+    if (escElsewhere || (!open && !selected)) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('dialog[open]')) return
-      if (activeStep) setActiveStep(null)
+      if (!open) {
+        if (!dragging.current && !isTextEntry(e.target)) letGo()
+      } else if (activeStep) setActiveStep(null)
       else closeThing()
     }
     document.addEventListener('keydown', onKey)
@@ -408,22 +450,72 @@ export default function Husplanen() {
 
   function addNew(type: Parameters<typeof addItem>[1]) {
     const id = newItemId()
-    update((p) => addItem(p, type, id).plan)
+    let fits = true
+    editor.editStep((p) => {
+      const added = addItem(p, type, id)
+      fits = added.fits
+      return added.plan
+    })
     closeThing()
     setSelectedId(id)
+    if (!fits) showToast(t.toast.noRoom)
   }
   function duplicate(srcId: string) {
     const id = newItemId()
-    update((p) => duplicateItem(p, srcId, id)?.plan ?? p)
+    let fits = true
+    editor.editStep((p) => {
+      const copy = duplicateItem(p, srcId, id)
+      fits = copy?.fits ?? true
+      return copy?.plan ?? p
+    })
     selectItem(id)
+    if (!fits) showToast(t.toast.noRoom)
   }
+  const removedId = useRef<string | null>(null)
   function remove(id: string) {
-    update((p) => removeItem(p, id))
+    setJustDone(editor.editStep((p) => removeItem(p, id)))
+    removedId.current = id
     selectItem(null)
     showToast(t.toast.deleted)
     // the button that was pressed is gone with the item; the way back is Undo
     requestAnimationFrame(() => undoRef.current?.focus())
   }
+  function undoRemove() {
+    editor.undo()
+    selectItem(removedId.current)
+    showToast(t.toast.itemBack)
+  }
+  /** Let go of the selected thing. Focus that was in its bar goes to the tools. */
+  function letGo() {
+    const inBar = !!document.activeElement?.closest('.vp-itembar')
+    selectItem(null)
+    if (inBar) requestAnimationFrame(() => (undoRef.current?.disabled ? moreRef : undoRef).current?.focus())
+  }
+
+  // ----- the keyboard, for the selected thing. Locked: only Esc
+  useItemKeys(!!selected && !placing && !view.locked && !away && !sheetOpen && !problemsOpen, {
+    move(key: ArrowKey, far: boolean) {
+      if (!geo || !selected || dragging.current || !isMovable(selected)) return
+      const { id } = selected
+      const way = arrowWay(key, sceneRef.current?.getPose() ?? null)
+      update((p) => {
+        // from the latest plan: a held key comes faster than the page is drawn
+        const it = p.items.find((i) => i.id === id)
+        const patch = it && isMovable(it) ? nudge(geo, it, way, far ? NUDGE_FAR : NUDGE) : null
+        return patch ? patchItem(p, id, patch) : p
+      })
+      showMoving(id, NUDGE_MS)
+    },
+    turn(back: boolean) {
+      if (selected && !dragging.current && isFurniture(selected)) update((p) => patchItem(p, selected.id, { rot: quarterFrom(selected.rot, back) }))
+    },
+    remove() {
+      if (selected && !dragging.current) remove(selected.id)
+    },
+    duplicate() {
+      if (selected && !dragging.current) duplicate(selected.id)
+    },
+  })
   function takeDoorAway(index: number) {
     setJustDone(editor.editStep((p) => removeDoor(p, index)))
     openStep(null)
@@ -485,10 +577,11 @@ export default function Husplanen() {
     showToast(t.toast.exampleLoaded)
   }
 
-  // two toasts carry an Undo button (a fix, plan 152, and a door taken away); matched in either language so a switch mid-toast keeps it
-  const isToast = (key: 'fixApplied' | 'doorRemoved') => toast.msg === m.sv.toast[key] || toast.msg === m.en.toast[key]
+  // three toasts carry an Undo button (a fix, plan 152, and a door or a thing taken away); matched in either language so a switch mid-toast keeps it
+  const isToast = (key: 'fixApplied' | 'doorRemoved' | 'deleted') => toast.msg === m.sv.toast[key] || toast.msg === m.en.toast[key]
   const canTakeBack = !!justDone && justDone === plan
   const undoable = !canTakeBack ? null
+    : isToast('deleted') ? { lead: t.toast.deletedLead, undo: undoRemove }
     : isToast('fixApplied') ? { lead: t.toast.fixAppliedLead, undo: () => undoFix(false) }
     : isToast('doorRemoved') ? { lead: t.toast.doorRemovedLead, undo: () => { editor.undo(); showToast(t.toast.doorBack) } } : null
   const toastBox = (
@@ -504,7 +597,7 @@ export default function Husplanen() {
     </div>
   )
 
-  if (phase.kind !== 'ready' || !plan || !geo || !derived) {
+  if (phase.kind !== 'ready' || !plan || !shown || !scenePlan || !geo || !derived) {
     return (
       <div className={'vp-root' + (active ? ' vt-page' : '')}>
         <PageHeader backTo="/husplanen" title={t.page.title} tagline={t.page.tagline} saveVisible={saved} actions={<ThemeToggle />} />
@@ -626,15 +719,25 @@ export default function Husplanen() {
                 bedroomPack={bedroom.pack}
                 onBedroomPackError={bedroom.onRenderError}
                 sceneRef={attachScene}
-                plan={plan}
+                plan={scenePlan}
                 view={sceneView}
+                pickable={!away}
                 selectedId={selectedId}
                 onSelect={(id) => { if (!away) selectItem(id) }}
-                onMoveItem={(id, patch: MovePatch) => { if (!sceneView.locked) update((p) => patchItem(p, id, patch)) }}
-                onDragEnd={editor.commit}
+                onMoveItem={(id, patch: MovePatch) => {
+                  if (sceneView.locked) return
+                  dragging.current = true
+                  showMoving(id)
+                  update((p) => patchItem(p, id, patch))
+                }}
+                onDragEnd={() => {
+                  dragging.current = false
+                  showMoving(null)
+                  editor.commit()
+                }}
                 camera={cam}
                 onCameraDone={() => setCam(null)}
-                highlights={step ?? (previewFix ? afterFocus ?? where.focus : where.focus)}
+                highlights={step ?? (previewFix ? afterFocus ?? where.focus : where.focus ?? distances)}
                 shellToday={!!step?.attic}
                 walking={walking}
                 ghost={step ? null : ghost}
@@ -737,7 +840,7 @@ export default function Husplanen() {
               </div>
             )}
             {open?.kind !== 'tray' && sun}
-            {selected && showsItemBar(open) && (
+            {selected && !placing && showsItemBar(open) && (
               <ItemBar
                 key={selected.id}
                 item={selected}
@@ -758,8 +861,8 @@ export default function Husplanen() {
             )}
           </div>
 
-          {isOpen(open, { kind: 'tray', id: 'add' }) && <AddTray count={plan.items.length} onAdd={addNew} onList={() => openDrawer('list')} />}
-          {isOpen(open, { kind: 'tray', id: 'finishes' }) && <FinishesTray geo={geo} plan={plan} onChange={editor.edit} onCost={() => openDrawer('cost')} />}
+          {isOpen(open, { kind: 'tray', id: 'add' }) && <AddTray count={plan.items.length} onAdd={addNew} onGrab={grab} onList={() => openDrawer('list')} />}
+          {isOpen(open, { kind: 'tray', id: 'finishes' }) && <FinishesTray geo={geo} plan={plan} onChange={editor.edit} onPreview={setFinish} onCost={() => openDrawer('cost')} />}
           {isOpen(open, { kind: 'tray', id: 'view' }) && (
             <ViewTray
               geo={geo}

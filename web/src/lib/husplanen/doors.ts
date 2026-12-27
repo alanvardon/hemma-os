@@ -200,7 +200,7 @@ function belowObstacles(geo: Geometry, plan: Pick<PlanV2, 'items' | 'options'>, 
 }
 
 /** Footprints on the attic floor: furniture (not rugs), storage rooms, closets and stair openings. */
-function atticObstacles(geo: Geometry, plan: Pick<PlanV2, 'items' | 'options'>): { ob: SwingObstacle; polys: Pt[][] }[] {
+export function atticObstacles(geo: Geometry, plan: Pick<PlanV2, 'items' | 'options'>): { ob: SwingObstacle; polys: Pt[][] }[] {
   const B = plan.options.below
   const out: { ob: SwingObstacle; polys: Pt[][] }[] = []
   for (const it of plan.items) {
