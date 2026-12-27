@@ -11,6 +11,8 @@ import Bolanekoll from './Bolanekoll'
 import { ConfirmProvider } from '../components/useConfirm'
 import * as Store from '../lib/mortgage-store'
 import { defaultSettings } from '../lib/mortgage'
+import { openPart, openView } from '../test/bolanekoll'
+import { installNativeDialog } from '../test/nativeDialog'
 
 vi.mock('../lib/mortgage-store')
 vi.mock('../lib/hushallsbudget-store', () => ({ loadBudget: vi.fn(async () => null) }))
@@ -54,6 +56,7 @@ const period = {
   end_date: null, rate: 3.93, rate_type: 'rörlig' as const,
 }
 
+beforeEach(() => installNativeDialog())
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(usePersonIdentity).mockReturnValue(identityView())
@@ -82,12 +85,13 @@ beforeEach(() => {
   vi.mocked(Store.listCatalogBanks).mockResolvedValue([])
 })
 
-describe('Bolanekoll — one-click Ny räntesats (plan 127 §2)', () => {
-  it('opens the standalone create dialog for that part in one click', async () => {
+describe('Bolanekoll — Ny räntesats from the part (plan 127 §2)', () => {
+  it('opens the standalone create dialog for that part', async () => {
     const user = userEvent.setup()
     renderBolanekoll()
 
-    await user.click(await screen.findByRole('button', { name: 'Ny räntesats' }))
+    await openView('loan')
+    await user.click(within(await openPart('p1')).getByRole('button', { name: 'Ny räntesats' }))
 
     const dialog = (await screen.findByRole('heading', { name: 'Ny räntesats', level: 3 })).closest('dialog')!
     expect(dialog.open).toBe(true)
@@ -104,7 +108,8 @@ describe('Bolanekoll — editing a rate period from PartDialog closes it and ope
     renderBolanekoll()
 
     // Open the part for editing, then choose the period's Redigera action.
-    await user.click(await screen.findByRole('button', { name: 'Redigera' }))
+    await openView('loan')
+    await user.click(within(await openPart('p1')).getByRole('button', { name: 'Redigera' }))
     const partDialog = (await screen.findByRole('heading', { name: 'Redigera lånedel', level: 3 })).closest('dialog')!
     await user.click(within(partDialog).getByRole('button', { name: 'Redigera' }))
 

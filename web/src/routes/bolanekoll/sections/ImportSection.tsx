@@ -1,10 +1,9 @@
 import { useMemo, type Dispatch, type RefObject, type SetStateAction } from 'react'
-import { Check, TriangleAlert } from 'lucide-react'
+import { Check, TriangleAlert, X } from 'lucide-react'
 import FileDropzone from '../../../components/FileDropzone'
 import Icon from '../../../components/Icon'
 import { useMessages } from '../../../components/LanguageProvider'
 import Segmented from '../../../components/Segmented'
-import type { LoanPart } from '../../../lib/mortgage'
 import { IMPORT_ACCEPT, type TabularResult } from '../../../lib/tabular'
 import { m as bk, type BolanekollMessages } from '../messages'
 import { fmtMoney, kindLabel, type ImportCfg } from '../shared'
@@ -21,11 +20,10 @@ function sourceText(p: Pick<TabularResult, 'format' | 'delimiter' | 'sheet' | 'h
 // Import payments. The route owns the import itself (reading, queue, saving),
 // so that a started import outlives this card.
 export default function ImportSection({
-  figures, parts, importCfg, setImportCfg, isDragging, setIsDragging, fileInputRef,
-  onFiles, onSwitchSheet, onReTriage, onChooseOther, onCancel, onConfirm, onOpenPart,
+  figures, importCfg, setImportCfg, isDragging, setIsDragging, fileInputRef,
+  onFiles, onSwitchSheet, onReTriage, onChooseOther, onCancel, onConfirm,
 }: {
   figures: MortgageFigures
-  parts: LoanPart[]
   importCfg: ImportCfg | null
   setImportCfg: Dispatch<SetStateAction<ImportCfg | null>>
   isDragging: boolean
@@ -37,7 +35,6 @@ export default function ImportSection({
   onChooseOther: () => void
   onCancel: () => void
   onConfirm: () => void
-  onOpenPart: (id: string | null) => void
 }) {
   const t = useMessages(bk)
   const c = t.common
@@ -65,14 +62,14 @@ export default function ImportSection({
   const addCount = importCfg ? importCfg.triage.filter(t => t.hasAmount && t.classification === 'include').length : 0
 
   return (
-    <section className="card import-card">
-      <div className="card-head"><h2>{t.imp.title}</h2></div>
-      {!parts.length ? (
-        <div className="import-guard">
-          <p>{t.imp.guard}</p>
-          <button type="button" className="btn btn-primary" onClick={() => onOpenPart(null)}>{t.imp.addPart}</button>
-        </div>
-      ) : !importCfg ? (
+    <section className="card import-card" id="import" tabIndex={-1}>
+      <div className="card-head">
+        <h2>{t.imp.title}</h2>
+        {!importCfg && (
+          <button type="button" className="icon-button" aria-label={c.close} title={c.close} onClick={onCancel}><Icon icon={X} size={20} /></button>
+        )}
+      </div>
+      {!importCfg ? (
         <FileDropzone isDragging={isDragging} onDragChange={setIsDragging} inputRef={fileInputRef}
           onFiles={onFiles} accept={IMPORT_ACCEPT} multiple>
           <p className="dropzone-lead">{t.imp.dropLead}<strong>.csv</strong>{t.imp.dropOr}<strong>.xlsx</strong>{t.imp.dropHere}<span className="link-btn">{t.imp.browse}</span>{t.imp.dropEnd}</p>

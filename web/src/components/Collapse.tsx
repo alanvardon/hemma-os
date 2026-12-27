@@ -7,6 +7,8 @@ interface Props {
   open: boolean
   children: ReactNode
   className?: string
+  /** Whether it also unfolds when it is open from the start. */
+  animateFirst?: boolean
 }
 
 // Animates an inline disclosure section open/closed (height + fade) instead
@@ -14,10 +16,10 @@ interface Props {
 // AnimatePresence — a real unmount, not a clipped-but-present box, so
 // collapsed rows leave the tab order rather than staying reachable by
 // keyboard while invisible.
-export default function Collapse({ open, children, className }: Props) {
+export default function Collapse({ open, children, className, animateFirst = true }: Props) {
   const reduce = useReducedMotion()
   return (
-    <AnimatePresence>
+    <AnimatePresence initial={animateFirst}>
       {open && (
         <motion.div
           className={className}

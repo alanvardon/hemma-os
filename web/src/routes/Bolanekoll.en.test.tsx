@@ -4,7 +4,7 @@
 // RTL), wrapped in <LanguageProvider initial="en">. Asserts the headings,
 // dialogs and ledger copy are English, that the bank's "Betalning" keeps its
 // total-incl.-interest meaning, and that no Swedish UI copy leaks through.
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
@@ -13,6 +13,8 @@ import { LanguageProvider } from '../components/LanguageProvider'
 import * as Store from '../lib/mortgage-store'
 import { defaultSettings } from '../lib/mortgage'
 import type { Bank, LoanPart, Mortgage, Payment, Valuation } from '../lib/mortgage'
+import { choose, openLedger, openPanel, openFigure, openPart, openView } from '../test/bolanekoll'
+import { installNativeDialog } from '../test/nativeDialog'
 
 vi.mock('../lib/mortgage-store')
 vi.mock('../lib/hushallsbudget-store', () => ({ loadBudget: vi.fn(async () => null) }))
@@ -51,6 +53,7 @@ const payment = {
   paid_by: 'joint', is_insats: false, paid_split: null, mortgage_id: 'm1',
 } as unknown as Payment
 
+beforeEach(() => installNativeDialog())
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() })
@@ -71,39 +74,62 @@ beforeEach(() => {
 })
 
 describe('Bolånekoll in English (plan 159)', () => {
-  it('renders the page headings, header and document title in English', async () => {
+  it('renders the headings of every view, the header and the document title in English', async () => {
     renderBolanekoll('en')
-    expect(await screen.findByRole('heading', { name: 'Mortgage agreement', level: 2 })).toBeInTheDocument()
+    // Swedish UI copy must not leak into any of the views.
+    const noSwedish = () => {
+      for (const sv of ['Bolåneavtal', 'Översikt', 'Betalningar', 'Betalt', 'Insikter', 'Prognos', 'Tänk om', 'Lägg till', 'Byt bank', 'Tidigare avtal']) {
+        expect(screen.queryByRole('heading', { name: sv })).not.toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: sv })).not.toBeInTheDocument()
+        expect(screen.queryByRole('link', { name: sv })).not.toBeInTheDocument()
+      }
+    }
+    await waitFor(() => expect(document.querySelector('.own')).toBeInTheDocument())
     expect(screen.getByRole('heading', { name: 'Mortgage tracker', level: 1 })).toBeInTheDocument()
-    expect(screen.getByText('Track your mortgage — how much of the home you own vs the bank')).toBeInTheDocument()
-    for (const h of ['Ownership vs bank', 'Insights', 'Projection', 'Import payments', 'Property value', 'Payments', 'Down payments', 'Extra amortisations']) {
+    expect(document.title).toBe('Mortgage tracker · Hemma·OS')
+    for (const h of ['Your share of the home', 'Coming up', 'How it has grown']) {
       expect(screen.getByRole('heading', { name: h, level: 2 })).toBeInTheDocument()
     }
-    expect(document.title).toBe('Mortgage tracker · Hemma·OS')
+    noSwedish()
+    await openPanel('.own-yours')
     expect(screen.getByText('Equity · Market value minus debt')).toBeInTheDocument()
+
+    await openView('payments')
+    expect(screen.getByRole('heading', { name: 'Paid', level: 2 })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Down payment' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Extra' })).toBeInTheDocument()
+    noSwedish()
+
+    await openView('loan')
+    expect(screen.getByRole('region', { name: 'Mortgage agreement' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'What the home is worth', level: 2 })).toBeInTheDocument()
     expect(screen.getByText('with the bank since 2024-03-01')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Change bank' })).toBeInTheDocument()
-    // Swedish UI copy must not leak into the English page.
-    for (const sv of ['Bolåneavtal', 'Betalningar', 'Insikter', 'Prognos', 'Lägg till', 'Byt bank', 'Tidigare avtal']) {
-      expect(screen.queryByRole('heading', { name: sv })).not.toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: sv })).not.toBeInTheDocument()
-    }
+    noSwedish()
+
+    await openView('whatif')
+    expect(screen.getByRole('heading', { name: 'Projection', level: 2 })).toBeInTheDocument()
+    noSwedish()
+
+    await choose('Add', /^Import from the bank/)
+    expect(await screen.findByRole('heading', { name: 'Import payments', level: 2 })).toBeInTheDocument()
+    await openView('loan')
+    await userEvent.click(screen.getByRole('button', { name: 'Agreement …' }))
+    expect(screen.getByRole('menuitem', { name: 'Change bank' })).toBeInTheDocument()
   })
 
   it('labels the bank Betalning as the total debit including interest', async () => {
     const { container } = renderBolanekoll('en')
-    await screen.findByRole('heading', { name: 'Payments', level: 2 })
-    const ledger = container.querySelector('.payments-table') as HTMLElement
+    await openLedger()
+    const ledger = container.querySelector('#betalningar') as HTMLElement
     expect(within(ledger).getByText('Payment (total, incl. interest)')).toBeInTheDocument()
     // User data (the bank's own description) is never translated.
     expect(within(ledger).queryByText('Betalning')).not.toBeInTheDocument()
   })
 
   it('opens the payment dialog with English labels and keeps Swedish in sv', async () => {
-    const user = userEvent.setup()
     renderBolanekoll('en')
-    await user.click(await screen.findByRole('button', { name: '+ Add' }))
-    const dialog = screen.getByRole('dialog', { name: 'Add payment' })
+    await choose('Add', 'Payment')
+    const dialog = await screen.findByRole('dialog', { name: 'Add payment' })
     expect(within(dialog).getByLabelText('Type')).toBeInTheDocument()
     expect(within(dialog).getByRole('option', { name: 'Payment (total, incl. interest)' })).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: 'Save' })).toBeInTheDocument()
@@ -111,22 +137,28 @@ describe('Bolånekoll in English (plan 159)', () => {
 
   it('renders the dashboard figures and row actions in English', async () => {
     const { container } = renderBolanekoll('en')
-    await screen.findByRole('heading', { name: 'Mortgage agreement', level: 2 })
+    await openPanel('.own-bank')
     expect(screen.getByText('Remaining debt')).toBeInTheDocument()
     expect(screen.getByText('Loan-to-value')).toBeInTheDocument()
+    await openFigure('Paid in so far')
     expect(container.querySelector('.cb-label')).toHaveTextContent(/^Paid-in capital \(insatt kapital\) · Down payment plus amortised$/)
     expect(container.querySelector('p.cb-sub')).toHaveTextContent(/of the purchase price \(köpeskilling\) of .* paid in — down payment \(kontantinsats\) .* plus amortised\./)
+    await openView('loan')
+    await openPart('p1')
     expect(screen.getAllByRole('button', { name: 'Edit' }).length).toBeGreaterThan(0)
   })
 
   it('renders the dashboard figures, row actions and dialogs in Swedish', async () => {
     const user = userEvent.setup()
     const { container } = renderBolanekoll('sv')
-    await screen.findByRole('heading', { name: 'Bolåneavtal', level: 2 })
+    await openPanel('.own-bank')
     expect(screen.getByText('Kvarvarande skuld')).toBeInTheDocument()
     expect(screen.getByText('Belåningsgrad')).toBeInTheDocument()
+    await openFigure('Inbetalt hittills')
     expect(container.querySelector('.cb-label')).toHaveTextContent(/^Insatt kapital · Kontantinsats plus amorterat$/)
     expect(container.querySelector('p.cb-sub')).toHaveTextContent(/av köpeskillingen \(.*\) inbetalt — kontantinsats .* plus amorterat\./)
+    await openView('loan')
+    await openPart('p1')
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
     const edits = screen.getAllByRole('button', { name: 'Redigera' })
     await user.click(edits[0])
@@ -138,8 +170,10 @@ describe('Bolånekoll in English (plan 159)', () => {
 
   it('renders the Swedish page unchanged in sv', async () => {
     renderBolanekoll('sv')
-    expect(await screen.findByRole('heading', { name: 'Bolåneavtal', level: 2 })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Bolånekoll', level: 1 })).toBeInTheDocument()
-    expect(screen.getByText('Följ ditt bolån — hur mycket av bostaden du äger jämfört med banken')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Bolånekoll', level: 1 })).toBeInTheDocument()
+    const tabs = await screen.findByRole('navigation', { name: 'Vyer' })
+    expect(within(tabs).getAllByRole('link').map((tab) => tab.textContent)).toEqual(['Översikt', 'Betalningar', 'Lån & räntor', 'Tänk om'])
+    await openView('loan')
+    expect(await screen.findByRole('region', { name: 'Bolåneavtal' })).toBeInTheDocument()
   })
 })

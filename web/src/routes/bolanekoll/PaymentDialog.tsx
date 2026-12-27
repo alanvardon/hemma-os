@@ -29,6 +29,10 @@ interface PayDlgProps {
   displayNames?: { a: string; b: string }; selfSlot?: 'a' | 'b' | null
   onSave: (data: Omit<Payment, 'id' | 'created_at'>) => void
   onDelete: (id: string) => void; onClose: () => void
+  /** What a new payment starts as, when it is added from a filtered list. */
+  preset?: { entryType: 'payment' | 'down_payment' | 'extra_amortization'; partId: string | null }
+  /** Copy the saved payment to other loan parts. */
+  onCopy: (source: Payment) => void
 }
 
 function entryTypeFor(payment: Payment | null | undefined): EntryType {
@@ -44,7 +48,7 @@ function paymentKind(type: EntryType): Payment['kind'] {
   return type === 'extra_amortization' ? 'amortization' : type
 }
 
-export default function PaymentDialog({ open, id, payments, parts, settings, mortgages, banks, activeMortgageId, displayNames, selfSlot, onSave, onDelete, onClose }: PayDlgProps) {
+export default function PaymentDialog({ open, id, payments, parts, settings, mortgages, banks, activeMortgageId, displayNames, selfSlot, preset, onSave, onDelete, onClose, onCopy }: PayDlgProps) {
   const t = useMessages(m)
   const c = t.common, d = t.payDlg
   const rec = id ? payments.find(p => p.id === id) : null
@@ -63,7 +67,7 @@ export default function PaymentDialog({ open, id, payments, parts, settings, mor
   const [legacyDerived, setLegacyDerived] = useState(false)
   useEffect(() => {
     if (!open) return
-    const entryType = entryTypeFor(rec)
+    const entryType = rec ? entryTypeFor(rec) : preset?.entryType ?? 'payment'
     const joint = entryType === 'payment' || entryType === 'interest'
     const isExtra = entryType === 'extra_amortization'
     let splitA = '', splitB = '', touched = false, derived = false
@@ -79,7 +83,7 @@ export default function PaymentDialog({ open, id, payments, parts, settings, mor
     }
     setForm({
       date: rec?.date || todayISO(),
-      loan_part_id: rec?.loan_part_id || (parts[0]?.id || ''),
+      loan_part_id: rec?.loan_part_id || preset?.partId || (parts[0]?.id || ''),
       entryType,
       amount: rec?.amount ? String(rec.amount) : '',
       balance_after: rec?.balance_after != null ? String(rec.balance_after) : '',
@@ -301,6 +305,9 @@ export default function PaymentDialog({ open, id, payments, parts, settings, mor
               </p>
             )}
           </div>
+          {rec && parts.length > 1 && (
+            <button type="button" className="btn btn-ghost panel-copy" onClick={() => onCopy(rec)}>{t.pay.copyToParts}</button>
+          )}
         </PanelBody>
         <PanelFooter start={id && <button type="button" className="btn btn-ghost btn-danger" onClick={() => onDelete(id)}>{c.delete}</button>}>
           <button type="button" className="btn btn-ghost" onClick={onClose}>{c.cancel}</button>

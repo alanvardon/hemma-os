@@ -1,15 +1,19 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react'
 import { useReducedMotion } from 'motion/react'
-import { Settings2 } from 'lucide-react'
-import Icon from '../components/Icon'
-import PageHeader from '../components/PageHeader'
+import { FileUp, House, Percent, Plus, ReceiptText, Settings2, SlidersHorizontal, Trash2, Undo2 } from 'lucide-react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import type { MenuEntry } from '../components/ActionMenu'
 import ReadFailed from '../components/ReadFailed'
 import { useReadFailed } from '../components/useReadFailed'
-import ThemeToggle from '../components/ThemeToggle'
+import { SHEET_QUERY } from '../components/sheetQuery'
+import ToolBar, { type ToolBarTab } from '../components/ToolBar'
 import UndoToast from '../components/UndoToast'
 import { openHouseholdDialog } from '../components/HouseholdMenu'
 import { useConfirm } from '../components/useConfirm'
+import { useDisplayMenu } from '../components/useDisplayMenu'
+import { shortcutLabel } from '../lib/shortcut'
 import { useToolPageActive } from '../lib/toolTransition'
+import { useMedia } from '../lib/useMedia'
 import {
   parseCsv, parseAmount, autoMapColumns, classifyKind,
   makePayment, flagDuplicates, assignPaymentsToPart,
@@ -36,24 +40,23 @@ import SurchargeDialog from './bolanekoll/SurchargeDialog'
 import AgreementDialog from './bolanekoll/AgreementDialog'
 import BankChangeWizard from './bolanekoll/BankChangeWizard'
 import AgreementHistoryDialog from './bolanekoll/AgreementHistoryDialog'
-import AgreementSection from './bolanekoll/sections/AgreementSection'
-import DashboardSection from './bolanekoll/sections/DashboardSection'
-import DownPaymentsSection from './bolanekoll/sections/DownPaymentsSection'
-import ExtraAmortisationsSection from './bolanekoll/sections/ExtraAmortisationsSection'
 import ImportSection from './bolanekoll/sections/ImportSection'
-import InsightsSection, { type BridgePeriod } from './bolanekoll/sections/InsightsSection'
-import NextChargeSection from './bolanekoll/sections/NextChargeSection'
-import OwnershipChartSection from './bolanekoll/sections/OwnershipChartSection'
-import PaymentsSection from './bolanekoll/sections/PaymentsSection'
 import PolicyRateSection from './bolanekoll/sections/PolicyRateSection'
-import ProjectionSection from './bolanekoll/sections/ProjectionSection'
-import ValuationsSection from './bolanekoll/sections/ValuationsSection'
+import ExplainPanel, { type Explained } from './bolanekoll/views/ExplainPanel'
+import LoanRatesView from './bolanekoll/views/LoanRatesView'
+import OverviewView from './bolanekoll/views/OverviewView'
+import PaymentsView from './bolanekoll/views/PaymentsView'
+import WhatIfView from './bolanekoll/views/WhatIfView'
 import { parseScenarioRate } from './bolanekoll/format'
+import { interestIn, type BridgePeriod } from './bolanekoll/growth'
 import { fmtMoney, currencyState, type TriageRow, type ImportCfg } from './bolanekoll/shared'
 import { useLang, useMessages } from '../components/LanguageProvider'
 import { m as bk, readErrorText } from './bolanekoll/messages'
+import { useFileDrop } from './bolanekoll/useFileDrop'
+import { useLedgerView } from './bolanekoll/useLedgerView'
 import { useMortgageFigures } from './bolanekoll/useMortgageFigures'
 import { useMortgageWorkspace } from './bolanekoll/useMortgageWorkspace'
+import { useNoticeHeight } from './bolanekoll/useNoticeHeight'
 import { usePolicyRate } from './bolanekoll/usePolicyRate'
 
 // ── Main component ─────────────────────────────────────────────────────────
@@ -73,12 +76,33 @@ function scoreHeaderRow(headers: string[]): number {
   return [m.date, m.specification, m.amount, m.balance, m.loan_number].filter(v => v != null).length
 }
 
+const VIEWS = ['overview', 'payments', 'loan', 'whatif'] as const
+type View = typeof VIEWS[number]
+
 export default function Bolanekoll() {
   const active = useToolPageActive('/bolanekoll')
   const t = useMessages(bk)
   const { lang } = useLang()
   const c = t.common
   useLayoutEffect(() => { document.documentElement.classList.remove('calc-layout') }, [])
+  useNoticeHeight()
+  const displayMenu = useDisplayMenu()
+  const sheet = useMedia(SHEET_QUERY)
+
+  // The view is in the address (D6): it survives a reload, and Back leaves the tool.
+  // Not useSearchParams: no other page needs it, and it would be added to the
+  // JavaScript that Home waits for (e2e/route-pages.spec.ts).
+  const { search } = useLocation()
+  const navigate = useNavigate()
+  const asked = new URLSearchParams(search).get('view')
+  const view: View = VIEWS.find(v => v === asked) ?? 'overview'
+  const addressOf = (v: View) => {
+    const next = new URLSearchParams(search)
+    if (v === 'overview') next.delete('view')
+    else next.set('view', v)
+    return next.toString()
+  }
+  const showView = (v: View) => { if (v !== view) navigate({ search: addressOf(v) }, { replace: true }) }
 
   const workspace = useMortgageWorkspace()
   const {
@@ -103,12 +127,13 @@ export default function Bolanekoll() {
   // Whole-household shared costs (joint costs only) pulled from Hushållsbudget,
   // for the rate what-if's "total per month" chips. null until loaded / no budget.
   const [householdCosts, setHouseholdCosts] = useState<number | null>(null)
-  const [paymentFilter, setPaymentFilter] = useState('all')
-  // Betalningar discloses one calendar month at a time (plan 115): 1 = only
-  // the newest populated month, 'all' = every bucket, N = the N newest buckets.
-  const [payMonthsShown, setPayMonthsShown] = useState<number | 'all'>(1)
+  const ledgerView = useLedgerView()
   const [isDragging, setIsDragging] = useState(false)
+  // Whether the import is on the page: with a file to review, or waiting for one.
+  const [importOpen, setImportOpen] = useState(false)
   const [importCfg, setImportCfg] = useState<ImportCfg | null>(null)
+  const importNow = useRef(importCfg)
+  useEffect(() => { importNow.current = importCfg })
   // Bumped per read so a slow earlier read can never overwrite a later one.
   const readSeq = useRef(0)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -122,14 +147,10 @@ export default function Bolanekoll() {
   // this same state, so a correction never stacks on top of another dialog.
   const [periodDlg, setPeriodDlg] = useState<{ open: boolean; partId: string | null; id: string | null }>({ open: false, partId: null, id: null })
   const [valDlg, setValDlg] = useState<{ open: boolean; id: string | null }>({ open: false, id: null })
-  const [payDlg, setPayDlg] = useState<{ open: boolean; id: string | null }>({ open: false, id: null })
+  const [payDlg, setPayDlg] = useState<{ open: boolean; id: string | null; preset?: ComponentProps<typeof PaymentDialog>['preset'] }>({ open: false, id: null })
   const [copyDlg, setCopyDlg] = useState<{ open: boolean; source: Payment | null }>({ open: false, source: null })
-  const [expandedPays, setExpandedPays] = useState<Set<string>>(new Set())
-  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set())
-  const groupsSeeded = useRef(false)
-  const [avslutadeOpen, setAvslutadeOpen] = useState(false)
-  // Plan 127 §4 — the Kommande band starts collapsed, same as Avslutade.
-  const [kommandeOpen, setKommandeOpen] = useState(false)
+  const [closedOpen, setClosedOpen] = useState(false)
+  const [explained, setExplained] = useState<{ open: boolean; what: Explained | null }>({ open: false, what: null })
   const reduceMotion = useReducedMotion()
   const [settingsDlg, setSettingsDlg] = useState(false)
   const [profileDlg, setProfileDlg] = useState(false)
@@ -149,26 +170,46 @@ export default function Bolanekoll() {
   // Pull the household's shared-cost total from Hushållsbudget once, for the
   // rate what-if's "total per month" chips. Read-only: never writes the budget.
   useEffect(() => { let live = true; loadBudget().then(b => { if (live && b) setHouseholdCosts(computeBudget(b).costsJoint) }); return () => { live = false } }, [])
-  // Collapse the ledger back to just the newest month whenever the part filter changes.
-  useEffect(() => { setPayMonthsShown(1) }, [paymentFilter])
-
   // ── Derived data ───────────────────────────────────────────────────────────
   const figures = useMortgageFigures({ workspace, today, valuesUnknown, extraAmort, whatIfRate, householdCosts })
   const {
     activeViewParts, activeViewPayments, activeParts, activeAgreementParts, partNameById,
-    loanGroups, hypRate, prognos, effectiveProfile, bankSuggestion, agreementCount, activeBankFit,
+    estimatedPaymentIds, hypRate, prognos, effectiveProfile, bankSuggestion, agreementCount, activeBankFit,
     canRevertBankChange, identityView, mappedSlot, ownerName,
   } = figures
 
-  useEffect(() => {
-    if (groupsSeeded.current || !loanGroups.length) return
-    groupsSeeded.current = true
-    setExpandedGroups(new Set(loanGroups.filter(g => g.is_catchall || g.expired).map(g => g.key)))
-  }, [loanGroups])
+  // A part that has been closed or deleted can no longer be chosen.
+  const ledger = activeParts.some(p => p.id === ledgerView.part) ? ledgerView : { ...ledgerView, part: 'all' }
+  const interest = interestIn(bridgePeriod, payments, today)
+  const hasLoan = !loansUnknown && parts.length > 0
 
-  function toggleGroup(key: string) {
-    setExpandedGroups(prev => { const s = new Set(prev); s.has(key) ? s.delete(key) : s.add(key); return s })
-  }
+  // ── Moving between the views ───────────────────────────────────────────────
+  const main = useRef<HTMLElement>(null)
+  const shownView = useRef(view)
+  /** A section to go to once its view is there. */
+  const [goTo, setGoTo] = useState<string | null>(null)
+  useEffect(() => {
+    const changed = shownView.current !== view
+    shownView.current = view
+    if (changed) setExplained(e => (e.open ? { ...e, open: false } : e))
+    const target = goTo && document.getElementById(goTo)
+    // Not there: its view is still on its way.
+    if (goTo && (target || changed)) setGoTo(null)
+    if (target) {
+      target.scrollIntoView({ behavior: changed || reduceMotion ? 'auto' : 'smooth', block: 'start' })
+      target.focus({ preventScroll: true })
+      return
+    }
+    if (!changed) return
+    window.scrollTo(0, 0)
+    // A tab keeps the focus. A button in the old view is gone, and took it along.
+    if (!document.activeElement || document.activeElement === document.body) main.current?.focus({ preventScroll: true })
+  }, [view, goTo, reduceMotion])
+
+  const explain = (what: Explained) => setExplained({ open: true, what })
+  const closeExplained = () => setExplained(e => ({ ...e, open: false }))
+  /** One panel or dialog at a time: what an explanation leads to takes its place. */
+  const instead = <A extends unknown[]>(open: (...args: A) => void) => (...args: A) => { closeExplained(); open(...args) }
 
   async function commitScenarioRate(draft: string): Promise<void> {
     const rate = parseScenarioRate(draft)
@@ -209,12 +250,6 @@ export default function Bolanekoll() {
     setScenarioRateError('')
     void commitScenarioRate(draft)
   }
-
-  const [showFuture, setShowFuture] = useState(false)
-  // Loan-part filter for the expected-charge block — only the parts that
-  // actually have an upcoming charge appear as options (a part with nothing
-  // pending would filter to an empty list).
-  const [prognosFilter, setPrognosFilter] = useState<string>('all')
 
   // ── Import ───────────────────────────────────────────────────────────────
   function buildTriage(parsed: CsvResult, mapping: ColMapping, importPart: string): TriageRow[] {
@@ -292,14 +327,32 @@ export default function Bolanekoll() {
       arr = [xls]
     }
     if (!activeParts.length) { showToast(t.page.addPartFirstToast); return }
+    // Files dropped during a review wait for their turn.
+    if (importNow.current) {
+      setImportCfg(p => (p ? { ...p, queue: [...p.queue, ...arr] } : p))
+      showToast(t.imp.queued(arr.length))
+      showView('payments')
+      return
+    }
     const seq = ++readSeq.current
     try {
       const cfg = await loadFile(arr[0])
       if (seq !== readSeq.current) return
       setImportCfg({ ...cfg, queue: arr.slice(1), qIdx: 0 })
+      openImport()
     } catch (err) {
       if (seq === readSeq.current) failRead(err)
     }
+  }
+  function openImport() {
+    setImportOpen(true)
+    showView('payments')
+    setGoTo('import')
+  }
+  function closeImport() {
+    setImportOpen(false)
+    setImportCfg(null)
+    if (fileInputRef.current) fileInputRef.current.value = ''
   }
   // Re-read a multi-sheet workbook on another sheet; the queue is untouched.
   async function switchSheet(sheet: string) {
@@ -366,19 +419,30 @@ export default function Bolanekoll() {
     }
     // The payments are kept; a queued file that cannot be read must not be
     // reported as a save error.
-    if (importCfg.queue.length) {
+    const queue = importNow.current?.queue ?? []
+    if (queue.length) {
       const seq = ++readSeq.current
       try {
-        const cfg = await loadFile(importCfg.queue[0])
-        if (seq === readSeq.current) setImportCfg({ ...cfg, queue: importCfg.queue.slice(1), qIdx: importCfg.qIdx + 1 })
+        const cfg = await loadFile(queue[0])
+        if (seq === readSeq.current) setImportCfg({ ...cfg, queue: importNow.current?.queue.slice(1) ?? [], qIdx: importCfg.qIdx + 1 })
       } catch (err) { if (seq === readSeq.current) failRead(err) }
-    } else setImportCfg(null)
+    } else closeImport()
   }
+
+  const dropping = useFileDrop(hasLoan, handleFiles)
 
   // ── Handlers ─────────────────────────────────────────────────────────────
   const openPart = (id: string | null) => setPartDlg({ open: true, id })
   const openValuation = (id: string | null) => setValDlg({ open: true, id })
   const openPayment = (id: string | null) => setPayDlg({ open: true, id })
+  /** From the ledger, a new payment starts as what the list is filtered on. */
+  const addToLedger = () => setPayDlg({
+    open: true, id: null,
+    preset: {
+      entryType: ledger.kind === 'down' ? 'down_payment' : ledger.kind === 'extra' ? 'extra_amortization' : 'payment',
+      partId: ledger.part === 'all' ? null : ledger.part,
+    },
+  })
 
   async function handleSavePart(data: Omit<LoanPart, 'id' | 'created_at'>) {
     if (await workspaceActions.parts.save(data, partDlg.id)) {
@@ -416,16 +480,12 @@ export default function Bolanekoll() {
     }
   }
 
-  function toggleExpandPay(id: string) {
-    setExpandedPays(prev => { const s = new Set(prev); s.has(id) ? s.delete(id) : s.add(id); return s })
+  /** The payments whose interest is missing, folded out. */
+  function showEstimated() {
+    ledger.showMonths([...new Set(payments.filter(p => estimatedPaymentIds.has(p.id)).map(p => monthKey(p.date)).filter(Boolean))])
+    showView('payments')
+    setGoTo('betalningar')
   }
-
-  const openPayments = useCallback(() => {
-    const target = document.getElementById('betalningar')
-    if (!target) return
-    target.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' })
-    target.focus({ preventScroll: true })
-  }, [reduceMotion])
 
   async function handleDeleteVal(id: string) {
     if (await workspaceActions.valuations.remove(id)) {
@@ -460,13 +520,27 @@ export default function Bolanekoll() {
     }
   }
 
-  const handleLogPredicted = workspaceActions.payments.logPredicted
+  async function approve(entries: typeof figures.pendingEntries) {
+    if (!(await workspaceActions.payments.logPredicted(entries))) return
+    // The part has nothing left for that month: its panel would go on to the next
+    // one, and the same button would approve that too.
+    const last = figures.pendingEntries.every(e => entries.includes(e) || e.charge.loan_part_id !== entries[0].charge.loan_part_id)
+    if (last) setExplained(e => (e.what?.what === 'charge' && e.open ? { ...e, open: false } : e))
+  }
 
+  const clearScope = ledger.part === 'all' ? activeViewPayments : activeViewPayments.filter(p => p.loan_part_id === ledger.part)
   async function clearPayments() {
-    const scoped = paymentFilter === 'all' ? activeViewPayments : activeViewPayments.filter(p => p.loan_part_id === paymentFilter)
-    if (!scoped.length) return
-    if (!(await confirm({ title: t.page.clearTitle(scoped.length), message: t.page.cannotUndo }))) return
-    await workspaceActions.payments.clear(scoped)
+    if (!clearScope.length) return
+    if (!(await confirm({
+      title: t.page.clearTitle(clearScope.length),
+      message: t.page.cannotUndo,
+      lines: [
+        ledger.part === 'all' ? t.menu.deleteAllScope : t.menu.deletePartScope(partNameById(ledger.part)),
+        ...(ledger.kind === 'all' ? [] : [t.menu.deleteHidden]),
+        ...(ledger.part === 'all' && activeViewPayments.length < payments.length ? [t.menu.deleteOld] : []),
+      ],
+    }))) return
+    await workspaceActions.payments.clear(clearScope)
   }
 
   function handleExportCSV() {
@@ -490,26 +564,42 @@ export default function Bolanekoll() {
 
   // ── Render ────────────────────────────────────────────────────────────────
   // While a modal dialog is open, nothing outside it can be used. These two stay
-  // open after a delete, so the messages are shown inside them.
-  const toastHost = partDlg.open ? 'part' : historyDlg ? 'history' : 'page'
+  // open after a delete, and on a phone the explanation after an approval, so the
+  // messages are shown inside them.
+  const toastHost = partDlg.open ? 'part' : historyDlg ? 'history' : explained.open && sheet ? 'explained' : 'page'
   const toasts = (<>
     <div className={'bk-toast' + (toast.show ? ' show' : '')} role="status" aria-live="polite">{toast.msg}</div>
     <UndoToast open={undo.open} message={undo.message} onUndo={undo.undo} onHold={undo.hold} />
   </>)
+  const tabs: ToolBarTab[] = !hasLoan ? [] : [
+    { id: 'overview', label: t.views.overview, icon: House, to: { search: addressOf('overview') } },
+    { id: 'payments', label: t.views.payments, icon: ReceiptText, to: { search: addressOf('payments') }, note: importCfg ? t.views.importOpen : undefined },
+    { id: 'loan', label: t.views.loan, icon: Percent, to: { search: addressOf('loan') } },
+    { id: 'whatif', label: t.views.whatif, icon: SlidersHorizontal, to: { search: addressOf('whatif') } },
+  ]
+  const add: MenuEntry[] = !hasLoan ? [] : [
+    { id: 'import', label: t.menu.import, hint: t.menu.importHint, icon: FileUp, onSelect: openImport },
+    'separator',
+    { id: 'payment', label: t.menu.payment, icon: Plus, onSelect: () => (view === 'payments' ? addToLedger() : openPayment(null)) },
+    { id: 'value', label: t.menu.value, icon: House, onSelect: () => openValuation(null) },
+    { id: 'part', label: t.menu.part, icon: Percent, onSelect: () => openPart(null) },
+  ]
+  const more: MenuEntry[] = [
+    { id: 'undo', label: t.menu.undo, hint: undo.canUndo ? undo.message : undefined, icon: Undo2, shortcut: shortcutLabel('Z'), disabled: !undo.canUndo, onSelect: () => void undo.undo() },
+    'separator',
+    ...displayMenu,
+    { id: 'settings', label: t.settings, icon: Settings2, onSelect: () => setSettingsDlg(true) },
+    ...(hasLoan && view === 'payments' ? ['separator', {
+      id: 'delete-all', danger: true, icon: Trash2, disabled: !clearScope.length, onSelect: () => void clearPayments(),
+      label: ledger.part === 'all' ? t.menu.deleteAll : t.menu.deletePart(partNameById(ledger.part)),
+    }] satisfies MenuEntry[] : []),
+  ]
   return (
     <div className={'bk-root panel-room' + (active ? ' vt-page' : '')}>
-      <PageHeader
-        backTo="/bolanekoll"
-        title={settings.property_name || t.toolName}
-        tagline={t.tagline}
-        saveVisible={saved}
-        actions={<>
-          <button className="btn btn-ghost theme-toggle-btn" onClick={() => setSettingsDlg(true)} title={t.settings} aria-label={t.settings}><Icon icon={Settings2} size={18} /></button>
-          <ThemeToggle />
-        </>}
-      />
+      <ToolBar path="/bolanekoll" title={settings.property_name || t.toolName} tabs={tabs} current={view}
+        add={add} more={more} saveVisible={saved} />
 
-      <main className="wrap">
+      <main className="views" ref={main} tabIndex={-1} aria-label={hasLoan ? t.views[view] : undefined}>
 
         {loansUnknown ? (
         // Nothing until this page's own read is in: saved rows may still come.
@@ -547,65 +637,56 @@ export default function Bolanekoll() {
         )
         ) : (<>
 
-        <DashboardSection figures={figures} parts={parts} settings={settings} loaded={loaded} valuesUnknown={valuesUnknown}
-          onOpenValuation={openValuation} onEnableTracking={handleEnableTracking} />
-
-        {!valuesUnknown && <OwnershipChartSection figures={figures} valuations={valuations} onOpenValuation={openValuation} />}
-
-        {!valuesUnknown && <InsightsSection figures={figures} parts={parts} payments={payments} valuations={valuations}
-          settings={settings} activeMortgage={activeMortgage}
-          bridgePeriod={bridgePeriod} setBridgePeriod={setBridgePeriod} onAskSurcharge={setSurchargeFor} />}
-
-        {!policy.rateFailed && <PolicyRateSection rate={policy} reduceMotion={reduceMotion} />}
-
-        <ProjectionSection figures={figures} parts={parts} valuations={valuations} settings={settings}
-          extraAmort={extraAmort} setExtraAmort={setExtraAmort} setWhatIfRate={setWhatIfRate} whatIfRateRef={whatIfRateRef}
-          scenarioRateError={scenarioRateError} setScenarioRateError={setScenarioRateError}
-          commitScenarioRate={commitScenarioRate} adjustScenarioRate={adjustScenarioRate} />
-
-        <ImportSection figures={figures} parts={parts} importCfg={importCfg} setImportCfg={setImportCfg}
-          isDragging={isDragging} setIsDragging={setIsDragging} fileInputRef={fileInputRef}
-          onFiles={handleFiles} onSwitchSheet={switchSheet} onReTriage={reTriage}
-          onChooseOther={() => { readSeq.current++; setImportCfg(null); if (fileInputRef.current) fileInputRef.current.value = '' }}
-          onCancel={() => { setImportCfg(null); if (fileInputRef.current) fileInputRef.current.value = '' }}
-          onConfirm={confirmImport} onOpenPart={openPart} />
-
-        <AgreementSection figures={figures} parts={parts} payments={payments} periods={periods}
-          activeMortgage={activeMortgage} activeBank={activeBank} reduceMotion={reduceMotion}
-          expandedGroups={expandedGroups} toggleGroup={toggleGroup}
-          kommandeOpen={kommandeOpen} setKommandeOpen={setKommandeOpen}
-          avslutadeOpen={avslutadeOpen} setAvslutadeOpen={setAvslutadeOpen}
-          onOpenPart={openPart} onDeletePart={handleDeletePart}
-          onNewRate={partId => setPeriodDlg({ open: true, partId, id: null })} onEditPeriod={handleEditPeriod}
-          onOpenProfile={() => setProfileDlg(true)} onOpenSurcharge={setSurchargeFor}
-          onChangeBank={() => setChangeDlg(true)} onOpenHistory={() => setHistoryDlg(true)} />
-
-        <ValuationsSection valuations={valuations} loaded={loaded} valuesUnknown={valuesUnknown}
-          onOpenValuation={openValuation} onDeleteValuation={handleDeleteVal} />
-
-        {/* ── Payments: one card, led by the charges the rows come from ── */}
-        <section className="card">
-          <NextChargeSection figures={figures} showFuture={showFuture} setShowFuture={setShowFuture}
-            prognosFilter={prognosFilter} setPrognosFilter={setPrognosFilter} onApprove={handleLogPredicted} />
-          <PaymentsSection figures={figures} parts={parts} payments={payments} settings={settings} reduceMotion={reduceMotion}
-            paymentFilter={paymentFilter} setPaymentFilter={setPaymentFilter}
-            payMonthsShown={payMonthsShown} setPayMonthsShown={setPayMonthsShown}
-            expandedPays={expandedPays} toggleExpandPay={toggleExpandPay}
-            onOpenPayment={openPayment} onCopyPayment={source => setCopyDlg({ open: true, source })}
-            onDeletePayment={handleDeletePay} onClearPayments={clearPayments} />
-        </section>
-
-        <DownPaymentsSection figures={figures} onShowPayments={openPayments}
-          onOpenPayment={openPayment} onDeletePayment={handleDeletePay} />
-
-        <ExtraAmortisationsSection figures={figures} settings={settings} onShowPayments={openPayments}
-          onOpenPayment={openPayment} onDeletePayment={handleDeletePay} />
+        {view === 'overview' && (
+          <OverviewView figures={figures} parts={parts} payments={payments} periods={periods} valuations={valuations} policy={policy}
+            hasAgreement={!!activeMortgage} loaded={loaded} valuesUnknown={valuesUnknown}
+            bridgePeriod={bridgePeriod} setBridgePeriod={setBridgePeriod} interest={interest}
+            onExplain={what => explain({ what })} onOpenValuation={openValuation} onOpenPart={openPart}
+            onShowEstimated={showEstimated} onShowRates={() => showView('loan')} onApprove={approve} />
+        )}
+        {view === 'payments' && (
+          <PaymentsView figures={figures} settings={settings} ledger={ledger}
+            importSection={(importOpen || importCfg) && (
+              <ImportSection figures={figures} importCfg={importCfg} setImportCfg={setImportCfg}
+                isDragging={isDragging} setIsDragging={setIsDragging} fileInputRef={fileInputRef}
+                onFiles={handleFiles} onSwitchSheet={switchSheet} onReTriage={reTriage}
+                onChooseOther={() => { readSeq.current++; setImportCfg(null); if (fileInputRef.current) fileInputRef.current.value = '' }}
+                onCancel={closeImport} onConfirm={confirmImport} />
+            )}
+            onApprove={approve} onExplainPart={partId => explain({ what: 'charge', partId })}
+            onOpenPayment={openPayment} onAdd={addToLedger} onImport={openImport} />
+        )}
+        {view === 'loan' && (
+          <LoanRatesView figures={figures} payments={payments} periods={periods} valuations={valuations}
+            activeMortgage={activeMortgage} activeBank={activeBank} loaded={loaded} valuesUnknown={valuesUnknown}
+            closedOpen={closedOpen} setClosedOpen={setClosedOpen}
+            policySection={!policy.rateFailed && <PolicyRateSection rate={policy} reduceMotion={reduceMotion} />}
+            onExplainPart={partId => explain({ what: 'part', partId })} onOpenPart={openPart}
+            onNewRate={partId => handleEditPeriod(partId, null)} onEditPeriod={handleEditPeriod}
+            onOpenProfile={() => setProfileDlg(true)} onOpenSurcharge={setSurchargeFor}
+            onChangeBank={() => setChangeDlg(true)} onOpenHistory={() => setHistoryDlg(true)} onOpenValuation={openValuation} />
+        )}
+        {view === 'whatif' && (
+          <WhatIfView figures={figures} parts={parts} valuations={valuations} settings={settings}
+            extraAmort={extraAmort} setExtraAmort={setExtraAmort} setWhatIfRate={setWhatIfRate} whatIfRateRef={whatIfRateRef}
+            scenarioRateError={scenarioRateError} setScenarioRateError={setScenarioRateError}
+            commitScenarioRate={commitScenarioRate} adjustScenarioRate={adjustScenarioRate} />
+        )}
 
         </>)}
 
       </main>
 
+      {dropping && <div className="drop-veil" aria-hidden="true"><p>{t.views.dropHere}</p></div>}
+
       {/* ── Dialogs ── */}
+      {/* First, so that focus is back on the page before what it leads to opens. */}
+      <ExplainPanel open={explained.open} explained={explained.what} onClose={closeExplained}
+        figures={figures} payments={payments} periods={periods} valuations={valuations} settings={settings}
+        activeMortgage={activeMortgage} bridgePeriod={bridgePeriod} interest={interest}
+        onEnableTracking={handleEnableTracking} onAskSurcharge={instead(setSurchargeFor)} onApprove={approve}
+        onEditPart={instead(openPart)} onNewRate={instead(partId => handleEditPeriod(partId, null))} onOpenValuation={instead(openValuation)}
+        toasts={toastHost === 'explained' && toasts} />
       <PartDialog open={partDlg.open} id={partDlg.id} parts={parts} periods={periods} payments={payments}
         onSave={handleSavePart} onDelete={handleDeletePart} onClose={() => setPartDlg({ open: false, id: null })}
         onEditPeriod={handleEditPeriod} onDeletePeriod={handleDeletePeriod}
@@ -621,7 +702,8 @@ export default function Bolanekoll() {
       <PaymentDialog open={payDlg.open} id={payDlg.id} payments={payments} parts={parts} settings={settings}
         mortgages={mortgages} banks={banks} activeMortgageId={activeMortgage?.id ?? null}
         displayNames={{ a: ownerName('a'), b: ownerName('b') }} selfSlot={mappedSlot}
-        onSave={handleSavePay} onDelete={handleDeletePay} onClose={() => setPayDlg({ open: false, id: null })} />
+        preset={payDlg.preset} onSave={handleSavePay} onDelete={handleDeletePay} onClose={() => setPayDlg({ open: false, id: null })}
+        onCopy={source => { setPayDlg({ open: false, id: null }); setCopyDlg({ open: true, source }) }} />
       <CopyToPartsDialog open={copyDlg.open} source={copyDlg.source} parts={parts} onConfirm={ids => copyDlg.source && handleCopyToParts(copyDlg.source, ids)} onClose={() => setCopyDlg({ open: false, source: null })} />
       <SettingsDialog open={settingsDlg} settings={settings}
         bound={mappedSlot != null || (identityView.personFor('bolanekoll', 'a') != null && identityView.personFor('bolanekoll', 'b') != null)}

@@ -31,7 +31,7 @@ export default function SettingsDialog({ open, settings, bound, mapped, boundNam
   const aName = bound ? (boundNames?.a ?? aNameLegacy) : aNameLegacy
   const bName = bound ? (boundNames?.b ?? bNameLegacy) : bNameLegacy
   return (
-    <DialogShell open={open} onClose={onClose} className="bk-dialog">
+    <DialogShell open={open} onClose={onClose} className="bk-dialog" ariaLabel={d.title}>
       <form className="dialog-body" onSubmit={submit}>
         <h3 className="dialog-title">{d.title}</h3>
         <div className="form-grid">

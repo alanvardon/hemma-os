@@ -94,7 +94,8 @@ function StackSvg({
   formatMoney: (n: number) => string
 }) {
   const t = useMessages(msgs).charts
-  const m = { top: 12, right: 18, bottom: 34, left: 56 }
+  // The right side has room for half of the last month's name.
+  const m = { top: 12, right: 44, bottom: 34, left: 56 }
   const innerW = Math.max(0, width - m.left - m.right)
   const innerH = Math.max(0, height - m.top - m.bottom)
   const n = data.length
@@ -185,7 +186,7 @@ function StackSvg({
           <AxisBottom
             scale={xScale}
             top={innerH}
-            numTicks={Math.min(8, n)}
+            numTicks={Math.min(8, n, Math.max(2, Math.floor(innerW / 95)))}
             stroke={theme.grid}
             tickStroke={theme.grid}
             tickFormat={(v) => labelAt(Number(v))}
@@ -277,9 +278,9 @@ const BK_FALLBACKS: BkChartTheme = {
   tick: '#8a8175',
   inkMid: '#5b5347',
   paperCard: '#ffffff',
-  mine: '#357a4c',
-  partner: '#3d7e94',
-  bank: '#c08a44',
+  mine: '#156236',
+  partner: '#479b57',
+  bank: '#d5c5ac',
 }
 
 function useBkChartTheme(): BkChartTheme {

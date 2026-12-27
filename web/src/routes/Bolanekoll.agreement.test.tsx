@@ -18,6 +18,8 @@ import Bolanekoll from './Bolanekoll'
 import * as Store from '../lib/mortgage-store'
 import { defaultSettings } from '../lib/mortgage'
 import type { Bank, LoanPart, Mortgage, Payment, RatePeriod, Valuation } from '../lib/mortgage'
+import { chooseAgreement, openFigure, openLedger, openPart, openView } from '../test/bolanekoll'
+import { installNativeDialog } from '../test/nativeDialog'
 
 vi.mock('../lib/mortgage-store')
 vi.mock('../lib/hushallsbudget-store', () => ({ loadBudget: vi.fn(async () => null) }))
@@ -48,6 +50,7 @@ const part: LoanPart = {
   mortgage_id: 'm1',
 }
 
+beforeEach(() => installNativeDialog())
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() })
@@ -73,9 +76,10 @@ beforeEach(() => {
 describe('Bolanekoll — agreement card (plan 109c Stage 1)', () => {
   it('renders the Bolåneavtal header with the bank, relationship start and nested parts, and no inline Bankår/Avisering controls', async () => {
     renderBolanekoll()
+    await openView('loan')
 
-    // The renamed section header.
-    expect(await screen.findByRole('heading', { name: /Bolåneavtal/ })).toBeInTheDocument()
+    // The section is named after the agreement.
+    expect(await screen.findByRole('region', { name: /Bolåneavtal/ })).toBeInTheDocument()
     // Agreement summary: name · bank · "hos banken sedan …" (never binding copy).
     const summary = screen.getByText('Vårt bolån').closest('.agreement-summary')!
     expect(within(summary as HTMLElement).getByText('Danske')).toBeInTheDocument()
@@ -89,15 +93,16 @@ describe('Bolanekoll — agreement card (plan 109c Stage 1)', () => {
     expect(screen.queryByRole('button', { name: 'Lås faktisk/360' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Lås 365' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Månadsslut' })).not.toBeInTheDocument()
-    // The agreement actions ARE present.
-    expect(screen.getByRole('button', { name: 'Bankprofil' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Byt bank' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Tidigare avtal' })).toBeInTheDocument()
+    // The agreement actions ARE present, in the agreement's menu.
+    await userEvent.click(screen.getByRole('button', { name: 'Avtal …' }))
+    expect(screen.getByRole('menuitem', { name: /^Bankprofil/ })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Byt bank' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Tidigare avtal' })).toBeInTheDocument()
   })
 
   it('does NOT show the drift badge when the effective profile has no drift', async () => {
     renderBolanekoll()
-    await screen.findByRole('heading', { name: /Bolåneavtal/ })
+    await openView('loan')
     expect(screen.queryByRole('button', { name: /Villkor avviker/ })).not.toBeInTheDocument()
   })
 
@@ -132,6 +137,7 @@ describe('Bolanekoll — agreement card (plan 109c Stage 1)', () => {
     const user = userEvent.setup()
     renderBolanekoll()
 
+    await openView('loan')
     const badge = await screen.findByRole('button', { name: /Villkor avviker/ })
     await user.click(badge)
     // The modal opens with the full drift explanation.
@@ -189,8 +195,8 @@ describe('Bolanekoll — bank profile modal save (plan 109c Stage 1)', () => {
     const user = userEvent.setup()
     renderBolanekoll()
 
-    await user.click(await screen.findByRole('button', { name: 'Bankprofil' }))
-    const dialog = screen.getByRole('dialog', { name: 'Bankprofil' }) as HTMLDialogElement
+    await chooseAgreement('Bankprofil')
+    const dialog = await screen.findByRole('dialog', { name: 'Bankprofil' }) as HTMLDialogElement
     // Lock the year-basis to 365 so the save writes a declared lock.
     await user.click(within(dialog).getByRole('radio', { name: '365' }))
     await user.click(within(dialog).getByRole('button', { name: 'Spara' }))
@@ -207,8 +213,8 @@ describe('Bolanekoll — bank profile modal save (plan 109c Stage 1)', () => {
     const user = userEvent.setup()
     renderBolanekoll()
 
-    await user.click(await screen.findByRole('button', { name: 'Bankprofil' }))
-    const dialog = screen.getByRole('dialog', { name: 'Bankprofil' }) as HTMLDialogElement
+    await chooseAgreement('Bankprofil')
+    const dialog = await screen.findByRole('dialog', { name: 'Bankprofil' }) as HTMLDialogElement
     await user.click(within(dialog).getByRole('radio', { name: '365' }))
     await user.click(within(dialog).getByRole('button', { name: 'Spara' }))
 
@@ -227,8 +233,8 @@ describe('Bolanekoll — bank profile modal save (plan 109c Stage 1)', () => {
     const user = userEvent.setup()
     renderBolanekoll()
 
-    await user.click(await screen.findByRole('button', { name: 'Bankprofil' }))
-    const dialog = screen.getByRole('dialog', { name: 'Bankprofil' }) as HTMLDialogElement
+    await chooseAgreement('Bankprofil')
+    const dialog = await screen.findByRole('dialog', { name: 'Bankprofil' }) as HTMLDialogElement
     await user.click(within(dialog).getByRole('radio', { name: 'Fast månad' }))
     await user.click(within(dialog).getByRole('button', { name: 'Spara' }))
 
@@ -254,8 +260,8 @@ describe('Bolanekoll — bank profile modal save (plan 109c Stage 1)', () => {
     const user = userEvent.setup()
     renderBolanekoll()
 
-    await user.click(await screen.findByRole('button', { name: 'Bankprofil' }))
-    const dialog = screen.getByRole('dialog', { name: 'Bankprofil' }) as HTMLDialogElement
+    await chooseAgreement('Bankprofil')
+    const dialog = await screen.findByRole('dialog', { name: 'Bankprofil' }) as HTMLDialogElement
     await user.click(within(dialog).getByRole('radio', { name: '365' }))
     await user.click(within(dialog).getByRole('button', { name: 'Spara' }))
 
@@ -319,45 +325,45 @@ describe('Bolanekoll — active view scopes to the active agreement (plan 109c)'
 
   it('shows only the active + unlinked parts and their combined debt, not the old agreement', async () => {
     const { container } = renderBolanekoll()
-    await screen.findByRole('heading', { name: /Bolåneavtal/ })
+    await openView('overview')
 
     // Active debt = active part (1 000 000) + unlinked part (100 000) = 1 100 000.
     // The old agreement's 300 000 is NOT merged in (the bug would give 1 400 000).
     expect(container.querySelector('[data-current-debt="1100000"]')).not.toBeNull()
     expect(container.querySelector('[data-current-debt="1400000"]')).toBeNull()
 
-    // The loan-part ledger lists the active and unlinked parts, never the old one.
-    const ledger = container.querySelector('.lanedelar-table') as HTMLElement
+    // The loan view lists the active and unlinked parts, never the old one.
+    await openView('loan')
+    const ledger = container.querySelector('.timeline') as HTMLElement
     expect(within(ledger).getByText('Rörlig del')).toBeInTheDocument()
     expect(within(ledger).getByText('Legacy del')).toBeInTheDocument()
     expect(within(ledger).queryByText('Gammal del')).not.toBeInTheDocument()
 
-    // The Bolåneavtal count-pill counts the active-view parts (2), not all 3.
-    const agreementCard = ledger.closest('.card') as HTMLElement
-    expect(within(agreementCard).getByText('2', { selector: '.count-pill' })).toBeInTheDocument()
+    // The agreement counts the active-view parts (2), not all 3.
+    expect(container.querySelector('.agreement-parts-count')).toHaveTextContent('2 lånedelar')
   })
 
   it('keeps the unlinked legacy part visible with an "ej kopplad" repair indicator', async () => {
     const { container } = renderBolanekoll()
-    await screen.findByRole('heading', { name: /Bolåneavtal/ })
+    await openView('loan')
 
-    const ledger = container.querySelector('.lanedelar-table') as HTMLElement
-    const legacyRow = within(ledger).getByText('Legacy del').closest('tr') as HTMLElement
+    const ledger = container.querySelector('.timeline') as HTMLElement
+    const legacyRow = within(ledger).getByText('Legacy del').closest('li') as HTMLElement
     expect(within(legacyRow).getByText(/ej kopplad/)).toBeInTheDocument()
     // The linked active part carries no repair flag.
-    const activeRow = within(ledger).getByText('Rörlig del').closest('tr') as HTMLElement
+    const activeRow = within(ledger).getByText('Rörlig del').closest('li') as HTMLElement
     expect(within(activeRow).queryByText(/ej kopplad/)).not.toBeInTheDocument()
   })
 
   it('still counts the old agreement’s down payment for ownership (full history, not scoped)', async () => {
     const { container } = renderBolanekoll()
-    await screen.findByRole('heading', { name: /Bolåneavtal/ })
+    await openLedger('Kontantinsats')
 
     // The pre-refinance kontantinsats survives the bank change: it is retained
     // in the Kontantinsatser (ownership) view even though its agreement closed.
     const insatsCard = container.querySelector('#kontantinsatser') as HTMLElement
     expect(insatsCard.querySelector('[data-source-payment-id="dp0"]')).not.toBeNull()
-    expect(within(insatsCard).getByText('1', { selector: '.count-pill' })).toBeInTheDocument()
+    expect(insatsCard.querySelectorAll('.pay-row')).toHaveLength(1)
   })
 })
 
@@ -383,28 +389,28 @@ describe('Bolanekoll — Share reconciles to the köpeskilling', () => {
     })
     vi.mocked(Store.listValuations).mockResolvedValue([purchase])
 
-    const { container } = renderBolanekoll()
-    await screen.findByRole('heading', { name: /Bolåneavtal/ })
+    renderBolanekoll()
+    await openView('loan')
 
-    const ledger = container.querySelector('.lanedelar-table') as HTMLElement
-    const insattRow = ledger.querySelector('tr.ld-insatt') as HTMLElement
+    const ledger = await openPart('p1')
+    const insattRow = ledger.querySelector('.ld-insatt') as HTMLElement
     expect(insattRow).not.toBeNull()
     expect(within(insattRow).getByText('Insatt kapital')).toBeInTheDocument()
     expect(insattRow).toHaveTextContent('50,00 %')
 
-    // The single loan-part group also reads 50 % — not the loan-only 100 %.
-    const groupRow = within(ledger).getByText('Rörlig del').closest('tr') as HTMLElement
+    // The single loan part also reads 50 % — not the loan-only 100 %.
+    const groupRow = ledger.querySelector('.ld-share') as HTMLElement
     expect(groupRow).toHaveTextContent('50,00 %')
     expect(groupRow).not.toHaveTextContent('100,00 %')
   })
 
   it('falls back to the loan-only basis (100 %, no Insatt row) when no köpeskilling is recorded', async () => {
-    const { container } = renderBolanekoll()
-    await screen.findByRole('heading', { name: /Bolåneavtal/ })
+    renderBolanekoll()
+    await openView('loan')
 
-    const ledger = container.querySelector('.lanedelar-table') as HTMLElement
-    expect(ledger.querySelector('tr.ld-insatt')).toBeNull()
-    const groupRow = within(ledger).getByText('Rörlig del').closest('tr') as HTMLElement
+    const ledger = await openPart('p1')
+    expect(ledger.querySelector('.ld-insatt')).toBeNull()
+    const groupRow = ledger.querySelector('.ld-share') as HTMLElement
     expect(groupRow).toHaveTextContent('100,00 %')
   })
 })
@@ -417,7 +423,7 @@ describe('Bolanekoll — stricter amortisation requirement (plan 202)', () => {
     id: 'v-home', created_at: '2026-01-01', date: '2026-01-01', value: 6_500_000, note: '', is_purchase: false,
   }
   const ASK = 'Gäller tillägget?'
-  // The Insikter chips only render once the ledger has a payment.
+  // The figure only renders once the ledger has a payment.
   const interest: Payment = {
     id: 'int-big', created_at: '2026-01-31', loan_part_id: 'p1', date: '2026-01-31', kind: 'interest',
     description: 'Ränta', amount: 12_000, balance_after: 5_000_000, paid_by: 'joint', source: 'import', is_insats: false,
@@ -437,15 +443,16 @@ describe('Bolanekoll — stricter amortisation requirement (plan 202)', () => {
     vi.mocked(Store.updateMortgage).mockReset()
   }
 
-  const chip = () => screen.getByText('Amorteringskrav (uppsk.)').closest('.metric-chip') as HTMLElement
+  const KRAV = 'Amorteringskrav (uppsk.)'
+  const chip = async () => (await openFigure(KRAV)).querySelector('.krav-total') as HTMLElement
 
   it('asks the question on an old unanswered agreement above 4,5 × income, and opens the dialog', async () => {
     seed(agreement)
     const user = userEvent.setup()
     renderBolanekoll()
 
+    expect(await chip()).toHaveTextContent(/3 % · 150\s000\skr\/år/)
     await user.click(await screen.findByRole('button', { name: ASK }))
-    expect(chip()).toHaveTextContent(/3 % · 150\s000\skr\/år/)
     const dialog = screen.getByRole('dialog', { name: 'Skärpt amorteringskrav' }) as HTMLDialogElement
     expect(dialog.open).toBe(true)
     expect(within(dialog).getByRole('radio', { name: 'Vet inte' })).toHaveAttribute('aria-checked', 'true')
@@ -459,8 +466,7 @@ describe('Bolanekoll — stricter amortisation requirement (plan 202)', () => {
   ] as const)('does not ask for %s', async (_name, patch, income) => {
     seed({ ...agreement, ...patch }, income)
     renderBolanekoll()
-    await screen.findByRole('heading', { name: /Bolåneavtal/ })
-    expect(screen.getByText('Amorteringskrav (uppsk.)')).toBeInTheDocument()
+    expect(await openFigure(KRAV)).toHaveTextContent(KRAV)
     expect(screen.queryByRole('button', { name: ASK })).not.toBeInTheDocument()
   })
 
@@ -474,15 +480,15 @@ describe('Bolanekoll — stricter amortisation requirement (plan 202)', () => {
     const user = userEvent.setup()
     renderBolanekoll()
 
-    // The action button reaches the same dialog as the chip question.
-    await user.click(await screen.findByRole('button', { name: 'Skärpt amorteringskrav' }))
-    const dialog = screen.getByRole('dialog', { name: 'Skärpt amorteringskrav' }) as HTMLDialogElement
+    // The agreement's menu reaches the same dialog as the figure's question.
+    await chooseAgreement('Skärpt amorteringskrav')
+    const dialog = await screen.findByRole('dialog', { name: 'Skärpt amorteringskrav' }) as HTMLDialogElement
     await user.click(within(dialog).getByRole('radio', { name: 'Borttaget' }))
     await user.click(within(dialog).getByRole('button', { name: 'Spara' }))
 
     expect(await screen.findByText('Inställningar sparade.')).toBeInTheDocument()
     expect(Store.updateMortgage).toHaveBeenCalledExactlyOnceWith('m1', { income_surcharge: false })
-    expect(chip()).toHaveTextContent(/2 % · 100\s000\skr\/år/)
+    expect(await chip()).toHaveTextContent(/2 % · 100\s000\skr\/år/)
     expect(screen.queryByRole('button', { name: ASK })).not.toBeInTheDocument()
     expect(dialog.open).toBe(false)
   })
@@ -492,6 +498,7 @@ describe('Bolanekoll — stricter amortisation requirement (plan 202)', () => {
     vi.mocked(Store.updateMortgage).mockRejectedValueOnce({ message: 'Failed to fetch' })
     const user = userEvent.setup()
     renderBolanekoll()
+    await openFigure(KRAV)
 
     await user.click(await screen.findByRole('button', { name: ASK }))
     const dialog = screen.getByRole('dialog', { name: 'Skärpt amorteringskrav' }) as HTMLDialogElement
@@ -500,7 +507,7 @@ describe('Bolanekoll — stricter amortisation requirement (plan 202)', () => {
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Ingen anslutning. Ändringen sparades inte i molnet.')
     expect(dialog.open).toBe(true)
-    expect(chip()).toHaveTextContent(/3 %/)
+    expect(await chip()).toHaveTextContent(/3 %/)
     expect(screen.queryByText('Inställningar sparade.')).not.toBeInTheDocument()
   })
 })

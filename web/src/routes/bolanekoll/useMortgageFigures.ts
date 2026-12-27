@@ -5,10 +5,10 @@ import { usePersonIdentity } from '../../components/usePersonIdentity'
 import { usePersonNames } from '../../components/usePersonNames'
 import {
   parseAmount,
-  totalBalance, totalAmortized, totalInterest, ranteavdrag, resolvePartBalance,
+  totalBalance, totalAmortized, resolvePartBalance,
   propertyValue, equity, loanToValue,
   purchasePrice, costBasisEquity, costBasisOwnedPct, costBasisSplit, marketEquitySplit, derivedDeposit,
-  groupLoanParts, weightedAvgRate, amorteringskravStatus,
+  weightedAvgRate, amorteringskravStatus,
   partsForMortgage, paymentsForMortgage, partsMissingRateTerms, partsMissingCurrentRateTerms,
   activeAgreementParts as activeAgreementPartsScope, activeAgreementPayments as activeAgreementPaymentsScope,
   equityTimeline, projectMilestones, monthlyAmortizationRate, monthlyCost, rateWhatIf,
@@ -110,8 +110,6 @@ export function useMortgageFigures({ workspace, today, valuesUnknown, extraAmort
   const eq = useMemo(() => equity(value, balance), [value, balance])
   const ltv = useMemo(() => loanToValue(balance, value), [balance, value])
   const amortized = useMemo(() => totalAmortized(parts, payments), [parts, payments])
-  const interest = useMemo(() => totalInterest(payments), [payments])
-  const deduction = useMemo(() => ranteavdrag(interest), [interest])
   const hasValuation = valuations.length > 0
 
   // Cost-basis equity: valuation-independent, anchored on the flagged köpeskilling.
@@ -128,13 +126,6 @@ export function useMortgageFigures({ workspace, today, valuesUnknown, extraAmort
     [payments],
   )
   const timeline = useMemo(() => equityTimeline(parts, payments, valuations, settings, contributions), [parts, payments, valuations, settings, contributions])
-
-  const loanGroups = useMemo(() => groupLoanParts(activeViewParts, periods, activeViewPayments, today), [activeViewParts, periods, activeViewPayments, today])
-  // Next villkorsändring for the hero note: the soonest dated group. loanGroups
-  // is already ordered expired-first then by ascending end_date, so the first
-  // dated group IS the next (or most-overdue) reprice — and it carries what the
-  // bare date can't: how much of the loan moves, and off which rate.
-  const nextReprice = useMemo(() => loanGroups.find(g => !g.is_catchall && g.days_left != null) ?? null, [loanGroups])
 
   const costRows = useMemo(() => monthlyCost(payments, { ranteavdrag: settings.ranteavdrag }), [payments, settings.ranteavdrag])
   // Plan 126 §2 — the blended rate (and the Prognos "Nu (…)" label it feeds) is
@@ -334,15 +325,15 @@ export function useMortgageFigures({ workspace, today, valuesUnknown, extraAmort
     // The active agreement's scope
     activeViewParts, activeViewPayments, activeParts, archivedParts, activeAgreementParts, partNameById,
     // Debt, value and equity
-    balance, value, eq, ltv, amortized, interest, deduction, hasValuation, estimatedPartIds, estimatedPaymentIds,
+    balance, value, eq, ltv, amortized, hasValuation, estimatedPartIds, estimatedPaymentIds,
     price, hasPurchase, costBasisEq, ownedPct, cbSplit, marketSplit, deposit, insattShareActive, shareOf,
     downPayments, extraAmortizationPayments, timeline, chartData, reconcile,
     // Rates and cost
-    upcoming, loanGroups, nextReprice, lastCost, blended, krav, missingRate, missingCurrentRate,
+    upcoming, lastCost, blended, krav, missingRate, missingCurrentRate,
     // What if
     extra, base, ms, shownScenarioRate, hypRate, whatIf,
     // Coming charges
-    prognos, forecast, pendingSeries, pendingCharges, pendingEntries, futureEntries, staleRows,
+    prognos, forecast, pendingCharges, pendingEntries, futureEntries, staleRows,
     // Bank profile and bank change
     bankSuggestion, effectiveProfile, activeBankFit, agreementCount, canRevertBankChange,
     // People

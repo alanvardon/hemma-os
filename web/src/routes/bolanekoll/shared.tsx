@@ -1,30 +1,10 @@
-import { type ReactNode } from 'react'
-import { motion } from 'motion/react'
 import { Money, Percent } from '../../components/AnimatedNumber'
 import { CURRENCY_SUFFIX } from '../../lib/format'
-import { monthKey, monthLabel } from '../../lib/mortgage'
+import { monthLabel } from '../../lib/mortgage'
 import type { Payment, ColMapping } from '../../lib/mortgage'
 import type { TabularResult } from '../../lib/tabular'
 import type { Lang } from '../../lib/i18n/lang'
 import { dateLocale, type BolanekollMessages } from './messages'
-
-// A <tr> can't animate its own height, so revealed rows animate it inside each
-// cell instead: the td keeps zero vertical padding (see .cell-pad in CSS) and
-// this wrapper tweens the content 0 ↔ auto, so the whole row genuinely grows
-// and shrinks rather than popping in at full height with only a fade.
-export function CellReveal({ reduce, children }: { reduce: boolean | null; children?: ReactNode }) {
-  return (
-    <motion.div
-      style={{ overflow: 'hidden' }}
-      initial={{ height: 0, opacity: 0 }}
-      animate={{ height: 'auto', opacity: 1 }}
-      exit={{ height: 0, opacity: 0 }}
-      transition={reduce ? { duration: 0 } : { duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
-    >
-      <div className="cell-pad">{children}</div>
-    </motion.div>
-  )
-}
 
 // ── Formatters (faithful to mortgagetracker.js) ──────────────────────────────
 
@@ -45,37 +25,6 @@ export function monthLabelFor(mk: string, lang: Lang, t: BolanekollMessages): st
   const m = /^(\d{4})-(\d{2})$/.exec(mk)
   if (!m) return mk
   return new Date(+m[1], +m[2] - 1, 1).toLocaleDateString(dateLocale(lang), { month: 'long', year: 'numeric' })
-}
-
-// Payments ledger discloses by calendar month rather than a fixed row page
-// (plan 115): one bucket per YYYY-MM, newest first. A legacy row with no
-// usable date lands in one shared fallback bucket instead of vanishing.
-export interface PayBucket { key: string; label: string; rows: Payment[] }
-
-// Groups the ledger into month buckets WITHOUT re-sorting the rows themselves:
-// each bucket keeps its rows in the order they arrived, so the store's
-// newest-first date order and created_at tie-break survive within a month. The
-// dated buckets are then ordered newest month first by their YYYY-MM key —
-// chronological because the keys are zero-padded — so the newest populated
-// month leads regardless of the caller's row order (the store already delivers
-// newest-first; deriving it here keeps the disclosure correct even if it
-// doesn't). A calendar month with zero matching rows never produces an empty
-// bucket, so "one more month" always reveals real data. Undated rows form one
-// shared fallback bucket appended last, after every dated month, instead of
-// vanishing.
-export function buildPayBuckets(rows: Payment[], label: (mk: string) => string = monthLabel): PayBucket[] {
-  const byKey = new Map<string, PayBucket>()
-  const undated: Payment[] = []
-  for (const p of rows) {
-    const mk = monthKey(p.date)
-    if (!mk) { undated.push(p); continue }
-    let bucket = byKey.get(mk)
-    if (!bucket) { bucket = { key: mk, label: label(mk), rows: [] }; byKey.set(mk, bucket) }
-    bucket.rows.push(p)
-  }
-  const buckets = [...byKey.values()].sort((a, b) => b.key.localeCompare(a.key))
-  if (undated.length) buckets.push({ key: '', label: label(''), rows: undated })
-  return buckets
 }
 
 export function periodFrom(period: string): string | null {

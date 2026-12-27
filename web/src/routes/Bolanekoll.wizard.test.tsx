@@ -10,7 +10,7 @@
 //   5. history renders the archived agreement as Avslutat with rows scoped to it;
 //   6. Ångra bankbyte shows only while the new agreement is transaction-free,
 //      and a revert failure shows a visible error.
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
@@ -19,6 +19,8 @@ import { ConfirmProvider } from '../components/useConfirm'
 import * as Store from '../lib/mortgage-store'
 import { defaultSettings } from '../lib/mortgage'
 import type { Bank, LoanPart, Mortgage, Payment, RatePeriod } from '../lib/mortgage'
+import { chooseAgreement, openView } from '../test/bolanekoll'
+import { installNativeDialog } from '../test/nativeDialog'
 
 vi.mock('../lib/mortgage-store')
 vi.mock('../lib/hushallsbudget-store', () => ({ loadBudget: vi.fn(async () => null) }))
@@ -46,9 +48,6 @@ const covering: RatePeriod = { id: 'r1', created_at: '2026-01-01', loan_part_id:
 function stubEnv() {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() })
-  // jsdom's <dialog> has no showModal/close — polyfill enough for the tests.
-  HTMLDialogElement.prototype.showModal = function () { this.open = true }
-  HTMLDialogElement.prototype.close = function () { this.open = false }
 }
 
 function seedStore(over: {
@@ -73,6 +72,7 @@ function seedStore(over: {
   vi.mocked(Store.listCatalogBanks).mockResolvedValue([])
 }
 
+beforeEach(() => installNativeDialog())
 beforeEach(() => {
   vi.clearAllMocks()
   stubEnv()
@@ -81,7 +81,7 @@ beforeEach(() => {
 
 // Walk the wizard from a freshly opened page to step 2 (bank chosen + Nästa).
 async function openWizardToDrafts(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('button', { name: 'Byt bank' }))
+  await chooseAgreement('Byt bank')
   const dialog = await screen.findByRole('dialog', { name: 'Byt bank' })
   // Step 1: choose a DIFFERENT household bank (the current one is excluded).
   await user.selectOptions(within(dialog).getByRole('combobox'), 'existing:b2')
@@ -124,10 +124,9 @@ describe('Bolanekoll — change-bank wizard (plan 109c Stage 2)', () => {
       { id: 'catalog-danske', slug: 'danske', label: 'Danske', year_basis: null, billing: null },
       { id: 'catalog-swedbank', slug: 'swedbank', label: 'Swedbank', year_basis: null, billing: null },
     ])
-    const user = userEvent.setup()
     renderBolanekoll()
 
-    await user.click(await screen.findByRole('button', { name: 'Byt bank' }))
+    await chooseAgreement('Byt bank')
     const dialog = await screen.findByRole('dialog', { name: 'Byt bank' })
     const select = within(dialog).getByRole('combobox') as HTMLSelectElement
 
@@ -191,6 +190,8 @@ describe('Bolanekoll — change-bank wizard (plan 109c Stage 2)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Nästa' })) // → confirm
     await user.click(within(dialog).getByRole('button', { name: 'Byt bank' }))
 
+    await waitFor(() => expect(dialog.open).toBe(false))
+    await openView('overview')
     expect(await screen.findByRole('button', { name: /Lägg till räntevillkor/ })).toBeInTheDocument()
     expect(Store.changeMortgageBank).toHaveBeenCalledWith(expect.objectContaining({
       old_mortgage_id: 'm1', bank_id: 'b2', effective_date: expect.any(String),
@@ -207,10 +208,9 @@ describe('Bolanekoll — Tidigare avtal + Ångra bankbyte (plan 109c Stage 2)', 
 
   it('renders the archived agreement as Avslutat with its rows scoped to it, and offers Ångra bankbyte while the new agreement is transaction-free', async () => {
     seedStore({ banks: [b1, b2], mortgages: [predecessor, successor], parts: [oldPart, newPart], payments: [oldPayment], periods: [] })
-    const user = userEvent.setup()
     renderBolanekoll()
 
-    await user.click(await screen.findByRole('button', { name: 'Tidigare avtal' }))
+    await chooseAgreement('Tidigare avtal')
     const dialog = await screen.findByRole('dialog', { name: 'Tidigare avtal' })
     // The archived agreement is labelled Avslutat and its own part/transaction show.
     expect(within(dialog).getByText('Avslutat')).toBeInTheDocument()
@@ -225,10 +225,9 @@ describe('Bolanekoll — Tidigare avtal + Ångra bankbyte (plan 109c Stage 2)', 
   it('hides Ångra bankbyte once the new agreement has a transaction', async () => {
     const newPayment: Payment = { id: 'payn', created_at: '2025-07-01', loan_part_id: 'p1', date: '2025-07-15', kind: 'interest', description: 'Ränta', amount: 1500, balance_after: null, paid_by: 'joint', source: 'import', is_insats: false }
     seedStore({ banks: [b1, b2], mortgages: [predecessor, successor], parts: [oldPart, newPart], payments: [oldPayment, newPayment], periods: [] })
-    const user = userEvent.setup()
     renderBolanekoll()
 
-    await user.click(await screen.findByRole('button', { name: 'Tidigare avtal' }))
+    await chooseAgreement('Tidigare avtal')
     const dialog = await screen.findByRole('dialog', { name: 'Tidigare avtal' })
     expect(within(dialog).queryByRole('button', { name: 'Ångra bankbyte' })).not.toBeInTheDocument()
   })
@@ -239,7 +238,7 @@ describe('Bolanekoll — Tidigare avtal + Ångra bankbyte (plan 109c Stage 2)', 
     const user = userEvent.setup()
     renderBolanekoll()
 
-    await user.click(await screen.findByRole('button', { name: 'Tidigare avtal' }))
+    await chooseAgreement('Tidigare avtal')
     const dialog = await screen.findByRole('dialog', { name: 'Tidigare avtal' }) as HTMLDialogElement
     await user.click(within(dialog).getByRole('button', { name: 'Ångra bankbyte' }))
 

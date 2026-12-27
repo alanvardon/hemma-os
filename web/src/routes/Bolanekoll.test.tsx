@@ -10,7 +10,7 @@
 // The mock boundary is mortgage-store, not supabase — this proves the
 // component *reacts* to what the store throws (plan 49 owns the store↔network
 // layer below). defaultSettings comes from the real, unmocked ../lib/mortgage.
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
@@ -18,6 +18,8 @@ import Bolanekoll from './Bolanekoll'
 import { ConfirmProvider } from '../components/useConfirm'
 import * as Store from '../lib/mortgage-store'
 import { defaultSettings } from '../lib/mortgage'
+import { choose, ledgerRows, openLedger, openPanel, openPart, openView, paymentRow, unfoldLedger } from '../test/bolanekoll'
+import { installNativeDialog } from '../test/nativeDialog'
 
 vi.mock('../lib/mortgage-store')
 vi.mock('../lib/hushallsbudget-store', () => ({ loadBudget: vi.fn(async () => null) }))
@@ -61,6 +63,7 @@ function renderBolanekoll() {
 // from the async list*() reads on mount. With the whole module auto-mocked those
 // return undefined by default, which would crash the mount — so give every read a
 // benign empty result. Individual tests override the one write they care about.
+beforeEach(() => installNativeDialog())
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(usePersonIdentity).mockReturnValue(identityView(null))
@@ -199,6 +202,7 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     vi.mocked(Store.listLoanParts).mockResolvedValue([part])
     vi.mocked(Store.listRatePeriods).mockResolvedValue([period])
     renderBolanekoll()
+    await openView('whatif')
 
     expect(await screen.findByLabelText('Ränta i scenariot / %')).toHaveValue('2.34')
     expect(Store.saveSettings).not.toHaveBeenCalled()
@@ -208,6 +212,7 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     seedScenarioCard()
     const user = userEvent.setup()
     renderBolanekoll()
+    await openView('whatif')
     const input = await screen.findByLabelText('Ränta i scenariot / %')
 
     await user.clear(input)
@@ -236,6 +241,7 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     })
     const user = userEvent.setup()
     const first = renderBolanekoll()
+    await openView('whatif')
     const input = await screen.findByLabelText('Ränta i scenariot / %')
     await user.clear(input)
     await user.type(input, '3,45')
@@ -249,6 +255,7 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     first.unmount()
     seedScenarioCard(savedSettings)
     renderBolanekoll()
+    await openView('whatif')
     expect(await screen.findByLabelText('Ränta i scenariot / %')).toHaveValue('3.45')
   })
 
@@ -275,12 +282,14 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     const user = userEvent.setup()
     renderBolanekoll()
 
+    await waitFor(() => expect(document.querySelector('[data-current-debt]')).toHaveAttribute('data-current-debt', '994000'))
+    const debt = document.querySelector('[data-current-debt]')!.getAttribute('data-current-debt')
+    await openLedger()
+    const ledger = ledgerRows()[0].textContent
+    await openView('whatif')
     const input = await screen.findByLabelText('Ränta i scenariot / %')
     const observedRate = screen.getByText('Nu (2,50 %)')
-    const debt = document.querySelector('[data-current-debt]')!.getAttribute('data-current-debt')
     const forecast = screen.getByText(/ränta över 12 mån/).textContent
-    const ledgerRow = document.querySelector('.payments-table tbody tr')!
-    const ledger = ledgerRow.textContent
     const beforeScenario = screen.getByText('Vid 2,50 %').closest('.metric-chip')!.textContent
 
     await user.clear(input)
@@ -289,15 +298,18 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
 
     expect(screen.getByText('Vid 3,45 %').closest('.metric-chip')!.textContent).not.toBe(beforeScenario)
     expect(screen.getByText('Nu (2,50 %)')).toBe(observedRate)
-    expect(document.querySelector('[data-current-debt]')).toHaveAttribute('data-current-debt', debt!)
     expect(screen.getByText(/ränta över 12 mån/).textContent?.replace(/\s/g, ' ')).toBe(forecast?.replace(/\s/g, ' '))
-    expect(document.querySelector('.payments-table tbody tr')?.textContent?.replace(/\s/g, ' ')).toBe(ledger?.replace(/\s/g, ' '))
+    await openView('overview')
+    expect(document.querySelector('[data-current-debt]')).toHaveAttribute('data-current-debt', debt!)
+    await openLedger()
+    expect(ledgerRows()[0]?.textContent?.replace(/\s/g, ' ')).toBe(ledger?.replace(/\s/g, ' '))
   })
 
   it('does not turn incomplete scenario-rate text into 0 %', async () => {
     seedScenarioCard()
     const user = userEvent.setup()
     renderBolanekoll()
+    await openView('whatif')
     const input = await screen.findByLabelText('Ränta i scenariot / %')
     await user.clear(input)
     await user.type(input, '2,')
@@ -314,6 +326,7 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     vi.mocked(Store.saveSettings).mockRejectedValueOnce({ message: 'Failed to fetch' })
     const user = userEvent.setup()
     const first = renderBolanekoll()
+    await openView('whatif')
     const input = await screen.findByLabelText('Ränta i scenariot / %')
     await user.clear(input)
     await user.type(input, '4,25')
@@ -326,6 +339,7 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
 
     first.unmount()
     renderBolanekoll()
+    await openView('whatif')
     expect(await screen.findByLabelText('Ränta i scenariot / %')).toHaveValue('2.50')
   })
 
@@ -343,7 +357,10 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     const user = userEvent.setup()
     renderBolanekoll()
 
-    await user.click(await screen.findByRole('button', { name: 'Ta bort' }))
+    await openView('loan')
+    await user.click(within(await openPart('p1')).getByRole('button', { name: 'Redigera' }))
+    const editor = screen.getByRole('dialog', { name: 'Redigera lånedel' })
+    await user.click(within(editor).getByRole('button', { name: 'Ta bort' }))
 
     // The delete guard is now a themed ConfirmDialog (plan 91), not native
     // confirm(): the dialog appears, and confirming drives the store delete.
@@ -377,8 +394,8 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     renderBolanekoll()
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Ränta saknas för en eller flera betalningar')
-    await user.click(screen.getByRole('button', { name: '+ Lägg till' }))
-    const dialog = screen.getByRole('dialog', { name: 'Lägg till betalning' })
+    await choose('Lägg till', 'Betalning')
+    const dialog = await screen.findByRole('dialog', { name: 'Lägg till betalning' })
     // Betalning is joint by definition: there is an explanation, but no
     // individual payer/allocation control to accidentally attribute it.
     expect(screen.queryByLabelText('Betalad av')).not.toBeInTheDocument()
@@ -404,7 +421,7 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     const user = userEvent.setup()
     renderBolanekoll()
 
-    await user.click(await screen.findByRole('button', { name: '+ Lägg till' }))
+    await choose('Lägg till', 'Betalning')
     const type = screen.getByLabelText('Typ')
     await user.selectOptions(type, 'down_payment')
     expect(screen.queryByLabelText('Lånedel')).not.toBeInTheDocument()
@@ -438,6 +455,7 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
 
     await screen.findByText('Betalningar')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await openLedger()
     expect(screen.queryByText('ränta saknas · uppskattat')).not.toBeInTheDocument()
   })
 
@@ -461,7 +479,8 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     const user = userEvent.setup()
     renderBolanekoll()
 
-    await user.click(await screen.findByRole('button', { name: 'Redigera i Betalningar' }))
+    await openLedger('Extra')
+    await user.click(paymentRow('insats1'))
     expect(screen.getByLabelText('Person A · fördelning')).toHaveValue('12000')
     expect(screen.getByLabelText('Person B · fördelning')).toHaveValue('8000')
     expect(screen.getByLabelText('Saldo efteråt (valfritt)')).toHaveValue('980000')
@@ -487,7 +506,8 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     const user = userEvent.setup()
     renderBolanekoll()
 
-    await user.click(await screen.findByRole('button', { name: '+ Lägg till' }))
+    await choose('Lägg till', 'Betalning')
+    await screen.findByRole('dialog', { name: 'Lägg till betalning' })
     await user.selectOptions(screen.getByLabelText('Typ'), 'extra_amortization')
     await user.type(screen.getByLabelText('Belopp'), '10000')
 
@@ -520,7 +540,8 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     const user = userEvent.setup()
     renderBolanekoll()
 
-    await user.click(await screen.findByRole('button', { name: '+ Lägg till' }))
+    await choose('Lägg till', 'Betalning')
+    await screen.findByRole('dialog', { name: 'Lägg till betalning' })
     await user.selectOptions(screen.getByLabelText('Typ'), 'extra_amortization')
     await user.type(screen.getByLabelText('Belopp'), '10000')
     const saveBtn = await screen.findByRole('button', { name: 'Spara' })
@@ -560,7 +581,8 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     const user = userEvent.setup()
     renderBolanekoll()
 
-    await user.click(await screen.findByRole('button', { name: '+ Lägg till' }))
+    await choose('Lägg till', 'Betalning')
+    await screen.findByRole('dialog', { name: 'Lägg till betalning' })
     await user.selectOptions(screen.getByLabelText('Typ'), 'extra_amortization')
     await user.type(screen.getByLabelText('Belopp'), '10000')
     await screen.findByLabelText('Person A · fördelning')
@@ -600,7 +622,8 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     const user = userEvent.setup()
     renderBolanekoll()
 
-    await user.click(await screen.findByRole('button', { name: 'Redigera i Betalningar' }))
+    await openLedger('Extra')
+    await user.click(paymentRow('legacy1'))
     // Default ownership is 50/50, so the legacy row derives an even split.
     expect(screen.getByLabelText('Person A · fördelning')).toHaveValue('5000')
     expect(screen.getByLabelText('Person B · fördelning')).toHaveValue('5000')
@@ -635,7 +658,8 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     const user = userEvent.setup()
     renderBolanekoll()
 
-    await user.click(await screen.findAllByRole('button', { name: 'Redigera' }).then(buttons => buttons.at(-1)!))
+    await openLedger()
+    await user.click(paymentRow('pay1'))
     expect(screen.queryByLabelText('Betalad av')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Person A · fördelning')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Spara' }))
@@ -645,7 +669,7 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
       kind: 'payment', balance_after: 994000, paid_by: 'joint', paid_split: null, description: 'Bankens dragning', source: 'import',
     }))
 
-    await user.click((await screen.findAllByRole('button', { name: 'Redigera' })).at(-1)!)
+    await user.click(paymentRow('pay1'))
     await user.selectOptions(screen.getByLabelText('Typ'), 'interest')
     expect(screen.queryByLabelText('Betalad av')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Person A · fördelning')).not.toBeInTheDocument()
@@ -673,16 +697,20 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     vi.mocked(Store.listPayments).mockResolvedValue(payments)
     renderBolanekoll()
 
-    await screen.findByText('Kontantinsatser')
+    await openLedger('Kontantinsats')
     const deposits = document.querySelector('#kontantinsatser')!
-    const extras = document.querySelector('#extra-amorteringar')!
     expect(deposits.querySelector('[data-source-payment-id="down"]')).toBeInTheDocument()
+    expect(deposits.querySelector('[data-payment-id="ordinary"]')).not.toBeInTheDocument()
+    expect(deposits.querySelector('[data-payment-id="extra"]')).not.toBeInTheDocument()
+    await openLedger('Extra')
+    const extras = document.querySelector('#extra-amorteringar')!
     expect(extras.querySelector('[data-source-payment-id="extra"]')).toBeInTheDocument()
-    expect(deposits.querySelector('[data-source-payment-id="ordinary"]')).not.toBeInTheDocument()
-    expect(extras.querySelector('[data-source-payment-id="ordinary"]')).not.toBeInTheDocument()
-    const paymentTable = document.querySelector('.payments-table')!
-    const depositLedgerRow = [...paymentTable.querySelectorAll('tbody > tr')].find(row => /150\s*000/.test(row.textContent || ''))!
-    const extraLedgerRow = [...paymentTable.querySelectorAll('tbody > tr')].find(row => /20\s*000/.test(row.textContent || ''))!
+    expect(extras.querySelector('[data-payment-id="ordinary"]')).not.toBeInTheDocument()
+    expect(extras.querySelector('[data-payment-id="down"]')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('radio', { name: 'Allt' }))
+    unfoldLedger()
+    const depositLedgerRow = ledgerRows().find(row => /150\s*000/.test(row.textContent || ''))!
+    const extraLedgerRow = ledgerRows().find(row => /20\s*000/.test(row.textContent || ''))!
     expect(depositLedgerRow).not.toHaveTextContent('extra amortering')
     expect(extraLedgerRow).toHaveTextContent('extra amortering')
     expect(document.querySelector('#betalningar')!.parentElement).toHaveTextContent(/5\s*000 kr/)
@@ -705,8 +733,8 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     vi.mocked(Store.listPayments).mockResolvedValue(payments)
     renderBolanekoll()
 
-    await screen.findByText('Kontantinsatser')
-    const table = document.querySelector('.kontantinsats-table') as HTMLElement
+    await openLedger('Kontantinsats')
+    const table = document.querySelector('#kontantinsatser') as HTMLElement
     expect(table).toBeInTheDocument()
     expect(within(table).queryByText('Lånedel')).not.toBeInTheDocument()
 
@@ -714,8 +742,9 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     const unlinkedRow = table.querySelector('[data-source-payment-id="unlinked"]') as HTMLElement
     expect(within(linkedRow).queryByText('ej kopplad')).not.toBeInTheDocument()
     expect(within(unlinkedRow).getByText('ej kopplad')).toBeInTheDocument()
-    // The row stays editable via the Betalningar dialog despite losing its own column.
-    expect(within(unlinkedRow).getByRole('button', { name: 'Redigera i Betalningar' })).toBeInTheDocument()
+    // The row itself opens the payment for editing.
+    await userEvent.click(unlinkedRow)
+    expect(screen.getByRole('dialog', { name: 'Redigera betalning' })).toBeInTheDocument()
   })
 
   it('adds an unsplit legacy extra amortering to debt and total equity, splitting it by the ownership share (plan 116)', async () => {
@@ -745,18 +774,20 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     vi.mocked(Store.getSettings).mockResolvedValue(tracked)
     renderBolanekoll()
 
-    await screen.findByText('Eget kapital · Marknadsvärde minus skuld')
+    await waitFor(() => expect(document.querySelector('[data-market-equity]')).toBeInTheDocument())
     expect(document.querySelector('[data-current-debt]')).toHaveAttribute('data-current-debt', '950000')
     expect(document.querySelector('[data-market-equity]')).toHaveAttribute('data-market-equity', '1050000')
     // Legacy row has no paid_split: the 8 000 extra amortering is now split 50/50
     // by the ownership share (plan 116), not credited in full to its payer A.
+    expect(await openPanel('.own-yours')).toHaveTextContent('Eget kapital · Marknadsvärde minus skuld')
     expect(document.querySelector('[data-owner-market-capital="a"]')).toHaveTextContent('525000')
     expect(document.querySelector('[data-owner-market-capital="b"]')).toHaveTextContent('525000')
+    await openPanel('.fig')
     expect(document.querySelector('[data-owner-cost-capital="a"]')).toHaveTextContent('525000')
     expect(document.querySelector('[data-owner-cost-capital="b"]')).toHaveTextContent('525000')
   })
 
-  it('updates every debt-derived hero value from predicted principal plus an extra amortering and opens Betalningar', async () => {
+  it('updates every debt-derived value from predicted principal plus an extra amortering', async () => {
     const part = {
       id: 'p1', created_at: '2024-01-01', label: 'Bolån', loan_number: '',
       start_balance: 5_600_000, original_balance: 5_600_000,
@@ -798,32 +829,48 @@ describe('Bolanekoll — save failures surface to the user (regression for audit
     vi.mocked(Store.listLoanParts).mockResolvedValue([part])
     vi.mocked(Store.listPayments).mockResolvedValue(payments)
     vi.mocked(Store.listValuations).mockResolvedValue(valuations)
-    const user = userEvent.setup()
     renderBolanekoll()
 
-    await screen.findByText('Eget kapital · Marknadsvärde minus skuld')
+    await waitFor(() => expect(document.querySelector('[data-market-equity]')).toBeInTheDocument())
     expect(document.querySelector('[data-current-debt]')).toHaveAttribute('data-current-debt', '5100000')
     expect(document.querySelector('[data-market-equity]')).toHaveAttribute('data-market-equity', '1050000')
     // NumberFlow is mocked as its raw numeric value in this component suite;
     // formatter/locale behaviour is covered by AnimatedNumber's own tests.
+    await openPanel('.own-yours')
+    expect(screen.getByText('Eget kapital · Marknadsvärde minus skuld')).toBeInTheDocument()
+    await openPanel('.own-bank')
     expect(screen.getByText(/Kvarvarande skuld/).parentElement).toHaveTextContent('5100000')
-    expect(screen.getByText(/Belåningsgrad/).parentElement).toHaveTextContent('82.93')
+    expect(screen.getByText(/^Belåningsgrad$/).parentElement).toHaveTextContent('82.93')
+    await openPanel('.fig')
     expect(screen.getByText('Insatt kapital · Kontantinsats plus amorterat').parentElement).toHaveTextContent('1050000')
     expect(screen.getByText(/av köpeskillingen/)).toHaveTextContent('17.07')
+  })
 
-    const openPayments = screen.getAllByRole('button', { name: 'Öppna Betalningar' })
-    await user.click(openPayments[0])
+  it('goes from the estimate warning to the payments behind it, folded out', async () => {
+    const part = { id: 'p1', created_at: '2024-01-01', label: 'Bolån', loan_number: '', start_balance: 1_000_000, start_date: '2024-01-01', archived: false }
+    const pay = (id: string, date: string, over = {}) => ({
+      id, created_at: date, loan_part_id: 'p1', date, kind: 'payment' as const, description: '', amount: 6_000, balance_after: null,
+      paid_by: 'joint' as const, source: 'manual', is_insats: false, ...over,
+    })
+    const payments = [pay('new', '2026-05-31', { kind: 'interest' }), pay('unpaired', '2025-03-31'), pay('old', '2025-02-28', { balance_after: 990_000 })]
+    vi.mocked(Store.cachedSnapshot).mockReturnValue({
+      version: 6, banks: [], mortgages: [], loan_parts: [part], payments, valuations: [], rate_periods: [], contributions: [], settings: defaultSettings(),
+    })
+    vi.mocked(Store.listLoanParts).mockResolvedValue([part])
+    vi.mocked(Store.listPayments).mockResolvedValue(payments)
+    renderBolanekoll()
+    await userEvent.click(await screen.findByRole('button', { name: 'Visa berörda betalningar' }))
+    await waitFor(() => expect(paymentRow('unpaired')).toHaveTextContent('ränta saknas · uppskattat'))
     expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalled()
     expect(document.activeElement).toBe(document.getElementById('betalningar'))
   })
 })
 
-// Plan 115 — Betalningar discloses one populated calendar month at a time
-// instead of a fixed 20-row page. These regressions pin the visibility
+// Plan 115, and by year since plan 213. These regressions pin the visibility
 // contract: the store already delivers payments newest-first (date desc, then
-// created_at desc), and the component only GROUPS them into month buckets — it
+// created_at desc), and the component only GROUPS them into years and months — it
 // must never re-sort, split a month by row count, or drop an undated row.
-describe('Bolanekoll — Betalningar month disclosure (plan 115)', () => {
+describe('Bolanekoll — the ledger by year and month', () => {
   const part1 = { id: 'p1', created_at: '2026-01-01', label: 'Del A', loan_number: '', start_balance: 1_000_000, start_date: '2026-01-01', archived: false }
   const part2 = { id: 'p2', created_at: '2026-01-01', label: 'Del B', loan_number: '', start_balance: 500_000, start_date: '2026-01-01', archived: false }
 
@@ -853,118 +900,72 @@ describe('Bolanekoll — Betalningar month disclosure (plan 115)', () => {
 
   async function renderLedger() {
     renderBolanekoll()
-    await screen.findByRole('heading', { name: /Betalningar/ })
+    await openView('payments')
+    await screen.findByRole('heading', { name: 'Betalt' })
   }
 
-  function ledgerRows() {
-    return [...document.querySelectorAll('.payments-table tbody tr')]
-  }
   const rowsText = () => ledgerRows().map(r => r.textContent || '')
+  const month = (key: string) => document.querySelector<HTMLElement>(`.month-toggle[data-month="${key}"]`)!
+  const year = (key: string) => document.querySelector<HTMLElement>(`.year-toggle[data-year="${key}"]`)!
+  const months = () => [...document.querySelectorAll<HTMLElement>('.month-toggle')].map(m => m.dataset.month)
 
-  it('shows every row of the newest month initially — including more than 20 — and no older row', async () => {
+  it('lists every month of the newest year, and shows every row of an opened one — including more than 20 — and no other row', async () => {
     // 22 rows in June (over the old PAY_PAGE), then one in May.
     const june = Array.from({ length: 22 }, (_, i) =>
       pay('jun-' + i, `2026-06-${String(22 - i).padStart(2, '0')}`, 6000 + i))
     seed([...june, pay('may-1', '2026-05-15', 5999)])
     await renderLedger()
+    expect(months()).toEqual(['2026-06', '2026-05'])
+    expect(ledgerRows()).toHaveLength(0)
 
+    await userEvent.click(month('2026-06'))
     const rows = ledgerRows()
     expect(rows).toHaveLength(22)
     expect(rows.some(r => /5\s*999/.test(r.textContent || ''))).toBe(false)
-    // The count pill still reports the full ledger, not the visible slice.
-    expect(document.querySelector('#betalningar .count-pill')?.textContent).toBe('23')
-    expect(screen.getByRole('button', { name: /Visa en månad till/ })).toBeInTheDocument()
   })
 
-  it('reveals exactly the next populated month per click and skips empty-month gaps', async () => {
+  it('has no line for an empty month', async () => {
     // June + March populated; April and May are empty calendar gaps.
     seed([
       pay('jun-1', '2026-06-10', 6001),
       pay('mar-1', '2026-03-10', 3001),
       pay('mar-2', '2026-03-05', 3002),
     ])
-    const user = userEvent.setup()
     await renderLedger()
-    expect(ledgerRows()).toHaveLength(1)
-
-    // One click jumps straight to March — the empty April/May never cost a click.
-    await user.click(screen.getByRole('button', { name: /Visa en månad till/ }))
+    expect(months()).toEqual(['2026-06', '2026-03'])
+    await userEvent.click(month('2026-03'))
     const texts = rowsText()
-    expect(texts).toHaveLength(3)
+    expect(texts).toHaveLength(2)
     expect(texts.some(t => /3\s*001/.test(t))).toBe(true)
     expect(texts.some(t => /3\s*002/.test(t))).toBe(true)
-    // No more months left → the expansion controls disappear, collapse remains.
-    expect(screen.queryByRole('button', { name: /Visa en månad till/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Visa alla månader' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Visa senaste månaden' })).toBeInTheDocument()
   })
 
-  it('reveals the full ledger through repeated one-month expansion', async () => {
+  it('keeps earlier years folded until they are opened, and folds a month again', async () => {
     seed([
       pay('jun-1', '2026-06-10', 6001),
-      pay('may-1', '2026-05-10', 5001),
-      pay('apr-1', '2026-04-10', 4001),
+      pay('dec-1', '2025-12-10', 5001),
+      pay('mar-1', '2024-03-10', 3001),
     ])
-    const user = userEvent.setup()
     await renderLedger()
-    expect(ledgerRows()).toHaveLength(1)
+    expect(year('2026')).toHaveAttribute('aria-expanded', 'true')
+    expect(year('2025')).toHaveAttribute('aria-expanded', 'false')
+    expect(months()).toEqual(['2026-06'])
 
-    await user.click(screen.getByRole('button', { name: /Visa en månad till/ }))
-    expect(ledgerRows()).toHaveLength(2)
-    await user.click(screen.getByRole('button', { name: /Visa en månad till/ }))
-    expect(ledgerRows()).toHaveLength(3)
-    expect(screen.queryByRole('button', { name: /Visa en månad till/ })).not.toBeInTheDocument()
+    unfoldLedger()
+    expect(rowsText()).toHaveLength(3)
+    await userEvent.click(month('2025-12'))
+    expect(month('2025-12')).toHaveAttribute('aria-expanded', 'false')
+    await waitFor(() => expect(ledgerRows()).toHaveLength(2))
   })
 
-  it('reveals every remaining row at once with Visa alla månader', async () => {
-    seed([
-      pay('jun-1', '2026-06-10', 6001),
-      pay('may-1', '2026-05-10', 5001),
-      pay('mar-1', '2026-03-10', 3001),
-    ])
-    const user = userEvent.setup()
-    await renderLedger()
-
-    await user.click(screen.getByRole('button', { name: 'Visa alla månader' }))
-    expect(ledgerRows()).toHaveLength(3)
-    expect(screen.queryByRole('button', { name: /Visa en månad till/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Visa senaste månaden' })).toBeInTheDocument()
-  })
-
-  it('collapses back to the newest month from both incremental and full expansion', async () => {
-    seed([
-      pay('jun-1', '2026-06-10', 6001),
-      pay('may-1', '2026-05-10', 5001),
-      pay('mar-1', '2026-03-10', 3001),
-    ])
-    const user = userEvent.setup()
-    await renderLedger()
-
-    await user.click(screen.getByRole('button', { name: 'Visa alla månader' }))
-    expect(ledgerRows()).toHaveLength(3)
-    await user.click(screen.getByRole('button', { name: 'Visa senaste månaden' }))
-    expect(ledgerRows()).toHaveLength(1)
-    expect(screen.queryByRole('button', { name: 'Visa senaste månaden' })).not.toBeInTheDocument()
-
-    // Same collapse after a single incremental reveal.
-    await user.click(screen.getByRole('button', { name: /Visa en månad till/ }))
-    expect(ledgerRows()).toHaveLength(2)
-    await user.click(screen.getByRole('button', { name: 'Visa senaste månaden' }))
-    expect(ledgerRows()).toHaveLength(1)
-  })
-
-  it('renders no disclosure controls for a single-month ledger', async () => {
+  it('shows a single-month ledger at once', async () => {
     seed([pay('jun-1', '2026-06-10', 6001), pay('jun-2', '2026-06-05', 6002)])
     await renderLedger()
-
     expect(ledgerRows()).toHaveLength(2)
-    expect(screen.queryByRole('button', { name: /Visa en månad till/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Visa alla månader' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Visa senaste månaden' })).not.toBeInTheDocument()
   })
 
-  it('keeps independent month buckets per loan part and resets depth when the filter changes', async () => {
-    // p1: June + May (two buckets). p2: June only (one bucket).
+  it('keeps independent months per loan part and folds them when the filter changes', async () => {
+    // p1: June + May (two months). p2: June only (one month).
     seed([
       pay('jun-a', '2026-06-10', 6001, { loan_part_id: 'p1' }),
       pay('jun-b', '2026-06-09', 6002, { loan_part_id: 'p2' }),
@@ -972,27 +973,25 @@ describe('Bolanekoll — Betalningar month disclosure (plan 115)', () => {
     ], [part1, part2])
     const user = userEvent.setup()
     await renderLedger()
-
-    // 'All' filter: two buckets. Expand to reveal May.
-    await user.click(screen.getByRole('button', { name: /Visa en månad till/ }))
+    unfoldLedger()
     expect(ledgerRows()).toHaveLength(3)
 
-    // Filtering to Del B (June only) resets depth to one month AND that part's
-    // ledger has a single bucket, so no disclosure controls remain.
+    // Del B has one month alone, which is open.
     await user.click(screen.getByRole('radio', { name: 'Del B' }))
-    expect(ledgerRows().map(r => r.textContent || '').some(t => /6\s*002/.test(t))).toBe(true)
-    expect(ledgerRows()).toHaveLength(1)
-    expect(screen.queryByRole('button', { name: /Visa en månad till/ })).not.toBeInTheDocument()
+    await waitFor(() => expect(ledgerRows()).toHaveLength(1))
+    expect(rowsText()[0]).toMatch(/6\s*002/)
 
-    // Back to Del A: depth is reset to one month (only June), May hidden again.
+    // Del A has two, both folded again.
     await user.click(screen.getByRole('radio', { name: 'Del A' }))
+    expect(months()).toEqual(['2026-06', '2026-05'])
+    await waitFor(() => expect(ledgerRows()).toHaveLength(0))
+    await user.click(month('2026-06'))
     expect(ledgerRows()).toHaveLength(1)
     expect(ledgerRows()[0].textContent).toMatch(/6\s*001/)
-    expect(screen.getByRole('button', { name: /Visa en månad till/ })).toBeInTheDocument()
   })
 
   it('leads with the newest month even when rows arrive oldest-first', async () => {
-    // Defensive: the store delivers newest-first, but the disclosure must not
+    // Defensive: the store delivers newest-first, but the ledger must not
     // depend on it — feed ascending order and the newest month still leads.
     seed([
       pay('mar-1', '2026-03-10', 3001),
@@ -1000,9 +999,9 @@ describe('Bolanekoll — Betalningar month disclosure (plan 115)', () => {
       pay('jul-1', '2026-07-10', 7001),
     ])
     await renderLedger()
-    const texts = rowsText()
-    expect(texts).toHaveLength(1)
-    expect(texts[0]).toMatch(/7\s*001/)
+    expect(months()).toEqual(['2026-07', '2026-05', '2026-03'])
+    unfoldLedger()
+    expect(rowsText()[0]).toMatch(/7\s*001/)
   })
 
   it('preserves the deterministic order of same-date rows within a bucket', async () => {
@@ -1017,23 +1016,23 @@ describe('Bolanekoll — Betalningar month disclosure (plan 115)', () => {
   })
 
   it('keeps an undated legacy row reachable, and shows it initially when it is the only bucket', async () => {
-    // Undated-only ledger: one fallback bucket, visible immediately, no controls.
+    // Undated-only ledger: one fallback bucket, visible immediately.
     seed([pay('u1', '', 4200, { created_at: '2026-01-02' }), pay('u2', '', 4300, { created_at: '2026-01-01' })])
     await renderLedger()
     expect(rowsText().some(t => /4\s*200/.test(t))).toBe(true)
-    expect(screen.queryByRole('button', { name: /Visa en månad till/ })).not.toBeInTheDocument()
+    expect(year('undated')).toHaveTextContent('Utan datum')
   })
 
-  it('buckets undated rows after every dated month, reachable through the same controls', async () => {
+  it('puts undated rows after every dated year, folded', async () => {
     seed([
-      pay('jun-1', '2026-06-10', 6001),
       pay('u1', '', 4200, { created_at: '2026-01-01' }),
+      pay('jun-1', '2026-06-10', 6001),
     ])
-    const user = userEvent.setup()
     await renderLedger()
-    // June shows first; the undated bucket is hidden until revealed.
+    expect([...document.querySelectorAll<HTMLElement>('.year-toggle')].map(y => y.dataset.year)).toEqual(['2026', 'undated'])
+    // The undated rows are hidden until revealed.
     expect(rowsText().some(t => /4\s*200/.test(t))).toBe(false)
-    await user.click(screen.getByRole('button', { name: /Visa en månad till/ }))
+    unfoldLedger()
     expect(rowsText().some(t => /4\s*200/.test(t))).toBe(true)
   })
 
@@ -1043,26 +1042,24 @@ describe('Bolanekoll — Betalningar month disclosure (plan 115)', () => {
       pay('may-1', '2026-05-10', 5001),
     ])
     await renderLedger()
+    await userEvent.click(month('2026-06'))
     expect(ledgerRows()).toHaveLength(1)
     expect(screen.getByText('godkänd prognos')).toBeInTheDocument()
   })
 
-  it('keeps allocation disclosure and row actions working after an older month is revealed', async () => {
+  it('shows who paid and the allocation of an extra payment, which opens for editing', async () => {
     seed([
       pay('jun-1', '2026-06-10', 6001),
-      // Older insats row with a split — its allocation expands on demand.
       pay('may-insats', '2026-05-10', 5001, { kind: 'amortization', is_insats: true }),
     ])
-    const user = userEvent.setup()
     await renderLedger()
-
-    await user.click(screen.getByRole('button', { name: /Visa en månad till/ }))
-    const insatsRow = ledgerRows().find(r => /5\s*001/.test(r.textContent || ''))!
-    // Edit action is present on the revealed row.
-    expect(insatsRow.querySelector('button[aria-label="Redigera"]')).toBeInTheDocument()
-    // Allocation chevron toggles the detail row open.
-    await user.click(insatsRow.querySelector('button.expand-btn')!)
-    expect(document.querySelector('.pay-detail')).toBeInTheDocument()
+    await userEvent.click(month('2026-05'))
+    const row = paymentRow('may-insats')
+    expect(row).toHaveTextContent('Betald av: Person A')
+    expect(row.querySelector('.col-alloc')).toHaveTextContent(/Fördelning: Person A 2\s501 kr · Person B 2\s501 kr/)
+    expect(row).toHaveTextContent('beräknad')
+    await userEvent.click(row)
+    expect(screen.getByRole('dialog', { name: 'Redigera betalning' })).toBeInTheDocument()
   })
 })
 
@@ -1103,6 +1100,7 @@ describe('Bolanekoll — view perspective from the person binding', () => {
     // The owner name + share now render as a PersonLabel (name span + a
     // ".split-pct" suffix), so locate each card by its stable market-capital
     // data hook rather than a single combined text node.
+    await openPanel('.own-yours')
     const aVal = await screen.findByText((_c, el) => el?.getAttribute('data-owner-market-capital') === 'a')
     const bVal = await screen.findByText((_c, el) => el?.getAttribute('data-owner-market-capital') === 'b')
     const a = aVal.closest('.split-card') as HTMLElement
