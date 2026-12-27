@@ -359,6 +359,19 @@ describe('the panels behind the numbers', () => {
     expect(total(panel)).toBe(10_388)
   })
 
+  it('the interest for all time, with the deduction counted year by year', async () => {
+    const data = everything()
+    const row = data.payments.find((p) => p.kind === 'interest')!
+    seed({ payments: [{ ...row, id: 'y1', date: '2024-06-30', amount: 120_000 }, { ...row, id: 'y2', date: '2025-06-30', amount: 90_000 }] })
+    await open()
+    act(() => screen.getByRole('radio', { name: 'Allt' }).click())
+    const panel = await openFigure('Ränta sedan start')
+    checkTotals(panel)
+    // 210 000 less 34 200 (30 000 + 21 % of 20 000) and 27 000. As one year it would be 156 900.
+    expect(total(panel)).toBe(148_800)
+    expect(panel).toHaveTextContent('Avdraget räknas för varje kalenderår för sig.')
+  })
+
   it('shows öre when whole kronor would be one krona off', async () => {
     const data = everything()
     seed({ payments: data.payments.map((p) => (p.balance_after == null ? p : { ...p, balance_after: p.balance_after + 0.4 })) })

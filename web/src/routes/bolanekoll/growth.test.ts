@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Payment, Valuation } from '../../lib/mortgage'
 import { roundsCleanly } from './explain'
-import { bridgeStart, interestIn } from './growth'
+import { bridgeStart, interestDeductionIn, interestIn } from './growth'
 
 const TODAY = '2026-12-10'
 const paid = (date: string, amount: number, kind: Payment['kind'] = 'interest'): Payment => ({
@@ -18,6 +18,33 @@ describe('interestIn', () => {
   const rows = [paid('', 100), paid('2025-06-30', 200), paid('2026-02-28', 400), paid('2026-12-01', 800), paid('2026-12-31', 1_600), paid('2026-11-30', 9_000, 'payment')]
   it('counts this year, up to today', () => { expect(interestIn('ytd', rows, TODAY)).toBe(1_200) })
   it('counts every interest row for all time', () => { expect(interestIn('all', rows, TODAY)).toBe(3_100) })
+})
+
+describe('interestDeductionIn', () => {
+  const rows = [
+    paid('2024-06-30', 70_000), paid('2024-12-31', 50_000), paid('2025-06-30', 90_000), paid('2025-12-31', 5_000),
+    paid('2026-06-30', 60_000), paid('2026-11-30', 9_000, 'payment'),
+  ]
+  it('counts the 100 000 kr limit for each calendar year', () => {
+    // 2024: 120 000 → 30 000 + 21 % of 20 000 = 34 200. 2025: 95 000 → 28 500. 2026: 60 000 → 18 000.
+    // All years as one, 275 000, would give only 66 750.
+    expect(interestDeductionIn('all', rows, TODAY)).toBe(80_700)
+  })
+  it('counts this year alone', () => { expect(interestDeductionIn('ytd', rows, TODAY)).toBe(18_000) })
+  it('splits twelve months at the turn of the year', () => {
+    // From 2025-12-10: 80 000 → 24 000 and 60 000 → 18 000. As one, 140 000 would give 38 400.
+    const months = [paid('2025-12-31', 80_000), paid('2026-06-30', 60_000), paid('2025-12-01', 40_000)]
+    expect(interestDeductionIn('12m', months, TODAY)).toBe(42_000)
+  })
+  it('changes at the limit: 100 000 kr is all at 30 %, the next krona at 21 %', () => {
+    expect(interestDeductionIn('ytd', [paid('2026-06-30', 100_000)], TODAY)).toBe(30_000)
+    expect(interestDeductionIn('ytd', [paid('2026-06-30', 100_001)], TODAY)).toBe(30_000.21)
+  })
+  it('counts rows without a date together, and is 0 without interest', () => {
+    // 120 000 without a date → 34 200, and 10 000 in 2026 → 3 000.
+    expect(interestDeductionIn('all', [paid('', 120_000), paid('2026-01-31', 10_000)], TODAY)).toBe(37_200)
+    expect(interestDeductionIn('all', [], TODAY)).toBe(0)
+  })
 })
 
 describe('bridgeStart', () => {

@@ -4,13 +4,13 @@ import { useLang, useMessages } from '../../../components/LanguageProvider'
 import { PanelBody, PanelFooter, PanelHeader } from '../../../components/PanelParts'
 import { PersonLabel } from '../../../components/PersonBadge'
 import {
-  effectiveRatePeriod, partBalance, ranteavdrag, totalAmortized,
+  effectiveRatePeriod, partBalance, totalAmortized,
   type LoanPart, type Mortgage, type MortgageSettings, type Owner, type Payment, type RatePeriod, type Valuation,
 } from '../../../lib/mortgage'
 import { CURRENCY_SUFFIX } from '../../../lib/format'
 import { roundsCleanly } from '../explain'
 import { amortisationShare, fmtChargeMonth, fmtRate, fmtRateDate, monthInText } from '../format'
-import type { BridgePeriod } from '../growth'
+import { interestDeductionIn, type BridgePeriod } from '../growth'
 import { m as bk } from '../messages'
 import { currencyState, fmtMoney, fmtPct, kindLabel, M, P } from '../shared'
 import type { MortgageFigures } from '../useMortgageFigures'
@@ -190,11 +190,11 @@ function PaidWhy({ figures, settings, onOpenValuation }: Shared & { onOpenValuat
   </>)
 }
 
-function InterestWhy({ figures, settings, bridgePeriod, interest }: Shared) {
+function InterestWhy({ figures, payments, settings, bridgePeriod, interest }: Shared) {
   const t = useMessages(bk)
   const { lang } = useLang()
   const { lastCost } = figures
-  const deduction = settings.ranteavdrag ? ranteavdrag(interest) : 0
+  const deduction = settings.ranteavdrag ? interestDeductionIn(bridgePeriod, payments, figures.today) : 0
   const after = Math.round((interest - deduction) * 100) / 100
   const money = moneyIn([interest, -deduction], after)
   const month = lastCost && moneyIn([lastCost.interest, lastCost.amortization, -lastCost.deduction], lastCost.net)
@@ -206,6 +206,7 @@ function InterestWhy({ figures, settings, bridgePeriod, interest }: Shared) {
         settings.ranteavdrag && { key: 'deduction', label: t.insights.deduction, value: money(-deduction) },
         settings.ranteavdrag && { key: 'after', label: t.why.after, value: money(after), total: true },
       ]} />
+      {settings.ranteavdrag && bridgePeriod !== 'ytd' && <p className="panel-note">{t.why.deductionNote}</p>}
       {lastCost && month && (<>
         <h4 className="panel-sub">{t.why.latest(monthInText(lastCost.month, lang, t))}</h4>
         <Rows rows={[
