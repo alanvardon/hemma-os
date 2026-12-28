@@ -51,7 +51,12 @@ function Form({ target, scenarios, from, onAdd, onSave, onRename }: Pick<Paramet
   // Not on a phone: the keyboard would cover the panel that just opened.
   useEffect(() => {
     if (sheet) return
-    const timer = setTimeout(() => form.current?.querySelector('input')?.select(), 30)
+    const timer = setTimeout(() => {
+      const field = form.current?.querySelector('input'), at = document.activeElement
+      // Somebody quick is already writing, here or in the price: selecting the name now
+      // would let the next letter replace the first ones.
+      if (field && field.value === name && (at === field || !at?.matches('input, select'))) field.select()
+    }, 30)
     return () => clearTimeout(timer)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -24,7 +24,7 @@ export function filterScenarios(scenarios: Scenario[], query: string, untitled: 
 
 /**
  * Non-mutating sort. `recent` = newest `savedAt` first (the previous default),
- * `name` A→Z (sv collation), `price` high→low, `monthly` the cheapest month after
+ * `name` A→Z (sv collation), `price` high→low, `monthly` the cheapest month before
  * the interest deduction first. The last one derives
  * each scenario with its own constants, falling back to the global defaults for
  * scenarios saved before per-scenario constants existed. `untitled` is the
@@ -40,8 +40,8 @@ export function sortScenarios(scenarios: Scenario[], key: SortKey, fallback: Con
     case 'monthly':
       return out.sort(
         (a, b) =>
-          derive(a.inputs, a.constants ?? fallback).effectiveMonthly -
-          derive(b.inputs, b.constants ?? fallback).effectiveMonthly,
+          derive(a.inputs, a.constants ?? fallback).totalMonthly -
+          derive(b.inputs, b.constants ?? fallback).totalMonthly,
       )
     case 'recent':
     default:

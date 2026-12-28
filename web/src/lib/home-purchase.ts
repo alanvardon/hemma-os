@@ -8,10 +8,10 @@ import type { Scenario } from './storage'
 export type MonthPart = 'interest' | 'amort' | 'drift' | 'fee'
 export interface Part { key: MonthPart; amount: number }
 
-/** A month after the interest deduction. The parts add up to `bank.effective`. */
+/** A month before the interest deduction. The parts add up to `bank.total`. */
 export function monthParts(bank: BankFigures): Part[] {
   return [
-    { key: 'interest', amount: bank.interest - bank.relief / 12 },
+    { key: 'interest', amount: bank.interest },
     { key: 'amort', amount: bank.amort },
     { key: 'drift', amount: bank.drift },
     { key: 'fee', amount: bank.tax },
@@ -56,10 +56,10 @@ export const homesOf = (scenarios: readonly Scenario[], fallback: Constants): Ho
   return { scenario, constants, figures: derive(scenario.inputs, constants) }
 })
 
-/** The home that costs least each month, and how much less than the next one. */
+/** The home that costs least each month before the interest deduction, and how much less than the next one. */
 export function cheapest(homes: readonly Home[]): { home: Home; next: Home | null; less: number } | null {
-  const [home, next] = homes.toSorted((a, b) => a.figures.effectiveMonthly - b.figures.effectiveMonthly)
-  return home ? { home, next: next ?? null, less: next ? next.figures.effectiveMonthly - home.figures.effectiveMonthly : 0 } : null
+  const [home, next] = homes.toSorted((a, b) => a.figures.totalMonthly - b.figures.totalMonthly)
+  return home ? { home, next: next ?? null, less: next ? next.figures.totalMonthly - home.figures.totalMonthly : 0 } : null
 }
 
 /** A slider's end: round, well above the value, and at least `least`. */

@@ -21,7 +21,7 @@ vi.mock('@number-flow/react', () => import('../test/numberFlow'))
 
 import { LanguageProvider } from '../components/LanguageProvider'
 import PersistenceNotice from '../components/PersistenceNotice'
-import { DEFAULT_CONSTANTS, DEFAULT_INPUTS, type Inputs } from '../lib/calc'
+import { DEFAULT_CONSTANTS, DEFAULT_INPUTS, derive, type Inputs } from '../lib/calc'
 import * as BudgetStore from '../lib/hushallsbudget-store'
 import * as MortgageStore from '../lib/mortgage-store'
 import { activateSyncIdentity, quarantineSyncIdentity, syncCoordinator } from '../lib/sync'
@@ -179,6 +179,26 @@ describe('the draft', () => {
     expect(inCloud('Utkastet')).toMatchObject({ inputs: { newPrice: 5_100_000 } })
     expect(router.state.location.pathname).toBe('/bostadskalkyl/' + inCloud('Utkastet')!.id)
     expect(useStore.getState().draftInputs).toBeNull()
+  })
+})
+
+describe('the cost each month', () => {
+  // The owner's decision 2026-12-28: before the interest deduction, with the cost after it beside.
+  it('is before the interest deduction everywhere, with the cost after it as a note', async () => {
+    const kr = (amount: number) => Math.round(amount).toLocaleString('sv-SE').replace(/\s/g, ' ') + ' kr'
+    const plain = (element: Element | null) => element!.textContent!.replace(/\s/g, ' ')
+    const { totalMonthly, effectiveMonthly } = derive(VILLA)
+    expect(totalMonthly - effectiveMonthly).toBeGreaterThan(1_000)
+
+    await open('/bostadskalkyl/villa')
+    const result = screen.getByRole('heading', { name: 'Att betala varje månad, före ränteavdraget' }).parentElement!
+    expect(plain(result.querySelector('.bo-figure'))).toContain(kr(totalMonthly))
+    expect(plain(result)).toContain(`${kr(effectiveMonthly)} efter ränteavdraget`)
+    expect(screen.getByRole('slider', { name: 'Prova en annan ränta' }).getAttribute('aria-valuetext')!.replace(/\s/g, ' ')).toBe(`3,45 %: ${kr(totalMonthly)} per månad`)
+
+    await userEvent.click(screen.getByRole('link', { name: 'Jämför' }))
+    const card = (await screen.findByRole('button', { name: 'Villa' })).closest('article')
+    expect(plain(card!.querySelector('.bo-cost'))).toContain(kr(totalMonthly))
   })
 })
 

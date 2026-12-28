@@ -101,10 +101,10 @@ describe('the order', () => {
     renderPage('sv')
     await screen.findByRole('heading', { name: 'Lägst varje månad' })
     expect(names()).toEqual(['Billig', 'Mellan', 'Dyr'])
-    const [low, next] = homes().filter((one) => one.name !== 'Dyr').map((one) => derive(one.inputs).effectiveMonthly)
+    const [low, next] = homes().filter((one) => one.name !== 'Dyr').map((one) => derive(one.inputs).totalMonthly)
     const amount = (kr: number) => Math.round(kr).toLocaleString('sv-SE').replace(/\s/g, ' ') + ' kr'
     const plain = document.querySelector('main')!.textContent!.replace(/\s/g, ' ')
-    expect(plain).toContain(`Billig, efter ränteavdraget · ${amount(next - low)} mindre än Mellan`)
+    expect(plain).toContain(`Billig, före ränteavdraget · ${amount(next - low)} mindre än Mellan`)
     expect(plain).toContain(amount(low))
   })
 

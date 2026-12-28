@@ -46,10 +46,10 @@ export default function MonthView({ shown, costs, lumps, explain, figure, onGuid
   const required = f.requiredAmortRate
   const tooLittle = inputs.amortRate < required
 
-  const cost = useCallback((one: number) => stressAt(inputs, one, constants).afterRelief, [inputs, constants])
+  const cost = useCallback((one: number) => stressAt(inputs, one, constants).total, [inputs, constants])
   const at = tried ?? rate
   const then = stressAt(inputs, at, constants)
-  const change = then.afterRelief - it.effective
+  const change = then.total - it.total
   const chooseBank = (one: 'a' | 'b') => { setBank(one); setTried(null) }
   const banks = <Segmented small ariaLabel={r.bank} value={bank} onChange={chooseBank} options={[{ v: 'a', label: bankName(inputs, 'a') }, { v: 'b', label: bankName(inputs, 'b') }]} />
 
@@ -68,8 +68,8 @@ export default function MonthView({ shown, costs, lumps, explain, figure, onGuid
           <div className="bo-result">
             {banks}
             <h2 className="view-soft">{t.toPay}</h2>
-            <p className="big bo-figure" ref={figure}>{M(it.effective)}<FigureChange value={it.effective} format={kr} /></p>
-            <p className="view-soft">{t.before(kr(it.total))}</p>
+            <p className="big bo-figure" ref={figure}>{M(it.total)}<FigureChange value={it.total} format={kr} /></p>
+            <p className="view-soft">{t.after(kr(it.effective))}</p>
           </div>
           <div className="bo-drawn-home">
             <House price={inputs.newPrice} own={f.equityShare / 100} drift={inputs.driftkostnad} label={t.house(pct(f.equityShare))} />
@@ -87,11 +87,12 @@ export default function MonthView({ shown, costs, lumps, explain, figure, onGuid
           {explain && (
             <Why text={t.whyText} rows={[
               { label: `${t.whyInterest}, ${pct(rate, 3)}`, value: M(it.interest) },
-              { label: t.whyRelief, value: M(-it.relief / 12) },
               { label: `${messages.parts.amort}, ${t.perYear(pct(inputs.amortRate, 3))}`, value: M(it.amort) },
               { label: messages.parts.drift, value: M(it.drift) },
               { label: messages.parts.fee, value: M(it.tax) },
-              { label: t.whyTotal, value: M(it.effective), total: true },
+              { label: t.whyTotal, value: M(it.total), total: true },
+              { label: t.whyRelief, value: M(-it.relief / 12) },
+              { label: r.after, value: M(it.effective) },
             ]} />
           )}
         </div>
@@ -99,7 +100,7 @@ export default function MonthView({ shown, costs, lumps, explain, figure, onGuid
 
       <section>
         <div className="view-head"><div><h2>{r.title}</h2><p className="view-soft">{name} · {r.sub}</p></div>{banks}</div>
-        <RateCurve rate={at} now={rate} cost={cost} label={r.aria} onRate={setTried} nowText={r.now(pct(rate, 2))} valueText={r.value(pct(at, 2), kr(then.afterRelief))} />
+        <RateCurve rate={at} now={rate} cost={cost} label={r.aria} onRate={setTried} nowText={r.now(pct(rate, 2))} valueText={r.value(pct(at, 2), kr(then.total))} />
         <div className="bo-tried">
           {/* Plain figures: rolling ones can't be read while the point is dragged. */}
           <dl className="bo-numbers">

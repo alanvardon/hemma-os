@@ -63,8 +63,8 @@ const main = () => document.querySelector('main')!
 
 describe('the draft and a home', () => {
   it.each([
-    ['sv', { draft: 'Ny bostad', unsaved: 'Inte sparad än. Finns bara på den här enheten.', month: 'Att betala varje månad, efter ränteavdraget', cash: /Kvar när ni har flyttat|Så mycket saknas/, tab: 'Vid köpet', title: 'Bostadskalkyl — Hemma·OS' }],
-    ['en', { draft: 'New home', unsaved: 'Not saved yet. Only on this device.', month: 'To pay each month, after the interest deduction', cash: /Left over when you have moved|You are short of/, tab: 'Up front', title: 'Home purchase calculator — Hemma·OS' }],
+    ['sv', { draft: 'Ny bostad', unsaved: 'Inte sparad än. Finns bara på den här enheten.', month: 'Att betala varje månad, före ränteavdraget', cash: /Kvar när ni har flyttat|Så mycket saknas/, tab: 'Vid köpet', title: 'Bostadskalkyl — Hemma·OS' }],
+    ['en', { draft: 'New home', unsaved: 'Not saved yet. Only on this device.', month: 'To pay each month, before the interest deduction', cash: /Left over when you have moved|You are short of/, tab: 'Up front', title: 'Home purchase calculator — Hemma·OS' }],
   ] as const)('the draft in %s', async (lang, t) => {
     renderRoute('/bostadskalkyl/new', lang)
     expect(await screen.findByRole('heading', { name: t.draft })).toBeTruthy()

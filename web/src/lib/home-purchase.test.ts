@@ -10,17 +10,17 @@ const amounts = (over: Partial<Inputs> = {}, savings = 0) => {
 }
 
 describe('monthParts', () => {
-  it('takes the deduction off the interest, and adds up to the monthly cost after it', () => {
-    // Loan 5 850 000 at 3,5 %: 204 750 a year, 17 062,50 a month. Deduction: 30 % of
-    // 100 000 + 21 % of 104 750 = 51 997,50 a year, 4 333,125 a month.
+  it('has the whole interest, and adds up to the monthly cost before the deduction', () => {
+    // Loan 5 850 000 at 3,5 %: 204 750 a year, 17 062,50 a month.
     const { bankA } = derive(inputs())
     const parts = monthParts(bankA)
     expect(parts.map((part) => part.key)).toEqual(['interest', 'amort', 'drift', 'fee'])
-    expect(parts[0].amount).toBeCloseTo(12_729.375, 3)
+    expect(parts[0].amount).toBeCloseTo(17_062.5, 6)
     expect(parts[1].amount).toBeCloseTo(9_750, 6)
     expect(parts[2].amount).toBe(3_000)
     expect(parts[3].amount).toBeCloseTo(810.4167, 3)
-    expect(parts.reduce((sum, part) => sum + part.amount, 0)).toBeCloseTo(bankA.effective, 6)
+    expect(parts.reduce((sum, part) => sum + part.amount, 0)).toBeCloseTo(bankA.total, 6)
+    expect(bankA.total).toBeCloseTo(30_622.9167, 3)
   })
 })
 
@@ -66,9 +66,22 @@ describe('cheapest', () => {
     const homes = homesOf([home('dear', 8_000_000), home('cheap', 4_000_000), home('middle', 6_000_000)], DEFAULT_CONSTANTS)
     const best = cheapest(homes)!
     expect([best.home.scenario.id, best.next?.scenario.id]).toEqual(['cheap', 'middle'])
-    expect(best.less).toBeCloseTo(best.next!.figures.effectiveMonthly - best.home.figures.effectiveMonthly, 6)
+    expect(best.less).toBeCloseTo(best.next!.figures.totalMonthly - best.home.figures.totalMonthly, 6)
     expect(best.less).toBeGreaterThan(0)
     expect(homes[0].scenario.id).toBe('dear') // the list keeps its order
+  })
+  it('compares before the interest deduction, also when the order is the other one after it', () => {
+    // Loan 4 000 000 at 3 %, nothing paid off: 10 000 a month, 7 150 after the deduction
+    // (30 % of 100 000 + 21 % of 20 000 = 34 200 a year). No loan, 9 000 to run: 9 000 either way.
+    const plain = { newPrice: 5_000_000, amortRate: 0, propertyTax: 0, interestRateA: 3 }
+    const homes = homesOf([
+      home('loan', 0, { inputs: inputs({ ...plain, deposit: 1_000_000, driftkostnad: 0 }) }),
+      home('paid', 0, { inputs: inputs({ ...plain, deposit: 5_000_000, driftkostnad: 9_000 }) }),
+    ], DEFAULT_CONSTANTS)
+    expect(homes.map((one) => Math.round(one.figures.effectiveMonthly))).toEqual([7_150, 9_000])
+    const best = cheapest(homes)!
+    expect(best.home.scenario.id).toBe('paid')
+    expect(best.less).toBeCloseTo(1_000, 6)
   })
   it('has no next with one home, and is null with none', () => {
     expect(cheapest(homesOf([home('one', 4_000_000)], DEFAULT_CONSTANTS))).toMatchObject({ next: null, less: 0 })

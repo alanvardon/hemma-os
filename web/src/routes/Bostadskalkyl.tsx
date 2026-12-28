@@ -218,7 +218,7 @@ export default function Bostadskalkyl() {
   ]
   const { figures: f } = shown
   const left = f.cashBalance + savings
-  const away = home === null ? best?.home.figures.effectiveMonthly : view === 'month' ? f.effectiveMonthly : left
+  const away = home === null ? best?.home.figures.totalMonthly : view === 'month' ? f.totalMonthly : left
 
   // A panel that covers the page shows the messages itself.
   const toasts = (<>

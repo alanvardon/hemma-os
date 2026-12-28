@@ -51,7 +51,7 @@ export default function CompareView({ scenarios, draft, common, savings, unread,
   const byId = new Map(homes.map((home) => [home.scenario.id, home]))
   const listed = sortScenarios(filterScenarios([...scenarios], many ? query : '', messages.untitled), many ? sort : 'monthly', common, messages.untitled)
     .map((scenario) => byId.get(scenario.id)!)
-  const most = Math.max(1, ...homes.map((home) => home.figures.effectiveMonthly), drafted?.figures.effectiveMonthly ?? 0)
+  const most = Math.max(1, ...homes.map((home) => home.figures.totalMonthly), drafted?.figures.totalMonthly ?? 0)
   const date = (iso: string) => new Date(iso).toLocaleDateString(lang === 'en' ? 'en-GB' : 'sv-SE', { day: 'numeric', month: 'short', year: 'numeric' })
 
   if (!best && !drafted) return unread
@@ -72,7 +72,7 @@ export default function CompareView({ scenarios, draft, common, savings, unread,
       {best && (
         <section>
           <h2 className="view-soft">{t.lowest}</h2>
-          <p className="big bo-figure" ref={figure}>{M(best.home.figures.effectiveMonthly)}<FigureChange value={best.home.figures.effectiveMonthly} format={kr} /></p>
+          <p className="big bo-figure" ref={figure}>{M(best.home.figures.totalMonthly)}<FigureChange value={best.home.figures.totalMonthly} format={kr} /></p>
           <p className="bo-best">
             <b>{t.lowestText(nameOf(best.home.scenario))}</b>
             {best.next && best.less >= 0.5 && <> · {t.less(kr(best.less), nameOf(best.next.scenario))}</>}
@@ -80,7 +80,7 @@ export default function CompareView({ scenarios, draft, common, savings, unread,
           {explain && (
             <Why text={t.whyText} rows={[
               ...monthParts(best.home.figures.bankA).map((part) => ({ label: messages.parts[part.key], value: M(part.amount) })),
-              { label: messages.month.whyTotal, value: M(best.home.figures.effectiveMonthly), total: true },
+              { label: messages.month.whyTotal, value: M(best.home.figures.totalMonthly), total: true },
               { label: t.whyBank, value: bankName(best.home.scenario.inputs, 'a') },
               { label: t.whySaving, value: M(savings) },
             ]} />
@@ -165,7 +165,7 @@ function Facts({ name, chip, note, inputs, constants, figures: f, savings, most,
         <h3><button type="button" className="bo-open" onClick={onOpen}>{name}</button></h3>
         {chip && <span className="bo-chip">{chip}</span>}
         {outdatedRules(constants).length > 0 && <span className="bo-chip is-warn">{messages.olderRules}</span>}
-        <p className="bo-cost"><b>{M(f.effectiveMonthly)}</b> <small>{t.perMonth}</small></p>
+        <p className="bo-cost"><b>{M(f.totalMonthly)}</b> <small>{t.perMonth}</small></p>
         {menu}
       </div>
       <MonthBar parts={monthParts(f.bankA)} most={most} />
