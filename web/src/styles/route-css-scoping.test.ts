@@ -20,6 +20,7 @@ const routeSheets: readonly RouteSheet[] = [
   { file: 'salary-views.css', root: '.lo-root' },
   { file: 'salary-submit.css', root: '.salary-submit-page' },
   { file: 'huskalendern.css', root: '.hk-root' },
+  { file: 'kommun-picker.css', root: '.kommun-picker' },
   { file: 'tool-parts.css', root: '.tool-page' },
   { file: 'purchase-views.css', root: '.bo-root' },
   { file: 'sacrifice-views.css', root: '.lv-root' },

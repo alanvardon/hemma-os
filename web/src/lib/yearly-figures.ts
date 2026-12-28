@@ -23,6 +23,8 @@
 //   Threshold and fixed monthly instalment for a borrower living in Sweden:
 //   GOV.UK "Overseas earnings thresholds for Plan 1 student loans".
 //   https://www.gov.uk/government/publications/overseas-earnings-thresholds-for-plan-1-student-loans
+//
+// The tax of every kommun is in municipal-tax.ts.
 import data from './yearly-figures.json'
 
 export interface SwedishFigures {

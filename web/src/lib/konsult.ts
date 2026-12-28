@@ -14,9 +14,13 @@ export interface KonsultInputs {
   sarskildLoneskattPct: number
   corporateTaxPct: number
   municipalTaxPct: number
+  /** SCB's code. The rate above is then the kommun's, looked up again every year; without one it was written. */
+  kommun?: string
   dividendAllowance: number
   dividendTaxPct: number
 }
+
+export type KonsultNumber = Exclude<keyof KonsultInputs, 'kommun'>
 
 export interface KonsultResult {
   billableWeeks: number

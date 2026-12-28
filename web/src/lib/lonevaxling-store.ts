@@ -6,7 +6,9 @@
    strings are tool-specific. Exported signatures unchanged, so Lonevaxling.tsx
    is untouched. */
 
+import { stockholmYear } from './date'
 import { defaultInputs, type LonevaxlingInputs } from './lonevaxling'
+import { choiceFor } from './municipal-tax'
 import { createToolStateStore } from './tool-store'
 
 export const STORAGE_KEY = 'bostadskalkyl_lonevaxling_v1'
@@ -24,7 +26,8 @@ function _merge(saved: unknown): LonevaxlingInputs | null {
     if (typeof v !== 'number' || !Number.isFinite(v)) return null
     ;(d as unknown as Record<string, number>)[k] = v
   }
-  return d
+  // The kommun's tax of this year, also when another year's was saved.
+  return { ...d, ...choiceFor(stockholmYear(), { municipalTaxPct: d.municipalTaxPct, kommun: s.kommun }) }
 }
 
 const store = createToolStateStore<LonevaxlingInputs>({

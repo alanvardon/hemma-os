@@ -25,6 +25,8 @@
   .lv-best:not(.is-chosen) svg { fill: currentColor; }
   .lv-best.is-chosen { cursor: default; box-shadow: none; background: var(--accent-faint); color: var(--accent); }
 
+  .lv-later { min-height: 40px; display: flex; align-items: center; }
+
   .view-sliders > .view-why { margin-top: 0; }
 
   /* ── The purse and the jar ── */

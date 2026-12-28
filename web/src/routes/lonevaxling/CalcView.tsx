@@ -11,6 +11,8 @@ import { useGlide } from '../../components/useGlide'
 import { sliderEnd } from '../../lib/drawn-figures'
 import type { LonevaxlingInputs, LonevaxlingResult } from '../../lib/lonevaxling'
 import { bestSacrifice, monthlyGain, sacrificeEnd } from '../../lib/lonevaxling-view'
+import { kommunTax } from '../../lib/municipal-tax'
+import { higherDeductionAge } from '../../lib/swedish-tax'
 import type { SwedishFigures } from '../../lib/yearly-figures'
 import { m } from '../Lonevaxling.messages'
 import BestButton from './BestButton'
@@ -21,12 +23,13 @@ import { notesFor } from './warnings'
 const ICONS = { good: Check, warn: TriangleAlert, info: Info }
 
 /** What a swap gives, and what other amounts, salaries and taxes would. */
-export default function CalcView({ inputs, result: r, figures, year, example, jump, explain, figure, onEdit, onUse, onRates, onGuide }: {
+export default function CalcView({ inputs, result: r, figures, year, taxYear, example, jump, explain, figure, onEdit, onUse, onLater, onRates, onGuide }: {
   inputs: LonevaxlingInputs
   result: LonevaxlingResult
   figures: SwedishFigures
   /** The income year of `figures`. */
   year: number
+  taxYear: number
   example: boolean
   /** Changes when a button set the values, and the handles glide. */
   jump: number
@@ -35,6 +38,8 @@ export default function CalcView({ inputs, result: r, figures, year, example, ju
   onEdit: (change: Partial<LonevaxlingInputs>) => void
   /** The best amount is taken. */
   onUse: (amount: number) => void
+  /** The tax of the kommun is taken as the tax later. */
+  onLater: (ratePct: number) => void
   onRates: () => void
   onGuide: () => void
 }) {
@@ -60,6 +65,7 @@ export default function CalcView({ inputs, result: r, figures, year, example, ju
   const best = useMemo(
     () => bestSacrifice({ grossSalaryMonthly, upliftPct, withdrawalTaxPct, municipalTaxPct, sacrificeMonthly: 0 }, figures),
     [grossSalaryMonthly, upliftPct, withdrawalTaxPct, municipalTaxPct, figures])
+  const kommun = kommunTax(inputs.kommun, taxYear)
   const takeBest = best && <BestButton amount={best.amount} chosen={swap === best.amount} onUse={onUse} />
   const grossAt = useGlide(gross, jump), swapAt = useGlide(swap, jump), laterAt = useGlide(withdrawalTaxPct, jump)
   return (
@@ -104,6 +110,11 @@ export default function CalcView({ inputs, result: r, figures, year, example, ju
             </AmountSlider>
             <AmountSlider percent label={t.later} value={withdrawalTaxPct} drawn={laterAt} onChange={(withdrawalTaxPct) => onEdit({ withdrawalTaxPct })} least={60} round={10} step={1} max={100}>
               <p>{t.laterText}</p>
+              {kommun && (
+                <p className="lv-later">
+                  {kommun.ratePct === withdrawalTaxPct ? t.laterIs(kommun.name) : <button type="button" className="link-btn" onClick={() => onLater(kommun.ratePct)}>{t.laterUse(pct(kommun.ratePct, 2), kommun.name)}</button>}
+                </p>
+              )}
             </AmountSlider>
             {explain && gives && (
               <Why text={t.whyText} rows={[
@@ -135,11 +146,11 @@ export default function CalcView({ inputs, result: r, figures, year, example, ju
         <div className="lines">
           <button type="button" className="line is-button" aria-haspopup="dialog" onClick={onRates}>
             <span className="view-round" aria-hidden="true"><Icon icon={Percent} size={20} /></span>
-            <span className="line-text"><b>{messages.rates.line}</b><small>{messages.rates.municipal} {pct(municipalTaxPct, 2)} · {messages.rates.uplift} {pct(upliftPct, 2)}</small></span>
+            <span className="line-text"><b>{messages.rates.line}</b><small>{kommun?.name ?? messages.rates.municipal} {pct(municipalTaxPct, 2)} · {messages.rates.uplift} {pct(upliftPct, 2)}{!kommun && ` · ${messages.rates.choose}`}</small></span>
             <Icon icon={ChevronRight} size={18} className="line-chevron" />
           </button>
         </div>
-        <p className="lv-foot">{messages.foot(year, kr(r.ceilingMonthly))}</p>
+        <p className="lv-foot">{messages.foot(year, higherDeductionAge(year), kr(r.ceilingMonthly))}</p>
       </section>
     </>
   )

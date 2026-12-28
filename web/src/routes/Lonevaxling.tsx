@@ -19,6 +19,7 @@ import { stockholmYear } from '../lib/date'
 import { computeLonevaxling, defaultInputs, type LonevaxlingInputs } from '../lib/lonevaxling'
 import { boxOf, burst, rippleOn } from '../lib/page-motion'
 import { shortcutLabel } from '../lib/shortcut'
+import { kommunRate } from '../lib/municipal-tax'
 import { useToolPageActive } from '../lib/toolTransition'
 import { useMedia } from '../lib/useMedia'
 import { swedishFigures } from '../lib/yearly-figures'
@@ -69,7 +70,7 @@ export default function Lonevaxling() {
     const before = inputs
     const set = (values: Partial<LonevaxlingInputs>) => { setJump((n) => n + 1); edit(values) }
     set(next)
-    undo.offer(message, async () => { set(before) })
+    undo.offer(message, async () => { set({ kommun: undefined, ...before }) })
   }
   const take = (sacrificeMonthly: number) => {
     replace({ sacrificeMonthly }, t.used(kr(sacrificeMonthly)))
@@ -84,7 +85,7 @@ export default function Lonevaxling() {
     { id: 'help', label: explain ? x.hide : x.show, icon: Lightbulb, onSelect: toggleExplain },
     ...(ready ? [
       { id: 'rates', label: t.menu.rates, icon: Percent, onSelect: () => setPanel('rates') },
-      { id: 'reset', label: t.menu.reset, icon: RotateCcw, onSelect: () => replace(defaultInputs(), t.reseted) },
+      { id: 'reset', label: t.menu.reset, icon: RotateCcw, onSelect: () => replace({ kommun: undefined, ...defaultInputs() }, t.reseted) },
     ] : []),
     'separator',
     ...displayMenu,
@@ -106,10 +107,10 @@ export default function Lonevaxling() {
         {status === 'loading' && <p className="view-reading" role="status">{t.reading}</p>}
         {status === 'failed' && <section><ReadFailed className="view-empty" text={t.readFailed} /></section>}
         {ready && <YearlyFiguresNotice tool="salarySacrifice" year={thisYear} />}
-        {ready && view === 'calc' && <CalcView {...shared} figures={figures} year={year} example={status === 'example'} jump={jump} onEdit={change} onUse={take} onRates={() => setPanel('rates')} />}
+        {ready && view === 'calc' && <CalcView {...shared} figures={figures} year={year} taxYear={thisYear} example={status === 'example'} jump={jump} onEdit={change} onUse={take} onLater={(withdrawalTaxPct) => replace({ withdrawalTaxPct }, t.usedLater(pct(withdrawalTaxPct, 2)))} onRates={() => setPanel('rates')} />}
         {ready && view === 'steps' && <StepsView {...shared} onCalc={() => showView('calc')} />}
       </main>
-      {ready && <RatesPanel open={panel === 'rates'} inputs={inputs} figures={figures} year={year} onEdit={change} onClose={() => setPanel(null)} toasts={covered && toasts} />}
+      {ready && <RatesPanel open={panel === 'rates'} inputs={inputs} figures={figures} year={year} taxYear={thisYear} onEdit={change} onKommun={(kommun) => replace(kommunRate(kommun), t.usedKommun(kommun.name))} onClose={() => setPanel(null)} toasts={covered && toasts} />}
       <GuidePanel open={panel === 'guide'} onClose={() => setPanel(null)} title={t.guide.title} steps={[
         [ArrowLeftRight, t.guide.swap, t.guide.swapText], [Building2, t.guide.employer, t.guide.employerText],
         [PiggyBank, t.guide.later, t.guide.laterText], [TriangleAlert, t.guide.limit, t.guide.limitText],

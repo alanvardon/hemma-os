@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
-import { computeContracting, defaultInputs, type KonsultInputs } from '../lib/konsult'
+import { computeContracting, defaultInputs, type KonsultInputs, type KonsultNumber } from '../lib/konsult'
 import * as konsultStore from '../lib/konsult-store'
 import { stockholmYear } from '../lib/date'
+import { kommunRate, kommunTax, ownRate, tidyKommun } from '../lib/municipal-tax'
+import { higherDeductionAge } from '../lib/swedish-tax'
 import { swedishFigures } from '../lib/yearly-figures'
 import { Money, Percent, Num } from '../components/AnimatedNumber'
 import { useTheme } from '../App'
@@ -10,6 +12,7 @@ import { useToolPageActive } from '../lib/toolTransition'
 import { parseFormatted } from '../lib/format'
 import Collapse from '../components/Collapse'
 import HydratedTextInput from '../components/HydratedTextInput'
+import KommunPicker from '../components/KommunPicker'
 import { ChevronDown, RotateCcw } from 'lucide-react'
 import Icon from '../components/Icon'
 import PageHeader from '../components/PageHeader'
@@ -87,16 +90,15 @@ export default function Konsultkalkyl() {
 
   const result = useMemo(() => computeContracting(inputs, figures), [inputs, figures])
 
-  function handleChange(key: keyof KonsultInputs, value: string) {
-    const next = { ...inputs, [key]: parseFormatted(value) }
+  function change(values: Partial<KonsultInputs>) {
+    const next = tidyKommun({ ...inputs, ...values })
     setInputs(next)
     void konsultStore.save(next).then(flashSaved).catch(reportPersistenceError)
   }
-
-  function handleUpdateAllowance(dividendAllowance: number) {
-    const next = { ...inputs, dividendAllowance }
-    setInputs(next)
-    void konsultStore.save(next).then(flashSaved).catch(reportPersistenceError)
+  function handleChange(key: KonsultNumber, value: string) {
+    const number = parseFormatted(value)
+    // A written tax is no longer the kommun's, unless it is the same.
+    change(key !== 'municipalTaxPct' ? { [key]: number } : number === inputs.municipalTaxPct ? {} : ownRate(number))
   }
 
   function handleReset() {
@@ -108,7 +110,7 @@ export default function Konsultkalkyl() {
   function field(
     id: string,
     label: string,
-    key: keyof KonsultInputs,
+    key: KonsultNumber,
     kind: FieldKind,
     unit: string,
     wide = false,
@@ -155,7 +157,7 @@ export default function Konsultkalkyl() {
         <div className="inputs-col">
 
           {hydrated && (
-            <YearlyFiguresNotice tool="contracting" year={thisYear} dividendAllowance={inputs.dividendAllowance} onUpdate={handleUpdateAllowance} />
+            <YearlyFiguresNotice tool="contracting" year={thisYear} dividendAllowance={inputs.dividendAllowance} onUpdate={(dividendAllowance) => change({ dividendAllowance })} />
           )}
 
           <div className="section">
@@ -224,6 +226,7 @@ export default function Konsultkalkyl() {
               <p className="section-note">
                 {t.ratesNoteA(year)}<strong>{t.ratesNoteStrong}</strong>{t.ratesNoteB}
               </p>
+              {hydrated && <KommunPicker kommun={inputs.kommun} ratePct={inputs.municipalTaxPct} year={thisYear} onPick={(kommun) => change(kommunRate(kommun))} />}
               <div className="field-grid">
                 {field('in-employerFee', t.employerFee, 'employerFeePct',       'num', '%')}
                 {field('in-sarskild', t.sarskild, 'sarskildLoneskattPct', 'num', '%')}
@@ -370,7 +373,7 @@ export default function Konsultkalkyl() {
 
             <div className="ledger-group">{t.gToYou}</div>
             <div className="lr">
-              <span className="lr-label">{t.municipalTax} <span className="lr-en">{numStr(inputs.municipalTaxPct)}&nbsp;%</span></span>
+              <span className="lr-label">{t.municipalTax} <span className="lr-en">{kommunTax(inputs.kommun, thisYear)?.name} {numStr(inputs.municipalTaxPct)}&nbsp;%</span></span>
               <span className="lr-num">{money(result.municipalTax / 12)}</span>
               <span className="lr-num">{money(result.municipalTax)}</span>
             </div>
@@ -398,7 +401,7 @@ export default function Konsultkalkyl() {
           </div>
 
           <p className="ledger-foot">
-            {t.foot(year)}
+            {t.foot(year, higherDeductionAge(year))}
           </p>
           </>}
         </div>

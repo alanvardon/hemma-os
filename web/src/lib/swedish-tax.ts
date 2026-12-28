@@ -12,6 +12,14 @@
 /** State income tax on taxable income above the skiktgräns. Set by law, not indexed. */
 export const STATE_TAX_RATE = 0.2
 
+/**
+ * The basic deduction and the tax credit below are for someone who had not turned this
+ * age when the income year began; both are larger from then on. It follows the
+ * pension age: Skatteverket, "Belopp och procent", short version for 2026 (66) and
+ * 2027 (67), under "Brytpunkt". Checked 2026-12-28.
+ */
+export const higherDeductionAge = (year: number): number => (year < 2027 ? 66 : 67)
+
 /** Grundavdrag (basic deduction) for a given yearly income. */
 export function grundavdrag(income: number, pbb: number): number {
   const ff = Math.max(0, income)

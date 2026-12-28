@@ -963,7 +963,7 @@ for (const [tool, label, saved, edited, waits] of [
   test(`${tool}: a slow read ${waits}, which then have the saved values, and an edit survives a reload`, async ({ page }) => {
     const errors = trackPageErrors(page)
     await mockBackend(page)
-    const row = { tool, data: { ...saved } as Record<string, number>, revision: 3 }
+    const row = { tool, data: { ...saved } as Record<string, number | string>, revision: 3 }
     let answer = () => {}
     const waiting = new Promise<void>((resolve) => { answer = resolve })
     await page.route(`${SUPABASE}/rest/v1/tool_state?*`, async (route) => {
@@ -971,7 +971,7 @@ for (const [tool, label, saved, edited, waits] of [
       await route.fulfill(list([row]))
     })
     await page.route(`${SUPABASE}/rest/v1/rpc/sync_apply_tool_state`, async (route) => {
-      row.data = (route.request().postDataJSON() as { p_data: Record<string, number> }).p_data
+      row.data = (route.request().postDataJSON() as { p_data: Record<string, number | string> }).p_data
       row.revision++
       await route.fulfill({ json: { status: 'applied', revisions: { [`tool_state:${tool}`]: row.revision } } })
     })
@@ -994,6 +994,19 @@ for (const [tool, label, saved, edited, waits] of [
     await expect.poll(() => row.data).toMatchObject({ ...saved, ...edited })
     await page.reload()
     await expect(field).toHaveValue(after)
+
+    // The kommun is saved with its tax, and is still chosen after a reload.
+    const openRates = () => page.getByRole('button', { name: tool === 'lonevaxling' ? /Så räknar vi/ : /Skattesatser/ }).click()
+    const kommun = page.getByRole('combobox', { name: 'Din kommun' })
+    await openRates()
+    await kommun.click()
+    await kommun.fill('taby')
+    await page.getByRole('option', { name: /^Täby/ }).click()
+    await expect.poll(() => row.data.kommun).toBe('0160')
+    expect(row.data.municipalTaxPct).toBeLessThan(31)
+    await page.reload()
+    await openRates()
+    await expect(kommun).toHaveValue('Täby')
     expect(errors).toEqual([])
   })
 }
