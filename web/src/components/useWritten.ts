@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { amountText, readAmount } from '../../lib/hushallsbudget-edit'
+import { amountText, readAmount } from '../lib/hushallsbudget-edit'
 
 /** "3,545": nothing is rounded away. */
 const exact = (value: number) => (value ? String(value).replace('.', ',') : '')

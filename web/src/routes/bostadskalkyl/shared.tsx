@@ -1,15 +1,11 @@
 import type { ReactNode } from 'react'
 import { Money } from '../../components/AnimatedNumber'
 import type { Constants, Figures, Inputs } from '../../lib/calc'
-import { money } from '../../lib/format'
 import type { MonthPart } from '../../lib/home-purchase'
 
-const NBSP = '\u00a0'
-/** Whole kronor, kept on one line. */
-export const kr = (amount: number) => money(amount).replace('-', '−').replace(/ /g, NBSP)
-/** The same, rolling to its new value. */
+export { kr, pct } from '../../lib/format'
+/** Kronor, rolling to their new value. */
 export const M = (value: number) => <Money value={value} />
-export const pct = (value: number, decimals = 1) => String(Number(value.toFixed(decimals))).replace('.', ',').replace('-', '−') + NBSP + '%'
 
 export const PART_COLOR: Record<MonthPart, string> = {
   interest: 'var(--copper)', amort: 'var(--accent)', drift: 'var(--cat-7)', fee: 'var(--ink-soft)',

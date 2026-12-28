@@ -1,92 +1,269 @@
 // @vitest-environment jsdom
-// The fields must show the saved values, and nothing may be saved before they are read.
-import { act, render, screen } from '@testing-library/react'
+// Löneväxling as somebody uses it: the saved figures come first, a change is saved a
+// moment later, and what goes wrong with either is seen.
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import Lonevaxling from './Lonevaxling'
-import { lonevaxlingMessages } from './Lonevaxling.messages'
 import { LanguageProvider } from '../components/LanguageProvider'
+import PersistenceNotice from '../components/PersistenceNotice'
 import { computeLonevaxling, defaultInputs, type LonevaxlingInputs } from '../lib/lonevaxling'
 import * as Store from '../lib/lonevaxling-store'
+import { PersistenceError, persistenceErrorMessage } from '../lib/persistence-error'
+import { reportRead } from '../lib/read-status'
 import { swedishFigures } from '../lib/yearly-figures'
+import { installNativeDialog } from '../test/nativeDialog'
+import Lonevaxling from './Lonevaxling'
+import { m } from './Lonevaxling.messages'
 
 vi.mock('../lib/lonevaxling-store')
 vi.mock('../App', () => ({ useTheme: () => ({ theme: 'light', toggleTheme: () => {} }) }))
 vi.mock('../lib/toolTransition', () => ({ useToolPageActive: () => false }))
-vi.mock('@number-flow/react', () => ({ default: ({ value }: { value: number }) => <span>{value}</span> }))
+vi.mock('@number-flow/react', () => import('../test/numberFlow'))
+installNativeDialog()
 
-const t = lonevaxlingMessages.sv
+const t = m.sv
+const RESOURCE = 'tool_state:lonevaxling'
 const { figures } = swedishFigures(2026)
 const saved: LonevaxlingInputs = {
   grossSalaryMonthly: 72_500, sacrificeMonthly: 4_500, upliftPct: 6.25, withdrawalTaxPct: 30, municipalTaxPct: 31.5,
 }
 
-const field = (label: string) => screen.getByLabelText<HTMLInputElement>(label)
-const text = (label: string) => field(label).value.replace(/\s/g, ' ')
-const open = () => render(<LanguageProvider initial="sv"><MemoryRouter><Lonevaxling /></MemoryRouter></LanguageProvider>)
-const givenUp = () => document.querySelector('.flow-give .flow-val')?.textContent
+const user = userEvent.setup({ delay: null })
+const field = (name: string) => screen.getByRole<HTMLInputElement>('textbox', { name })
+const slider = (name: string) => screen.getByRole<HTMLInputElement>('slider', { name })
+const plain = (text: string | null | undefined) => (text ?? '').replace(/\s/g, ' ').trim()
+const text = (name: string) => plain(field(name).value)
+const amount = (id: string) => Number(plain(screen.getByTestId(id).textContent).replace(/[^\d,−-]/g, '').replace('−', '-').replace(',', '.'))
+const view = (path = '/lonevaxling') => {
+  const router = createMemoryRouter([{ path: '/', element: <p>start</p> }, { path: '/lonevaxling', element: <Lonevaxling /> }], { initialEntries: [path] })
+  return { router, ...render(<LanguageProvider initial="sv"><RouterProvider router={router} /><PersistenceNotice /></LanguageProvider>) }
+}
+/** The menu under "…". */
+const choose = async (name: string) => {
+  await user.click(screen.getByRole('button', { name: /^Mer$/ }))
+  await user.click(await screen.findByRole('menuitem', { name: new RegExp('^' + name) }))
+}
+const write = async (name: string, value: string) => { await user.clear(field(name)); await user.type(field(name), value) }
 
 beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.clearAllMocks()
+  localStorage.clear()
+  reportRead(RESOURCE, 'cloud')
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-12-01T10:00:00+01:00'))
+  vi.mocked(Store.load).mockResolvedValue(saved)
   vi.mocked(Store.save).mockResolvedValue()
 })
-
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 it('shows every saved value once it is read, with the figures to match, and writes nothing', async () => {
-  vi.mocked(Store.load).mockResolvedValue(saved)
-  open()
+  view()
   await screen.findByDisplayValue(/^72\s500$/)
-  await userEvent.click(screen.getByRole('button', { name: /Skattesats 2026/ }))
-  expect([t.grossMonthly, t.sacrificeMonthly, t.uplift, t.withdrawalTax, t.municipalTax].map(text))
-    .toEqual(['72 500', '4 500', '6,25', '30', '31,5'])
-  expect(Number(givenUp())).toBeCloseTo(computeLonevaxling(saved, figures).netGivenUp / 12, 6)
+  expect([t.calc.gross, t.calc.swap, t.calc.later].map(text)).toEqual(['72 500', '4 500', '30'])
+  const r = computeLonevaxling(saved, figures)
+  expect(amount('per-hundred')).toBeCloseTo(r.leverage * 100, 0)
+  expect(amount('pocket')).toBeCloseTo(r.netGivenUp / 12, 0)
+  expect(amount('jar')).toBeCloseTo(r.netPensionValue / 12, 0)
+  expect(screen.queryByText(t.example)).toBeNull()
+
+  await user.click(screen.getByRole('button', { name: new RegExp(t.rates.line) }))
+  const panel = await screen.findByRole('dialog', { name: t.rates.title })
+  expect(within(panel).getByRole('textbox', { name: t.rates.municipal })).toHaveValue('31,5')
+  expect(within(panel).getByRole('textbox', { name: t.rates.uplift })).toHaveValue('6,25')
   expect(Store.save).not.toHaveBeenCalled()
 })
 
-it('cannot be edited, filled in or reset before the saved values are read, so they are never overwritten', async () => {
+it('has nothing to change, and shows no made-up figures, before the saved values are read', async () => {
   let answer!: (value: LonevaxlingInputs | null) => void
   vi.mocked(Store.load).mockReturnValue(new Promise((resolve) => { answer = resolve }))
-  open()
-  await userEvent.type(field(t.grossMonthly), '9')
-  await userEvent.click(screen.getByRole('button', { name: t.suggest }))
-  await userEvent.click(screen.getByRole('button', { name: t.reset }))
-  expect(Store.save).not.toHaveBeenCalled()
-  // No example values either: they would look like the household's own.
-  expect(text(t.grossMonthly)).toBe('')
-  expect(givenUp()).toBeUndefined()
-  expect(screen.getByRole('status').textContent).toBe('Laddar sparade uppgifter…')
+  view()
+  expect(screen.getByText(t.reading)).toHaveAttribute('role', 'status')
+  expect(screen.queryAllByRole('textbox')).toEqual([])
+  expect(screen.queryAllByRole('slider')).toEqual([])
+  expect(screen.queryByTestId('per-hundred')).toBeNull()
+  await user.click(screen.getByRole('button', { name: /^Mer$/ }))
+  expect(screen.queryByRole('menuitem', { name: t.menu.reset })).toBeNull()
+  await user.keyboard('{Escape}')
 
   await act(async () => { answer(saved) })
-  expect(field(t.grossMonthly).disabled).toBe(false)
-  await userEvent.clear(field(t.grossMonthly))
-  await userEvent.type(field(t.grossMonthly), '73000')
-  expect(Store.save).toHaveBeenLastCalledWith({ ...saved, grossSalaryMonthly: 73_000 })
+  await write(t.calc.gross, '73000')
+  await waitFor(() => expect(Store.save).toHaveBeenLastCalledWith({ ...saved, grossSalaryMonthly: 73_000 }))
+})
+
+it('starts with an example that says so and is not saved, until something is changed', async () => {
+  vi.mocked(Store.load).mockResolvedValue(null)
+  view()
+  expect(await screen.findByText(t.example)).toBeInTheDocument()
+  expect(text(t.calc.gross)).toBe('60 000')
+  expect(Store.save).not.toHaveBeenCalled()
+  await write(t.calc.gross, '64000')
+  await waitFor(() => expect(Store.save).toHaveBeenCalledWith({ ...defaultInputs(), grossSalaryMonthly: 64_000 }))
+  expect(screen.queryByText(t.example)).toBeNull()
 })
 
 it.each([
-  ['nothing is saved', () => Promise.resolve(null)],
-  ['the read fails', () => Promise.reject(new Error('read failed'))],
-])('shows the example values when %s, and does not save them', async (_, answer) => {
+  ['the cloud could not be read and nothing is on this device', () => { reportRead(RESOURCE, 'failed'); return Promise.resolve(null) }],
+  ['the read breaks', () => Promise.reject(new Error('read failed'))],
+])('says that it could not get the figures when %s, and has nothing that would write over them', async (_, answer) => {
   vi.mocked(Store.load).mockImplementation(answer)
-  open()
-  await screen.findByDisplayValue(/^60\s000$/)
-  expect(field(t.grossMonthly).disabled).toBe(false)
+  const { unmount } = view()
+  expect(await screen.findByText(t.readFailed)).toBeInTheDocument()
+  expect(screen.queryAllByRole('textbox')).toEqual([])
+  unmount()
   expect(Store.save).not.toHaveBeenCalled()
 })
 
-it('the suggested amount and a reset both change the fields', async () => {
-  vi.mocked(Store.load).mockResolvedValue(saved)
-  open()
+it('uses the copy on this device when the cloud could not be read', async () => {
+  vi.mocked(Store.load).mockImplementation(() => { reportRead(RESOURCE, 'failed'); return Promise.resolve(saved) })
+  view()
+  expect(await screen.findByDisplayValue(/^72\s500$/)).toBeInTheDocument()
+  expect(screen.queryByText(t.readFailed)).toBeNull()
+})
+
+it('saves once when a slider is dragged, with where it was let go', async () => {
+  view()
   await screen.findByDisplayValue(/^72\s500$/)
-  const sacrificeMonthly = Math.round(computeLonevaxling(saved, figures).suggestedSacrifice)
-  expect(sacrificeMonthly).not.toBe(saved.sacrificeMonthly)
-  await userEvent.click(screen.getByRole('button', { name: t.suggest }))
-  expect(field(t.sacrificeMonthly).value.replace(/\s/g, '')).toBe(String(sacrificeMonthly))
-  await userEvent.click(screen.getByRole('button', { name: t.reset }))
-  expect(text(t.sacrificeMonthly)).toBe('3 000')
-  expect(vi.mocked(Store.save).mock.calls).toEqual([[{ ...saved, sacrificeMonthly }], [defaultInputs()]])
+  for (const value of [5_000, 6_000, 7_000, 8_000]) fireEvent.change(slider(t.calc.swap), { target: { value } })
+  expect(text(t.calc.swap)).toBe('8 000')
+  expect(Store.save).not.toHaveBeenCalled()
+  await waitFor(() => expect(Store.save).toHaveBeenCalledExactlyOnceWith({ ...saved, sacrificeMonthly: 8_000 }))
+})
+
+it('keeps a change when the page is left within that moment', async () => {
+  const { router } = view()
+  await screen.findByDisplayValue(/^72\s500$/)
+  fireEvent.change(slider(t.calc.later), { target: { value: 40 } })
+  expect(Store.save).not.toHaveBeenCalled()
+  await act(() => router.navigate('/'))
+  expect(Store.save).toHaveBeenCalledExactlyOnceWith({ ...saved, withdrawalTaxPct: 40 })
+})
+
+it('says so when a change could not be saved, and keeps it on the page', async () => {
+  vi.mocked(Store.save).mockRejectedValue(new PersistenceError('offline'))
+  view()
+  await screen.findByDisplayValue(/^72\s500$/)
+  await write(t.calc.swap, '6000')
+  expect(await screen.findByText(persistenceErrorMessage(new PersistenceError('offline'), 'sv'))).toBeInTheDocument()
+  await user.tab()
+  expect(text(t.calc.swap)).toBe('6 000')
+})
+
+it('leaves what can’t be used in the field, marked, and does not save it', async () => {
+  view()
+  await screen.findByDisplayValue(/^72\s500$/)
+  await write(t.calc.later, '140')
+  expect(field(t.calc.later)).toHaveAttribute('aria-invalid', 'true')
+  expect(screen.getByRole('alert')).toHaveTextContent('Skriv en siffra, till exempel 3,5.')
+  // 14 on the way could be used; 140 is not made into 100.
+  await waitFor(() => expect(Store.save).toHaveBeenLastCalledWith({ ...saved, withdrawalTaxPct: 14 }))
+})
+
+it('takes the most that is safe in whole kronor, and gives the amount back with an undo', async () => {
+  view()
+  await screen.findByDisplayValue(/^72\s500$/)
+  // 72 500 − 56 086,50 = 16 413,50: half a krona more would be too much.
+  await user.click(screen.getByRole('button', { name: /^Använd 16\s413\skr$/ }))
+  expect(text(t.calc.swap)).toBe('16 413')
+  expect(screen.queryByText(/minskar din allmänna pension\.$/)).toBeNull()
+  expect(screen.queryByText(/Du växlar ner under pensionstaket/)).toBeNull()
+  await waitFor(() => expect(Store.save).toHaveBeenLastCalledWith({ ...saved, sacrificeMonthly: 16_413 }))
+
+  await user.click(screen.getByRole('button', { name: 'Ångra' }))
+  expect(text(t.calc.swap)).toBe('4 500')
+  await waitFor(() => expect(Store.save).toHaveBeenLastCalledWith(saved))
+})
+
+it('resets to the example, and an undo brings every value back', async () => {
+  view()
+  await screen.findByDisplayValue(/^72\s500$/)
+  await choose(t.menu.reset)
+  await waitFor(() => expect(text(t.calc.gross)).toBe('60 000'))
+  await waitFor(() => expect(Store.save).toHaveBeenLastCalledWith(defaultInputs()))
+  await user.keyboard('{Control>}z{/Control}')
+  await waitFor(() => expect(text(t.calc.gross)).toBe('72 500'))
+  await waitFor(() => expect(Store.save).toHaveBeenLastCalledWith(saved))
+})
+
+it('has no undo left once something else is changed, so that it never writes over that', async () => {
+  view()
+  await screen.findByDisplayValue(/^72\s500$/)
+  await choose(t.menu.reset)
+  await waitFor(() => expect(text(t.calc.gross)).toBe('60 000'))
+  await write(t.calc.gross, '81000')
+  await user.keyboard('{Tab}{Control>}z{/Control}')
+  expect(text(t.calc.gross)).toBe('81 000')
+  await waitFor(() => expect(Store.save).toHaveBeenLastCalledWith({ ...defaultInputs(), grossSalaryMonthly: 81_000 }))
+})
+
+it('the point on the line and the slider are the same amount', async () => {
+  vi.mocked(Store.load).mockResolvedValue({ ...saved, grossSalaryMonthly: 60_000 })
+  view()
+  await screen.findByDisplayValue(/^60\s000$/)
+  fireEvent.change(slider(t.curve.aria), { target: { value: 6_000 } })
+  expect(text(t.calc.swap)).toBe('6 000')
+  // Above 3 913 kr the state pension gets smaller, which the line does not count.
+  expect(screen.getByText(/Mer än 3\s913\skr minskar/)).toHaveClass('is-warn')
+  expect(screen.getByText(new RegExp(t.curve.beyond))).toBeInTheDocument()
+  expect(screen.getByText(/Du växlar ner under pensionstaket/)).toBeInTheDocument()
+})
+
+it('says that we count with the whole salary when more than that is swapped', async () => {
+  vi.mocked(Store.load).mockResolvedValue({ ...saved, grossSalaryMonthly: 20_000, sacrificeMonthly: 25_000 })
+  view()
+  expect(await screen.findByText(/Mer än hela lönen. Vi räknar med 20\s000\skr\./)).toBeInTheDocument()
+})
+
+it.each([['nothing is swapped', { ...saved, sacrificeMonthly: 0 }], ['there is no salary', { ...saved, grossSalaryMonthly: 0 }]])('asks for an amount when %s', async (_, inputs) => {
+  vi.mocked(Store.load).mockResolvedValue(inputs)
+  const { router } = view()
+  expect(await screen.findByText(t.calc.none)).toBeInTheDocument()
+  expect(screen.getByTestId('per-hundred')).toHaveTextContent('–')
+  await user.click(screen.getByRole('link', { name: t.tabs.steps }))
+  await user.click(await screen.findByRole('button', { name: t.steps.toCalc }))
+  expect(router.state.location.search).toBe('')
+})
+
+it('follows the money step by step, for a month or a year', async () => {
+  view('/lonevaxling?view=steps')
+  const r = computeLonevaxling(saved, figures)
+  expect(await screen.findByText(t.steps.win.month)).toBeInTheDocument()
+  expect(amount('gain')).toBeCloseTo(r.netBenefit / 12, 0)
+  await user.click(screen.getByRole('radio', { name: t.steps.year }))
+  expect(screen.getByText(t.steps.win.year)).toBeInTheDocument()
+  expect(amount('gain')).toBeCloseTo(r.netBenefit, 0)
+  const get = within(screen.getByRole('list', { name: t.steps.get }))
+  expect(get.getAllByRole('listitem').map((item) => item.querySelector('.step-bar > span')!.firstChild!.textContent))
+    .toEqual([t.steps.sacrificed, t.steps.uplift, t.steps.taxLater, t.steps.pension])
+})
+
+it('says when it does not pay off', async () => {
+  vi.mocked(Store.load).mockResolvedValue({ ...saved, upliftPct: 0, withdrawalTaxPct: 60 })
+  view()
+  expect(await screen.findByText(/mindre än du avstår/)).toBeInTheDocument()
+  expect(screen.getByText(t.calc.keyMissing)).toBeInTheDocument()
+  expect(screen.getByText(/Skatten vid uttag \(60\s%\) är minst lika hög/)).toBeInTheDocument()
+  await user.click(screen.getByRole('link', { name: t.tabs.steps }))
+  expect(await screen.findByText(t.steps.lose.month)).toBeInTheDocument()
+  expect(screen.getByText(t.steps.whyNotText)).toBeInTheDocument()
+})
+
+it('says 0 kr, not that an amount is missing, when all of the pension goes to tax', async () => {
+  vi.mocked(Store.load).mockResolvedValue({ ...saved, withdrawalTaxPct: 100 })
+  view()
+  await screen.findByDisplayValue(/^72\s500$/)
+  expect(amount('per-hundred')).toBe(0)
+  expect(screen.queryByText(t.calc.none)).toBeNull()
+  expect(document.querySelectorAll('.lv-coin-gone')).toHaveLength(10)
+})
+
+it('hides the explanations, but never the warnings', async () => {
+  vi.mocked(Store.load).mockResolvedValue({ ...saved, grossSalaryMonthly: 45_000 })
+  view()
+  await screen.findByText(t.calc.lead, { exact: false })
+  await choose('Dölj förklaringar')
+  await waitFor(() => expect(screen.queryByText(t.calc.lead, { exact: false })).toBeNull())
+  expect(screen.getByText(/ligger under pensionstaket/)).toBeInTheDocument()
+  expect(screen.getByText(t.calc.swapNoRoom)).toBeInTheDocument()
 })

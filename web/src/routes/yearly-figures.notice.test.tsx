@@ -66,6 +66,7 @@ const digits = (label: string) => field(label).value.replace(/\D/g, '')
 const notice = () => screen.queryByRole('note', { name: 'Yearly figures' })
 
 beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.clearAllMocks()
   localStorage.clear()
   vi.useFakeTimers({ toFake: ['Date'] })
@@ -73,7 +74,7 @@ beforeEach(() => {
   vi.mocked(LonevaxlingStore.load).mockResolvedValue(null)
   vi.mocked(StudentLoanStore.load).mockResolvedValue(null)
 })
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('Konsultkalkyl', () => {
   const saved = { ...defaultInputs(swedishFigures(2026).figures), rate: 1_150 }
@@ -111,14 +112,17 @@ describe('Konsultkalkyl', () => {
 })
 
 describe('Löneväxling', () => {
+  let removeDialog = () => {}
+  beforeEach(() => { removeDialog = installNativeDialog() })
+  afterEach(() => { removeDialog() })
+
   it('writes the year and its amounts into the page', async () => {
     renderAt(NEW_YEAR, <Lonevaxling />)
     await act(async () => {})
     expect(notice()).toBeNull()
-    expect(screen.getByText(/Sweden, 2027/)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: /Tax rate 2027/ }))
-    expect(document.body.textContent).toMatch(/state tax threshold \(skiktgräns\) of 660.300.kr, is fixed for 2027/)
-    expect(document.body.textContent).toMatch(/≈ 58.239.kr\/month/)
+    expect(screen.getByText(/income year 2027/)).toHaveTextContent(/≈ 58.239.kr\/month/)
+    await userEvent.click(screen.getByRole('button', { name: /What we count with/ }))
+    expect(await screen.findByText(/state tax threshold \(skiktgräns\) of 660.300.kr, is fixed for 2027/)).toBeInTheDocument()
   })
 
   it('says in 2028 that the amounts are not added', async () => {

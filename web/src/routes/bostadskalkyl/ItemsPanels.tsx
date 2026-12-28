@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Plus, X } from 'lucide-react'
+import AmountCell from '../../components/AmountCell'
 import AnimatedRows from '../../components/AnimatedRows'
 import DialogShell from '../../components/DialogShell'
 import Icon from '../../components/Icon'
@@ -10,7 +11,6 @@ import { driftLabelFor } from '../../lib/i18n/driftLabels'
 import type { LineItem } from '../../lib/storage'
 import { useStore } from '../../store/useStore'
 import { m } from '../Bostadskalkyl.messages'
-import { AmountCell } from './AmountField'
 import { M } from './shared'
 
 // Shown the first time (all 0, so that opening never replaces a running cost that

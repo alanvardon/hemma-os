@@ -226,7 +226,7 @@ describe('typing in a new home', () => {
 
     typePrice('9'.repeat(310)) // larger than any number can be
     fireEvent.blur(priceField())
-    expect(screen.getByText('Skriv ett belopp, till exempel 2 500 000.')).toHaveAttribute('role', 'alert')
+    expect(screen.getByText('Skriv ett belopp, till exempel 2 500.')).toHaveAttribute('role', 'alert')
     expect(priceField()).toBeInvalid()
     expect(priceField().value).toHaveLength(310) // still there to correct
     expect(useStore.getState().draftInputs?.newPrice).toBe(EDITED)

@@ -1,6 +1,6 @@
+import AmountSlider from '../../components/AmountSlider'
 import { useMessages } from '../../components/LanguageProvider'
 import { m } from '../Bostadskalkyl.messages'
-import AmountSlider from './AmountSlider'
 import { kr, pct, type Shown } from './shared'
 
 /** The down payment, and whether it is as much as it has to be. */

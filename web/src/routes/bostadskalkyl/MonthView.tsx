@@ -1,5 +1,7 @@
 import { useCallback, useState } from 'react'
 import { ChevronRight, List } from 'lucide-react'
+import AmountSlider from '../../components/AmountSlider'
+import DragCurve from '../../components/DragCurve'
 import { Lead, Why } from '../../components/Explain'
 import FigureChange from '../../components/FigureChange'
 import Icon from '../../components/Icon'
@@ -8,14 +10,16 @@ import Segmented from '../../components/Segmented'
 import { stressAt } from '../../lib/calc'
 import { monthParts } from '../../lib/home-purchase'
 import { m } from '../Bostadskalkyl.messages'
-import AmountSlider from './AmountSlider'
 import Deposit from './Deposit'
 import House from './House'
 import NowCompare from './NowCompare'
 import OverTime, { type Lump } from './OverTime'
-import RateCurve from './RateCurve'
 import { bankName, Key, kr, M, MonthBar, PART_COLOR, pct, type OpenFigures, type Shown } from './shared'
 import type { TodaysCosts } from './useTodaysCosts'
+
+/** The interest rates that can be tried. */
+const RATE_MIN = 0.5
+const RATE_MAX = 12
 
 /** What the home costs each month, and what would change it. */
 export default function MonthView({ shown, costs, lumps, explain, figure, onGuide, onRunning, onPayoff, onFigures, onRate }: {
@@ -57,15 +61,15 @@ export default function MonthView({ shown, costs, lumps, explain, figure, onGuid
     <>
       {explain && <Lead onGuide={onGuide}>{t.lead}</Lead>}
       <section>
-        <div className="bo-pair">
-          <div className="bo-sliders">
+        <div className="view-pair">
+          <div className="view-sliders">
             <AmountSlider label={t.price} value={inputs.newPrice} onChange={(value) => setField('newPrice', value)} least={8_000_000} round={1_000_000} step={25_000}><p>{t.loan(kr(f.loanAmount))}</p></AmountSlider>
             <Deposit shown={shown} />
             <AmountSlider label={t.drift} value={inputs.driftkostnad} onChange={(value) => setField('driftkostnad', value)} least={10_000} round={2_000} step={100}>
               <button type="button" className="link-btn" aria-haspopup="dialog" onClick={onRunning}><Icon icon={List} size={16} />{t.itemise}</button>
             </AmountSlider>
           </div>
-          <div className="bo-result">
+          <div className="view-result">
             {banks}
             <h2 className="view-soft">{t.toPay}</h2>
             <p className="big bo-figure" ref={figure}>{M(it.total)}<FigureChange value={it.total} format={kr} /></p>
@@ -100,7 +104,8 @@ export default function MonthView({ shown, costs, lumps, explain, figure, onGuid
 
       <section>
         <div className="view-head"><div><h2>{r.title}</h2><p className="view-soft">{name} · {r.sub}</p></div>{banks}</div>
-        <RateCurve rate={at} now={rate} cost={cost} label={r.aria} onRate={setTried} nowText={r.now(pct(rate, 2))} valueText={r.value(pct(at, 2), kr(then.total))} />
+        <DragCurve value={at} min={RATE_MIN} max={RATE_MAX} step={0.01} arrow={0.1} page={1} pieces={46} amount={cost} format={kr} ends={[pct(RATE_MIN), pct(RATE_MAX)]}
+          mark={{ at: rate, text: r.now(pct(rate, 2)) }} label={r.aria} valueText={r.value(pct(at, 2), kr(then.total))} onChange={setTried} />
         <div className="bo-tried">
           {/* Plain figures: rolling ones can't be read while the point is dragged. */}
           <dl className="bo-numbers">
@@ -138,15 +143,15 @@ function Salary({ shown: { inputs, figures: f, setField } }: { shown: Shown }) {
   return (
     <section>
       <div className="view-head"><h2>{t.title}</h2></div>
-      <div className="bo-pair">
-        <div className="bo-sliders">
+      <div className="view-pair">
+        <div className="view-sliders">
           <AmountSlider percent label={t.share} value={inputs.affordThreshold} onChange={(value) => setField('affordThreshold', value)} least={60} round={10} step={1} min={1} max={100} bad={t.bad} />
           <label className="bo-switch">
             <span><b>{t.relief}</b><small>{t.reliefHint}</small></span>
             <input type="checkbox" role="switch" checked={inputs.ranteavdrag} onChange={(event) => setField('ranteavdrag', event.target.checked)} />
           </label>
         </div>
-        <div className="bo-result">
+        <div className="view-result">
           <h3 className="view-soft">{t.need}</h3>
           <p className="big is-middle">{inputs.affordThreshold > 0 ? M(f.reqSalaryMonthly) : '–'}</p>
           <p className="view-soft">{t.text(pct(inputs.affordThreshold))}</p>

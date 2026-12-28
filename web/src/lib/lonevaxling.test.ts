@@ -169,3 +169,13 @@ describe('defaultInputs', () => {
     expect(d.withdrawalTaxPct).toBe(32)
   })
 })
+
+describe('the suggested amount', () => {
+  const at = (sacrificeMonthly: number) => computeLonevaxling({ ...defaultInputs(), sacrificeMonthly }, FIGURES_2026)
+  it('is whole kronor, rounded down: the next krona would be too much', () => {
+    // 60 000 − 56 086,50 = 3 913,50. Rounded up it warned about the amount it had suggested.
+    expect(at(0).suggestedSacrifice).toBe(3_913)
+    expect(at(3_913).flags.overSacrificed).toBe(false)
+    expect(at(3_914).flags.overSacrificed).toBe(true)
+  })
+})

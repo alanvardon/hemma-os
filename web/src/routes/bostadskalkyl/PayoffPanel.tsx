@@ -1,5 +1,6 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Plus, X } from 'lucide-react'
+import AmountCell from '../../components/AmountCell'
 import AnimatedRows from '../../components/AnimatedRows'
 import { amortSeries, solveTargetLumpSum, type TargetSolution } from '../../components/charts/chartData'
 import DialogShell from '../../components/DialogShell'
@@ -8,7 +9,6 @@ import { useMessages } from '../../components/LanguageProvider'
 import { PanelBody, PanelFooter, PanelHeader } from '../../components/PanelParts'
 import type { Inputs } from '../../lib/calc'
 import { m } from '../Bostadskalkyl.messages'
-import { AmountCell } from './AmountField'
 import type { Lump } from './OverTime'
 import { kr } from './shared'
 
@@ -60,7 +60,7 @@ export default function PayoffPanel({ open, inputs, lumps, onLumps, onClose, toa
           <form className="bo-target" onSubmit={work}>
             <label htmlFor={targetId}>{t.target}</label>
             <div>
-              <div className="bo-amount"><input id={targetId} type="text" inputMode="numeric" autoComplete="off" value={target} onChange={(event) => setTarget(event.target.value)} /><span aria-hidden="true">{messages.figures.years}</span></div>
+              <div className="amount-field"><input id={targetId} type="text" inputMode="numeric" autoComplete="off" value={target} onChange={(event) => setTarget(event.target.value)} /><span aria-hidden="true">{messages.figures.years}</span></div>
               <button type="submit" className="btn-quiet">{t.calculate}</button>
             </div>
           </form>

@@ -1,13 +1,13 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
-import { useMessages } from '../../components/LanguageProvider'
-import WhatIfSlider from '../../components/WhatIfSlider'
-import { sliderEnd } from '../../lib/home-purchase'
-import { m } from '../Bostadskalkyl.messages'
-import { kr, pct } from './shared'
+import { sliderEnd } from '../lib/drawn-figures'
+import { kr, pct } from '../lib/format'
+import { m } from './AmountCell.messages'
+import { useMessages } from './LanguageProvider'
 import { useWritten } from './useWritten'
+import WhatIfSlider from './WhatIfSlider'
 
-/** An amount to drag or to write. The slider's end is set when it appears, so that
- *  it doesn't move away under the finger; the field takes more than that. */
+/** An amount to drag or to write. What the value says about the slider's end is settled
+ *  when it appears, so that it doesn't move away under the finger; the field takes more. */
 export default function AmountSlider({ label, value, onChange, least, round, step, percent, min = 0, max: most, bad, children }: {
   label: string
   value: number
@@ -25,7 +25,8 @@ export default function AmountSlider({ label, value, onChange, least, round, ste
 }) {
   const t = useMessages(m)
   const id = useId()
-  const [end] = useState(() => Math.min(sliderEnd(value, least, round), most ?? Infinity))
+  const [start] = useState(() => sliderEnd(value, least, round))
+  const end = Math.min(Math.max(start, least), most ?? Infinity)
   const before = useRef(value)
   const { text, invalid, write, settle, forget } = useWritten(value, onChange, { decimals: percent, min, max: most })
   return (
@@ -33,8 +34,8 @@ export default function AmountSlider({ label, value, onChange, least, round, ste
       text={text} valueText={percent ? pct(value) : kr(value)} invalid={invalid} errorId={id + '-bad'}
       onGrab={() => { before.current = value }} onCancel={() => { forget(); onChange(before.current) }}
       onMove={(next) => { forget(); onChange(Math.min(most ?? Infinity, Math.max(min, next))) }} onText={write} onRelease={settle}>
-      <div className="bo-below">
-        {invalid ? <p id={id + '-bad'} className="is-warn" role="alert">{bad ?? t.month.bad}</p> : children}
+      <div className="whatif-below">
+        {invalid ? <p id={id + '-bad'} className="is-warn" role="alert">{bad ?? (percent ? t.badPct : t.bad)}</p> : children}
       </div>
     </WhatIfSlider>
   )

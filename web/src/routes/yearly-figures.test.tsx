@@ -37,13 +37,14 @@ function renderAt(now: string, page: ReactElement) {
 const digits = (label: string) => (screen.getByLabelText(label) as HTMLInputElement).value.replace(/\D/g, '')
 
 beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.clearAllMocks()
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.mocked(KonsultStore.load).mockResolvedValue(null)
   vi.mocked(LonevaxlingStore.load).mockResolvedValue(null)
   vi.mocked(StudentLoanStore.load).mockResolvedValue(null)
 })
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('Konsultkalkyl', () => {
   const openRates = () => userEvent.click(screen.getByRole('button', { name: /Tax rates/ }))
