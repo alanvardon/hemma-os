@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useMessages } from '../../components/LanguageProvider'
 import { useSecondFactor } from '../../components/useSecondFactor'
 import * as Bank from '../../lib/bank-feed-store'
-import type { DismissedRow, Person } from '../../lib/manadsavslut'
+import type { Person } from '../../lib/manadsavslut'
 import { consentStatus } from '../../lib/bank-consent'
 import { linkEnded, shouldAutoCheck } from '../../lib/month-end-sort'
 import { isCodeNeeded } from '../../lib/second-factor'
@@ -41,7 +41,10 @@ export function useBankFeed({ showToast }: { showToast: (message: string) => voi
   const [inbox, setInbox] = useState<Bank.InboxRow[]>([])
   /** `inbox` is what the server has, and not only empty so far. */
   const [inboxRead, setInboxRead] = useState(false)
-  const [dismissed, setDismissed] = useState<DismissedRow[]>([])
+  /** Not shared, and those that became a saved purchase. */
+  const [dismissed, setDismissed] = useState<Bank.DecidedRow[]>([])
+  const [imported, setImported] = useState<Bank.DecidedRow[]>([])
+  const [decidedRead, setDecidedRead] = useState<'no' | 'yes' | 'failed'>('no')
   const [checking, setChecking] = useState(false)
   const [code, setCode] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
@@ -66,6 +69,14 @@ export function useBankFeed({ showToast }: { showToast: (message: string) => voi
     seen.current = new Set(rows.map((row) => row.id))
     setInbox(rows); setInboxRead(true)
     return fresh
+  }, [])
+
+  const readDecided = useCallback(async (): Promise<void> => {
+    setDecidedRead('no')
+    try {
+      const [left, kept] = await Promise.all([Bank.listDecidedInbox('dismissed'), Bank.listDecidedInbox('imported')])
+      setDismissed(left); setImported(kept); setDecidedRead('yes')
+    } catch { setDecidedRead('failed') }
   }, [])
 
   const running = useRef(false)
@@ -115,13 +126,12 @@ export function useBankFeed({ showToast }: { showToast: (message: string) => voi
       else setFailure(bankErrorMessage(error, latest.current.t))
       return
     }
-    // Only a hint for the suggestions.
-    void Bank.listDismissedInbox().then(setDismissed, () => {})
+    void readDecided()
     if (linked ? own.length > 0 : shouldAutoCheck(own, lastTry(user), Date.now())) {
       rememberTry(user)
       await check(true)
     }
-  }, [loadAccounts, readInbox, check])
+  }, [loadAccounts, readInbox, readDecided, check])
   useEffect(() => { void open() }, [open])
 
   const own = useMemo(() => accounts.filter((account) => account.user_id === userId), [accounts, userId])
@@ -160,7 +170,7 @@ export function useBankFeed({ showToast }: { showToast: (message: string) => voi
       const read = await withSecondFactor(readInbox)
       if (!read.done) return
       setCode(false)
-      void Bank.listDismissedInbox().then(setDismissed, () => {})
+      void readDecided()
     } catch (error) {
       showToast(bankErrorMessage(error, t))
       return
@@ -175,8 +185,8 @@ export function useBankFeed({ showToast }: { showToast: (message: string) => voi
   const known = loaded && (!own.length || inboxRead)
 
   return {
-    accounts, own, needs, known, userId, loaded, inbox, inboxRead, dismissed, checking, code, failure, arrived, renewing,
-    check, open, loadAccounts, renew, enterCode, setInbox, setDismissed, withSecondFactor,
+    accounts, own, needs, known, userId, loaded, inbox, inboxRead, dismissed, imported, decidedRead, checking, code, failure, arrived, renewing,
+    check, open, loadAccounts, renew, enterCode, readDecided, setInbox, setDismissed, setImported, withSecondFactor,
   }
 }
 export type BankFeed = ReturnType<typeof useBankFeed>

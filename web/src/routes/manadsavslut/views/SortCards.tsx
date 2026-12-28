@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type CSSProperties, type PointerEvent } from 'react'
 import { useMessages } from '../../../components/LanguageProvider'
-import type { Treatment } from '../../../lib/manadsavslut'
+import type { Person, Treatment } from '../../../lib/manadsavslut'
 import { isModalOpen } from '../../../lib/modal-open'
 import { riseCard, throwCard } from '../../../lib/page-motion'
 import { fmtMoney } from '../shared'
@@ -13,7 +13,12 @@ const WAYS = { split: [1.15, 0, 14], exclude: [-1.15, 0, -14], full: [0, -1.3, 0
 const KEYS: Record<string, Treatment> = { ArrowRight: 'split', ArrowLeft: 'exclude', ArrowUp: 'full', ArrowDown: 'pending' }
 
 /** The purchases as a pile of cards: swiped, pressed or sorted with the arrow keys. */
-export default function SortCards({ cards, onChoose }: { cards: readonly SortCard[]; onChoose: (card: SortCard, how: Treatment) => void }) {
+export default function SortCards({ cards, labelOf, ask, onChoose }: {
+  cards: readonly SortCard[]
+  labelOf: (how: Treatment, payer: Person, amount: number) => string
+  ask: (name: string, amount: number) => string
+  onChoose: (card: SortCard, how: Treatment) => void
+}) {
   const t = useMessages(vm).sort
   const pile = useRef<HTMLDivElement>(null)
   const drag = useRef<{ id: number; from: number; at: number } | null>(null)
@@ -23,16 +28,13 @@ export default function SortCards({ cards, onChoose }: { cards: readonly SortCar
   function choose(how: Treatment) {
     const card = topCard()
     if (!top || !card) return
-    // The same card stays when it is already among those to talk about.
-    if (!(how === 'pending' && top.talk)) {
-      const ghost = card.cloneNode(true) as HTMLElement
-      const [x, y, turn] = WAYS[how]
-      ghost.removeAttribute('data-top')
-      ghost.classList.add('is-ghost')
-      ghost.setAttribute('aria-hidden', 'true')
-      pile.current!.append(ghost)
-      throwCard(ghost, card.style.transform, [x * card.offsetWidth, y * card.offsetHeight, turn])
-    }
+    const ghost = card.cloneNode(true) as HTMLElement
+    const [x, y, turn] = WAYS[how]
+    ghost.removeAttribute('data-top')
+    ghost.classList.add('is-ghost')
+    ghost.setAttribute('aria-hidden', 'true')
+    pile.current!.append(ghost)
+    throwCard(ghost, card.style.transform, [x * card.offsetWidth, y * card.offsetHeight, turn])
     letGo(card)
     onChoose(top, how)
   }
@@ -94,15 +96,14 @@ export default function SortCards({ cards, onChoose }: { cards: readonly SortCar
             <small>{card.when} · {card.cardName}</small>
             <b>{card.name}</b>
             <span className="ma-card-amount" data-amount="">{fmtMoney(card.amount)}</span>
-            {card.last && <em>{card.last}</em>}
             <i className="is-yes" aria-hidden="true">{t.split}</i><i className="is-no" aria-hidden="true">{t.own}</i>
           </article>
         ))}
       </div>
-      <div className="ma-card-buttons" role="group" aria-label={(top.amount < 0 ? t.whoRefund : t.who)(top.name)}>
+      <div className="ma-card-buttons" role="group" aria-label={ask(top.name, top.amount)}>
         <button type="button" className="btn-quiet" onClick={() => choose('exclude')}>{t.own}<kbd aria-hidden="true">←</kbd></button>
-        <button type="button" className="btn-quiet" onClick={() => choose('full')}>{top.fullLabel}<kbd aria-hidden="true">↑</kbd></button>
-        <button type="button" className="btn-quiet" disabled={top.talk} onClick={() => choose('pending')}>{t.later}<kbd aria-hidden="true">↓</kbd></button>
+        <button type="button" className="btn-quiet" onClick={() => choose('full')}>{labelOf('full', top.payer, top.amount)}<kbd aria-hidden="true">↑</kbd></button>
+        <button type="button" className="btn-quiet" onClick={() => choose('pending')}>{t.later}<kbd aria-hidden="true">↓</kbd></button>
         <button type="button" className="btn-go" onClick={() => choose('split')}>{t.splitLong}<kbd aria-hidden="true">→</kbd></button>
       </div>
       <p className="ma-swipe">{t.swipe}</p>

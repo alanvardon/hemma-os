@@ -3,8 +3,9 @@ import { useLang, useMessages } from '../../components/LanguageProvider'
 import { useSaveFlash } from '../../components/useSaveFlash'
 import { useToast } from '../../components/useToast'
 import { useUndo } from '../../components/useUndo'
-import { computeOwed, defaultSettings, type Item, type MonthEndSettings, type Payment } from '../../lib/manadsavslut'
+import { defaultSettings, type Item, type MonthEndSettings, type Payment, type Treatment } from '../../lib/manadsavslut'
 import * as Store from '../../lib/manadsavslut-store'
+import { decidedItem } from '../../lib/month-end-sort'
 import { withoutId } from '../../lib/mortgage-undo'
 import { isQueued, toPersistenceError } from '../../lib/persistence-error'
 import { saveErrorText } from '../bolanekoll/messages'
@@ -102,19 +103,21 @@ export function useMonthEnd() {
 
   // A deleted id never comes back, so it stays here: a second press must do nothing.
   const removed = useRef(new Set<string>())
-  async function removeItem(item: Item, message: string = t.items.deleted): Promise<boolean> {
+  async function removeItem(item: Item, message: string = t.items.deleted, alsoRestore?: () => Promise<unknown>): Promise<boolean> {
     if (removed.current.has(item.id)) return false
     removed.current.add(item.id)
-    const gone = await undoable(() => Store.removeItem(item.id), message, () => Store.addItem(withoutId(item) as ItemDraft))
+    const gone = await undoable(() => Store.removeItem(item.id), message, async () => {
+      await Store.addItem(withoutId(item) as ItemDraft)
+      await alsoRestore?.()
+    })
     if (!gone) removed.current.delete(item.id)
     return gone
   }
 
-  /** Decides an "ask later" item. */
-  function decide(item: Item, choice: 'split' | 'full', message: string): Promise<boolean> {
-    const split = choice === 'split'
+  /** Changes who pays for a saved item. */
+  function decide(item: Item, how: Exclude<Treatment, 'exclude'>, message: string): Promise<boolean> {
     return undoable(
-      () => Store.updateItem(item.id, { split, amount: computeOwed(item.enter_amount, split, item.fronted_by, item.personal_a, item.personal_b), pending: false }),
+      () => Store.updateItem(item.id, decidedItem(item, how)),
       message,
       () => Store.updateItem(item.id, { split: item.split, amount: item.amount, pending: item.pending }),
     )

@@ -9,7 +9,6 @@ import { supabase } from './supabase'
 import { fetchAllRows } from './cloud-read'
 import { needsCode } from './second-factor'
 import { secondFactorProblem } from './second-factor-error'
-import type { DismissedRow } from './manadsavslut'
 
 export type BankCountry = 'SE' | 'NO'
 export type BankPerson = 'a' | 'b'
@@ -216,26 +215,29 @@ export async function listNewInbox(): Promise<InboxRow[]> {
   return rows.map(({ created: _created, ...row }) => row)
 }
 
-/** The caller's skipped inbox rows, each with its account's person, for learning
-    which merchants are left out of the split. Rows of an unknown account are left
-    out rather than given a guessed person. */
-export async function listDismissedInbox(): Promise<DismissedRow[]> {
+/** A bank row the caller has decided about. */
+export interface DecidedRow extends InboxRow { decided_at: string }
+
+/** The caller's decided inbox rows, each with its account's person: to learn which
+    merchants are left out of the split, and to show what happened to a purchase.
+    Rows of an unknown account are left out rather than given a guessed person. */
+export async function listDecidedInbox(state: 'imported' | 'dismissed'): Promise<DecidedRow[]> {
   await requireBankAccess()
   const [accounts, res] = await Promise.all([
     listBankAccounts(),
-    fetchAllRows('bank_inbox', { columns: 'id, account_id, date_purchased, description, charge, decided_at', eq: ['state', 'dismissed'] }),
+    fetchAllRows('bank_inbox', { columns: 'id, account_id, date_purchased, description, charge, decided_at', eq: ['state', state] }),
   ])
   if (!res.data) throw dbError(res.error?.message)
   const byId = new Map(accounts.map(a => [a.id, a]))
-  const rows: DismissedRow[] = []
+  const rows: DecidedRow[] = []
   for (const r of res.data) {
     const account = byId.get(String(r.account_id))
     const charge = Number(r.charge)
     if (!account || !Number.isFinite(charge) || typeof r.date_purchased !== 'string') continue
     rows.push({
-      date_purchased: r.date_purchased,
+      id: String(r.id), account_id: account.id, date_purchased: r.date_purchased,
       description: typeof r.description === 'string' ? r.description : '',
-      charge, frontedBy: account.fronted_by,
+      charge, frontedBy: account.fronted_by, accountName: account.display_name,
       decided_at: typeof r.decided_at === 'string' ? r.decided_at : '',
     })
   }
@@ -257,6 +259,15 @@ export async function markInbox(ids: string[], state: 'imported' | 'dismissed'):
       .in('id', ids.slice(start, start + IDS_PER_REQUEST)).eq('state', 'new')
     if (error) throw dbError(error.message)
   }
+}
+
+/** Changes a decision that is made. The row is never undecided in between. */
+export async function redecideInbox(id: string, state: 'imported' | 'dismissed'): Promise<void> {
+  await requireBankAccess()
+  const { error } = await supabase.from('bank_inbox')
+    .update({ state, decided_at: new Date().toISOString() })
+    .in('id', [id]).in('state', ['imported', 'dismissed'])
+  if (error) throw dbError(error.message)
 }
 
 /** Undo of a decision: the rows are undecided again. Those that already are don't change. */

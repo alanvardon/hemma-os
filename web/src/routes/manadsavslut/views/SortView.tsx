@@ -1,40 +1,43 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Lightbulb } from 'lucide-react'
 import AnimatedRows from '../../../components/AnimatedRows'
-import Icon from '../../../components/Icon'
+import DoneMark from '../../../components/DoneMark'
+import { m as explainM } from '../../../components/Explain.messages'
 import { useLang, useMessages } from '../../../components/LanguageProvider'
-import Segmented from '../../../components/Segmented'
 import { stockholmTodayISO } from '../../../lib/date'
-import { defaultTriageMonth, monthKey, monthLabel, otherPerson, triageMonthKeys, type Item, type Person, type Treatment } from '../../../lib/manadsavslut'
-import { m, NO_DESCRIPTION } from '../messages'
-import { boxOf, burst, fly, pulse } from '../../../lib/page-motion'
+import { defaultTriageMonth, monthKey, monthLabel, netBalance, triageMonthKeys, type Item, type Person, type Treatment } from '../../../lib/manadsavslut'
+import { boxOf, burst, fly, isCalm } from '../../../lib/page-motion'
 import { fmtMoney } from '../shared'
 import type { BankFeed } from '../useBankFeed'
 import type { MonthEnd } from '../useMonthEnd'
-import type { NewRow, Sorting } from '../useSorting'
-import { MiniBalance } from './Balance'
-import DoneMark from '../../../components/DoneMark'
-import { m as explainM } from '../../../components/Explain.messages'
+import type { Choice, NewRow, Sorting } from '../useSorting'
 import { vm } from './messages'
+import PurchaseRows, { type PurchaseActions } from './PurchaseRows'
 import SortCards from './SortCards'
+import SortDock from './SortDock'
+import TreatmentPick from './TreatmentPick'
+import { usePurchaseWords } from './usePurchaseWords'
 
 /** One purchase to decide about: new from the bank (`row`), or saved as "ask later" (`item`). */
 export interface SortCard {
   id: string
   row?: NewRow
   item?: Item
-  talk: boolean
   name: string
   when: string
   cardName: string
   payer: Person
   amount: number
-  suggested: NewRow['suggested']
-  last: string | null
-  fullLabel: string
+  /** What was chosen for the same shop last time. */
+  last: Treatment | null
+  /** What is chosen now, and not added yet. */
+  how: Treatment | null
 }
 
-export default function SortView({ monthEnd, feed, sorting, bank, importSection, explain, nameOf, onGuide, onSettle }: {
+/**
+ * All that is to be sorted, in one list. What was chosen last time is filled in, and
+ * the rest is marked. Nothing is saved before "Add", which takes everything chosen.
+ */
+export default function SortView({ monthEnd, feed, sorting, bank, importSection, explain, nameOf, actions, onGuide, onSettle }: {
   monthEnd: MonthEnd
   feed: BankFeed
   sorting: Sorting
@@ -43,34 +46,21 @@ export default function SortView({ monthEnd, feed, sorting, bank, importSection,
   importSection: ReactNode
   explain: boolean
   nameOf: (p: Person) => string
+  actions: PurchaseActions
   onGuide: () => void
   onSettle: () => void
 }) {
-  const t = useMessages(m)
   const v = useMessages(vm)
   const x = useMessages(explainM)
   const s = v.sort
   const { lang } = useLang()
-  const [mode, setMode] = useState<'list' | 'cards'>('list')
+  const words = usePurchaseWords(nameOf)
+  const [oneByOne, setOneByOne] = useState(false)
   const [monthChoice, setMonthChoice] = useState<string | null>(null)
+  const [added, setAdded] = useState<ReadonlySet<string>>(new Set())
+  const [busy, setBusy] = useState(false)
   const page = useRef<HTMLElement>(null)
-  const { fresh, duplicates, itemsNow } = sorting
-
-  const dayOf = (date: string) => (date ? new Date(date + 'T12:00:00').toLocaleDateString(lang === 'en' ? 'en-GB' : 'sv-SE', { day: 'numeric', month: 'short' }).replace('.', '') : t.noDate)
-  const fullLabel = (payer: Person, amount: number) => (amount < 0 ? s.fullRefund : s.full)(nameOf(otherPerson(payer)))
-  const labelOf = (how: Treatment, card: Pick<SortCard, 'payer' | 'amount'>) =>
-    ({ split: s.split, full: fullLabel(card.payer, card.amount), exclude: s.own, pending: s.later })[how]
-  const cardOf = (row: NewRow): SortCard => {
-    const base = { payer: row.frontedBy, amount: row.charge }
-    return {
-      ...base, id: row.id, row, talk: false, name: row.description.trim() || t.noDescription, when: dayOf(row.date_purchased), cardName: s.card(nameOf(row.frontedBy)),
-      suggested: row.suggested, last: row.suggested && s.last(labelOf(row.suggested, base)), fullLabel: fullLabel(row.frontedBy, row.charge),
-    }
-  }
-  const talkCard = (item: Item): SortCard => ({
-    id: item.id, item, talk: true, name: item.description === NO_DESCRIPTION ? t.noDescription : item.description, when: dayOf(item.date_purchased), cardName: s.card(nameOf(item.fronted_by)),
-    payer: item.fronted_by, amount: item.enter_amount, suggested: null, last: null, fullLabel: fullLabel(item.fronted_by, item.enter_amount),
-  })
+  const { fresh, duplicates, talk, choices, itemsNow } = sorting
 
   // ── Which months ──
   const rows = useMemo(() => [...fresh, ...duplicates], [fresh, duplicates])
@@ -79,24 +69,41 @@ export default function SortView({ monthEnd, feed, sorting, bank, importSection,
     ? monthChoice : defaultTriageMonth(months, stockholmTodayISO())
   const shown = (row: NewRow) => month === 'all' || monthKey(row.date_purchased) === month
   const hidden = rows.filter((row) => !shown(row)).length
+  const monthText = (key: string) => { const text = monthLabel(key, lang); return text.charAt(0).toUpperCase() + text.slice(1) }
 
+  // ── What there is ──
+  const cardOf = (row: NewRow, same = false): SortCard => ({
+    id: row.id, row, name: words.name(row.description), when: words.day(row.date_purchased), cardName: s.card(nameOf(row.frontedBy)),
+    payer: row.frontedBy, amount: row.charge, last: row.suggested,
+    // One that may be there already is never filled in.
+    how: choices[row.id] ?? (same ? null : row.suggested),
+  })
   // Newest first, as in the bank.
-  const newest = (x: NewRow, y: NewRow) => y.date_purchased.localeCompare(x.date_purchased)
-  const freshCards = fresh.filter(shown).sort(newest).map(cardOf)
-  const sameCards = duplicates.filter(shown).sort(newest).map(cardOf)
-  const talkCards = itemsNow.filter((item) => !item.paid && item.pending && !item.id.startsWith('underway-')).map(talkCard)
-  const suggested = freshCards.filter((card) => card.suggested)
-  const nothing = !rows.length && !talkCards.length && !sorting.saving
+  const newest = (a: NewRow, b: NewRow) => b.date_purchased.localeCompare(a.date_purchased)
+  const cards = fresh.filter(shown).sort(newest).map((row) => cardOf(row))
+  const todo = cards.filter((card) => !card.how)
+  const ready = cards.filter((card) => card.how)
+  const same = duplicates.filter(shown).sort(newest).map((row) => cardOf(row, true))
+  const talkCards = talk.map((item): SortCard => ({
+    id: item.id, item, name: words.name(item.description), when: words.day(item.date_purchased), cardName: s.card(nameOf(item.fronted_by)),
+    payer: item.fronted_by, amount: item.enter_amount, last: null, how: choices[item.id] ?? null,
+  }))
+  const chosen = [...ready, ...same.filter((card) => card.how), ...talkCards.filter((card) => card.how && card.how !== 'pending')]
+  const picked = chosen.map((card): Choice => (card.row ? { row: card.row, how: card.how! } : { item: card.item!, how: card.how! }))
+  const has = (...hows: Treatment[]) => chosen.filter((card) => hows.includes(card.how!)).length
+  const count = { shared: has('split', 'full'), own: has('exclude'), later: has('pending'), left: todo.length + same.filter((card) => !card.how).length }
+  const after = netBalance(sorting.withChoices(picked).filter((item) => !item.paid && !item.pending))
+
+  const nothing = !rows.length && !talk.length && !sorting.saving
   const done = nothing && feed.known && !!monthEnd.read
+  // What was just added, unless it has been undone.
+  const just = sorting.purchases.filter((one) => added.has(one.id) && one.label !== 'choose')
+  const now = netBalance(itemsNow.filter((item) => !item.paid && !item.pending))
+  const cardsMode = oneByOne && todo.length > 0
 
   // ── Movement ──
-  const side = (payer: Person) => page.current?.querySelector(`.ma-mini [data-side="${payer}"] .ma-bar-track`)
-  function flight(card: SortCard, how: Treatment, delay = 0) {
-    if (how !== 'split' && how !== 'full') return
-    const from = page.current?.querySelector(`[data-row="${CSS.escape(card.id)}"] [data-amount]`) ?? page.current?.querySelector('[data-top] [data-amount]')
-    void fly(boxOf(from), boxOf(side(card.payer)), { text: fmtMoney(how === 'split' ? card.amount / 2 : card.amount), color: `var(--side-${card.payer})`, delay })
-      .then(() => pulse(page.current?.querySelector('.ma-mini') ?? null))
-  }
+  const figure = () => boxOf(page.current?.querySelector('[data-dock-figure]'))
+  const amountOf = (id: string) => boxOf(page.current?.querySelector(`[data-row="${CSS.escape(id)}"] [data-amount]`) ?? page.current?.querySelector('[data-top] [data-amount]'))
   // New ones come out of the bank.
   const arrived = feed.arrived
   const greeted = useRef(arrived)
@@ -106,119 +113,124 @@ export default function SortView({ monthEnd, feed, sorting, bank, importSection,
     const from = boxOf(page.current?.querySelector('[data-bank] .view-round')), to = boxOf(page.current?.querySelector('[data-fresh] h2'))
     arrived.ids.slice(0, 7).forEach((_, i) => void fly(from, to, { color: 'var(--accent-light)', delay: i * 80, lift: 50 }))
   }, [arrived])
-  const hadSome = useRef(false)
+  const finished = done || just.length > 0
+  const wasFinished = useRef(finished)
   useEffect(() => {
-    if (done && hadSome.current) setTimeout(() => burst(boxOf(page.current?.querySelector('.done-mark')), 34), 620)
-    hadSome.current = !nothing
-  }, [done, nothing])
+    if (finished && !wasFinished.current) setTimeout(() => burst(boxOf(page.current?.querySelector('.done-mark')), 34), 620)
+    wasFinished.current = finished
+  }, [finished])
 
   // ── Choices ──
-  /** The row under the finger goes away: the focus moves on to the next. */
+  /** The row under the finger moves to another place: the focus goes on to the next. */
   function moveFocus(id: string) {
-    const all = [...(page.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [])]
+    const all = [...(page.current?.querySelectorAll<HTMLElement>('li:not([inert]) [data-row]') ?? [])]
     const at = all.findIndex((row) => row.dataset.row === id)
     if (at < 0 || !all[at].contains(document.activeElement)) return
     const next = all[at + 1] ?? all[at - 1]
     ;(next?.querySelector<HTMLElement>('button') ?? page.current)?.focus({ preventScroll: true })
   }
   function choose(card: SortCard, how: Treatment) {
-    if (card.item && how === 'pending') { monthEnd.showToast(s.alreadyTalk); return }
-    flight(card, how)
-    moveFocus(card.id)
-    const message = s.sortedOne(card.name, labelOf(how, card))
-    if (card.row) void sorting.sort([{ row: card.row, how }], message)
-    else if (card.item && how === 'exclude') void monthEnd.removeItem(card.item, message)
-    else if (card.item) void monthEnd.decide(card.item, how as 'split' | 'full', message)
+    if (how === card.how) return
+    if (how === 'split' || how === 'full') void fly(amountOf(card.id), figure(), { text: fmtMoney(how === 'split' ? card.amount / 2 : card.amount), color: `var(--side-${card.payer})` })
+    if (todo.some((one) => one.id === card.id)) moveFocus(card.id)
+    sorting.choose(card.id, how)
   }
-  function takeSuggestions() {
-    suggested.slice(0, 8).forEach((card, i) => flight(card, card.suggested!, i * 70))
-    void sorting.sort(suggested.map((card) => ({ row: card.row!, how: card.suggested! })), s.sortedMany(suggested.length))
-    page.current?.focus({ preventScroll: true })
+  async function add() {
+    if (busy || !chosen.length) return
+    const one = chosen.length === 1 ? chosen[0] : null
+    setBusy(true)
+    try {
+      const ids = await sorting.add(picked, one ? s.sortedOne(one.name, words.labelOf(one.how!, one.payer, one.amount)) : s.sortedMany(chosen.length))
+      if (!ids.length) return
+      setAdded(new Set(ids))
+      page.current?.focus({ preventScroll: true })
+      page.current?.scrollIntoView?.({ behavior: isCalm() ? 'auto' : 'smooth', block: 'start' })
+    } finally { setBusy(false) }
   }
 
-  const row = (card: SortCard, buttons: ReactNode) => (
-    <div className="ma-sort-row" data-row={card.id}>
-      <div className="ma-sort-head">
-        <span className="line-text"><b>{card.name}</b><small>{card.when} · {card.cardName}{card.amount < 0 && ' · ' + s.refund}{card.last && ' · ' + card.last}</small></span>
-        <span className="ma-sort-amount" data-amount="">{fmtMoney(card.amount)}</span>
-      </div>
+  const row = (card: SortCard, note: string | null, buttons: ReactNode) => (
+    <div className="ma-sort-row" data-row={card.id} data-how={card.how ?? undefined}>
+      <span className="line-text"><b>{card.name}</b><small>{card.when} · {card.cardName}{card.amount < 0 && ' · ' + s.refund}{note && ' · ' + note}</small></span>
+      <span className="ma-sort-amount" data-amount="">{fmtMoney(card.amount)}</span>
       {buttons}
     </div>
   )
-  const choices = (card: SortCard) => (
-    <div className="ma-choices" role="group" aria-label={(card.amount < 0 ? s.whoRefund : s.who)(card.name)}>
-      {(['split', 'full', 'exclude', ...(card.talk ? [] : ['pending'])] as Treatment[]).map((how) => (
-        <button key={how} type="button" className={'ma-choice' + (card.suggested === how ? ' is-last' : '')} data-how={how} onClick={() => choose(card, how)}>{labelOf(how, card)}</button>
-      ))}
-    </div>
+  const pick = (card: SortCard, value = card.how) => (
+    <TreatmentPick label={words.ask(card.name, card.amount)} value={value} options={words.optionsFor(card.payer, card.amount)} onPick={(how) => choose(card, how)} />
   )
-  const monthText = (key: string) => { const text = monthLabel(key, lang); return text.charAt(0).toUpperCase() + text.slice(1) }
+  const head = (title: string, n: number, text: string, { left = false, action }: { left?: boolean; action?: ReactNode } = {}) => (
+    <div className="view-head"><div><h2>{title} <em key={n} className={left ? 'is-left' : undefined}>{n}</em></h2><p className="view-soft">{text}</p></div>{action}</div>
+  )
 
   return (
-    <section className={`ma-sorting is-${mode}`} ref={page} tabIndex={-1} aria-label={v.tabs.sort}>
+    <section className={'ma-sorting' + (cardsMode ? ' is-cards' : '')} ref={page} tabIndex={-1} aria-label={v.tabs.sort}>
       {explain && <div className="view-lead"><p>{v.lead.sort} <button type="button" className="link-btn" aria-haspopup="dialog" onClick={onGuide}>{x.more}</button></p></div>}
       {importSection ?? (<>
         {bank}
-        <div className={'ma-sort is-' + mode}>
-          <aside className="ma-sort-side"><MiniBalance items={itemsNow} nameOf={nameOf} /></aside>
-          <div className="ma-sort-list">
-            {!nothing && (
-              <div className="ma-sort-tools">
-                <Segmented value={mode} onChange={setMode} ariaLabel={s.how} options={[{ v: 'list', label: s.list }, { v: 'cards', label: s.cards }]} />
-                {months.length > 1 && (
-                  <label className="ma-month"><span className="visually-hidden">{s.month}</span>
-                    <select className="select" value={month} onChange={(e) => setMonthChoice(e.target.value)}>
-                      <option value="all">{s.all}</option>
-                      {months.map((key) => <option key={key} value={key}>{s.monthOption(monthText(key), rows.filter((r) => monthKey(r.date_purchased) === key).length)}</option>)}
-                    </select>
-                  </label>
-                )}
-              </div>
-            )}
-            {hidden > 0 && <p className="view-note ma-hidden">{s.hidden(hidden)} <button type="button" className="link-btn" onClick={() => setMonthChoice('all')}>{s.showHidden}</button></p>}
-
-            {mode === 'cards' ? <SortCards cards={[...freshCards, ...talkCards]} onChoose={choose} /> : (<>
-              {freshCards.length > 0 && (
-                <div className="ma-group" data-fresh="">
-                  <div className="view-head">
-                    <div><h2>{s.fresh} <em>{freshCards.length}</em></h2><p className="view-soft">{s.freshText}</p></div>
-                    {suggested.length > 0 && <button type="button" className="btn-quiet ma-suggest" onClick={takeSuggestions}><Icon icon={Lightbulb} size={18} />{s.suggestions(suggested.length)}</button>}
-                  </div>
-                  <AnimatedRows rows={freshCards} className="lines">{(card) => row(card, choices(card))}</AnimatedRows>
-                </div>
-              )}
-              {talkCards.length > 0 && (
-                <div className="ma-group">
-                  <div className="view-head"><div><h2>{s.talk} <em>{talkCards.length}</em></h2><p className="view-soft">{s.talkText}</p></div></div>
-                  <AnimatedRows rows={talkCards} className="lines">{(card) => row(card, choices(card))}</AnimatedRows>
-                </div>
-              )}
-            </>)}
-            {sameCards.length > 0 && (
-              <div className="ma-group">
-                <div className="view-head"><div><h2>{s.duplicates} <em>{sameCards.length}</em></h2><p className="view-soft">{s.duplicatesText}</p></div></div>
-                <AnimatedRows rows={sameCards} className="lines">
-                  {(card) => row(card, (
-                    <div className="ma-choices" role="group" aria-label={card.name}>
-                      <button type="button" className="ma-choice" data-how="exclude" onClick={() => choose(card, 'exclude')}>{s.leaveOut}</button>
-                      <button type="button" className="ma-choice" onClick={() => { moveFocus(card.id); sorting.isNew(card.id) }}>{s.isNew}</button>
-                    </div>
-                  ))}
-                </AnimatedRows>
-              </div>
-            )}
-            {done && (
-              <div className="ma-even">
-                <DoneMark />
-                <div>
-                  <h2 className="big">{s.done}</h2>
-                  <p className="view-soft">{s.doneText}</p>
-                  <button type="button" className="btn-go" onClick={onSettle}>{s.goSettle}</button>
-                </div>
-              </div>
-            )}
+        {months.length > 1 && (
+          <div className="ma-sort-tools">
+            <label className="ma-month"><span className="visually-hidden">{s.month}</span>
+              <select className="select" value={month} onChange={(e) => setMonthChoice(e.target.value)}>
+                <option value="all">{s.all}</option>
+                {months.map((key) => <option key={key} value={key}>{s.monthOption(monthText(key), rows.filter((one) => monthKey(one.date_purchased) === key).length)}</option>)}
+              </select>
+            </label>
+            {hidden > 0 && <p className="view-soft ma-hidden">{s.hidden(hidden)} <button type="button" className="link-btn" onClick={() => setMonthChoice('all')}>{s.showHidden}</button></p>}
           </div>
-        </div>
+        )}
+
+        {finished && (
+          <div className="ma-even">
+            <DoneMark />
+            <div>
+              <h2 className="big">{done ? s.done : s.sortedCount(just.length)}</h2>
+              <p className="view-soft">{just.length > 0 ? (now.from && now.to ? s.nowOwes(nameOf(now.from), nameOf(now.to), fmtMoney(now.amount)) : v.why.even + '.') : s.doneText}</p>
+              {done && <button type="button" className="btn-go" onClick={onSettle}>{s.goSettle}</button>}
+            </div>
+          </div>
+        )}
+
+        {todo.length > 0 && (
+          <div className="ma-group is-todo" data-fresh="">
+            {head(s.toChoose, todo.length, s.toChooseText, {
+              left: true, action: <button type="button" className="btn-quiet" onClick={() => setOneByOne(!oneByOne)}>{oneByOne ? s.list : s.cards}</button>,
+            })}
+            {cardsMode ? <SortCards cards={todo} labelOf={words.labelOf} ask={words.ask} onChoose={choose} />
+              : <AnimatedRows rows={todo} className="lines">{(card) => row(card, s.newShop, pick(card))}</AnimatedRows>}
+          </div>
+        )}
+        {same.length > 0 && (
+          <div className="ma-group">
+            {head(s.duplicates, same.length, s.duplicatesText, { left: same.some((card) => !card.how) })}
+            <AnimatedRows rows={same} className="lines">
+              {(card) => row(card, null, (
+                <div className="ma-pick is-two" role="group" aria-label={card.name}>
+                  <button type="button" className="ma-choice" data-how="exclude" aria-pressed={card.how === 'exclude'} onClick={() => choose(card, 'exclude')}>{s.leaveOut}</button>
+                  <button type="button" className="ma-choice" onClick={() => { moveFocus(card.id); sorting.isNew(card.id) }}>{s.isNew}</button>
+                </div>
+              ))}
+            </AnimatedRows>
+          </div>
+        )}
+        {ready.length > 0 && (
+          <div className="ma-group" data-fresh={todo.length ? undefined : ''}>
+            {head(s.ready, ready.length, s.readyText)}
+            <AnimatedRows rows={ready} className="lines">{(card) => row(card, card.how === card.last ? s.likeLast : null, pick(card))}</AnimatedRows>
+          </div>
+        )}
+        {talkCards.length > 0 && (
+          <div className="ma-group">
+            {head(s.talk, talkCards.length, s.talkText)}
+            <AnimatedRows rows={talkCards} className="lines">{(card) => row(card, null, pick(card, card.how ?? 'pending'))}</AnimatedRows>
+          </div>
+        )}
+        {just.length > 0 && (
+          <div className="ma-group" data-just="">
+            {head(s.just, just.length, s.justText)}
+            <PurchaseRows rows={just} nameOf={nameOf} actions={actions} />
+          </div>
+        )}
+        {(rows.length > 0 || chosen.length > 0) && <SortDock count={count} after={after} nameOf={nameOf} busy={busy} onAdd={() => void add()} />}
       </>)}
     </section>
   )

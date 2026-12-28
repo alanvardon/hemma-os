@@ -5,7 +5,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { activateSyncIdentity, quarantineSyncIdentity, syncCoordinator } from '../lib/sync'
 import type { createSupabaseMock } from '../lib/testSupabaseMock'
-import { fresh, group, hoursAgo, importFile, press, renderMonthEnd, review, sortAs } from '../test/monthEnd'
+import { fresh, group, hoursAgo, importFile, press, renderMonthEnd, review, sortAndAdd } from '../test/monthEnd'
 
 vi.mock('@number-flow/react', () => import('../test/numberFlow'))
 const cloud = vi.hoisted(() => ({ current: undefined as unknown as ReturnType<typeof createSupabaseMock>, marks: 0, failMark: 0 }))
@@ -149,7 +149,7 @@ describe('purchases from the bank', () => {
     const first = renderMonthEnd('sort')
     await waitFor(() => expect(fresh()).toHaveLength(2))
     offlineAfter(0)
-    await sortAs('Köp 1', 'Dela')
+    await sortAndAdd('Köp 1', 'Dela')
     expect(await screen.findByText(OFFLINE.sv)).toBeInTheDocument()
     await waitFor(() => expect(fresh()).toEqual(['Köp 2']))
     expect(group('Redan med?')).toEqual([])
@@ -171,7 +171,7 @@ describe('purchases from the bank', () => {
     cloud.current.tables.bank_inbox = Array.from({ length: 150 }, (_, n) => inboxRow(n, { description: 'Fiktivt kafé' }))
     cloud.failMark = 2
     const first = renderMonthEnd('sort')
-    await press('Använd de 150 förslagen')
+    await press('Lägg till 150')
     expect(await screen.findByText('Sparat, men banklistan kunde inte uppdateras')).toBeInTheDocument()
     expect(cloudItems()).toHaveLength(151)
     expect(states().filter((state) => state === 'imported')).toHaveLength(100)
@@ -188,7 +188,7 @@ describe('purchases from the bank', () => {
   it('undo takes the item out of the cloud and makes the row undecided again', async () => {
     cloud.current.tables.bank_inbox = [inboxRow(1), inboxRow(2)]
     renderMonthEnd('sort')
-    await sortAs('Köp 1', 'Dela')
+    await sortAndAdd('Köp 1', 'Dela')
     await waitFor(() => expect(states()).toEqual(['imported', 'new']))
     await press('Ångra')
     await waitFor(() => expect(fresh()).toHaveLength(2))

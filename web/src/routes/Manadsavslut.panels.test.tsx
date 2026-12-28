@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultSettings, makeItem, type Item, type Payment } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
 import { PersistenceError } from '../lib/persistence-error'
-import { cloudResult, group, press, renderMonthEnd, sortAs } from '../test/monthEnd'
+import { addChosen, cloudResult, group, press, renderMonthEnd, sortAs } from '../test/monthEnd'
 
 vi.mock('../lib/manadsavslut-store')
 vi.mock('@number-flow/react', () => import('../test/numberFlow'))
@@ -82,7 +82,7 @@ describe('a purchase', () => {
 
   it('a change that could not be saved is told in the panel, which keeps what was typed', async () => {
     vi.mocked(Store.updateItem).mockRejectedValue(new TypeError('Failed to fetch'))
-    await openItem(/Fiktiv mat/)
+    await openItem(/^Fiktiv mat(?!:)/)
     const name = inPanel().getByLabelText('Beskrivning')
     await userEvent.clear(name)
     await userEvent.type(name, 'Annan butik')
@@ -104,18 +104,18 @@ describe('a purchase', () => {
   })
 
   it('is deleted at once and can be brought back', async () => {
-    await openItem(/Fiktiv mat/)
+    await openItem(/^Fiktiv mat(?!:)/)
     await userEvent.click(inPanel().getByRole('button', { name: 'Ta bort' }))
     await waitFor(() => expect(panel()).toBeNull())
     expect(Store.removeItem).toHaveBeenCalledWith('i1')
     await press('Ångra')
-    expect(await screen.findByRole('button', { name: /Fiktiv mat/ })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /^Fiktiv mat(?!:)/ })).toBeInTheDocument()
     expect(Store.addItem).toHaveBeenCalledWith(expect.objectContaining({ description: 'Fiktiv mat', enter_amount: 240, amount: 120, fronted_by: 'a', owed_by: 'b' }))
   })
 
   it('a deletion that fails is told in the panel', async () => {
     vi.mocked(Store.removeItem).mockRejectedValue(new TypeError('Failed to fetch'))
-    await openItem(/Fiktiv mat/)
+    await openItem(/^Fiktiv mat(?!:)/)
     await userEvent.click(inPanel().getByRole('button', { name: 'Ta bort' }))
     expect(await inPanel().findByText(OFFLINE)).toBeInTheDocument()
   })
@@ -124,13 +124,17 @@ describe('a purchase', () => {
     items = [...items, item('i3', { description: 'Fiktiv lampa', enter_amount: 400, fronted_by: 'a', pending: true })]
     renderMonthEnd('sort')
     await waitFor(() => expect(group('Att prata om')).toEqual(['Fiktiv lampa']))
-    const balance = () => document.querySelector('.ma-mini')!.textContent
-    expect(balance()).toContain('70 kr')
+    const after = () => document.querySelector('.ma-dock')
+    // Nothing to add: "ask later" is already how it is.
+    expect(after()).toBeNull()
     await sortAs('Fiktiv lampa', 'Dela')
-    await waitFor(() => expect(balance()).toContain('270 kr'))
-    expect(Store.updateItem).toHaveBeenCalledWith('i3', { split: true, amount: 200, pending: false })
+    await waitFor(() => expect(after()).toHaveTextContent('270 kr'))
+    expect(Store.updateItem).not.toHaveBeenCalled()
+    await addChosen()
+    await waitFor(() => expect(Store.updateItem).toHaveBeenCalledWith('i3', { split: true, amount: 200, pending: false }))
+    expect(await screen.findByText(/^Nu är Person B skyldig Person A 270 kr/)).toBeInTheDocument()
     await press('Ångra')
+    await waitFor(() => expect(Store.updateItem).toHaveBeenLastCalledWith('i3', { split: true, amount: 200, pending: true }))
     await waitFor(() => expect(group('Att prata om')).toEqual(['Fiktiv lampa']))
-    expect(balance()).not.toContain('270 kr')
   })
 })

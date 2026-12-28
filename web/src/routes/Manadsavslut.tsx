@@ -20,7 +20,7 @@ import { useFigureAway, useToolView } from '../components/useToolView'
 import { subscribeBankNotice, takeBankNotice } from '../lib/bank-callback'
 import { formatConsentDate } from '../lib/bank-consent'
 import { todayISO } from '../lib/date'
-import { netBalance, type Item, type Payment, type Person } from '../lib/manadsavslut'
+import { netBalance, type Item, type Payment, type Person, type Treatment } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
 import { isCalm, rippleOn } from '../lib/page-motion'
 import { PersistenceError } from '../lib/persistence-error'
@@ -38,7 +38,7 @@ import { currencyState, fmtMoney } from './manadsavslut/shared'
 import { useBankFeed } from './manadsavslut/useBankFeed'
 import { useFileImport } from './manadsavslut/useFileImport'
 import { useMonthEnd, type ItemDraft } from './manadsavslut/useMonthEnd'
-import { useSorting } from './manadsavslut/useSorting'
+import { useSorting, type Purchase } from './manadsavslut/useSorting'
 import type { Closing } from './manadsavslut/views/Balance'
 import BankBox from './manadsavslut/views/BankBox'
 import ImportReview from './manadsavslut/views/ImportReview'
@@ -50,7 +50,7 @@ import SortView from './manadsavslut/views/SortView'
 import SpendingView from './manadsavslut/views/SpendingView'
 
 const VIEWS = ['settle', 'sort', 'purchases', 'spending'] as const
-const RIPPLES = '.btn-go, .btn-quiet, .ma-choice, .tool-bar-tab, .tool-bar-add, .tool-bar-plus'
+const RIPPLES = '.btn-go, .btn-quiet, .ma-choice, .ma-kind, .ma-label, .tool-bar-tab, .tool-bar-add, .tool-bar-plus'
 
 export default function Manadsavslut() {
   const { lang } = useLang()
@@ -96,8 +96,7 @@ export default function Manadsavslut() {
   // and of a settlement, and only counted as something to sort.
   const open = useMemo(() => items.filter((item) => !item.paid && !item.pending), [items])
   const openNow = useMemo(() => sorting.itemsNow.filter((item) => !item.paid && !item.pending), [sorting.itemsNow])
-  const talk = useMemo(() => sorting.itemsNow.filter((item) => !item.paid && item.pending).length, [sorting.itemsNow])
-  const waiting = { bank: sorting.fresh.length + sorting.duplicates.length, talk }
+  const waiting = { bank: sorting.fresh.length + sorting.duplicates.length, talk: sorting.talk.length }
   const unsorted = waiting.bank + waiting.talk
   // Said on the first view too: a sum with purchases missing looks like any other.
   const { ended, ending } = feed.needs
@@ -116,11 +115,15 @@ export default function Manadsavslut() {
   const [guide, setGuide] = useState(false)
   const [paymentDlg, setPaymentDlg] = useState<{ open: boolean; id: string | null }>({ open: false, id: null })
   const [bankDlg, setBankDlg] = useState<{ open: boolean; renewFor: Person | null }>({ open: false, renewFor: null })
-  const [filter, setFilter] = useState<PurchaseFilter>('open')
+  const [filter, setFilter] = useState<PurchaseFilter>({ kind: 'all', payer: 'both' })
   const closeSide = () => { setGuide(false); setPaymentDlg((now) => ({ ...now, open: false })) }
   const openItem = (id: string | null) => { closeSide(); setItemDlg({ open: true, id }) }
   const openGuide = () => { closeSide(); setGuide(true) }
   const openPayment = (id: string) => { closeSide(); setPaymentDlg({ open: true, id }) }
+  const purchaseActions = {
+    onRelabel: (purchase: Purchase, how: Treatment, message: string) => void sorting.relabel(purchase, how, message),
+    onOpen: openItem, onOpenPayment: openPayment, onSort: () => showView('sort'),
+  }
   const openBank = (renewFor: Person | null = null) => { closeSide(); setBankDlg({ open: true, renewFor }) }
   const openImport = () => { closeSide(); file.start(); showView('sort') }
 
@@ -266,10 +269,10 @@ export default function Manadsavslut() {
             <SettleView items={closing?.items ?? sorting.itemsNow} closing={closing?.state ?? null} figure={setFigure} payments={payments} itemsOf={itemsOf}
               historyUnknown={historyUnknown} historyRead={!!read} waiting={waiting} checking={feed.checking} bankNeeds={bankNeeds} known={feed.known} settledCount={settledCount} busy={sorting.saving}
               explain={explain} nameOf={nameOf} onSettle={() => { closeSide(); setSettleDlg(true) }} onSort={() => showView('sort')}
-              onShowPaid={(payer) => { setFilter(payer); showView('purchases') }} onOpenPayment={openPayment} onGuide={openGuide} />
+              onOpen={openItem} onOpenPayment={openPayment} onGuide={openGuide} />
           )}
           {view === 'sort' && (
-            <SortView monthEnd={monthEnd} feed={feed} sorting={sorting} explain={explain} nameOf={nameOf} onGuide={openGuide} onSettle={() => showView('settle')}
+            <SortView monthEnd={monthEnd} feed={feed} sorting={sorting} explain={explain} nameOf={nameOf} actions={purchaseActions} onGuide={openGuide} onSettle={() => showView('settle')}
               importSection={file.open ? <ImportReview file={file} duName={duName} /> : null}
               bank={(<>
                 <BankBox feed={feed} onRenew={(id) => void feed.renew(id, openBank)} onConnect={() => openBank()} />
@@ -277,7 +280,8 @@ export default function Manadsavslut() {
               </>)} />
           )}
           {view === 'purchases' && (
-            <PurchasesView items={items} filter={filter} setFilter={setFilter} explain={explain} nameOf={nameOf} onOpen={openItem} onOpenPayment={openPayment} onGuide={openGuide} />
+            <PurchasesView purchases={sorting.purchases} filter={filter} setFilter={setFilter} explain={explain} nameOf={nameOf}
+              ownMissing={connected && (feed.code || feed.decidedRead === 'failed')} onRetryOwn={() => void (feed.code ? feed.enterCode() : feed.readDecided())} actions={purchaseActions} onGuide={openGuide} />
           )}
           {view === 'spending' && <SpendingView items={items} explain={explain} onGuide={openGuide} />}
         </>)}

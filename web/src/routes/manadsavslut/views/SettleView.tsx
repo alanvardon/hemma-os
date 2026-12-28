@@ -12,14 +12,14 @@ import { owedFor } from '../../../lib/month-end-sort'
 import { m } from '../messages'
 import { boxOf, burst } from '../../../lib/page-motion'
 import { fmtMoney, M } from '../shared'
-import { Bars, type Closing } from './Balance'
+import { WhatFor, type Closing } from './Balance'
 import { vm } from './messages'
 
 const FEW = 3
 
 /** Who owes whom, why, what is still to sort, and the months that are settled. */
 export default function SettleView({
-  items, closing, figure, payments, itemsOf, historyUnknown, historyRead, waiting, checking, bankNeeds, known, settledCount, busy, explain, nameOf, onSettle, onSort, onShowPaid, onOpenPayment, onGuide,
+  items, closing, figure, payments, itemsOf, historyUnknown, historyRead, waiting, checking, bankNeeds, known, settledCount, busy, explain, nameOf, onSettle, onSort, onOpen, onOpenPayment, onGuide,
 }: {
   /** What the figures are made of: with a settlement on its way out, as it was before. */
   items: readonly Item[]
@@ -44,7 +44,7 @@ export default function SettleView({
   nameOf: (p: Person) => string
   onSettle: () => void
   onSort: () => void
-  onShowPaid: (payer: Person) => void
+  onOpen: (itemId: string) => void
   onOpenPayment: (id: string) => void
   onGuide: () => void
 }) {
@@ -97,8 +97,8 @@ export default function SettleView({
                 {!owes && !closing ? s.close : month ? s.button(month) : t.balance.settleUp}
               </button>
             </div>
-            <Bars items={open} nameOf={nameOf} closing={closing} onShow={onShowPaid} />
             {explain && <Why {...why} />}
+            <WhatFor items={open} nameOf={nameOf} closing={closing} onOpen={onOpen} />
           </>
         ) : items.some((item) => item.paid) || !unsorted ? (
           <div className="ma-even" ref={done}>

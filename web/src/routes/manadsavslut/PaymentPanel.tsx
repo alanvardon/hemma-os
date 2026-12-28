@@ -36,7 +36,7 @@ export default function PaymentPanel({ open, payment, items, nameOf, onReopen, o
             <li key={item.id} className="line is-small">
               <span className="line-text">
                 <b>{item.description === NO_DESCRIPTION ? t.noDescription : item.description}</b>
-                <small>{v.purchases.line(item.date_purchased || payment.created_at.slice(0, 10), nameOf(item.fronted_by), howOf(item))}</small>
+                <small>{v.purchases.lineHow(item.date_purchased || payment.created_at.slice(0, 10), nameOf(item.fronted_by), howOf(item))}</small>
                 {(item.personal_items ?? []).map((entry, i) => (
                   <small key={i}>{t.history.personal}{nameOf(entry.person)} {fmtMoney(entry.amount)}{entry.note && ` · ${entry.note}`}</small>
                 ))}

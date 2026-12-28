@@ -2,7 +2,7 @@
 // bank is asked, which rows are new, and what a choice saves. Pure.
 import { consentStatus } from './bank-consent'
 import {
-  classifyToItemFields, flagDuplicates, makeItem, monthKey, suggestTreatment,
+  categorize, classifyToItemFields, computeOwed, flagDuplicates, itemFingerprint, makeItem, monthKey, suggestTreatment,
   type Item, type Person, type Treatment, type TreatmentHistory,
 } from './manadsavslut'
 
@@ -84,21 +84,88 @@ export function sortDraft(row: SortableRow, choice: Treatment, noDescription: st
   })
 }
 
-export interface OwedPart { item: Item; size: number }
-/** What the other person owes for what `payer` has paid, and one part per purchase.
- *  Refunds are taken off the total; the parts shrink so that they still add up to it. */
-export function owedFor(items: readonly Item[], payer: Person): { total: number; parts: OwedPart[] } {
-  const own = items.filter((item) => item.fronted_by === payer && item.owed_by !== payer && Number.isFinite(item.amount) && item.amount !== 0)
-  const total = Math.round(own.reduce((sum, item) => sum + item.amount, 0) * 100) / 100
-  const charges = own.filter((item) => item.amount > 0)
-  const gross = charges.reduce((sum, item) => sum + item.amount, 0)
-  if (total <= 0 || gross <= 0) return { total: total || 0, parts: [] }
-  return { total, parts: charges.map((item) => ({ item, size: item.amount * total / gross })) }
+/** What a choice changes on a purchase that is already saved. */
+export function decidedItem(item: Item, how: Exclude<Treatment, 'exclude'>): Pick<Item, 'split' | 'amount' | 'pending'> {
+  // Undecided again: the share stays as it was, and only stops counting.
+  if (how === 'pending') return { split: item.split, amount: item.amount, pending: true }
+  const split = how === 'split'
+  return { split, amount: computeOwed(item.enter_amount, split, item.fronted_by, item.personal_a, item.personal_b), pending: false }
+}
+
+/** What a purchase is: still to choose, one of the choices, or settled. */
+export type PurchaseLabel = 'choose' | Treatment | 'settled'
+export interface LabelledPurchase<T> {
+  /** The bank row's id when it is known, so that it is the same purchase before and after a choice. */
+  id: string
+  label: PurchaseLabel
+  date_purchased: string
+  description: string
+  /** What was charged. */
+  amount: number
+  payer: Person
+  item?: Item
+  row?: T
+}
+/**
+ * Every purchase with its label: the saved ones, and the user's own bank rows that
+ * are undecided or not shared. A row left out because the purchase was already
+ * there is not a purchase of its own.
+ */
+export function labelPurchases<T extends SortableRow>(
+  items: readonly Item[], { undecided, imported, dismissed }: { undecided: readonly T[]; imported: readonly T[]; dismissed: readonly T[] },
+): LabelledPurchase<T>[] {
+  const asItem = (row: T) => ({ date_purchased: row.date_purchased, description: row.description, enter_amount: row.charge, fronted_by: row.frontedBy })
+  // Which row an item was made from: known on this device, otherwise the one that is just like it.
+  const free = new Map(imported.map((row) => [row.id, row]))
+  const made = new Map<string, T>()
+  for (const item of items) {
+    const row = free.get(inboxIdOf(item.source) ?? '')
+    if (row) { made.set(item.id, row); free.delete(row.id) }
+  }
+  const alike = new Map<string, T[]>()
+  for (const row of free.values()) alike.set(itemFingerprint(asItem(row)), [...(alike.get(itemFingerprint(asItem(row))) ?? []), row])
+  for (const item of items) {
+    if (made.has(item.id)) continue
+    const row = alike.get(itemFingerprint(item))?.shift()
+    if (row) made.set(item.id, row)
+  }
+  const ofRow = (row: T, label: PurchaseLabel): LabelledPurchase<T> =>
+    ({ id: row.id, label, date_purchased: row.date_purchased, description: row.description, amount: row.charge, payer: row.frontedBy, row })
+  const already = flagDuplicates([...items], dismissed.map(asItem))
+  return [
+    ...undecided.map((row) => ofRow(row, 'choose')),
+    ...items.map((item): LabelledPurchase<T> => {
+      const row = made.get(item.id)
+      return {
+        id: row?.id ?? inboxIdOf(item.source) ?? item.id, label: item.paid ? 'settled' : item.pending ? 'pending' : item.split ? 'split' : 'full',
+        date_purchased: item.date_purchased, description: item.description, amount: item.enter_amount, payer: item.fronted_by, item, row,
+      }
+    }),
+    ...dismissed.filter((_, i) => !already[i]).map((row) => ofRow(row, 'exclude')),
+  ]
+}
+
+export interface OwedGroup { key: string; total: number; items: Item[] }
+/** What the other person owes for what `payer` has paid, by what it was for. The
+ *  groups add up to the total; more refunds than purchases makes one negative. */
+export function owedFor(items: readonly Item[], payer: Person): { total: number; groups: OwedGroup[] } {
+  const öre = (sum: number) => Math.round(sum * 100) / 100 || 0
+  const groups = new Map<string, Item[]>()
+  for (const item of items) {
+    if (item.fronted_by !== payer || item.owed_by === payer || !Number.isFinite(item.amount) || item.amount === 0) continue
+    const key = categorize(item.description)
+    groups.set(key, [...(groups.get(key) ?? []), item])
+  }
+  const sum = (rows: readonly Item[]) => öre(rows.reduce((all, item) => all + item.amount, 0))
+  return {
+    total: sum([...groups.values()].flat()),
+    groups: [...groups].map(([key, rows]) => ({ key, total: sum(rows), items: rows.sort((x, y) => y.amount - x.amount) })).sort((x, y) => y.total - x.total),
+  }
 }
 
 /** The newest month and day first; items without a date last, under ''. */
-export function itemsByMonth(items: readonly Item[]): [string, Item[]][] {
-  const months = new Map<string, Item[]>()
+export function byMonth<T extends { date_purchased: string }>(items: readonly T[]): [string, T[]][] {
+  const months = new Map<string, T[]>()
   for (const item of items) {
     const key = monthKey(item.date_purchased)
     months.set(key, [...(months.get(key) ?? []), item])
