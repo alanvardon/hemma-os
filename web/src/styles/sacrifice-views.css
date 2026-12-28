@@ -17,14 +17,6 @@
   .lv-share { min-height: 46px; max-width: 42ch; color: var(--ink-mid); }
   .is-warn { color: var(--warn); }
   .whatif-below { min-height: 46px; }
-  /* The best amount. The row keeps its height, so that the next slider stays put. */
-  .lv-best-row { min-height: 92px; margin-top: 10px; }
-  .lv-best-row > p { margin-top: 8px; }
-  .lv-best { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; }
-  .lv-best svg { flex: none; color: var(--accent); }
-  .lv-best:not(.is-chosen) svg { fill: currentColor; }
-  .lv-best.is-chosen { cursor: default; box-shadow: none; background: var(--accent-faint); color: var(--accent); }
-
   .lv-later { min-height: 40px; display: flex; align-items: center; }
 
   .view-sliders > .view-why { margin-top: 0; }
@@ -126,8 +118,6 @@
     .lv-fly.is-idle { animation-name: lv-across-idle; }
     .lv-fly.is-idle > g { animation-name: lv-over-idle; }
     .lv-fly.is-idle > g > g { animation-name: lv-turn-idle; }
-    .lv-best svg { animation: lv-pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1); }
-    @media (hover: hover) { .lv-best:not(.is-chosen):hover svg { transform: rotate(72deg) scale(1.15); transition: transform 0.45s var(--ease-spring); } }
     .lv-notes > .line { --rise: 12px; animation: motion-rise 0.5s var(--ease-out) backwards; }
     .lv-notes > .line:nth-child(2) { animation-delay: 0.07s; }
     .lv-notes > .line:nth-child(n + 3) { animation-delay: 0.14s; }

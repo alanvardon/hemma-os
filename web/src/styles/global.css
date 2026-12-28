@@ -142,7 +142,7 @@ html.calc-layout #root {
 }
 
 /* Restore the flex/height chain for route wrappers that carry .vt-page. */
-.kk-root, .sl-root {
+.sl-root {
   display: flex;
   flex-direction: column;
   flex: 1;

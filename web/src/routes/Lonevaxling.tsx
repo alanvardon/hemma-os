@@ -12,11 +12,13 @@ import { useDisplayMenu } from '../components/useDisplayMenu'
 import { useExplanations } from '../components/useExplanations'
 import { useNoticeHeight } from '../components/useNoticeHeight'
 import { useToast } from '../components/useToast'
+import { useToolInputs } from '../components/useToolInputs'
 import { useFigureAway, useToolView } from '../components/useToolView'
 import { useUndo } from '../components/useUndo'
 import YearlyFiguresNotice from '../components/YearlyFiguresNotice'
 import { stockholmYear } from '../lib/date'
 import { computeLonevaxling, defaultInputs, type LonevaxlingInputs } from '../lib/lonevaxling'
+import * as store from '../lib/lonevaxling-store'
 import { boxOf, burst, rippleOn } from '../lib/page-motion'
 import { shortcutLabel } from '../lib/shortcut'
 import { kommunRate } from '../lib/municipal-tax'
@@ -27,7 +29,6 @@ import CalcView from './lonevaxling/CalcView'
 import RatesPanel from './lonevaxling/RatesPanel'
 import { kr, pct } from './lonevaxling/shared'
 import StepsView from './lonevaxling/StepsView'
-import { useSacrifice } from './lonevaxling/useSacrifice'
 import { m } from './Lonevaxling.messages'
 
 const VIEWS = ['calc', 'steps'] as const
@@ -51,7 +52,7 @@ export default function Lonevaxling() {
   const [thisYear] = useState(() => stockholmYear())
   // `year` is the year whose amounts are used: an earlier one when `thisYear` is not in the file.
   const [{ figures, year }] = useState(() => swedishFigures(thisYear))
-  const { inputs, status, edit, saved } = useSacrifice()
+  const { inputs, status, edit, saved } = useToolInputs({ store, tool: 'lonevaxling', example: defaultInputs })
   const result = useMemo(() => computeLonevaxling(inputs, figures), [inputs, figures])
   const ready = status === 'example' || status === 'own'
 

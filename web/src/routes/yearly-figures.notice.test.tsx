@@ -77,6 +77,9 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('Konsultkalkyl', () => {
+  let removeDialog = () => {}
+  beforeEach(() => { removeDialog = installNativeDialog() })
+  afterEach(() => { removeDialog() })
   const saved = { ...defaultInputs(swedishFigures(2026).figures), rate: 1_150 }
   const label = 'Dividend allowance (gränsbelopp)'
 
@@ -93,11 +96,12 @@ describe('Konsultkalkyl', () => {
     expect(KonsultStore.save).not.toHaveBeenCalled()
     await userEvent.click(button)
 
-    expect(KonsultStore.save).toHaveBeenCalledExactlyOnceWith({ ...saved, dividendAllowance: 333_600 })
+    await waitFor(() => expect(KonsultStore.save).toHaveBeenCalledExactlyOnceWith({ ...saved, dividendAllowance: 333_600 }))
     expect(notice()).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: /Tax rates 2027/ }))
+    await userEvent.click(screen.getByRole('button', { name: /What we count with/ }))
+    await screen.findByRole('dialog', { name: 'Tax rates 2027' })
     expect(digits(label)).toBe('333600')
-    expect(digits('Hourly rate')).toBe('1150')
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Hourly rate', hidden: true }).value.replace(/\D/g, '')).toBe('1150')
     if (fails) expect(await screen.findByText(failureText)).toBeInTheDocument()
     else expect(screen.queryByText(failureText)).toBeNull()
   })
@@ -106,7 +110,7 @@ describe('Konsultkalkyl', () => {
     renderAt('2028-01-02T10:00:00+01:00', <Konsultkalkyl />)
     await act(async () => {})
     expect(notice()).toHaveTextContent('The 2028 amounts have not been added yet. We use the 2027 amounts.')
-    expect(screen.getByText(/Sweden, 2027/)).toBeInTheDocument()
+    expect(screen.getByText(/income year 2027/)).toBeInTheDocument()
     expect(KonsultStore.save).not.toHaveBeenCalled()
   })
 })

@@ -187,9 +187,9 @@ for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['comput
   const top = (page: Page, selector: string) =>
     page.locator(selector).evaluate((el) => Math.round(el.getBoundingClientRect().top))
 
-  // Husplanen fills the window and has a bar of its own. On a computer the
-  // calculators do too: their columns scroll under a bar that never moves.
-  const fixed = ['/husplanen', ...(name === 'computer' ? ['/konsultkalkyl', '/student-loan'] : [])]
+  // Husplanen fills the window and has a bar of its own. On a computer Studielån
+  // does too: its columns scroll under a bar that never moves.
+  const fixed = ['/husplanen', ...(name === 'computer' ? ['/student-loan'] : [])]
   for (const tool of TOOLS.filter((t) => !fixed.includes(t.path))) {
     test(`${tool.path} keeps its top bar in view when scrolled`, async ({ page }) => {
       await mockBackend(page)
@@ -364,7 +364,7 @@ test('with motion on, a tool stands still when it opens, and shows every block t
   const waiting = page.locator('[data-reveal="wait"]')
   await expect(waiting).not.toHaveCount(0)
   // What was seen while the page grew out of its card doesn't come in once more.
-  await expect(page.locator('.section').first()).not.toHaveAttribute('data-reveal')
+  await expect(page.locator('.views > section').first()).not.toHaveAttribute('data-reveal')
 
   await page.mouse.move(195, 500)
   await expect(async () => {

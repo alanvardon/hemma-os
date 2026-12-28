@@ -1,9 +1,9 @@
-/* konsultkalkyl.css — Konsultkalkyl route styles.
+/* konsultkalkyl.css — the two columns, the result card and the table that Konsultkalkyl
+   had, and Studielån still has. Konsultkalkyl itself has contractor-views.css.
    Tokens, reset, shared components (.page-header, .btn, .section, etc.)
    are in tokens.css / global.css / components.css. */
 
 /* ── Two-column layout (fixed inputs rail + expanding ledger) ── */
-.kk-root,
 .sl-root {
   .konsult-layout {
   display: grid;

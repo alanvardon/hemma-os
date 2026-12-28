@@ -15,6 +15,8 @@ import * as LonevaxlingStore from '../lib/lonevaxling-store'
 import * as StudentLoanStore from '../lib/studentloan-store'
 import { defaultInputs } from '../lib/konsult'
 import { swedishFigures } from '../lib/yearly-figures'
+import { choose } from '../test/bolanekoll'
+import { installNativeDialog } from '../test/nativeDialog'
 
 // Frozen: new or corrected figures in the real file must not change these tests.
 vi.mock('../lib/yearly-figures.json', () => import('../lib/__fixtures__/yearly-figures/committed-2026-12-25.json'))
@@ -25,14 +27,15 @@ vi.mock('../App', () => ({ useTheme: () => ({ theme: 'light', toggleTheme: () =>
 vi.mock('../lib/toolTransition', () => ({ useToolPageActive: () => false }))
 vi.mock('@number-flow/react', () => ({ default: ({ value }: { value: number }) => <span>{value}</span> }))
 vi.mock('../components/charts/StudentLoanChart', () => ({ default: () => <div /> }))
+installNativeDialog()
 
 // A minute on each side of midnight in Sweden, when it is still 2026 in UTC.
 const LAST_OF_2026 = '2026-12-31T22:59:00Z'
 const FIRST_OF_2027 = '2026-12-31T23:01:00Z'
 
-function renderAt(now: string, page: ReactElement) {
+function renderAt(now: string, page: ReactElement, address = '/') {
   vi.setSystemTime(new Date(now))
-  return render(<LanguageProvider initial="en"><MemoryRouter>{page}</MemoryRouter></LanguageProvider>)
+  return render(<LanguageProvider initial="en"><MemoryRouter initialEntries={[address]}>{page}</MemoryRouter></LanguageProvider>)
 }
 const digits = (label: string) => (screen.getByLabelText(label) as HTMLInputElement).value.replace(/\D/g, '')
 
@@ -47,9 +50,9 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('Konsultkalkyl', () => {
-  const openRates = () => userEvent.click(screen.getByRole('button', { name: /Tax rates/ }))
+  const openRates = async () => userEvent.click(await screen.findByRole('button', { name: /What we count with/ }))
   const allowance = () => digits('Dividend allowance (gränsbelopp)')
-  const stateTaxYearly = () => Number(screen.getByText(/^State income tax/).closest('.lr')!.lastElementChild!.textContent)
+  const stateTaxYearly = () => Number(screen.getByRole('row', { name: /^State income tax/ }).lastElementChild!.textContent)
 
   it.each([
     [LAST_OF_2026, '322400'],
@@ -64,13 +67,15 @@ describe('Konsultkalkyl', () => {
   // 56 484 × 12 = 677 808: 3 481.60 kr of state tax with the 2026 figures, 1.60
   // with the 2027 ones (worked out in konsult.test.ts).
   it.each([
-    [LAST_OF_2026, 3_481.6],
-    [FIRST_OF_2027, 1.6],
+    [LAST_OF_2026, -3_481.6],
+    [FIRST_OF_2027, -1.6],
   ])('keeps an allowance saved in 2026, and taxes the salary by the year at %s', async (now, stateTax) => {
     const saved = { ...defaultInputs(swedishFigures(2026).figures), grossSalaryMonthly: 56_484, lonevaxlingMonthly: 0 }
     vi.mocked(KonsultStore.load).mockResolvedValue(saved)
-    renderAt(now, <Konsultkalkyl />)
-    await waitFor(() => expect(stateTaxYearly()).toBeCloseTo(stateTax, 6))
+    renderAt(now, <Konsultkalkyl />, '/?view=steps')
+    await userEvent.click(await screen.findByRole('button', { name: /^Every line/ }))
+    expect(stateTaxYearly()).toBeCloseTo(stateTax, 6)
+    await userEvent.click(screen.getByRole('link', { name: 'Calculate' }))
     await openRates()
     expect(allowance()).toBe('322400')
     expect(KonsultStore.save).not.toHaveBeenCalled()
@@ -79,8 +84,9 @@ describe('Konsultkalkyl', () => {
   it('reset saves the allowance of the current year', async () => {
     vi.mocked(KonsultStore.save).mockResolvedValue()
     renderAt(FIRST_OF_2027, <Konsultkalkyl />)
-    await userEvent.click(screen.getByRole('button', { name: 'Reset' }))
-    expect(KonsultStore.save).toHaveBeenCalledExactlyOnceWith(defaultInputs(swedishFigures(2027).figures))
+    await screen.findByText(/These figures are made up/)
+    await choose('More', 'Reset to the example')
+    await waitFor(() => expect(KonsultStore.save).toHaveBeenCalledExactlyOnceWith(defaultInputs(swedishFigures(2027).figures)))
   })
 })
 

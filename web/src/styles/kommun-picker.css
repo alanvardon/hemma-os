@@ -1,5 +1,5 @@
-/* kommun-picker.css — choose a kommun by name, and see where its tax lies. Used in a
-   panel and in Konsultkalkyl's list of fields, so it brings all of its own style. */
+/* kommun-picker.css — choose a kommun by name, and see where its tax lies. Used in the
+   panels of several tools, so it brings all of its own style. */
 
 .kommun-picker {
   padding: 2px 0 14px; font: 400 14.5px/1.45 var(--font-ui); font-variant-numeric: tabular-nums;

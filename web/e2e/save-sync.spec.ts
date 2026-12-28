@@ -956,11 +956,11 @@ test('Bostadskalkyl: typing a seven-digit price sends one save', async ({ page }
 // ── Plan 109c — bank change / Ångra bankbyte / history (acceptance criteria) ──
 
 // ── The calculators keep one set of saved values each, in tool_state ──
-for (const [tool, label, saved, edited, waits] of [
-  ['konsultkalkyl', 'Timpris', { rate: 1_250, hoursPerWeek: 37.5 }, { rate: 1_300 }, 'locks the fields'],
-  ['lonevaxling', 'Din lön före skatt', { grossSalaryMonthly: 72_500, sacrificeMonthly: 4_500 }, { grossSalaryMonthly: 73_000 }, 'shows no fields'],
+for (const [tool, label, saved, edited] of [
+  ['konsultkalkyl', 'Timpris', { rate: 1_250, hoursPerWeek: 37.5 }, { rate: 1_300 }],
+  ['lonevaxling', 'Din lön före skatt', { grossSalaryMonthly: 72_500, sacrificeMonthly: 4_500 }, { grossSalaryMonthly: 73_000 }],
 ] as const) {
-  test(`${tool}: a slow read ${waits}, which then have the saved values, and an edit survives a reload`, async ({ page }) => {
+  test(`${tool}: a slow read shows no fields, which then have the saved values, and an edit survives a reload`, async ({ page }) => {
     const errors = trackPageErrors(page)
     await mockBackend(page)
     const row = { tool, data: { ...saved } as Record<string, number | string>, revision: 3 }
@@ -979,13 +979,8 @@ for (const [tool, label, saved, edited, waits] of [
 
     await page.goto(`/#/${tool}`)
     const field = page.getByRole('textbox', { name: label, exact: true })
-    if (waits === 'locks the fields') {
-      await expect(field).toBeDisabled()
-      await expect(field).toHaveValue('')
-    } else {
-      await expect(page.locator('main').getByRole('status')).toBeVisible()
-      await expect(page.locator('main input')).toHaveCount(0)
-    }
+    await expect(page.locator('main').getByRole('status')).toBeVisible()
+    await expect(page.locator('main input')).toHaveCount(0)
     answer()
     await expect(field).toHaveValue(before)
 
@@ -996,7 +991,7 @@ for (const [tool, label, saved, edited, waits] of [
     await expect(field).toHaveValue(after)
 
     // The kommun is saved with its tax, and is still chosen after a reload.
-    const openRates = () => page.getByRole('button', { name: tool === 'lonevaxling' ? /Så räknar vi/ : /Skattesatser/ }).click()
+    const openRates = () => page.getByRole('button', { name: /Så räknar vi/ }).click()
     const kommun = page.getByRole('combobox', { name: 'Din kommun' })
     await openRates()
     await kommun.click()

@@ -11,6 +11,13 @@
   /* Kept free, so that what is said there doesn't move the page. */
   .whatif-below { min-height: 40px; font-size: 14px; color: var(--ink-mid); }
   .whatif-below .link-btn { min-height: 40px; font-size: 14px; }
+  /* The best amount. The row keeps its height, so that the next slider stays put. */
+  .best-row { min-height: 92px; margin-top: 10px; }
+  .best-row > p { margin-top: 8px; }
+  .best-button { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; }
+  .best-button svg { flex: none; color: var(--accent); }
+  .best-button:not(.is-chosen) svg { fill: currentColor; }
+  .best-button.is-chosen { cursor: default; box-shadow: none; background: var(--accent-faint); color: var(--accent); }
   .view-result { min-width: 0; }
   .view-result > .segmented { margin-bottom: 18px; }
   .view-result > .big { margin: 4px 0 8px; }
@@ -39,6 +46,7 @@
   .step-bar { position: relative; z-index: 0; display: grid; grid-template-columns: 190px minmax(0, 1fr) 130px; align-items: center; gap: 18px; width: 100%; min-height: 48px; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
   button.step-bar { cursor: pointer; overflow: hidden; border-radius: 10px; }
   button.step-bar:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
+  .step-bars [aria-current] { background: var(--paper-warm); }
   @media (hover: hover) { button.step-bar:hover { background: var(--paper-warm); .step-bar-track i { filter: brightness(1.08); } } }
   .step-bar > b { text-align: right; font-weight: 550; white-space: nowrap; }
   .step-bar-track { position: relative; height: 30px; }
@@ -82,6 +90,8 @@
     .drag-star-shape { animation: view-pop 0.55s cubic-bezier(0.3, 1.6, 0.5, 1) 1.2s backwards; }
     .drag-star text { animation: view-late 0.4s 1.4s backwards; }
     .drag-point-star { animation: view-star 0.7s cubic-bezier(0.3, 1.5, 0.5, 1); }
+    .best-button svg { animation: view-pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1); }
+    @media (hover: hover) { .best-button:not(.is-chosen):hover svg { transform: rotate(72deg) scale(1.15); transition: transform 0.45s var(--ease-spring); } }
     .drag-halo { animation: view-breathe 2.6s ease-in-out 1.1s infinite; }
     /* Each step grows out of the one above. */
     .step-bar-track i { transform-origin: left; animation: view-grow 0.55s var(--ease-out) calc(var(--n) * 90ms + 150ms) backwards; }
