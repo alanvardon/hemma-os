@@ -252,7 +252,7 @@ dialog.ma-dialog:where(:not(.side-panel)) {
 
   /* Settle up */
   .ma-top { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 18px 24px; }
-  .balance-amount, .ma-dock-figure { position: relative; width: max-content; max-width: 100%; }
+  .balance-amount { position: relative; width: max-content; max-width: 100%; }
   .ma-top .view-soft { margin-bottom: 4px; }
   .ma-for { margin-top: 36px; }
   .ma-for h3 { margin: 0; font: 400 26px/1.2 var(--font-display); letter-spacing: -0.005em; }
@@ -374,31 +374,58 @@ dialog.ma-dialog:where(:not(.side-panel)) {
   .ma-compare[data-same] .ma-compare-sign { background: var(--accent); box-shadow: none; color: var(--on-accent); }
   /* Another purchase: the new one lifts off. */
   [inert] > .ma-compare:not([data-same]) [data-which="bank"] { transform: translateY(-14px) scale(0.98); opacity: 0; }
+  .ma-side-facts { text-wrap: balance; }
   .ma-compare-hint { display: flex; align-items: flex-start; gap: 8px; margin: 14px 2px 0; font-size: 14px; line-height: 1.45; color: var(--ink-mid); }
   .ma-compare-hint svg { flex: none; margin-top: 2px; color: var(--accent); }
   .ma-compare-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
   .ma-compare-pick .ma-choice { min-height: 58px; background: var(--paper-card); box-shadow: inset 0 0 0 1px var(--rule); color: var(--ink); font-size: 15px; }
   .ma-compare-pick small { display: block; margin-top: 2px; font-size: 13px; font-weight: 400; opacity: 0.8; }
 
-  /* What the choices add up to: always in sight while there is something to add. */
-  .ma-dock {
-    position: sticky; bottom: calc(var(--bottom-bar-h, 0px) + 12px); z-index: 4; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px 28px;
-    margin-top: 32px; padding: 14px 16px 14px 20px; border: 1px solid var(--rule); border-radius: 18px; background: var(--paper-card); box-shadow: var(--shadow-md);
-  }
-  .ma-dock p { margin: 0; font-size: 14px; color: var(--ink-mid); }
-  .ma-dock-count b { color: var(--warn); font-weight: 600; }
-  .ma-meter { display: flex; gap: 2px; height: 8px; margin-top: 8px; overflow: hidden; border-radius: 8px; background: var(--paper-warm); }
-  .ma-meter i { flex: 0 1 0; transition: flex-grow 0.55s var(--ease-out); }
-  .ma-meter [data-kind="shared"] { background: var(--accent-light); }
-  .ma-meter [data-kind="own"] { background: var(--ink-faint); }
-  .ma-meter [data-kind="later"] { background: var(--copper); }
-  .ma-meter [data-kind="left"] { background: repeating-linear-gradient(135deg, var(--warn-light) 0 4px, transparent 4px 7px); }
-  .ma-dock p.ma-dock-figure { width: 100%; font: 400 30px/1.1 var(--font-display); color: var(--accent); }
-
-  /* Over the words, where nothing is beside it. */
-  .ma-dock .figure-change { right: 0; bottom: 100%; left: 0; background: var(--paper-card); font-size: 19px; animation-name: figure-change-over; }
-  .ma-dock .btn-go:disabled { background: var(--paper-warm); color: var(--ink-soft); opacity: 1; }
   .ma-sorting > .ma-even { margin-top: 36px; }
+  .ma-sorting > .ma-call { margin-top: 18px; }
+
+  /* Going through them, on a screen of its own */
+  .ma-screen {
+    width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden auto; overscroll-behavior: contain;
+    background: var(--paper); color: var(--ink);
+  }
+  .ma-screen::backdrop { background: var(--paper); }
+  .ma-screen-page { display: flex; flex-direction: column; width: min(100%, 1000px); min-height: 100%; margin: 0 auto; padding: calc(14px + env(safe-area-inset-top)) 24px 0; outline: none; }
+  .ma-screen-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 14px; margin-inline: -8px; padding: 8px; background: var(--paper); }
+  .ma-screen-bar p { min-width: 58px; margin: 0; font: 400 23px/1 var(--font-display); text-align: right; white-space: nowrap; }
+  .ma-screen-bar .btn-quiet { display: inline-flex; align-items: center; gap: 7px; }
+  .ma-screen-bar .btn-quiet:disabled:not([aria-busy="true"]) { opacity: 0.45; cursor: default; }
+  .ma-progress { flex: 1; height: 10px; overflow: hidden; border-radius: 10px; background: var(--paper-warm); }
+  .ma-progress i { display: block; height: 100%; border-radius: inherit; background: var(--accent-light); transform-origin: left; transition: transform 0.55s var(--ease-out); }
+  .ma-screen-mode { display: flex; justify-content: center; margin-top: 12px; }
+  .ma-screen-mode .seg { min-height: 40px; padding-inline: 16px; font-size: 14px; }
+  .ma-screen-stage { flex: 1; display: flex; flex-direction: column; padding: 18px 0 34px; }
+  .ma-screen-page[data-mode="one"] .ma-stage:has(> .ma-one) { margin-block: auto; }
+  .ma-screen .ma-group:first-child { margin-top: 12px; }
+  .ma-one { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+  .ma-one > h2 { margin: 0; font: 400 32px/1.15 var(--font-display); }
+  .ma-one > .view-soft { margin: 0; text-wrap: balance; }
+  .ma-one > .ma-compare { width: min(100%, 640px); margin: 20px 0 6px; text-align: left; }
+  .ma-one > .ma-compare .ma-choice { text-align: center; }
+  .ma-one > .ma-cards { width: 100%; margin-top: 18px; }
+  .ma-approve { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; margin-top: 18px; }
+  .ma-end { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 34px 0 20px; text-align: center; }
+  .ma-end .done-mark { width: 96px; height: 96px; }
+  .ma-end .big { margin: 8px 0 0; font-size: clamp(36px, 6vw, 56px); white-space: normal; text-wrap: balance; }
+  .ma-end p { margin: 0; }
+  .ma-end-figure { font: 400 clamp(44px, 8vw, 64px)/1.05 var(--font-display); color: var(--accent); }
+  .ma-end-go { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; margin-top: 14px; }
+  /* Where they went: always in sight, and pressed to see them. */
+  .ma-tray { position: sticky; bottom: 0; z-index: 4; margin-inline: -8px; padding: 8px 8px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--rule); background: var(--paper); }
+  .ma-tray-list { max-height: 38dvh; overflow: hidden auto; }
+  .ma-bins { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .ma-bin { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 54px; padding: 4px 8px; border: 0; border-radius: 14px; background: none; color: var(--ink-mid); font: 500 14.5px/1.2 var(--font-ui); cursor: pointer; transition: background-color 0.2s; }
+  .ma-bin b { font: 400 28px/1 var(--font-display); color: var(--ink); }
+  .ma-bin:disabled { cursor: default; color: var(--ink-soft); }
+  .ma-bin:disabled b { color: var(--ink-soft); }
+  .ma-bin[aria-expanded="true"] { background: var(--paper-warm); }
+  .ma-bin:focus-visible { outline: 2px solid var(--accent-light); outline-offset: -2px; }
+  .ma-screen :is(.undo-toast, .bk-toast) { bottom: calc(86px + env(safe-area-inset-bottom)); }
 
   /* Labels */
   .ma-labelled-row { border-bottom: 1px solid var(--rule); }
@@ -498,9 +525,20 @@ dialog.ma-dialog:where(:not(.side-panel)) {
     /* The heading of the list says it too, and here the list should come soon. */
     .ma-sorting .ma-private { display: none; }
     /* The card and its buttons on one screen. */
-    .ma-sorting.is-cards > :is(.view-lead, .ma-bank[data-bank], .ma-sort-tools) { display: none; }
-    .ma-sorting.is-cards > .ma-group.is-todo { margin-top: 0; }
     .ma-pile { height: 200px; }
+    .ma-screen-page { padding-inline: 16px; }
+    .ma-screen-bar { gap: 10px; }
+    .ma-screen-bar p { min-width: 0; font-size: 21px; }
+    .ma-screen-stage { padding-block: 12px 24px; }
+    .ma-screen-page[data-mode="one"] .ma-stage:has(> .ma-one) { margin-block: 6px 0; }
+    .ma-one > h2 { font-size: 28px; }
+    .ma-one > .ma-compare { margin-top: 12px; }
+    .ma-approve { flex-direction: column; align-items: stretch; text-align: center; }
+    .ma-bins { gap: 2px; }
+    .ma-bin { flex-direction: column; gap: 3px; min-height: 56px; padding-inline: 2px; font-size: 12.5px; }
+    .ma-bin b { font-size: 25px; }
+    .ma-end-go { align-self: stretch; }
+    .ma-end-go > button { flex: 1 1 100%; }
     .ma-month { flex: 1 1 100%; }
     .ma-month .select { width: 100%; min-height: 44px; }
     .ma-group { margin-top: 28px; }
@@ -513,10 +551,6 @@ dialog.ma-dialog:where(:not(.side-panel)) {
     .ma-side-amount { font-size: 25px; }
     .ma-compare-sign { width: 30px; height: 30px; margin-inline: -9px; }
     .ma-choice { min-height: 46px; padding: 4px 6px; font-size: 13px; }
-    .ma-dock { grid-template-columns: minmax(0, 1fr) auto; gap: 10px 16px; margin-inline: -8px; padding: 12px 14px; }
-    .ma-dock-count { grid-column: 1 / -1; }
-    .ma-dock .btn-go { min-width: 132px; min-height: 48px; }
-    .ma-dock p { font-size: 13px; }
     .ma-filters { display: block; }
     .ma-kind { min-height: 44px; }
     .ma-filters .ma-month { display: block; margin-top: 12px; }
@@ -566,8 +600,3 @@ dialog.ma-dialog:where(:not(.side-panel)) {
 @keyframes ma-bob { to { transform: translateY(-4px); } }
 @keyframes ma-nudge { 50% { transform: translateX(5px); } }
 @keyframes ma-wire { from { left: -5%; opacity: 0; } 20%, 75% { opacity: 1; } to { left: 100%; opacity: 0; } }
-/* The messages are above the bar with "Add", not over its button. */
-html:has(.ma-dock) .ma-root > :is(.undo-toast, .bk-toast) { bottom: calc(var(--bottom-bar-h, 0px) + 112px); }
-@media (max-width: 820px) {
-  html:has(.ma-dock) .ma-root > :is(.undo-toast, .bk-toast) { bottom: calc(var(--bottom-bar-h, 0px) + 156px); }
-}

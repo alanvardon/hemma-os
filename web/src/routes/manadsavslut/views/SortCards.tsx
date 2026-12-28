@@ -5,7 +5,7 @@ import { isModalOpen } from '../../../lib/modal-open'
 import { riseCard, throwCard } from '../../../lib/page-motion'
 import { fmtMoney } from '../shared'
 import { vm } from './messages'
-import type { SortCard } from './SortView'
+import type { SortCard } from './useTriage'
 
 /** How far a card is dragged before letting go counts. */
 const FAR_ENOUGH = 90
@@ -57,7 +57,7 @@ export default function SortCards({ cards, labelOf, ask, onChoose }: {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const how = KEYS[event.key]
-      if (!how || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || isModalOpen()) return
+      if (!how || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || isModalOpen(pile.current?.closest('dialog'))) return
       if ((event.target as Element).closest?.('input, select, textarea, [role="radiogroup"], [role="menu"]')) return
       event.preventDefault()
       latest.current(how)

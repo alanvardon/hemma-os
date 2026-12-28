@@ -46,8 +46,10 @@ import { vm } from './manadsavslut/views/messages'
 import PurchasesView, { type PurchaseFilter } from './manadsavslut/views/PurchasesView'
 import ReadState from './manadsavslut/views/ReadState'
 import SettleView from './manadsavslut/views/SettleView'
+import SortScreen from './manadsavslut/views/SortScreen'
 import SortView from './manadsavslut/views/SortView'
 import SpendingView from './manadsavslut/views/SpendingView'
+import { useTriage } from './manadsavslut/views/useTriage'
 
 const VIEWS = ['settle', 'sort', 'purchases', 'spending'] as const
 const RIPPLES = '.btn-go, .btn-quiet, .ma-choice, .ma-kind, .ma-label, .tool-bar-tab, .tool-bar-add, .tool-bar-plus'
@@ -90,6 +92,7 @@ export default function Manadsavslut() {
   const { a: aName, b: bName, nameOf } = usePersonNames(canonA ?? settings.person_a_name, canonB ?? settings.person_b_name)
   const duName = (p: Person | null | undefined) => (selfSlot && p === selfSlot ? self(nameOf(p)) : nameOf(p))
   const names = { a: aName, b: bName }
+  const triage = useTriage({ sorting, feed, monthEnd, nameOf })
 
   // ── What there is ──
   // "Ask later" items have no agreed split yet, so they're left out of the balance
@@ -120,9 +123,11 @@ export default function Manadsavslut() {
   const openItem = (id: string | null) => { closeSide(); setItemDlg({ open: true, id }) }
   const openGuide = () => { closeSide(); setGuide(true) }
   const openPayment = (id: string) => { closeSide(); setPaymentDlg({ open: true, id }) }
+  /** To where the new purchases are decided. With none, to what there is to talk about. */
+  const goSort = () => { if (waiting.bank && !file.open) { closeSide(); triage.start() } else showView('sort') }
   const purchaseActions = {
     onRelabel: (purchase: Purchase, how: Treatment, message: string) => void sorting.relabel(purchase, how, message),
-    onOpen: openItem, onOpenPayment: openPayment, onSort: () => showView('sort'),
+    onOpen: openItem, onOpenPayment: openPayment, onSort: goSort,
   }
   const openBank = (renewFor: Person | null = null) => { closeSide(); setBankDlg({ open: true, renewFor }) }
   const openImport = () => { closeSide(); file.start(); showView('sort') }
@@ -238,7 +243,7 @@ export default function Manadsavslut() {
     }] satisfies MenuEntry[] : []),
   ]
   // A modal panel covers the messages, so the one on top shows them.
-  const toastHost = itemDlg.open ? 'item' : settleDlg ? 'settle' : sheet && paymentDlg.open ? 'payment' : 'page'
+  const toastHost = itemDlg.open ? 'item' : settleDlg ? 'settle' : triage.open ? 'sort' : sheet && paymentDlg.open ? 'payment' : 'page'
   const toasts = (<>
     <div className={'bk-toast' + (toast.show ? ' show' : '')} role="status" aria-live="polite">{toast.msg}</div>
     <UndoToast open={undo.open} message={undo.message} onUndo={() => void undo.undo()} onHold={undo.hold} />
@@ -268,11 +273,12 @@ export default function Manadsavslut() {
           {view === 'settle' && (
             <SettleView items={closing?.items ?? sorting.itemsNow} closing={closing?.state ?? null} figure={setFigure} payments={payments} itemsOf={itemsOf}
               historyUnknown={historyUnknown} historyRead={!!read} waiting={waiting} checking={feed.checking} bankNeeds={bankNeeds} known={feed.known} settledCount={settledCount} busy={sorting.saving}
-              explain={explain} nameOf={nameOf} onSettle={() => { closeSide(); setSettleDlg(true) }} onSort={() => showView('sort')}
+              explain={explain} nameOf={nameOf} onSettle={() => { closeSide(); setSettleDlg(true) }} onSort={goSort} onBank={() => showView('sort')}
               onOpen={openItem} onOpenPayment={openPayment} onGuide={openGuide} />
           )}
           {view === 'sort' && (
-            <SortView monthEnd={monthEnd} feed={feed} sorting={sorting} explain={explain} nameOf={nameOf} actions={purchaseActions} onGuide={openGuide} onSettle={() => showView('settle')}
+            <SortView triage={triage} talk={sorting.talk} feed={feed} read={!!read} saving={sorting.saving} explain={explain} nameOf={nameOf} onGuide={openGuide} onSettle={() => showView('settle')}
+              onDecide={(item, how, message) => void sorting.relabel(sorting.purchases.find((one) => one.item?.id === item.id)!, how, message)}
               importSection={file.open ? <ImportReview file={file} duName={duName} /> : null}
               bank={(<>
                 <BankBox feed={feed} onRenew={(id) => void feed.renew(id, openBank)} onConnect={() => openBank()} />
@@ -288,6 +294,7 @@ export default function Manadsavslut() {
       </main>
       {dropping && <div className="drop-veil" aria-hidden="true"><p>{v.drop}</p></div>}
 
+      <SortScreen triage={triage} balance={balance} talk={sorting.talk.length} nameOf={nameOf} actions={purchaseActions} toasts={toastHost === 'sort' && toasts} />
       <ItemDialog open={itemDlg.open} id={itemDlg.id} items={items} settings={settings} defaultClass={settings.default_split ? 'split' : 'full'} displayNames={names} selfSlot={selfSlot}
         onSave={saveItem} onDelete={(item) => void deleteItem(item)} onClose={() => setItemDlg((now) => ({ ...now, open: false }))} toasts={toastHost === 'item' && toasts} />
       <SettleDialog open={settleDlg} openItems={open} waiting={waiting} settings={settings} displayNames={names} selfSlot={selfSlot} onConfirm={settle} onClose={() => setSettleDlg(false)} toasts={toastHost === 'settle' && toasts} />

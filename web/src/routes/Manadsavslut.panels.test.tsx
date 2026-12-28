@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultSettings, makeItem, type Item, type Payment } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
 import { PersistenceError } from '../lib/persistence-error'
-import { addChosen, cloudResult, group, press, renderMonthEnd, sortAs } from '../test/monthEnd'
+import { cloudResult, group, press, renderMonthEnd, sortAs } from '../test/monthEnd'
 
 vi.mock('../lib/manadsavslut-store')
 vi.mock('@number-flow/react', () => import('../test/numberFlow'))
@@ -124,15 +124,11 @@ describe('a purchase', () => {
     items = [...items, item('i3', { description: 'Fiktiv lampa', enter_amount: 400, fronted_by: 'a', pending: true })]
     renderMonthEnd('sort')
     await waitFor(() => expect(group('Att prata om')).toEqual(['Fiktiv lampa']))
-    const after = () => document.querySelector('.ma-dock')
-    // Nothing to add: "ask later" is already how it is.
-    expect(after()).toBeNull()
+    // Gone at once from the list of those to talk about.
     await sortAs('Fiktiv lampa', 'Dela')
-    await waitFor(() => expect(after()).toHaveTextContent('270 kr'))
-    expect(Store.updateItem).not.toHaveBeenCalled()
-    await addChosen()
     await waitFor(() => expect(Store.updateItem).toHaveBeenCalledWith('i3', { split: true, amount: 200, pending: false }))
-    expect(await screen.findByText(/^Nu är Person B skyldig Person A 270 kr/)).toBeInTheDocument()
+    await waitFor(() => expect(group('Att prata om')).toEqual([]))
+    expect(await screen.findByText('Fiktiv lampa: Dela')).toBeInTheDocument()
     await press('Ångra')
     await waitFor(() => expect(Store.updateItem).toHaveBeenLastCalledWith('i3', { split: true, amount: 200, pending: true }))
     await waitFor(() => expect(group('Att prata om')).toEqual(['Fiktiv lampa']))

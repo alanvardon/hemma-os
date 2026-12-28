@@ -5,7 +5,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { activateSyncIdentity, quarantineSyncIdentity, syncCoordinator } from '../lib/sync'
 import type { createSupabaseMock } from '../lib/testSupabaseMock'
-import { fresh, group, hoursAgo, importFile, press, renderMonthEnd, review, sortAndAdd } from '../test/monthEnd'
+import { fresh, group, hoursAgo, importFile, openSorting, press, renderMonthEnd, renderSorting, review, sortAs, takeBack } from '../test/monthEnd'
 
 vi.mock('@number-flow/react', () => import('../test/numberFlow'))
 const cloud = vi.hoisted(() => ({ current: undefined as unknown as ReturnType<typeof createSupabaseMock>, marks: 0, failMark: 0 }))
@@ -146,10 +146,10 @@ describe('a statement', () => {
 describe('purchases from the bank', () => {
   it('offline while one is saved: it is shown, its row is left alone, and it is marked once it is in the cloud', async () => {
     cloud.current.tables.bank_inbox = [inboxRow(1), inboxRow(2)]
-    const first = renderMonthEnd('sort')
+    const first = await renderSorting()
     await waitFor(() => expect(fresh()).toHaveLength(2))
     offlineAfter(0)
-    await sortAndAdd('Köp 1', 'Dela')
+    await sortAs('Köp 1', 'Dela')
     expect(await screen.findByText(OFFLINE.sv)).toBeInTheDocument()
     await waitFor(() => expect(fresh()).toEqual(['Köp 2']))
     expect(group('Redan med?')).toEqual([])
@@ -161,6 +161,7 @@ describe('purchases from the bank', () => {
     expect(cloudItems()).toEqual(['Köp 1'])
     renderMonthEnd('sort')
     await waitFor(() => expect(states()).toEqual(['imported', 'new']))
+    await openSorting()
     expect(fresh()).toEqual(['Köp 2'])
     expect(cloudItems()).toHaveLength(1)
   })
@@ -170,8 +171,8 @@ describe('purchases from the bank', () => {
     cloud.current.tables.monthend_items = [item('old', { description: 'Fiktivt kafé', date_purchased: '2026-10-01', enter_amount: 1 })]
     cloud.current.tables.bank_inbox = Array.from({ length: 150 }, (_, n) => inboxRow(n, { description: 'Fiktivt kafé' }))
     cloud.failMark = 2
-    const first = renderMonthEnd('sort')
-    await press('Lägg till 150')
+    const first = await renderSorting()
+    await press('Stämmer, alla 150')
     expect(await screen.findByText('Sparat, men banklistan kunde inte uppdateras')).toBeInTheDocument()
     expect(cloudItems()).toHaveLength(151)
     expect(states().filter((state) => state === 'imported')).toHaveLength(100)
@@ -182,15 +183,15 @@ describe('purchases from the bank', () => {
     renderMonthEnd('sort')
     await waitFor(() => expect(states().filter((state) => state === 'new')).toEqual([]))
     expect(cloudItems()).toHaveLength(151)
-    expect(fresh()).toEqual([])
+    expect(await screen.findByRole('heading', { name: 'Allt är sorterat' })).toBeInTheDocument()
   }, 20_000)
 
   it('undo takes the item out of the cloud and makes the row undecided again', async () => {
     cloud.current.tables.bank_inbox = [inboxRow(1), inboxRow(2)]
-    renderMonthEnd('sort')
-    await sortAndAdd('Köp 1', 'Dela')
+    await renderSorting()
+    await sortAs('Köp 1', 'Dela')
     await waitFor(() => expect(states()).toEqual(['imported', 'new']))
-    await press('Ångra')
+    await takeBack()
     await waitFor(() => expect(fresh()).toHaveLength(2))
     expect(states()).toEqual(['new', 'new'])
     expect(cloudItems()).toEqual([])
