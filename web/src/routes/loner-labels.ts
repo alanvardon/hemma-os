@@ -43,6 +43,19 @@ export function monthLabel(ym: string, lang: Lang): string {
   return (MONTHS_SV[parseInt(m[2], 10) - 1] || '?') + ' ' + m[1]
 }
 
+/** The same as the start of a line: "Oktober 2026". */
+export function monthTitle(ym: string, lang: Lang): string {
+  const label = monthLabel(ym, lang)
+  return label.charAt(0).toLocaleUpperCase('sv-SE') + label.slice(1)
+}
+
+/** "okt" / "Oct", under a month's columns. */
+export function shortMonth(ym: string, lang: Lang): string {
+  const month = Number(ym.slice(5, 7))
+  if (lang === 'en') return new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, month - 1, 1)))
+  return MONTHS_SHORT_SV[month - 1] ?? ym
+}
+
 /** "3 okt" / "3 Oct" from an ISO date or timestamp; '' when unparseable. Display only. */
 export function shortDate(iso: string | null | undefined, lang: Lang): string {
   const date = iso ? new Date(iso) : null

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 // Every modal surface must be sized against the SMALL viewport.
@@ -44,9 +44,16 @@ describe('modal viewport sizing', () => {
 
   it('folds the cap into dialogs that set their own max-height', () => {
     // A more specific selector than `dialog:modal` silently opts out of the
-    // global cap, so every such rule has to re-apply it.
-    expect(declarations(read('hushallsbudget.css'), 'dialog.hb-modal', 'max-height'))
-      .toEqual(['min(720px, var(--dialog-max-h))'])
+    // global cap, so every such rule has to size itself by the small viewport.
+    const own = readdirSync(new URL('.', import.meta.url)).filter((file) => file.endsWith('.css')).flatMap((file) =>
+      [...read(file).matchAll(/(?:^|[\s,}])(dialog[^{};]*)\{([^{}]*)/g)].flatMap(([, selector, block]) =>
+        [...block.matchAll(/(?:^|[;\s])max-height\s*:([^;]+)/g)].map((found) => ({ rule: `${file} ${selector.trim()}`, block, value: found[1].trim() }))))
+    expect(own.length).toBeGreaterThan(1)
+    for (const { rule, block, value } of own) {
+      // A panel held between the top and the bottom of the screen needs no cap.
+      if (value === 'none') expect(block, rule).toMatch(/position:\s*fixed;[^]*inset:/)
+      else expect(value, rule).toMatch(/--dialog-max-h|svh/)
+    }
   })
 
   it('pins fixed-position overlays to the small viewport', () => {

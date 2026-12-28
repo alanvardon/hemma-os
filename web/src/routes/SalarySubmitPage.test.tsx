@@ -211,6 +211,8 @@ describe('Swedish rendering (plan 157)', () => {
     expect(screen.getByText('Skicka in din lön')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Bekräfta och spara' })).toBeTruthy()
     expect(screen.getByLabelText('Belopp, kr')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Lägg till inkomst' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Ta bort inkomst' })).toBeTruthy()
     expect(screen.getByRole('button', { name: /Språk/ })).toBeTruthy()
     expect(screen.queryByText('Submit your salary')).toBeNull()
   })

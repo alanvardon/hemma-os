@@ -1,141 +1,89 @@
 // @vitest-environment jsdom
-// Plan 159 Stage 3 — Löner renders single-language in English and Swedish.
-import { render, screen, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
-import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { buildSubmission, defaultState } from '../lib/hushallsbudget'
-import type { SalarySubmission } from '../lib/hushallsbudget'
-import * as budgetStore from '../lib/hushallsbudget-store'
-import * as salaryStore from '../lib/salary-store'
-import * as draftsStore from '../lib/salary-drafts-store'
-import * as emailStore from '../lib/salary-email-store'
-import * as transferStore from '../lib/salary-transfer-store'
-import * as settingsStore from '../lib/salary-reminder-settings-store'
+// Plan 159 — Löner in one language at a time.
+import { screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { usePersonIdentity } from '../components/usePersonIdentity'
-import type { PersonIdentityView } from '../components/usePersonIdentity'
-import { LanguageProvider } from '../components/LanguageProvider'
-import type { Lang } from '../lib/i18n/lang'
-import Loner from './Loner'
-import { currentMonth } from './loner-labels'
+import * as salaryStore from '../lib/salary-store'
+import * as transferStore from '../lib/salary-transfer-store'
+import { installNativeDialog } from '../test/nativeDialog'
+import { answerWithNothing, asMap, baseRow, firstAmount, identityView, month, panel, panelEl, press, renderSalaries, requested, THIS_MONTH, user } from '../test/salaries'
 
 vi.mock('../lib/hushallsbudget-store')
 vi.mock('../lib/salary-store')
-vi.mock('../lib/salary-drafts-store', async (importActual) => {
-  const actual = await importActual<typeof import('../lib/salary-drafts-store')>()
-  return { ...actual, listDrafts: vi.fn(), saveHalf: vi.fn() }
-})
+// Keep the real typed errors (the page matches them with instanceof); mock the I/O.
+vi.mock('../lib/salary-drafts-store', async (importActual) => ({
+  ...await importActual<typeof import('../lib/salary-drafts-store')>(), listDrafts: vi.fn(), saveHalf: vi.fn(),
+}))
+vi.mock('../lib/salary-transfer-store', async (importActual) => ({
+  ...await importActual<typeof import('../lib/salary-transfer-store')>(), list: vi.fn(), confirm: vi.fn(), undo: vi.fn(), resendEmail: vi.fn(),
+}))
 vi.mock('../lib/salary-reminder-settings-store')
 vi.mock('../lib/salary-email-store')
-// Keep the real typed error (the route matches it with instanceof); mock the I/O.
-vi.mock('../lib/salary-transfer-store', async (importActual) => {
-  const actual = await importActual<typeof import('../lib/salary-transfer-store')>()
-  return { ...actual, list: vi.fn(), confirm: vi.fn(), undo: vi.fn(), resendEmail: vi.fn() }
-})
 vi.mock('../components/usePersonIdentity')
+vi.mock('@number-flow/react', () => import('../test/numberFlow'))
 
-const THIS_MONTH = currentMonth()
-const PA = { id: 'p-a', slot: 'a' as const, display_name: 'Alex', assigned_email: 'alex@example.com' }
-const PB = { id: 'p-b', slot: 'b' as const, display_name: 'Sam', assigned_email: 'sam@example.com' }
-const identity: PersonIdentityView = {
-  status: 'ready',
-  identity: { householdId: 'h1', myPersonId: PA.id, myProfileName: null, people: [PA, PB] },
-  configured: true, people: [PA, PB], myPerson: PA,
-  personFor: () => null, isMe: () => false, myToolSlot: () => null, refresh: async () => {},
-}
-
-function baseRow(): SalarySubmission {
-  return {
-    ...buildSubmission({
-      month: THIS_MONTH,
-      incomesA: [{ label: 'Lön', amount: 38450 }, { label: 'Barnbidrag', amount: 1250 }],
-      incomesB: [{ label: 'Lön', amount: 31200 }],
-      personAName: 'Alex', personBName: 'Sam',
-    }),
-    id: 'sub-1', created_at: '2026-09-01T10:00:00.000Z', updated_at: '2026-09-01T10:00:00.000Z',
-  }
-}
-
-function renderRoute(lang: Lang) {
-  const router = createMemoryRouter([
-    { path: '/loner', element: <Loner /> },
-    { path: '/', element: <div>Home</div> },
-  ], { initialEntries: ['/loner'] })
-  return render(<LanguageProvider initial={lang}><RouterProvider router={router} /></LanguageProvider>)
-}
+let restoreDialog: () => void
+beforeEach(() => { restoreDialog = installNativeDialog(); answerWithNothing() })
+afterEach(() => restoreDialog())
 
 beforeEach(() => {
-  vi.clearAllMocks()
-  vi.mocked(budgetStore.loadBudget).mockResolvedValue({ ...defaultState(), people: ['Alex', 'Sam'] })
   vi.mocked(salaryStore.list).mockResolvedValue([baseRow()])
-  vi.mocked(usePersonIdentity).mockReturnValue(identity)
-  vi.mocked(draftsStore.listDrafts).mockResolvedValue([])
-  vi.mocked(settingsStore.loadSalaryReminderSettings).mockResolvedValue({ settings: { enabled: true, send_day: 25, notify_partner: true, email_results: true }, unknown: false })
-  vi.mocked(emailStore.listResultsEmailStatus).mockResolvedValue(new Map())
-  vi.mocked(transferStore.list).mockResolvedValue(new Map())
+  vi.mocked(transferStore.list).mockResolvedValue(asMap(requested))
 })
+const SWEDISH = /betalar|Inskickad|Redigera|Månad|Klar|hittills|åminnelse|överför|Överför|äntar|ekräfta|staplar|Ni |lönen/
 
 describe('Löner language', () => {
-  it('reads as English: payer first in the transfer, no Swedish left on the page', async () => {
-    renderRoute('en')
-    expect(await screen.findByText(/Alex pays Sam 4.250 kr/, { selector: '.pot-transfer-text' })).toBeInTheDocument()
-    expect(screen.getAllByText('Complete', { selector: '.ln-chip' }).length).toBeGreaterThan(0)
-    expect(screen.getByText('Monthly salary reminder')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Import…' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Import JSON file', { selector: 'input' })).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Reminder' })).toBeInTheDocument()
-    expect(document.title).toBe('Salaries — Hemma·OS')
-    const text = document.body.textContent ?? ''
-    for (const swedish of ['betalar', 'Inskickad', 'Redigera', 'Månad', 'Klar', 'hittills', 'påminnelse']) {
-      expect(text).not.toContain(swedish)
-    }
-  })
-
-  it('opens the editor in English with the possessive and the even/pays preview', async () => {
-    renderRoute('en')
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Edit Sam’s salary' }))
-    const dialog = within(document.querySelector('dialog.hb-modal') as HTMLElement)
-    expect(await dialog.findByText('Edit Sam’s salary', { selector: '.modal-title' })).toBeInTheDocument()
-    expect(dialog.getByLabelText('Month')).toBeInTheDocument()
-    expect(dialog.getByRole('button', { name: 'Save' })).toBeInTheDocument()
-    expect(dialog.getByRole('button', { name: 'Close' })).toBeInTheDocument()
-    expect(dialog.getByText(/^With this, /, { selector: '.salary-preview' })).toHaveTextContent(/With this, Alex Sam .* · each gets/)
-  })
-
-  it('keeps Swedish byte-identical in sv', async () => {
-    renderRoute('sv')
-    expect(await screen.findByText(/Alex betalar Sam 4.250 kr/, { selector: '.pot-transfer-text' })).toBeInTheDocument()
-    expect(screen.getByText('Månatlig lönepåminnelse')).toBeInTheDocument()
-    expect(document.title).toBe('Löner — Hemma·OS')
-  })
-})
-
-describe('Löner transfer confirmation language (plan 172)', () => {
-  const requested = {
-    submission_id: 'sub-1', requested_at: '2026-11-25T08:00:00Z', confirmed_at: null,
-    confirmed_from: null, confirmed_amount: null, confirmed_via: null,
-  }
-
-  it('reads as English with no Swedish left (awaiting, marker, count, toggle)', async () => {
-    vi.mocked(transferStore.list).mockResolvedValue(new Map([['sub-1', requested]]))
-    renderRoute('en')
+  it('reads as English, the one who pays first, with no Swedish left', async () => {
+    renderSalaries('now', 'en')
+    expect(await month(THIS_MONTH, 'en')).toHaveTextContent(/Alex pays Sam.*4.250 kr/)
     expect(await screen.findByText('Waiting for the transfer')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Mark as transferred' })).toBeInTheDocument()
-    expect(screen.getByText('waiting')).toBeInTheDocument()
-    expect(screen.getByText('1 month is waiting for a confirmed transfer')).toBeInTheDocument()
-    expect(screen.getByText(/The person who pays also gets a button to confirm the transfer/)).toBeInTheDocument()
-    const text = document.body.textContent ?? ''
-    for (const swedish of ['överför', 'Överför', 'väntar', 'Väntar', 'Bekräfta', 'bekräfta']) {
-      expect(text).not.toContain(swedish)
-    }
+    expect(screen.getByLabelText('Import JSON file', { selector: 'input' })).toBeInTheDocument()
+    expect(document.title).toBe('Salaries — Hemma·OS')
+    expect(document.body.textContent).not.toMatch(SWEDISH)
   })
 
-  it('confirmed reads "Transferred · confirmed"', async () => {
-    vi.mocked(transferStore.list).mockResolvedValue(new Map([['sub-1', {
+  it('the year and the settings too', async () => {
+    renderSalaries('year', 'en')
+    expect(await screen.findByText(/^Earned together so far in/)).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(SWEDISH)
+    await press('More')
+    await user().click(await screen.findByRole('menuitem', { name: /^Reminders and emails/ }))
+    await waitFor(() => expect(panelEl()).not.toBeNull())
+    expect(panel().getByText('Monthly salary reminder')).toBeInTheDocument()
+    expect(panel().getByText(/The person who pays also gets a button to confirm the transfer/)).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(SWEDISH)
+  })
+
+  it('writes the panel in English, with the name’s ending and what it will come to', async () => {
+    renderSalaries('now', 'en')
+    await press(/^Edit Sam’s salary/)
+    await firstAmount()
+    expect(panel().getByText('Edit Sam’s salary')).toBeInTheDocument()
+    expect(panel().getByRole('button', { name: 'Save' })).toBeInTheDocument()
+    expect(panel().getByRole('button', { name: 'Close' })).toBeInTheDocument()
+    expect(panel().getByText(/^With this: Alex pays Sam 4.250 kr\. Each gets 35.450 kr\.$/)).toBeInTheDocument()
+  })
+
+  it('says that a transfer is made, and reminds the one who pays, in English', async () => {
+    vi.mocked(transferStore.list).mockResolvedValue(asMap({
       ...requested, confirmed_at: '2026-11-27T09:00:00.000Z', confirmed_from: 'a' as const, confirmed_amount: 4250, confirmed_via: 'email' as const,
-    }]]))
-    renderRoute('en')
-    expect(await screen.findByText('✓ Transferred · confirmed 27 Nov')).toBeInTheDocument()
+    }))
+    const { unmount } = renderSalaries('now', 'en')
+    expect(await screen.findByText('Transferred · confirmed 27 Nov via email')).toBeInTheDocument()
+    unmount()
+    vi.mocked(transferStore.list).mockResolvedValue(asMap(requested))
+    vi.mocked(transferStore.resendEmail).mockResolvedValue('queued')
+    vi.mocked(usePersonIdentity).mockReturnValue(identityView('b'))
+    renderSalaries('now', 'en')
+    await press('Remind Alex about the transfer')
+    expect(await screen.findByText('Alex will get an email reminder within a few minutes.')).toBeInTheDocument()
+  })
+
+  it('reads as Swedish otherwise', async () => {
+    renderSalaries()
+    expect(within(await month()).getByText(/Alex betalar Sam/)).toBeInTheDocument()
+    expect(document.title).toBe('Löner — Hemma·OS')
+    expect(document.body.textContent).not.toMatch(/pays|month|transfer/)
   })
 })

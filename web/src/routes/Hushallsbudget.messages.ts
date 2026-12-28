@@ -38,14 +38,6 @@ export const m = defineMessages({
       hint: 'Din manuella bolånerad räknas också med i totalen — ta bort den om den nu dubblas.',
       hintDismiss: 'Ok, göm',
     },
-    salaryColumn: {
-      emailTag: 'Inskickad via e-post',
-      labelPlaceholder: 't.ex. Lön, Barnbidrag, skatt',
-      labelAria: 'Inkomstens namn',
-      amountAria: 'Belopp, kr',
-      removeAria: 'Ta bort inkomst',
-      add: '+ Lägg till inkomst',
-    },
   },
   en: {
     toolName: toolNames.Hushållsbudget,
@@ -74,14 +66,6 @@ export const m = defineMessages({
       turnOn: 'Turn back on',
       hint: 'Your manual mortgage row is also counted in the total — remove it if it is now doubled.',
       hintDismiss: 'OK, hide',
-    },
-    salaryColumn: {
-      emailTag: 'Submitted via email',
-      labelPlaceholder: 'e.g. Lön, Barnbidrag, skatt',
-      labelAria: 'Income name',
-      amountAria: 'Amount, kr',
-      removeAria: 'Remove income',
-      add: '+ Add income',
     },
   },
 })

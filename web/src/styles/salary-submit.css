@@ -1,17 +1,7 @@
-/* salary-submit.css — the public #/lon/<token> page (plan 132).
-
-   SalarySubmitPage reuses the "Submit this month's salaries" modal's own
-   classnames (modal-head/-body/-foot, field, income-col, sal-row…), which
-   hushallsbudget.css scopes under `.hb-root` via native CSS nesting. This
-   page's card carries both `.hb-root` (so those nested selectors match as
-   descendants) and the generic `.modal` shell (modals.css: border, radius,
-   shadow, background) — `.salary-submit-card.hb-root` below overrides the
-   few `.hb-root`-only layout properties (the full-viewport split view) that
-   don't belong on a plain standalone card. Everything else is exactly the
-   existing CSS; this file only adds the page-level centering (the same
-   layout `.modal-backdrop` gives other modals, minus the backdrop — there is
-   nothing behind this page to dim) and the loading skeleton / status styles
-   that have no modal equivalent. */
+/* salary-submit.css — the two pages that the salary emails open (SalaryMailCard):
+   #/lon to send in a salary and #/overforing to confirm the transfer. They stand
+   outside the app, and are most often opened on a phone. Buttons and the drawn mark
+   come from tool-views.css, through `.tool-page`. */
 
 .salary-submit-page {
   position: relative;
@@ -19,69 +9,62 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1rem;
-  overflow-y: auto;
+  padding: 72px 16px 32px;
   background: var(--paper);
-}
+  font-size: 15px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
 
-.salary-submit-card.hb-root {
-  height: auto;
-  overflow: visible;
-  display: flex;
-  flex-direction: column;
-  width: 440px;
-}
+  /* SV / EN switch (plan 157). */
+  .salary-submit-lang { position: absolute; top: 14px; right: 14px; z-index: 2; }
 
-.salary-submit-skeleton {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-.salary-submit-skeleton-row {
-  height: 40px;
-  border-radius: var(--r-sm);
-  background: linear-gradient(90deg, var(--paper-warm) 25%, var(--rule) 37%, var(--paper-warm) 63%);
-  background-size: 400% 100%;
-  animation: salary-submit-shimmer 1.4s ease infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .salary-submit-skeleton-row { animation: none; }
+  .salary-submit-card { width: 100%; max-width: 440px; padding: 28px; border-radius: 20px; background: var(--paper-card); box-shadow: 0 0 0 1px var(--rule), var(--shadow-md); }
+  h1 { margin: 0; font: 400 30px/1.15 var(--font-display); letter-spacing: -0.005em; overflow-wrap: anywhere; }
+  .is-done h1 { margin-top: 18px; }
+  .salary-submit-sub { margin-top: 4px; color: var(--ink-soft); }
+  .salary-submit-sub::first-letter { text-transform: uppercase; }
+  .salary-submit-intro, .salary-submit-status { margin-top: 14px; color: var(--ink-mid); }
+  .salary-submit-say { margin-top: 14px; font-size: 18px; line-height: 1.45; }
+  .salary-submit-status a { color: var(--accent); font-weight: 600; }
+  .salary-submit-foot { margin-top: 26px; display: flex; }
+  .salary-submit-foot .btn-go { flex: 1; }
+  .btn-go:disabled { opacity: 0.6; cursor: default; }
+
+  .income-col { margin-top: 22px; }
+  .sal-list { list-style: none; margin: 0; padding: 0; }
+  .sal-row { display: grid; grid-template-columns: minmax(0, 1fr) 118px 40px; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .sal-row .icon-button { width: 40px; color: var(--ink-soft); }
+  input[type="text"] { width: 100%; min-width: 0; height: 48px; padding: 0 12px; font-size: 16px; }
+  .sal-row-amount { text-align: right; font-weight: 550; }
+  .sal-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .sal-foot .link-btn { min-height: 44px; font-size: 14.5px; text-decoration: none; }
+  .sal-foot b { font: 400 22px var(--font-display); white-space: nowrap; }
+  .salary-submit-note { display: block; margin-top: 18px; }
+  .salary-submit-note > span { display: block; margin-bottom: 6px; font-size: 14px; font-weight: 550; }
+  .salary-submit-note small { font-size: inherit; font-weight: 400; color: var(--ink-soft); }
+
+  .salary-submit-saved { margin-top: 18px; padding: 12px 16px; border-radius: 12px; background: var(--accent-faint); }
+  .salary-submit-error { margin-top: 18px; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-radius: 12px; background: var(--warn-faint); color: var(--warn); }
+  .salary-submit-error .btn-quiet { flex: none; background: var(--paper-card); }
+
+  .salary-submit-skeleton { display: flex; flex-direction: column; gap: 8px; margin-top: 22px; }
+  .salary-submit-skeleton-row { height: 48px; border-radius: 10px; background: linear-gradient(90deg, var(--paper-warm) 25%, var(--rule) 37%, var(--paper-warm) 63%) 0 0 / 400% 100%; }
+
+  @media (max-width: 480px) {
+    & { align-items: flex-start; }
+    .salary-submit-card { padding: 24px 20px; }
+  }
+  @media (max-width: 360px) {
+    .sal-row { grid-template-columns: minmax(0, 1fr) 100px 32px; gap: 6px; }
+    .sal-row .icon-button { width: 32px; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .salary-submit-card { --rise: 18px; animation: motion-rise 0.55s var(--ease-out) backwards; }
+    .salary-submit-saved { --rise: 10px; animation: motion-rise 0.4s var(--ease-out) backwards; }
+    .salary-submit-skeleton-row { animation: salary-submit-shimmer 1.4s ease infinite; }
+  }
 }
 @keyframes salary-submit-shimmer {
   0% { background-position: 100% 50%; }
   100% { background-position: 0 50%; }
-}
-
-.salary-submit-status {
-  text-align: center;
-  color: var(--ink-mid);
-  line-height: 1.5;
-  margin: 0.5rem 0 1rem;
-}
-.salary-submit-status a { color: var(--accent); font-weight: 600; }
-
-.salary-submit-error {
-  margin-top: 0.5rem;
-  padding: 0.6rem 0.75rem;
-  border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--rule));
-  background: var(--warn-faint);
-  border-radius: var(--r-sm);
-  color: var(--ink);
-  font-size: 13px;
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  justify-content: space-between;
-}
-
-@media (max-width: 480px) {
-  .salary-submit-card.hb-root { width: 100%; }
-}
-
-/* SV / EN switch (plan 157): pinned top-right of the public page. */
-.salary-submit-lang {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  z-index: 2;
 }

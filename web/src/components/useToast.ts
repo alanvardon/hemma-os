@@ -5,7 +5,7 @@ export interface ToastState { msg: string; show: boolean }
 // The transient status toast shared by Bolånekoll and Månadsavslut: show a
 // message, auto-hide after `duration` ms, resetting the timer on each call.
 // The state + timer live here; each route renders its own toast element (they
-// use different CSS classes, e.g. `bk-toast` / `hb-toast`).
+// use different CSS classes, e.g. `bk-toast`).
 export function useToast(duration = 2600): { toast: ToastState; showToast: (msg: string) => void } {
   const [toast, setToast] = useState<ToastState>({ msg: '', show: false })
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)

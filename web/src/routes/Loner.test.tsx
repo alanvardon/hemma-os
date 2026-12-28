@@ -1,644 +1,559 @@
 // @vitest-environment jsdom
-// Plan 139, Stage 3 — the Löner tool. Per AGENTS.md ("Writes, failures, and
-// cache/cloud disagreement") every save path is asserted on the actual store
-// calls AND on what the user sees: a failed save keeps the dialog open with the
-// inputs intact and shows a Swedish message; a conflict says so; a half can
-// only be created for your own slot (or an unassigned one); an emailed draft is
-// visible at once with its amounts; and editing a complete month shows the
-// recomputed transfer. Also ports the still-relevant reminder-settings
-// assertions from the old Hushallsbudget.salary-email test.
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
-import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+// Plan 139 — Löner. Per AGENTS.md ("Writes, failures, and cache/cloud
+// disagreement") every save is asserted on the store calls AND on what the user
+// sees: a failed save keeps the panel open with what was written and says so; a
+// conflict says so; a half can only be created for your own slot (or one that
+// nobody has); an emailed half shows at once with its amounts; and a change of a
+// finished month shows the new transfer.
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { buildSubmission, defaultState, money as fmt } from '../lib/hushallsbudget'
+import { usePersonIdentity } from '../components/usePersonIdentity'
 import type { SalarySubmission } from '../lib/hushallsbudget'
-import * as budgetStore from '../lib/hushallsbudget-store'
-import * as salaryStore from '../lib/salary-store'
-import * as draftsStore from '../lib/salary-drafts-store'
-import * as emailStore from '../lib/salary-email-store'
-import * as transferStore from '../lib/salary-transfer-store'
-import * as settingsStore from '../lib/salary-reminder-settings-store'
 import { PersistenceError } from '../lib/persistence-error'
 import { reportRead } from '../lib/read-status'
+import * as draftsStore from '../lib/salary-drafts-store'
+import * as emailStore from '../lib/salary-email-store'
+import * as settingsStore from '../lib/salary-reminder-settings-store'
+import * as salaryStore from '../lib/salary-store'
 import { reloadApp } from '../lib/version'
-import { usePersonIdentity } from '../components/usePersonIdentity'
-import type { PersonIdentityView } from '../components/usePersonIdentity'
-import Loner from './Loner'
-import { currentMonth, monthLabel } from './loner-labels'
+import { installNativeDialog } from '../test/nativeDialog'
+import {
+  ALL_ON, answerWithNothing, baseRow, draft, DRAFT_AT, firstAmount, identityView, month, page, panel, panelEl, press, renderSalaries, THIS_MONTH, toast, user, writeFirst,
+} from '../test/salaries'
+import { monthLabel, monthTitle } from './loner-labels'
 
-vi.mock('../lib/hushallsbudget-store')
 vi.mock('../lib/version', () => ({ reloadApp: vi.fn() }))
+vi.mock('../lib/hushallsbudget-store')
 vi.mock('../lib/salary-store')
-// Keep the real typed errors (the route matches them with instanceof); mock the I/O.
-vi.mock('../lib/salary-drafts-store', async (importActual) => {
-  const actual = await importActual<typeof import('../lib/salary-drafts-store')>()
-  return { ...actual, listDrafts: vi.fn(), saveHalf: vi.fn() }
-})
+// Keep the real typed errors (the page matches them with instanceof); mock the I/O.
+vi.mock('../lib/salary-drafts-store', async (importActual) => ({
+  ...await importActual<typeof import('../lib/salary-drafts-store')>(), listDrafts: vi.fn(), saveHalf: vi.fn(),
+}))
+vi.mock('../lib/salary-transfer-store', async (importActual) => ({
+  ...await importActual<typeof import('../lib/salary-transfer-store')>(), list: vi.fn(), confirm: vi.fn(), undo: vi.fn(), resendEmail: vi.fn(),
+}))
 vi.mock('../lib/salary-reminder-settings-store')
 vi.mock('../lib/salary-email-store')
-// Keep the real typed error (the route matches it with instanceof); mock the I/O.
-vi.mock('../lib/salary-transfer-store', async (importActual) => {
-  const actual = await importActual<typeof import('../lib/salary-transfer-store')>()
-  return { ...actual, list: vi.fn(), confirm: vi.fn(), undo: vi.fn(), resendEmail: vi.fn() }
-})
 vi.mock('../components/usePersonIdentity')
+vi.mock('@number-flow/react', () => import('../test/numberFlow'))
 
-const THIS_MONTH = currentMonth()
-const DRAFT_AT = '2026-10-03T08:00:00.123456+00:00'
+let restoreDialog: () => void
+beforeEach(() => { restoreDialog = installNativeDialog(); answerWithNothing() })
+afterEach(() => restoreDialog())
 
-function person(slot: 'a' | 'b', name: string, assigned: string | null) {
-  return { id: `p-${slot}`, slot, display_name: name, assigned_email: assigned }
-}
-// `mine` is the signed-in slot (null = account not linked to a person).
-function identityView(mine: 'a' | 'b' | null, bAssigned: string | null = 'sam@example.com'): PersonIdentityView {
-  const PA = person('a', 'Alex', 'alex@example.com')
-  const PB = person('b', 'Sam', bAssigned)
-  const me = mine === 'a' ? PA : mine === 'b' ? PB : null
-  return {
-    status: 'ready',
-    identity: { householdId: 'h1', myPersonId: me?.id ?? null, myProfileName: null, people: [PA, PB] },
-    configured: true, people: [PA, PB], myPerson: me,
-    personFor: () => null, isMe: () => false, myToolSlot: () => null, refresh: async () => {},
-  }
-}
-
-function draft(slot: 'a' | 'b', amount: number, via: 'email' | 'app' = 'email', note: string | null = null): draftsStore.SalaryDraft {
-  return { month: THIS_MONTH, slot, income_items: [{ label: 'Lön', amount }], note, submitted_via: via, updated_at: DRAFT_AT }
-}
-
-// The plan's "Base" golden row: A 38 450 + 1 250 = 39 700, B 31 200 → A pays B
-// 4 250, each takes home 35 450.
-function baseRow(): SalarySubmission {
-  return {
-    ...buildSubmission({
-      month: THIS_MONTH,
-      incomesA: [{ label: 'Lön', amount: 38450 }, { label: 'Barnbidrag', amount: 1250 }],
-      incomesB: [{ label: 'Lön', amount: 31200 }],
-      personAName: 'Alex', personBName: 'Sam',
-    }),
-    id: 'sub-1', created_at: '2026-09-01T10:00:00.000Z', updated_at: '2026-09-01T10:00:00.000Z',
-  }
-}
-
-function renderRoute() {
-  const router = createMemoryRouter([
-    { path: '/loner', element: <Loner /> },
-    { path: '/', element: <div>Home</div> },
-  ], { initialEntries: ['/loner'] })
-  return render(<RouterProvider router={router} />)
-}
-
-const dialogEl = () => document.querySelector('dialog.hb-modal') as HTMLDialogElement
-const dialog = () => within(dialogEl())
-// The editor focuses (and selects) its first amount ~30 ms after opening; typing
-// before that would be overwritten by the selection, so wait for the focus.
-async function firstAmount(): Promise<HTMLElement> {
-  const amount = (await dialog().findAllByLabelText('Belopp, kr'))[0]
-  await waitFor(() => expect(amount).toHaveFocus())
-  return amount
-}
-
-beforeEach(() => {
-  vi.clearAllMocks()
-  vi.mocked(budgetStore.loadBudget).mockResolvedValue({ ...defaultState(), people: ['Alex', 'Sam'] })
-  vi.mocked(salaryStore.list).mockResolvedValue([])
-  vi.mocked(salaryStore.exportJSON).mockResolvedValue('{}')
-  vi.mocked(usePersonIdentity).mockReturnValue(identityView('a'))
-  vi.mocked(draftsStore.listDrafts).mockResolvedValue([])
-  vi.mocked(draftsStore.saveHalf).mockResolvedValue({ status: 'pending', updated_at: DRAFT_AT })
-  vi.mocked(settingsStore.loadSalaryReminderSettings).mockResolvedValue({ settings: { enabled: true, send_day: 25, notify_partner: true, email_results: true }, unknown: false })
-  vi.mocked(settingsStore.saveSalaryReminderSettings).mockResolvedValue(undefined)
-  vi.mocked(emailStore.listResultsEmailStatus).mockResolvedValue(new Map())
-  vi.mocked(transferStore.list).mockResolvedValue(new Map())
-  vi.mocked(emailStore.requestResultsEmail).mockResolvedValue('queued')
-})
+const SUBMIT = 'Skicka in din lön'
+const MINE = /^Redigera din lön/, SAMS = /^Redigera Sams lön/
+const amounts = () => panel().getAllByLabelText('Belopp, kr')
+const save = () => user().click(panel().getByRole('button', { name: 'Spara' }))
+/** "2 725 kr", with whatever spaces it is written with. */
+const kr = (figure: string) => new RegExp(figure.replace(' ', '\\s') + '\\skr')
 
 describe('Who may submit what (D2/D3)', () => {
-  it('shows "Skicka in din lön" for your own missing half and no submit button for the other person’s assigned half', async () => {
-    renderRoute()
-    expect(await screen.findByRole('button', { name: 'Skicka in din lön' })).toBeInTheDocument()
+  it('offers your own missing half, and nothing for the other person who has an account', async () => {
+    renderSalaries()
+    expect(await screen.findByRole('button', { name: SUBMIT })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /skicka in för/i })).not.toBeInTheDocument()
     // Sam still reads as not submitted — just without an action.
-    const samRow = screen.getByText('Sam', { selector: '.person-name' }).closest('li') as HTMLElement
-    expect(within(samRow).getByText('Ej inskickad')).toBeInTheDocument()
-    expect(within(samRow).queryByRole('button')).not.toBeInTheDocument()
+    const sam = within(screen.getByRole('region', { name: 'Vad ni har skickat in' })).getByText('Sam').closest('li')!
+    expect(within(sam).getByText('Ej inskickad')).toBeInTheDocument()
+    expect(within(sam).queryByRole('button')).not.toBeInTheDocument()
   })
 
-  it('lets you submit the half of a slot nobody is assigned to (D3), labelled with their name', async () => {
+  it('lets you submit the half of somebody without an account (D3), under their name', async () => {
     vi.mocked(usePersonIdentity).mockReturnValue(identityView('a', null))
-    renderRoute()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Skicka in för Sam' }))
-    expect(dialogEl()).toHaveAttribute('open')
-    await user.click(dialog().getByRole('button', { name: 'Spara' }))
+    renderSalaries()
+    await press('Skicka in för Sam')
+    expect(await panel().findByText('Skicka in för Sam')).toBeInTheDocument()
+    await save()
     await waitFor(() => expect(draftsStore.saveHalf).toHaveBeenCalledWith(THIS_MONTH, 'b', expect.any(Array), null, null))
   })
 
-  it('offers nothing and explains why when the account is not linked and both slots are assigned', async () => {
+  it('offers nothing and explains why when the account is not linked and both have accounts', async () => {
     vi.mocked(usePersonIdentity).mockReturnValue(identityView(null))
-    renderRoute()
+    renderSalaries()
     expect(await screen.findByText('Ditt konto är inte kopplat till en person i hushållet.')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /skicka in/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /skicka in|lägg till/i })).not.toBeInTheDocument()
+  })
+
+  it('shows no way to submit until it is known who you are', async () => {
+    vi.mocked(usePersonIdentity).mockReturnValue({ ...identityView('a'), status: 'loading' as never })
+    renderSalaries()
+    await month()
+    expect(screen.queryByRole('button', { name: /skicka in|lägg till/i })).not.toBeInTheDocument()
+    expect(page().queryByText(/inte kopplat/)).not.toBeInTheDocument()
   })
 })
 
 describe('Submitting your own half', () => {
-  it('prefills from the budget baseline and creates the half with a null expected version', async () => {
-    renderRoute()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Skicka in din lön' }))
-    // defaultState's first baseline income for Alex.
-    await waitFor(() => expect(dialog().getAllByLabelText('Belopp, kr')[0]).toHaveValue('42 000'))
-    await user.click(dialog().getByRole('button', { name: 'Spara' }))
+  it('starts from the budget and creates the half with a null expected version', async () => {
+    renderSalaries()
+    await press(SUBMIT)
+    // defaultState's first income for Alex.
+    expect(await firstAmount()).toHaveValue('42 000')
+    await save()
     await waitFor(() => expect(draftsStore.saveHalf).toHaveBeenCalledWith(
       THIS_MONTH, 'a', expect.arrayContaining([expect.objectContaining({ amount: 42000 })]), null, null,
     ))
-    await waitFor(() => expect(dialogEl()).not.toHaveAttribute('open'))
+    await waitFor(() => expect(panelEl()).toBeNull())
+    expect(toast()).toBe('Inskickad. Nu väntar månaden på Sam.')
   })
 
-  it('on a failed save keeps the dialog open with the inputs intact and shows the Swedish error toast', async () => {
+  it('says that the month is complete when it was the last half', async () => {
+    vi.mocked(draftsStore.listDrafts).mockResolvedValueOnce([draft('b', 31200)]).mockResolvedValue([])
+    vi.mocked(draftsStore.saveHalf).mockResolvedValue({ status: 'finalized', updated_at: null })
+    renderSalaries()
+    await press(SUBMIT)
+    await firstAmount()
+    vi.mocked(salaryStore.list).mockResolvedValue([baseRow()])
+    await save()
+    expect(await within(await month()).findByText(kr('4 250'))).toBeInTheDocument()
+    expect(toast()).toBe('Båda är inne. Månaden är klar!')
+  })
+
+  it('on a failed save keeps the panel open with what was written, and says so in it', async () => {
     vi.mocked(draftsStore.saveHalf).mockRejectedValue(new Error('network down'))
-    renderRoute()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Skicka in din lön' }))
-    const amount = await firstAmount()
-    await user.clear(amount)
-    await user.type(amount, '41000')
-    await user.click(dialog().getByRole('button', { name: 'Spara' }))
-
-    expect(await dialog().findByText('Kunde inte spara — försök igen.')).toBeInTheDocument()
-    expect(dialogEl()).toHaveAttribute('open')
-    expect(dialog().getAllByLabelText('Belopp, kr')[0]).toHaveValue('41 000')
-    // Not a success: nothing was reloaded as saved, and the button is usable again.
-    expect(dialog().getByRole('button', { name: 'Spara' })).toBeEnabled()
+    renderSalaries()
+    await press(SUBMIT)
+    await writeFirst('41000')
+    await save()
+    expect(await panel().findByText('Kunde inte spara — försök igen.')).toBeInTheDocument()
+    expect(amounts()[0]).toHaveValue('41 000')
+    // Not a success: the button is usable again.
+    expect(panel().getByRole('button', { name: 'Spara' })).toBeEnabled()
   })
 
-  it('shows the Swedish forbidden message when the server rejects the slot', async () => {
+  it('says so when the server refuses the slot', async () => {
     vi.mocked(draftsStore.saveHalf).mockRejectedValue(new draftsStore.SalaryHalfForbidden())
-    renderRoute()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Skicka in din lön' }))
-    await user.click(await dialog().findByRole('button', { name: 'Spara' }))
-    expect(await dialog().findByRole('alert')).toHaveTextContent('Du kan bara skicka in din egen lön.')
-    expect(dialogEl()).toHaveAttribute('open')
+    renderSalaries()
+    await press(SUBMIT)
+    await firstAmount()
+    await save()
+    expect(await panel().findByRole('alert')).toHaveTextContent('Du kan bara skicka in din egen lön.')
+  })
+
+  it('doesn’t save an amount that is not one, and points it out', async () => {
+    renderSalaries()
+    await press(SUBMIT)
+    await writeFirst('41 tusen')
+    expect(panel().getByText('Skriv beloppet med siffror.')).toBeInTheDocument()
+    await save()
+    expect(amounts()[0]).toHaveFocus()
+    expect(amounts()[0]).toHaveAttribute('aria-invalid', 'true')
+    expect(draftsStore.saveHalf).not.toHaveBeenCalled()
   })
 })
 
-describe('An emailed draft', () => {
-  it('renders immediately with its amount and "via e-post", and shows no transfer figure while waiting', async () => {
-    vi.mocked(draftsStore.listDrafts).mockResolvedValue([draft('b', 38900, 'email')])
-    renderRoute()
-    const state = await screen.findByText(/Inskickad via e-post · 3 okt/, { selector: '.ln-person-state' })
-    expect(state).toBeInTheDocument()
-    expect(screen.getByText(fmt(38900), { selector: '.ln-person-amount' })).toBeInTheDocument()
-    // The status chip (month card and month list) says who the month is waiting on.
-    expect(screen.getAllByText('Väntar på Alex', { selector: '.ln-chip' }).length).toBeGreaterThan(0)
+describe('An emailed half', () => {
+  it('shows at once with its amount and where it came from, and no transfer while the month waits', async () => {
+    vi.mocked(draftsStore.listDrafts).mockResolvedValue([draft('b', 38900)])
+    renderSalaries()
+    const line = await screen.findByRole('button', { name: SAMS })
+    expect(line).toHaveTextContent('Inskickad via e-post · 3 okt')
+    expect(line).toHaveTextContent(kr('38 900'))
+    // Who the month is waiting on.
+    expect(within(await month()).getByText('Väntar på dig')).toBeInTheDocument()
     expect(screen.getByText('Överföringen räknas ut när båda har skickat in')).toBeInTheDocument()
-    // Never a transfer or take-home figure for a waiting month.
-    expect(screen.queryByText(/betalar/)).not.toBeInTheDocument()
-    expect(screen.queryByText(/var och en får/i)).not.toBeInTheDocument()
+    // Never a transfer or a share for a waiting month.
+    expect(page().queryByText(/betalar/)).not.toBeInTheDocument()
+    expect(page().queryByText(/kr var$/)).not.toBeInTheDocument()
   })
 
-  it('edits a pending half against the exact version it was loaded with', async () => {
+  it('is changed against the exact version it was read with', async () => {
     vi.mocked(draftsStore.listDrafts).mockResolvedValue([draft('b', 38900, 'email', 'bonus')])
-    renderRoute()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Redigera Sams lön' }))
-    // The email origin is tagged, the saved note and amount are prefilled.
-    expect(await dialog().findByText('Inskickad via e-post')).toBeInTheDocument()
-    expect(dialog().getAllByLabelText('Belopp, kr')[0]).toHaveValue('38 900')
-    expect(dialog().getByLabelText(/Anteckning/)).toHaveValue('bonus')
-    await user.click(dialog().getByRole('button', { name: 'Spara' }))
-    await waitFor(() => expect(draftsStore.saveHalf).toHaveBeenCalledWith(
-      THIS_MONTH, 'b', [{ label: 'Lön', amount: 38900 }], 'bonus', DRAFT_AT,
-    ))
+    renderSalaries()
+    await press(SAMS)
+    expect(await firstAmount()).toHaveValue('38 900')
+    expect(panel().getByLabelText(/Anteckning/)).toHaveValue('bonus')
+    await save()
+    await waitFor(() => expect(draftsStore.saveHalf).toHaveBeenCalledWith(THIS_MONTH, 'b', [{ label: 'Lön', amount: 38900 }], 'bonus', DRAFT_AT))
   })
 
-  it('on a conflict keeps the editor open with the inputs and offers to reload', async () => {
+  it('on a conflict keeps the panel open with what was written, and offers to read it again', async () => {
     vi.mocked(draftsStore.listDrafts).mockResolvedValue([draft('b', 38900)])
     vi.mocked(draftsStore.saveHalf).mockRejectedValue(new draftsStore.SalaryHalfConflict())
-    renderRoute()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Redigera Sams lön' }))
-    const amount = await firstAmount()
-    await user.clear(amount)
-    await user.type(amount, '40000')
-    await user.click(dialog().getByRole('button', { name: 'Spara' }))
+    renderSalaries()
+    await press(SAMS)
+    await writeFirst('40000')
+    await save()
+    expect(await panel().findByRole('alert')).toHaveTextContent('Någon annan ändrade precis den här lönen. Ladda om och försök igen.')
+    expect(amounts()[0]).toHaveValue('40 000')
 
-    expect(await dialog().findByRole('alert')).toHaveTextContent('Någon annan ändrade precis den här lönen. Ladda om och försök igen.')
-    expect(dialogEl()).toHaveAttribute('open')
-    expect(dialog().getAllByLabelText('Belopp, kr')[0]).toHaveValue('40 000')
-
-    // "Ladda om" re-reads the server and reopens on its version.
     vi.mocked(draftsStore.listDrafts).mockResolvedValue([{ ...draft('b', 39500), updated_at: '2026-10-04T09:00:00.654321+00:00' }])
-    await user.click(dialog().getByRole('button', { name: 'Ladda om' }))
-    await waitFor(() => expect(dialog().getAllByLabelText('Belopp, kr')[0]).toHaveValue('39 500'))
-    expect(dialog().queryByRole('alert')).not.toBeInTheDocument()
+    await user().click(panel().getByRole('button', { name: 'Ladda om' }))
+    await waitFor(() => expect(amounts()[0]).toHaveValue('39 500'))
+    expect(panel().queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('when the month became complete meanwhile, reopens as an edit of the finished month and keeps the inputs', async () => {
-    vi.mocked(draftsStore.listDrafts).mockResolvedValueOnce([]).mockResolvedValue([])
+  it('when the month was finished meanwhile, opens as a change of the finished month with what was written', async () => {
     vi.mocked(draftsStore.saveHalf).mockResolvedValue({ status: 'already_logged', updated_at: null })
-    renderRoute()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Skicka in din lön' }))
-    const amount = await firstAmount()
-    await user.clear(amount)
-    await user.type(amount, '42000')
+    renderSalaries()
+    await press(SUBMIT)
+    await writeFirst('42000')
     // Between opening and saving, the other person completed the month.
     vi.mocked(salaryStore.list).mockResolvedValue([baseRow()])
-    await user.click(dialog().getByRole('button', { name: 'Spara' }))
-
-    expect(await dialog().findByText('Månaden blev klar under tiden — dina ändringar ligger nu på den färdiga månaden')).toBeInTheDocument()
-    expect(dialog().getByText('Redigera din lön')).toBeInTheDocument()
-    expect(dialog().getAllByLabelText('Belopp, kr')[0]).toHaveValue('42 000')
-    // Saving now edits the finished row — never creates a second one.
-    await user.click(dialog().getByRole('button', { name: 'Spara' }))
+    await save()
+    expect(await panel().findByText('Månaden blev klar under tiden — dina ändringar ligger nu på den färdiga månaden')).toBeInTheDocument()
+    expect(panel().getByText('Redigera din lön')).toBeInTheDocument()
+    expect(amounts()[0]).toHaveValue('42 000')
+    // Saving now changes the finished month — never creates a second one.
+    await save()
     await waitFor(() => expect(salaryStore.update).toHaveBeenCalledWith(expect.objectContaining({ id: 'sub-1', income_a: 42000 })))
   })
 })
 
 describe('A complete month', () => {
-  it('shows the transfer, and editing Sam’s half recomputes it (Edit B golden values) and marks the month "Ändrad"', async () => {
+  it('shows the transfer, and changing Sam’s half recomputes it (golden values) and says that it was changed', async () => {
     let rows: SalarySubmission[] = [baseRow()]
     vi.mocked(salaryStore.list).mockImplementation(async () => rows)
     vi.mocked(salaryStore.update).mockImplementation(async (record) => {
       rows = [{ ...record, updated_at: new Date().toISOString() }]
       return rows[0]
     })
-    renderRoute()
-    // Base: Alex pays Sam 4 250 kr, each takes home 35 450 kr.
-    expect(await screen.findByText(`Alex betalar Sam ${fmt(4250)} · var och en får ${fmt(35450)}`, { selector: '.pot-transfer-text' })).toBeInTheDocument()
+    renderSalaries()
+    // Alex pays Sam 4 250 kr, and each gets 35 450 kr.
+    expect(await month()).toHaveTextContent('Alex betalar Sam')
+    expect(await month()).toHaveTextContent(kr('4 250'))
+    expect(screen.getByText(/^35\s450\skr var$/)).toBeInTheDocument()
+    expect(page().queryByText(/Ändrad/)).not.toBeInTheDocument()
 
-    const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: 'Redigera Sams lön' }))
-    // Edit B: Lön 33 000 + Barnbidrag 1 250 = 34 250.
-    const first = await firstAmount()
-    await user.clear(first)
-    await user.type(first, '33000')
-    await user.click(dialog().getByRole('button', { name: '+ Lägg till inkomst' }))
-    await user.type(dialog().getAllByLabelText('Inkomstens namn')[1], 'Barnbidrag')
-    await user.type(dialog().getAllByLabelText('Belopp, kr')[1], '1250')
-    // The live preview already shows the recomputed figure.
-    expect(dialog().getByText(fmt(2725), { selector: '.pot-transfer-amount' })).toBeInTheDocument()
-    await user.click(dialog().getByRole('button', { name: 'Spara' }))
+    // 33 000 + 1 250 = 34 250.
+    await press(SAMS)
+    await writeFirst('33000')
+    await user().click(panel().getByRole('button', { name: 'Lägg till inkomst' }))
+    await user().type(panel().getAllByLabelText('Inkomstens namn')[1], 'Barnbidrag')
+    await user().type(amounts()[1], '1250')
+    // What it will come to is shown before it is saved.
+    expect(panel().getByText(/^Med detta: Alex betalar Sam 2\s725\skr\. Var och en får 36\s975\skr\.$/)).toBeInTheDocument()
+    await save()
 
     await waitFor(() => expect(salaryStore.update).toHaveBeenCalledTimes(1))
-    const saved = vi.mocked(salaryStore.update).mock.calls[0][0]
-    expect(saved).toMatchObject({
+    expect(vi.mocked(salaryStore.update).mock.calls[0][0]).toMatchObject({
       id: 'sub-1', created_at: '2026-09-01T10:00:00.000Z', person_a_name: 'Alex', person_b_name: 'Sam',
       income_a: 39700, income_b: 34250, transfer_amount: 2725, transfer_from: 'a', transfer_to: 'b', equal_share: 36975,
     })
-    // Recomputed figures on screen: 2 725 kr, each 36 975 kr.
-    expect(await screen.findByText(`Alex betalar Sam ${fmt(2725)} · var och en får ${fmt(36975)}`, { selector: '.pot-transfer-text' })).toBeInTheDocument()
-    // The month list marks it as edited.
-    await user.click(screen.getByRole('button', { name: new RegExp(monthLabel(THIS_MONTH, 'sv')) }))
-    expect(await screen.findByText('Ändrad', { selector: '.detail-label' })).toBeInTheDocument()
+    expect(await within(await month()).findByText(kr('2 725'))).toBeInTheDocument()
+    expect(screen.getAllByText(/^36\s975\skr var$/).length).toBeGreaterThan(0)
+    expect(screen.getByText(/^Klar 1 sep · Ändrad \d+ \w+$/)).toBeInTheDocument()
   })
 
-  it('does not call a month "Ändrad" when it was never edited', async () => {
+  it('explains how the transfer is worked out', async () => {
     vi.mocked(salaryStore.list).mockResolvedValue([baseRow()])
-    renderRoute()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: new RegExp(monthLabel(THIS_MONTH, 'sv')) }))
-    expect(await screen.findByText('Överföring', { selector: '.detail-label' })).toBeInTheDocument()
-    expect(screen.queryByText('Ändrad', { selector: '.detail-label' })).not.toBeInTheDocument()
+    renderSalaries()
+    await press('Hur räknas det ut?')
+    const text = (await month()).textContent!.replace(/\s/g, ' ')
+    for (const part of ['Alex39 700 kr', 'Sam31 200 kr', 'Skillnaden8 500 kr', 'Hälften av den4 250 kr']) expect(text).toContain(part)
   })
 
-  it('on a revision conflict keeps the editor open with the inputs intact and says so', async () => {
+  it('says that you are even when nothing has to move', async () => {
+    vi.mocked(salaryStore.list).mockResolvedValue([baseRow({ income_a: 35450, income_b: 35450, transfer_amount: 0 })])
+    renderSalaries()
+    expect(await month()).toHaveTextContent(/Jämnt.*35\s450\skr var/)
+    expect(page().queryByText(/betalar/)).not.toBeInTheDocument()
+  })
+
+  it('on a conflict keeps the panel open with what was written and says so', async () => {
     vi.mocked(salaryStore.list).mockResolvedValue([baseRow()])
     vi.mocked(salaryStore.update).mockRejectedValue(new PersistenceError('conflict'))
-    renderRoute()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Redigera Sams lön' }))
-    const amount = await firstAmount()
-    await user.clear(amount)
-    await user.type(amount, '33000')
-    await user.click(dialog().getByRole('button', { name: 'Spara' }))
-    expect(await dialog().findByRole('alert')).toHaveTextContent('Någon annan ändrade precis den här lönen. Ladda om och försök igen.')
-    expect(dialogEl()).toHaveAttribute('open')
-    expect(dialog().getAllByLabelText('Belopp, kr')[0]).toHaveValue('33 000')
+    renderSalaries()
+    await press(SAMS)
+    await writeFirst('33000')
+    await save()
+    expect(await panel().findByRole('alert')).toHaveTextContent('Någon annan ändrade precis den här lönen. Ladda om och försök igen.')
+    expect(amounts()[0]).toHaveValue('33 000')
   })
 
-  it('on any other save failure keeps the dialog open with a Swedish error toast', async () => {
+  it('on any other failure keeps the panel open and says so in it', async () => {
     vi.mocked(salaryStore.list).mockResolvedValue([baseRow()])
     vi.mocked(salaryStore.update).mockRejectedValue(new Error('boom'))
-    renderRoute()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Redigera din lön' }))
-    await user.click(await dialog().findByRole('button', { name: 'Spara' }))
-    expect(await dialog().findByText('Kunde inte spara — försök igen.')).toBeInTheDocument()
-    expect(dialogEl()).toHaveAttribute('open')
-  })
-
-  it('lists a legacy duplicate month as a separate row labelled "Dubblett"', async () => {
-    vi.mocked(salaryStore.list).mockResolvedValue([
-      baseRow(), { ...baseRow(), id: 'sub-0', created_at: '2026-08-01T10:00:00.000Z' },
-    ])
-    renderRoute()
-    expect(await screen.findByText('Dubblett')).toBeInTheDocument()
-    expect(screen.getAllByRole('button', { name: new RegExp(monthLabel(THIS_MONTH, 'sv')) })).toHaveLength(2)
+    renderSalaries()
+    await press(MINE)
+    await firstAmount()
+    await save()
+    expect(await panel().findByText('Kunde inte spara — försök igen.')).toBeInTheDocument()
   })
 })
 
-describe('Reminder settings card (moved from Hushållsbudget)', () => {
-  it('saves a change to the send day', async () => {
-    renderRoute()
-    const select = await screen.findByRole('combobox', { name: /skicka på dag/i })
-    await waitFor(() => expect(select).not.toBeDisabled())
-    const user = userEvent.setup()
-    await user.selectOptions(select, '10')
-    await waitFor(() => expect(settingsStore.saveSalaryReminderSettings).toHaveBeenCalledWith({ enabled: true, send_day: 10, notify_partner: true, email_results: true }))
-  })
+describe('The year', () => {
+  const pickMonth = (index = 0) => screen.findAllByRole('button', { name: new RegExp('^' + monthLabel(THIS_MONTH, 'sv')) }).then((all) => user().click(all[index]))
 
-  it('on a save failure, reverts the control and shows a toast', async () => {
-    vi.mocked(settingsStore.saveSalaryReminderSettings).mockRejectedValue(new Error('network'))
-    renderRoute()
-    const toggle = await screen.findByRole('checkbox', { name: /månatlig lönepåminnelse/i })
-    await waitFor(() => expect(toggle).not.toBeDisabled())
-    expect(toggle).toBeChecked()
-    const user = userEvent.setup()
-    await user.click(toggle)
-    await waitFor(() => expect(toggle).toBeChecked())
-    expect(await screen.findByText('Kunde inte spara påminnelsen — försök igen.')).toBeInTheDocument()
-  })
-
-  it('with the reminder off, the day is disabled but still shows the saved day; turning it on re-enables it', async () => {
-    vi.mocked(settingsStore.loadSalaryReminderSettings).mockResolvedValue({ settings: { enabled: false, send_day: 12, notify_partner: true, email_results: true }, unknown: false })
-    renderRoute()
-    const toggle = await screen.findByRole('checkbox', { name: /månatlig lönepåminnelse/i })
-    const select = await screen.findByRole('combobox', { name: /skicka på dag/i })
-    await waitFor(() => expect(toggle).not.toBeDisabled())
-    expect(toggle).not.toBeChecked()
-    expect(select).toBeDisabled()
-    expect(select).toHaveValue('12')
-    const user = userEvent.setup()
-    await user.click(toggle)
-    await waitFor(() => expect(select).not.toBeDisabled())
-    await waitFor(() => expect(settingsStore.saveSalaryReminderSettings).toHaveBeenCalledWith({ enabled: true, send_day: 12, notify_partner: true, email_results: true }))
-  })
-
-  it('while settings load, shows no fake value: placeholder day, disabled unchecked toggle', async () => {
-    vi.mocked(settingsStore.loadSalaryReminderSettings).mockReturnValue(new Promise(() => {}))
-    renderRoute()
-    const select = await screen.findByRole('combobox', { name: /skicka på dag/i })
-    const toggle = await screen.findByRole('checkbox', { name: /månatlig lönepåminnelse/i })
-    expect(select).toHaveValue('')
-    expect(toggle).toBeDisabled()
-    expect(toggle).not.toBeChecked()
-  })
-
-  it('says so when the setting could not be read', async () => {
-    vi.mocked(settingsStore.loadSalaryReminderSettings).mockResolvedValue({ settings: { enabled: true, send_day: 25, notify_partner: true, email_results: true }, unknown: true })
-    renderRoute()
-    expect(await screen.findByText(/Kunde inte läsa inställningen/)).toBeInTheDocument()
-  })
-})
-
-const ALL_ON = { enabled: true, send_day: 25, notify_partner: true, email_results: true }
-
-describe('Email toggles (D7/D8)', () => {
-  const NOTIFY = /mejla när den andra har skickat in/i
-  const RESULTS = /mejla resultatet när månaden är klar/i
-
-  it('a toggle saves the whole settings object with only that field changed', async () => {
-    renderRoute()
-    const toggle = await screen.findByRole('checkbox', { name: NOTIFY })
-    await waitFor(() => expect(toggle).not.toBeDisabled())
-    expect(toggle).toBeChecked()
-    await userEvent.setup().click(toggle)
-    await waitFor(() => expect(settingsStore.saveSalaryReminderSettings).toHaveBeenCalledWith({ ...ALL_ON, notify_partner: false }))
-    expect(toggle).not.toBeChecked()
-    expect(screen.getByRole('checkbox', { name: RESULTS })).toBeChecked()
-  })
-
-  it('a failed save reverts the toggle and shows the error', async () => {
-    vi.mocked(settingsStore.saveSalaryReminderSettings).mockRejectedValue(new Error('network'))
-    renderRoute()
-    const toggle = await screen.findByRole('checkbox', { name: RESULTS })
-    await waitFor(() => expect(toggle).not.toBeDisabled())
-    await userEvent.setup().click(toggle)
-    expect(await screen.findByText('Kunde inte spara inställningen — försök igen.')).toBeInTheDocument()
-    await waitFor(() => expect(toggle).toBeChecked())
-  })
-
-  it('reads a stored off value as off and shows loading state while loading', async () => {
-    vi.mocked(settingsStore.loadSalaryReminderSettings).mockResolvedValue({ settings: { ...ALL_ON, email_results: false }, unknown: false })
-    renderRoute()
-    const toggle = await screen.findByRole('checkbox', { name: RESULTS })
-    await waitFor(() => expect(toggle).not.toBeDisabled())
-    expect(toggle).not.toBeChecked()
-    expect(screen.getByRole('checkbox', { name: NOTIFY })).toBeChecked()
-  })
-
-  it('while settings load, both toggles are disabled, unchecked and aria-busy', async () => {
-    vi.mocked(settingsStore.loadSalaryReminderSettings).mockReturnValue(new Promise(() => {}))
-    renderRoute()
-    for (const name of [NOTIFY, RESULTS]) {
-      const toggle = await screen.findByRole('checkbox', { name })
-      expect(toggle).toBeDisabled()
-      expect(toggle).not.toBeChecked()
-      expect(toggle.closest('[aria-busy]')).toHaveAttribute('aria-busy', 'true')
-    }
-  })
-})
-
-describe('Resend the results email (D8)', () => {
-  async function openMonth() {
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: new RegExp(monthLabel(THIS_MONTH, 'sv')) }))
-    return user
-  }
-  const resendButton = () => screen.findByRole('button', { name: 'Skicka resultatet igen' })
-
-  beforeEach(() => {
-    vi.mocked(salaryStore.list).mockResolvedValue([baseRow()])
-    vi.mocked(salaryStore.update).mockReset()
-    vi.mocked(salaryStore.update).mockResolvedValue(baseRow())
-  })
-
-  it('requests the email for that row and shows the success text; the status is refreshed', async () => {
-    renderRoute()
-    const user = await openMonth()
-    await user.click(await resendButton())
-    expect(await screen.findByText('Resultatet mejlas till er båda inom några minuter.')).toBeInTheDocument()
-    expect(emailStore.requestResultsEmail).toHaveBeenCalledWith('sub-1')
-    // once on load, once after the request
-    await waitFor(() => expect(emailStore.listResultsEmailStatus).toHaveBeenCalledTimes(2))
-  })
-
-  it('says so when a mail is already on its way', async () => {
-    vi.mocked(emailStore.requestResultsEmail).mockResolvedValue('already_queued')
-    renderRoute()
-    const user = await openMonth()
-    await user.click(await resendButton())
-    expect(await screen.findByText('Ett mejl är redan på väg.')).toBeInTheDocument()
-  })
-
-  it('an RPC failure shows the error and leaves the button usable', async () => {
-    vi.mocked(emailStore.requestResultsEmail).mockRejectedValue(new Error('boom'))
-    renderRoute()
-    const user = await openMonth()
-    await user.click(await resendButton())
-    expect(await screen.findByText('Kunde inte skicka — försök igen.')).toBeInTheDocument()
-    expect(await resendButton()).toBeEnabled()
-  })
-
-  it('disables the button while the request is in flight', async () => {
-    let finish: (v: 'queued') => void = () => {}
-    vi.mocked(emailStore.requestResultsEmail).mockReturnValue(new Promise((r) => { finish = r }))
-    renderRoute()
-    const user = await openMonth()
-    await user.click(await resendButton())
-    expect(await resendButton()).toBeDisabled()
-    finish('queued')
-    await waitFor(async () => expect(await resendButton()).toBeEnabled())
-  })
-
-  it('shows "Senast mejlat" for a sent month, "Ett mejl är på väg" when queued', async () => {
-    vi.mocked(emailStore.listResultsEmailStatus).mockResolvedValue(new Map([
-      ['sub-1', { submission_id: 'sub-1', last_sent_at: '2026-10-05T08:00:00.000Z', queued: false }],
-    ]))
-    const { unmount } = renderRoute()
-    await openMonth()
-    expect(await screen.findByText('Senast mejlat 5 okt')).toBeInTheDocument()
-    unmount()
-    vi.mocked(emailStore.listResultsEmailStatus).mockResolvedValue(new Map([
-      ['sub-1', { submission_id: 'sub-1', last_sent_at: '2026-10-05T08:00:00.000Z', queued: true }],
-    ]))
-    renderRoute()
-    await openMonth()
-    expect(await screen.findByText('Ett mejl är på väg')).toBeInTheDocument()
-  })
-
-  it('an edited month shows the changed notice and a primary button', async () => {
-    vi.mocked(salaryStore.list).mockResolvedValue([{ ...baseRow(), updated_at: '2026-10-10T10:00:00.000Z' }])
-    vi.mocked(emailStore.listResultsEmailStatus).mockResolvedValue(new Map([
-      ['sub-1', { submission_id: 'sub-1', last_sent_at: '2026-10-05T08:00:00.000Z', queued: false }],
-    ]))
-    renderRoute()
-    await openMonth()
-    expect(await screen.findByText(/Månaden har ändrats sedan senaste mejlet/)).toBeInTheDocument()
-    expect(await resendButton()).toHaveClass('btn-primary')
-  })
-
-  it('an unedited month keeps the ghost button; a never-emailed month shows no status line', async () => {
-    renderRoute()
-    await openMonth()
-    expect(await resendButton()).not.toHaveClass('btn-primary')
-    expect(screen.queryByText(/Senast mejlat|Ett mejl är på väg|har ändrats/)).not.toBeInTheDocument()
-  })
-
-  it('each legacy duplicate row has its own resend for its own id', async () => {
-    vi.mocked(salaryStore.list).mockResolvedValue([
-      baseRow(), { ...baseRow(), id: 'sub-0', created_at: '2026-08-01T10:00:00.000Z' },
-    ])
-    renderRoute()
-    const user = userEvent.setup()
-    const heads = await screen.findAllByRole('button', { name: new RegExp(monthLabel(THIS_MONTH, 'sv')) })
-    await user.click(heads[1])
-    await user.click(await resendButton())
+  it('sums the year, and shows a month sent in twice as two, each under its own id', async () => {
+    vi.mocked(salaryStore.list).mockResolvedValue([baseRow(), baseRow({ id: 'sub-0', created_at: '2026-08-01T10:00:00.000Z' })])
+    renderSalaries('year')
+    expect(await screen.findByText('2 klara månader')).toBeInTheDocument()
+    expect(screen.getByText(kr('141 800'))).toBeInTheDocument()
+    const months = screen.getAllByRole('button', { name: new RegExp('^' + monthLabel(THIS_MONTH, 'sv')) })
+    expect(months).toHaveLength(2)
+    expect(months.filter((one) => /Dubblett/.test(one.getAttribute('aria-label')!))).toHaveLength(1)
+    // The one that counts is shown to begin with. The other one says what it is.
+    expect(screen.queryByText('Dubblett.')).not.toBeInTheDocument()
+    await user().click(months.find((one) => /Dubblett/.test(one.getAttribute('aria-label')!))!)
+    expect(await screen.findByText('Dubblett.')).toBeInTheDocument()
+    await press('Skicka resultatet igen')
     expect(emailStore.requestResultsEmail).toHaveBeenCalledWith('sub-0')
   })
 
-  it('after editing a complete month, the offer mails that row\'s new result', async () => {
-    renderRoute()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Redigera din lön' }))
-    await user.click(await dialog().findByRole('button', { name: 'Spara' }))
-    expect(await screen.findByText('Sparat. Mejla det nya resultatet?')).toBeInTheDocument()
-    expect(emailStore.requestResultsEmail).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: 'Mejla det nya resultatet' }))
-    await waitFor(() => expect(emailStore.requestResultsEmail).toHaveBeenCalledWith('sub-1'))
-    expect(await screen.findByText('Resultatet mejlas till er båda inom några minuter.')).toBeInTheDocument()
+  it('removes a month only after a question', async () => {
+    vi.mocked(salaryStore.list).mockResolvedValue([baseRow()])
+    vi.mocked(salaryStore.remove).mockResolvedValue(0)
+    renderSalaries('year')
+    await pickMonth()
+    await press('Ta bort månaden')
+    await user().click(panel().getByRole('button', { name: 'Avbryt' }))
+    expect(salaryStore.remove).not.toHaveBeenCalled()
+
+    await press('Ta bort månaden')
+    vi.mocked(salaryStore.list).mockResolvedValue([])
+    await user().click(panel().getByRole('button', { name: 'Ta bort' }))
+    expect(salaryStore.remove).toHaveBeenCalledWith('sub-1')
+    expect(await screen.findByText(/^Inga månader har skickats in än/)).toBeInTheDocument()
+    expect(toast()).toBe(`Lönerna för ${monthLabel(THIS_MONTH, 'sv')} är borttagna`)
   })
 
-  it('saving a draft half does not offer a results email', async () => {
-    vi.mocked(salaryStore.list).mockResolvedValue([])
-    renderRoute()
-    const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Skicka in din lön' }))
-    await user.click(await dialog().findByRole('button', { name: 'Spara' }))
-    await waitFor(() => expect(draftsStore.saveHalf).toHaveBeenCalled())
-    expect(screen.queryByText('Sparat. Mejla det nya resultatet?')).not.toBeInTheDocument()
+  it('keeps a month that couldn’t be removed, and says so', async () => {
+    vi.mocked(salaryStore.list).mockResolvedValue([baseRow()])
+    vi.mocked(salaryStore.remove).mockRejectedValue(new Error('offline'))
+    renderSalaries('year')
+    await press('Ta bort månaden')
+    await user().click(panel().getByRole('button', { name: 'Ta bort' }))
+    await waitFor(() => expect(toast()).toBe('Kunde inte ta bort — du kanske är offline.'))
+    expect(await month()).toHaveTextContent(kr('4 250'))
   })
 })
 
-describe('Löner when the salaries cannot be read (plan 204)', () => {
-  const EMPTY = 'Inga månader har skickats in än — använd “Skicka in din lön” ovan.'
+describe('Reminders and emails', () => {
+  const REMIND = /månatlig lönepåminnelse/i, NOTIFY = /mejla när den andra har skickat in/i, RESULTS = /mejla resultatet när månaden är klar/i
+  const DAY = { name: /skicka på dag/i }
+  const openSettings = async () => { renderSalaries(); await press(/^Påminnelser och mejl/) }
+  const theSwitch = (name: RegExp) => panel().getByRole('switch', { name })
+  const day = () => panel().getByRole('combobox', DAY)
+
+  it('says on the page when the reminder is sent, and saves another day', async () => {
+    renderSalaries()
+    await press(/^Påminnelser och mejl.*Påminnelse dag 25 varje månad/)
+    await user().selectOptions(day(), '10')
+    expect(settingsStore.saveSalaryReminderSettings).toHaveBeenCalledWith({ ...ALL_ON, send_day: 10 })
+    expect(screen.getByText('Påminnelse dag 10 varje månad')).toBeInTheDocument()
+  })
+
+  it('a failed save puts the switch back and says so', async () => {
+    vi.mocked(settingsStore.saveSalaryReminderSettings).mockRejectedValue(new Error('network'))
+    await openSettings()
+    await user().click(theSwitch(REMIND))
+    await waitFor(() => expect(theSwitch(REMIND)).toBeChecked())
+    expect(toast()).toBe('Kunde inte spara påminnelsen — försök igen.')
+    await user().click(theSwitch(RESULTS))
+    await waitFor(() => expect(theSwitch(RESULTS)).toBeChecked())
+    expect(toast()).toBe('Kunde inte spara inställningen — försök igen.')
+  })
+
+  it('with the reminder off, the day can’t be chosen but still shows; turning it on brings it back', async () => {
+    vi.mocked(settingsStore.loadSalaryReminderSettings).mockResolvedValue({ settings: { ...ALL_ON, enabled: false, send_day: 12 }, unknown: false })
+    await openSettings()
+    expect(theSwitch(REMIND)).not.toBeChecked()
+    expect(day()).toBeDisabled()
+    expect(day()).toHaveValue('12')
+    await user().click(theSwitch(REMIND))
+    expect(day()).toBeEnabled()
+    expect(settingsStore.saveSalaryReminderSettings).toHaveBeenCalledWith({ ...ALL_ON, send_day: 12 })
+  })
+
+  it('claims nothing while the settings are read', async () => {
+    vi.mocked(settingsStore.loadSalaryReminderSettings).mockReturnValue(new Promise(() => {}))
+    await openSettings()
+    expect(day()).toHaveValue('')
+    for (const name of [REMIND, NOTIFY, RESULTS]) {
+      expect(theSwitch(name)).toBeDisabled()
+      expect(theSwitch(name)).not.toBeChecked()
+      expect(theSwitch(name).closest('[aria-busy]')).toHaveAttribute('aria-busy', 'true')
+    }
+    expect(page().queryByText(/Påminnelse dag|avstängd/)).not.toBeInTheDocument()
+  })
+
+  it('says so when they couldn’t be read', async () => {
+    vi.mocked(settingsStore.loadSalaryReminderSettings).mockResolvedValue({ settings: ALL_ON, unknown: true })
+    await openSettings()
+    expect(panel().getByText(/Kunde inte läsa inställningen/)).toBeInTheDocument()
+  })
+
+  it('a switch saves all of the settings with only that one changed', async () => {
+    await openSettings()
+    await user().click(theSwitch(NOTIFY))
+    expect(settingsStore.saveSalaryReminderSettings).toHaveBeenCalledWith({ ...ALL_ON, notify_partner: false })
+    expect(theSwitch(NOTIFY)).not.toBeChecked()
+    expect(theSwitch(RESULTS)).toBeChecked()
+  })
+
+  it('one switch covers the results email and its button to confirm the transfer', async () => {
+    await openSettings()
+    expect(panel().getByText(/Den som ska betala får också en knapp för att bekräfta överföringen/)).toBeInTheDocument()
+    expect(panel().getAllByRole('switch')).toHaveLength(3)
+  })
+})
+
+describe('Sending the results again (D8)', () => {
+  const RESEND = 'Skicka resultatet igen'
+  const resend = () => screen.findByRole('button', { name: RESEND })
+  const sentAt = (last_sent_at: string, queued = false) => new Map([['sub-1', { submission_id: 'sub-1', last_sent_at, queued }]])
+  beforeEach(() => {
+    vi.mocked(salaryStore.list).mockResolvedValue([baseRow()])
+    vi.mocked(salaryStore.update).mockResolvedValue(baseRow())
+  })
+
+  it('asks for that month’s email, says so, and reads the status again', async () => {
+    renderSalaries()
+    await press(RESEND)
+    await waitFor(() => expect(toast()).toBe('Resultatet mejlas till er båda inom några minuter.'))
+    expect(emailStore.requestResultsEmail).toHaveBeenCalledWith('sub-1')
+    // Once to begin with, once after the request.
+    await waitFor(() => expect(emailStore.listResultsEmailStatus).toHaveBeenCalledTimes(2))
+  })
+
+  it('says so when an email is already on its way, and when it failed', async () => {
+    vi.mocked(emailStore.requestResultsEmail).mockResolvedValueOnce('already_queued').mockRejectedValueOnce(new Error('boom'))
+    renderSalaries()
+    await press(RESEND)
+    await waitFor(() => expect(toast()).toBe('Ett mejl är redan på väg.'))
+    await press(RESEND)
+    await waitFor(() => expect(toast()).toBe('Kunde inte skicka — försök igen.'))
+    expect(await resend()).toBeEnabled()
+  })
+
+  it('can’t be pressed again while it is sent', async () => {
+    let finish: (answer: 'queued') => void = () => {}
+    vi.mocked(emailStore.requestResultsEmail).mockReturnValue(new Promise((resolve) => { finish = resolve }))
+    renderSalaries()
+    await press(RESEND)
+    expect(await resend()).toBeDisabled()
+    finish('queued')
+    await waitFor(async () => expect(await resend()).toBeEnabled())
+  })
+
+  it('shows when it was last sent, or that one is on its way', async () => {
+    vi.mocked(emailStore.listResultsEmailStatus).mockResolvedValue(sentAt('2026-10-05T08:00:00.000Z'))
+    const { unmount } = renderSalaries()
+    expect(await screen.findByText('Senast mejlat 5 okt')).toBeInTheDocument()
+    unmount()
+    vi.mocked(emailStore.listResultsEmailStatus).mockResolvedValue(sentAt('2026-10-05T08:00:00.000Z', true))
+    renderSalaries()
+    expect(await screen.findByText('Ett mejl är på väg')).toBeInTheDocument()
+  })
+
+  it('calls for it when the month was changed after the last one', async () => {
+    vi.mocked(salaryStore.list).mockResolvedValue([baseRow({ updated_at: '2026-10-10T10:00:00.000Z' })])
+    vi.mocked(emailStore.listResultsEmailStatus).mockResolvedValue(sentAt('2026-10-05T08:00:00.000Z'))
+    renderSalaries()
+    expect(await screen.findByText('Månaden har ändrats sedan senaste mejlet')).toBeInTheDocument()
+    expect(await resend()).toHaveClass('btn-go')
+  })
+
+  it('is quiet, and claims nothing, for a month without a known email', async () => {
+    renderSalaries()
+    expect(await resend()).toHaveClass('btn-quiet')
+    expect(screen.queryByText(/Senast mejlat|Ett mejl är på väg|har ändrats/)).not.toBeInTheDocument()
+  })
+
+  it('after a change of a complete month, offers to email the new result', async () => {
+    renderSalaries()
+    await press(MINE)
+    await firstAmount()
+    await save()
+    expect(await screen.findByRole('button', { name: 'Mejla det nya resultatet' })).toBeInTheDocument()
+    expect(emailStore.requestResultsEmail).not.toHaveBeenCalled()
+    await press('Mejla det nya resultatet')
+    expect(emailStore.requestResultsEmail).toHaveBeenCalledWith('sub-1')
+    await waitFor(() => expect(toast()).toBe('Resultatet mejlas till er båda inom några minuter.'))
+  })
+
+  it('doesn’t offer it after a half of a month that still waits', async () => {
+    vi.mocked(salaryStore.list).mockResolvedValue([])
+    renderSalaries()
+    await press(SUBMIT)
+    await firstAmount()
+    await save()
+    await waitFor(() => expect(draftsStore.saveHalf).toHaveBeenCalled())
+    await waitFor(() => expect(panelEl()).toBeNull())
+    expect(screen.queryByRole('button', { name: 'Mejla det nya resultatet' })).not.toBeInTheDocument()
+  })
+})
+
+describe('When the salaries can’t be read (plan 204)', () => {
   const FAILED = 'Kunde inte hämta lönerna.'
   const answer = (source: 'cloud' | 'failed', rows: SalarySubmission[] = []) => async () => {
     reportRead('salary_submissions', source)
     return rows
   }
-  const monthCard = () => screen.queryByRole('region', { name: /^Löner för/ })
+  const shownMonth = () => screen.queryByRole('region', { name: monthTitle(THIS_MONTH, 'sv') })
   afterEach(() => { reportRead('salary_submissions', 'cloud') })
 
-  it('says so instead of claiming that nothing is submitted, until a later read is good', async () => {
+  it('says so instead of claiming that nothing is sent in, until a later read is good', async () => {
     vi.mocked(salaryStore.list).mockImplementation(answer('failed'))
-    renderRoute()
+    renderSalaries()
     expect(await screen.findByText(FAILED)).toBeInTheDocument()
-    expect(screen.queryByText(EMPTY)).not.toBeInTheDocument()
-    expect(monthCard()).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Skicka in din lön' })).not.toBeInTheDocument()
+    expect(shownMonth()).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /skicka in|lägg till/i })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Försök igen' }))
     expect(reloadApp).toHaveBeenCalledTimes(1)
 
     act(() => { reportRead('salary_submissions', 'cloud') })
-    expect(screen.getByText(EMPTY)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Skicka in din lön' })).toBeInTheDocument()
+    expect(screen.getByText('Ingen har skickat in än')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: SUBMIT })).toBeInTheDocument()
     expect(screen.queryByText(FAILED)).not.toBeInTheDocument()
   })
 
-  it('keeps showing a half sent by email, next to the message that the history is missing', async () => {
+  it('doesn’t call the year empty either', async () => {
     vi.mocked(salaryStore.list).mockImplementation(answer('failed'))
-    vi.mocked(draftsStore.listDrafts).mockResolvedValue([draft('b', 38900, 'email')])
-    renderRoute()
+    renderSalaries('year')
     expect(await screen.findByText(FAILED)).toBeInTheDocument()
-    expect(screen.getByText(fmt(38900), { selector: '.ln-person-amount' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: new RegExp(monthLabel(THIS_MONTH, 'sv'), 'i') })).toBeInTheDocument()
+    expect(page().queryByText(/^Inga månader/)).not.toBeInTheDocument()
   })
 
-  it('shows the normal start screen after a good, empty read', async () => {
+  it('keeps showing a half sent by email, next to the message that the rest is missing', async () => {
+    vi.mocked(salaryStore.list).mockImplementation(answer('failed'))
+    vi.mocked(draftsStore.listDrafts).mockResolvedValue([draft('b', 38900)])
+    renderSalaries()
+    expect(await screen.findByText(FAILED)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: SAMS })).toHaveTextContent(kr('38 900'))
+    expect(shownMonth()).toBeInTheDocument()
+  })
+
+  it('shows the normal start after a good, empty read', async () => {
     vi.mocked(salaryStore.list).mockImplementation(answer('cloud'))
-    renderRoute()
-    expect(await screen.findByText(EMPTY)).toBeInTheDocument()
-    expect(monthCard()).toBeInTheDocument()
+    renderSalaries()
+    expect(await screen.findByText('Ingen har skickat in än')).toBeInTheDocument()
     expect(screen.queryByText(FAILED)).not.toBeInTheDocument()
   })
 
-  it('shows the saved months after a failed read', async () => {
+  it('shows the months saved on this device after a failed read', async () => {
     vi.mocked(salaryStore.list).mockImplementation(answer('failed', [baseRow()]))
-    renderRoute()
-    expect(await screen.findByRole('button', { name: new RegExp(monthLabel(THIS_MONTH, 'sv'), 'i') })).toBeInTheDocument()
+    renderSalaries()
+    expect(await month()).toHaveTextContent(kr('4 250'))
     expect(screen.queryByText(FAILED)).not.toBeInTheDocument()
   })
 })
 
-describe('importing a backup', () => {
+describe('Importing a backup', () => {
   const pick = (container: HTMLElement) => {
     const file = new File(['{}'], 'backup.json', { type: 'application/json' })
     fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } })
   }
 
-  it('that stops half-way: shows the rows that wait on this device and the save error', async () => {
-    const { container } = renderRoute()
+  it('that stops half-way shows the months that wait on this device, and the save error', async () => {
+    const { container } = renderSalaries()
     await waitFor(() => expect(salaryStore.list).toHaveBeenCalled())
     vi.mocked(salaryStore.importJSON).mockImplementation(async () => {
       vi.mocked(salaryStore.list).mockResolvedValue([baseRow()])
       throw new PersistenceError('offline', { queued: true })
     })
     pick(container)
-    expect(await screen.findByText('Ingen anslutning. Ändringen sparades inte i molnet.')).toBeInTheDocument()
-    expect((await screen.findAllByText(new RegExp(fmt(4250)))).length).toBeGreaterThan(0)
+    await waitFor(() => expect(toast()).toBe('Ingen anslutning. Ändringen sparades inte i molnet.'))
+    expect(await within(await month()).findByText(kr('4 250'))).toBeInTheDocument()
   })
 
-  it('that can\'t be read keeps its own text', async () => {
+  it('that can’t be read keeps its own text', async () => {
     vi.mocked(salaryStore.importJSON).mockRejectedValue(new Error('No submissions found in that file.'))
-    const { container } = renderRoute()
+    const { container } = renderSalaries()
     await waitFor(() => expect(salaryStore.list).toHaveBeenCalled())
     pick(container)
-    expect(await screen.findByText('Importen misslyckades: No submissions found in that file.')).toBeInTheDocument()
+    await waitFor(() => expect(toast()).toBe('Importen misslyckades: No submissions found in that file.'))
   })
 })

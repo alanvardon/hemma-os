@@ -42,12 +42,11 @@ export const m = defineMessages({
     saving: 'Sparar …',
     confirm: 'Bekräfta och spara',
     column: {
-      emailTag: 'Inskickad via e-post',
       labelPlaceholder: 't.ex. Lön, Barnbidrag, skatt',
       labelAria: 'Inkomstens namn',
       amountAria: 'Belopp, kr',
       removeAria: 'Ta bort inkomst',
-      add: '+ Lägg till inkomst',
+      add: 'Lägg till inkomst',
     },
     // Server validation messages are English; map the known ones.
     validation: (message: string) => {
@@ -84,12 +83,11 @@ export const m = defineMessages({
     saving: 'Saving…',
     confirm: 'Confirm & save',
     column: {
-      emailTag: 'Submitted via email',
       labelPlaceholder: 'e.g. Lön, Barnbidrag, skatt',
       labelAria: 'Income name',
       amountAria: 'Amount, kr',
       removeAria: 'Remove income',
-      add: '+ Add income',
+      add: 'Add income',
     },
     validation: (message: string) => message,
   },
