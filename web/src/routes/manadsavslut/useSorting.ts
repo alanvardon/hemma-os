@@ -4,7 +4,7 @@ import * as Bank from '../../lib/bank-feed-store'
 import { buildTreatmentHistory, type Item, type Treatment } from '../../lib/manadsavslut'
 import * as Store from '../../lib/manadsavslut-store'
 import { withoutId } from '../../lib/mortgage-undo'
-import { addOrigins, decidedItem, groupInbox, inboxIdOf, labelPurchases, sortDraft, withOrigins, type LabelledPurchase, type Origins, type SuggestedRow } from '../../lib/month-end-sort'
+import { addOrigins, bankRowsOf, decidedItem, groupInbox, inboxIdOf, labelPurchases, sortDraft, withOrigins, type LabelledPurchase, type Origins, type SuggestedRow } from '../../lib/month-end-sort'
 import { isQueued } from '../../lib/persistence-error'
 import { m, NO_DESCRIPTION } from './messages'
 import type { BankFeed } from './useBankFeed'
@@ -39,16 +39,22 @@ function keepUnmarked(userId: string, rows: Origins): void {
 // Choices that are not added yet, so that they are still there after a reload.
 const CHOICES_KEY = 'hemma-month-end-choices'
 const isTreatment = (how: unknown): how is Treatment => how === 'split' || how === 'full' || how === 'pending' || how === 'exclude'
-function readChoices(userId: string): Choices {
+/** `second`: the rows that look like a saved purchase and were said to be another one. */
+interface Kept { choices: Choices; second: readonly string[] }
+function readChoices(userId: string): Kept {
+  const nothing: Kept = { choices: {}, second: [] }
   try {
-    const kept = JSON.parse(localStorage.getItem(CHOICES_KEY) ?? 'null') as { user?: unknown; choices?: unknown } | null
-    if (kept?.user !== userId || !kept.choices || typeof kept.choices !== 'object') return {}
-    return Object.fromEntries(Object.entries(kept.choices).filter(([, how]) => isTreatment(how)))
-  } catch { return {} }
+    const kept = JSON.parse(localStorage.getItem(CHOICES_KEY) ?? 'null') as { user?: unknown; choices?: unknown; second?: unknown } | null
+    if (kept?.user !== userId) return nothing
+    return {
+      choices: kept.choices && typeof kept.choices === 'object' ? Object.fromEntries(Object.entries(kept.choices).filter(([, how]) => isTreatment(how))) : {},
+      second: Array.isArray(kept.second) ? kept.second.filter((id) => typeof id === 'string') : [],
+    }
+  } catch { return nothing }
 }
-function keepChoices(userId: string, choices: Choices): void {
+function keepChoices(userId: string, { choices, second }: Kept): void {
   try {
-    if (Object.keys(choices).length) localStorage.setItem(CHOICES_KEY, JSON.stringify({ user: userId, choices }))
+    if (Object.keys(choices).length || second.length) localStorage.setItem(CHOICES_KEY, JSON.stringify({ user: userId, choices, second }))
     else localStorage.removeItem(CHOICES_KEY)
   } catch { /* a full device: they are here until the page is left */ }
 }
@@ -90,8 +96,8 @@ export function useSorting(monthEnd: MonthEnd, feed: BankFeed) {
   const history = useMemo(() => buildTreatmentHistory(items, dismissed), [items, dismissed])
   const groups = useMemo(() => {
     const waiting = new Set(underway.map(idOf))
-    return groupInbox(inbox.filter((row) => !waiting.has(row.id)), items, history, notDuplicates, sortedHere)
-  }, [inbox, underway, items, history, notDuplicates, sortedHere])
+    return groupInbox(inbox.filter((row) => !waiting.has(row.id)), items, history, notDuplicates, sortedHere, bankRowsOf(items, imported))
+  }, [inbox, underway, items, history, notDuplicates, sortedHere, imported])
 
   /** How the items will be with these choices. */
   const withChoices = useCallback((chosen: readonly Choice[]): Item[] => {
@@ -119,16 +125,17 @@ export function useSorting(monthEnd: MonthEnd, feed: BankFeed) {
   useEffect(() => {
     if (!userId) return
     const kept = readChoices(userId)
-    setChoices((now) => ({ ...kept, ...now }))
+    setChoices((now) => ({ ...kept.choices, ...now }))
+    setNotDuplicates((now) => new Set([...kept.second, ...now]))
   }, [userId])
   const listRead = inboxRead && !!monthEnd.read
   useEffect(() => {
     if (!userId || !listRead) return
     const there = new Set([...inbox.map((row) => row.id), ...items.filter((item) => item.pending).map((item) => item.id)])
-    keepChoices(userId, Object.fromEntries(Object.entries(choices).filter(([id]) => there.has(id))))
-  }, [userId, listRead, inbox, items, choices])
+    keepChoices(userId, { choices: Object.fromEntries(Object.entries(choices).filter(([id]) => there.has(id))), second: [...notDuplicates].filter((id) => there.has(id)) })
+  }, [userId, listRead, inbox, items, choices, notDuplicates])
   const choose = useCallback((id: string, how: Treatment) => setChoices((now) => ({ ...now, [id]: how })), [])
-  const forget = (ids: ReadonlySet<string>) => setChoices((now) => Object.fromEntries(Object.entries(now).filter(([id]) => !ids.has(id))))
+  const forget = useCallback((ids: ReadonlySet<string>) => setChoices((now) => Object.fromEntries(Object.entries(now).filter(([id]) => !ids.has(id)))), [])
 
   // Rows that could not be marked last time. Quietly: the purchases are saved, and
   // in the cloud, or the read would not say so.
@@ -314,7 +321,11 @@ export function useSorting(monthEnd: MonthEnd, feed: BankFeed) {
     })
   }
 
-  const isNew = useCallback((id: string) => setNotDuplicates((now) => new Set([...now, id])), [])
+  /** Not the same as the saved one: from now on a new purchase, without a choice. */
+  const isNew = useCallback((id: string) => {
+    forget(new Set([id]))
+    setNotDuplicates((now) => new Set([...now, id]))
+  }, [forget])
   return {
     history, fresh: groups.fresh, duplicates: groups.duplicates, talk, choices, choose, withChoices, itemsNow, purchases,
     saving: underway.length > 0, add, relabel, isNew,

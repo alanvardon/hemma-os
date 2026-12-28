@@ -4,7 +4,7 @@ import type { Person, Transfer } from '../../../lib/manadsavslut'
 import { fmtMoney, M } from '../shared'
 import { vm } from './messages'
 
-export interface SortCount { shared: number; own: number; later: number; left: number }
+export interface SortCount { shared: number; own: number; there: number; later: number; left: number }
 
 /** What the choices add up to, and the button that saves them. Nothing counts before that. */
 export default function SortDock({ count, after, nameOf, busy, onAdd }: {
@@ -16,16 +16,16 @@ export default function SortDock({ count, after, nameOf, busy, onAdd }: {
   onAdd: () => void
 }) {
   const s = useMessages(vm).sort
-  const ready = count.shared + count.own + count.later
+  const ready = count.shared + count.own + count.there + count.later
   const parts = [
-    count.shared && s.countShared(count.shared), count.own && s.countOwn(count.own), count.later && s.countLater(count.later),
+    count.shared && s.countShared(count.shared), count.own && s.countOwn(count.own), count.there && s.countThere(count.there), count.later && s.countLater(count.later),
   ].filter(Boolean).join(' · ')
   return (
     <div className="ma-dock" role="group" aria-label={s.dock}>
       <div className="ma-dock-count">
         <p>{parts || s.countNone}{count.left > 0 && <> · <b>{s.countLeft(count.left)}</b></>}</p>
         <span className="ma-meter" aria-hidden="true">
-          {([['shared', count.shared], ['own', count.own], ['later', count.later], ['left', count.left]] as const).map(([kind, n]) => <i key={kind} data-kind={kind} style={{ flexGrow: n, marginLeft: n ? 0 : -2 }} />)}
+          {([['shared', count.shared], ['own', count.own + count.there], ['later', count.later], ['left', count.left]] as const).map(([kind, n]) => <i key={kind} data-kind={kind} style={{ flexGrow: n, marginLeft: n ? 0 : -2 }} />)}
         </span>
       </div>
       <div className="ma-dock-sum">

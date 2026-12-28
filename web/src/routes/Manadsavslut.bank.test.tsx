@@ -2,9 +2,9 @@
 // Purchases from the bank in Månadsavslut: the check on opening, sorting one
 // purchase at a time, undo, and every failure the user must be told about
 // (AGENTS.md "writes, failures"). Both stores are mocked at the module boundary.
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as Bank from '../lib/bank-feed-store'
 import { defaultSettings, makeItem, type Item } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
@@ -281,16 +281,86 @@ describe('sorting', () => {
     expect(Bank.markInbox).not.toHaveBeenCalled()
   })
 
-  it('one that looks like a saved purchase is asked about, and can be left out or called new', async () => {
-    cloud = [item('x1', { description: 'ICA Maxi', enter_amount: 249, date_purchased: '2026-11-28', fronted_by: 'a' }), item('x2', { description: 'Coop', enter_amount: 80, date_purchased: '2026-11-28', fronted_by: 'a' })]
-    inbox = [inboxRow('r1', 'ICA Maxi', 249), inboxRow('r3', 'Coop', 80)]
-    renderMonthEnd('sort')
-    await waitFor(() => expect(group('Redan med?')).toHaveLength(2))
-    await sortAndAdd('ICA Maxi', 'Ta inte med')
-    await waitFor(() => expect(Bank.markInbox).toHaveBeenCalledWith(['r1'], 'dismissed'))
-    await sortAs('Coop', 'Det är ett nytt')
-    await waitFor(() => expect(fresh()).toEqual(['Coop']))
-    expect(Store.addItems).not.toHaveBeenCalled()
+  describe('one that looks like a saved purchase', () => {
+    const twin = (id: string, over: Partial<Item> = {}) => item(id, { description: 'ICA Maxi', enter_amount: 249, date_purchased: '2026-11-28', fronted_by: 'a', ...over })
+    const side = async (name: string) => within(await screen.findByRole('region', { name }))
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-03T10:00:00+01:00') })
+      inbox = [inboxRow('r1', 'ICA Maxi', 249)]
+      vi.mocked(Bank.listDecidedInbox).mockResolvedValue([])
+    })
+    afterEach(() => { vi.useRealTimers() })
+
+    it('is shown beside it, with what is known about each, and nothing chosen', async () => {
+      cloud = [twin('x1', { note: 'Julmat' })]
+      renderMonthEnd('sort')
+      const bank = await side('Nytt från banken'), saved = await side('Finns redan')
+      for (const one of [bank, saved]) { expect(one.getByText('ICA Maxi')).toBeInTheDocument(); expect(one.getByText(/249/)).toBeInTheDocument() }
+      expect(bank.getByText('Räknas inte än')).toBeInTheDocument()
+      expect(saved.getByText('Dela')).toBeInTheDocument()
+      expect(saved.getByText(/^Person B är skyldig 124,50 kr/)).toBeInTheDocument()
+      expect(saved.getByText('Tillagt 1 dec')).toBeInTheDocument()
+      expect(saved.getByText('“Julmat”')).toBeInTheDocument()
+      expect(await screen.findByText(/^Troligen samma köp/)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /^Samma köp/ })).toHaveAttribute('aria-pressed', 'false')
+      expect(screen.getByRole('group', { name: 'Dina val' })).toHaveTextContent('Inget valt än · 1 kvar att välja')
+      await userEvent.click(saved.getByRole('button', { name: 'Visa köpet' }))
+      expect(document.querySelector('dialog.ma-dialog[open]')).not.toBeNull()
+    })
+
+    it('"Samma köp" leaves the one from the bank out, and saves nothing twice', async () => {
+      cloud = [twin('x1')]
+      renderMonthEnd('sort')
+      await press(/^Samma köp/)
+      expect(screen.getByRole('group', { name: 'Dina val' })).toHaveTextContent('1 fanns redan')
+      expect(Bank.markInbox).not.toHaveBeenCalled()
+      await addChosen()
+      await waitFor(() => expect(Bank.markInbox).toHaveBeenCalledWith(['r1'], 'dismissed'))
+      expect(await screen.findByText('ICA Maxi: Samma köp')).toBeInTheDocument()
+      expect(await screen.findByText('Ett fanns redan och räknas en gång.')).toBeInTheDocument()
+      expect(Store.addItems).not.toHaveBeenCalled()
+    })
+
+    it('"Två olika köp" makes it a new one to choose for, also after a reload', async () => {
+      cloud = [twin('x1')]
+      const first = renderMonthEnd('sort')
+      await press(/^Två olika köp/)
+      await waitFor(() => expect(fresh()).toEqual(['ICA Maxi']))
+      expect(group('Redan med?')).toEqual([])
+      first.unmount()
+      renderMonthEnd('sort')
+      await waitFor(() => expect(fresh()).toEqual(['ICA Maxi']))
+      await sortAndAdd('ICA Maxi', 'Dela')
+      await waitFor(() => expect(cloud).toHaveLength(2))
+    })
+
+    it('is most likely a second purchase when the saved one came from another bank row', async () => {
+      cloud = [twin('x1')]
+      vi.mocked(Bank.listDecidedInbox).mockImplementation(async (state) => (state === 'imported' ? [{ ...inboxRow('old', 'ICA Maxi', 249), decided_at: hoursAgo(20) }] : []))
+      renderMonthEnd('sort')
+      expect(await screen.findByText(/^Troligen två köp/)).toBeInTheDocument()
+    })
+
+    it('several that are most likely the same are answered with one press', async () => {
+      cloud = [twin('x1'), twin('x2', { description: 'Coop' })]
+      inbox = [inboxRow('r1', 'ICA Maxi', 249), inboxRow('r3', 'Coop', 249)]
+      renderMonthEnd('sort')
+      await press('Samma köp, alla 2')
+      await press('Lägg till 2')
+      await waitFor(() => expect(vi.mocked(Bank.markInbox).mock.calls.flatMap(([ids, state]) => (state === 'dismissed' ? ids : [])).sort()).toEqual(['r1', 'r3']))
+      expect(Store.addItems).not.toHaveBeenCalled()
+    })
+
+    it('a choice made before the purchase was saved elsewhere doesn’t save it twice: it is asked about first', async () => {
+      const first = renderMonthEnd('sort')
+      await sortAs('ICA Maxi', 'Dela')
+      await waitFor(() => expect(ready()).toEqual(['ICA Maxi']))
+      first.unmount()
+      cloud = [twin('x1')]
+      renderMonthEnd('sort')
+      await waitFor(() => expect(group('Redan med?')).not.toEqual([]))
+      expect(within(screen.getByRole('group', { name: 'Dina val' })).getByRole('button', { name: 'Lägg till' })).toBeDisabled()
+    })
   })
 
   it('two equal purchases on one day are two purchases', async () => {

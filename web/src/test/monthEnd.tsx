@@ -44,7 +44,7 @@ export const toast = () => document.querySelector('.bk-toast')!.textContent
 /** The undecided purchases under one heading, those on their way out not included. */
 export function group(heading: string): string[] {
   const at = [...document.querySelectorAll<HTMLElement>('.ma-group')].find((one) => one.querySelector('h2')?.textContent?.startsWith(heading))
-  return [...(at?.querySelectorAll('li:not([inert]) [data-row] b') ?? [])].map((name) => name.textContent ?? '')
+  return [...(at?.querySelectorAll('li:not([inert]) [data-row]') ?? [])].map((row) => row.querySelector('b')?.textContent ?? '')
 }
 export const toChoose = () => group('Du behöver välja')
 export const ready = () => group('Klara att lägga till')
