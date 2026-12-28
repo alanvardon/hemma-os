@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Plan 111, Stage 4 — the signed-in-person "Du" treatment on Hushållsbudget.
-// Proves mapped-to-A and mapped-to-B both mark the right comparison column
-// (stable A-then-B order, self column tinted + "Du") and that an unmapped
+// Proves mapped-to-A and mapped-to-B both mark the right column of the table
+// (stable A-then-B order, self column marked + "Du") and that an unmapped
 // household shows plain A/B names with no Du. usePersonIdentity and the stores
 // are mocked; computeBudget/defaultState stay real.
 import { render, screen, waitFor, within } from '@testing-library/react'
@@ -22,8 +22,7 @@ vi.mock('../lib/salary-store')
 vi.mock('../lib/salary-drafts-store')
 vi.mock('../lib/salary-transfer-store')
 vi.mock('../components/usePersonIdentity')
-// visx charts need a real ResizeObserver (absent in jsdom) — stub the donut.
-vi.mock('../components/charts/BudgetDonutChart', () => ({ default: () => null }))
+vi.mock('@number-flow/react', () => import('../test/numberFlow'))
 
 const PA = { id: 'p-a', slot: 'a' as const, display_name: 'Alex', assigned_email: null }
 const PB = { id: 'p-b', slot: 'b' as const, display_name: 'Sam', assigned_email: null }
@@ -40,11 +39,11 @@ function identityView(slot: 'a' | 'b' | null): PersonIdentityView {
   }
 }
 
-function renderRoute() {
+function renderRoute(view = '') {
   const router = createMemoryRouter([
     { path: '/hushallsbudget', element: <Hushallsbudget /> },
     { path: '/', element: <div>Home</div> },
-  ], { initialEntries: ['/hushallsbudget'] })
+  ], { initialEntries: ['/hushallsbudget' + view] })
   return render(<RouterProvider router={router} />)
 }
 
@@ -58,8 +57,8 @@ beforeEach(() => {
 })
 
 async function compareHead(pos: 0 | 1) {
-  const heads = await screen.findAllByText((_c, el) => el?.classList.contains('compare-head') ?? false)
-  return heads[pos] as HTMLElement
+  const table = await screen.findByRole('table')
+  return within(table).getAllByRole('columnheader')[pos]
 }
 
 describe('Hushållsbudget — signed-in person treatment', () => {
@@ -71,7 +70,7 @@ describe('Hushållsbudget — signed-in person treatment', () => {
     expect(screen.queryByText('Du')).not.toBeInTheDocument()
   })
 
-  it('mapped to A tints + marks the A column, keeps A first', async () => {
+  it('mapped to A marks the A column, keeps A first', async () => {
     vi.mocked(usePersonIdentity).mockReturnValue(identityView('a'))
     renderRoute()
     const a = await compareHead(0)
@@ -104,10 +103,11 @@ describe('Hushållsbudget — signed-in person treatment', () => {
 describe('Hushållsbudget — Löner link row', () => {
   it('links to /loner with the month status and no longer hosts the salary modal, history or reminder card', async () => {
     vi.mocked(usePersonIdentity).mockReturnValue(identityView(null))
-    renderRoute()
+    renderRoute('?view=income')
     const row = (await screen.findByText(/^Löner för /)).closest('.salary-link-row') as HTMLElement
     expect(within(row).getByText('Ej inskickad')).toBeInTheDocument()
-    expect(within(row).getByRole('link', { name: 'Öppna Löner' })).toHaveAttribute('href', '/loner')
+    expect(within(row).getByText('Öppna Löner')).toBeInTheDocument()
+    expect(row).toHaveAttribute('href', '/loner')
     expect(screen.queryByRole('button', { name: /submit this month/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'History' })).not.toBeInTheDocument()
     expect(screen.queryByText(/monthly salary reminder/i)).not.toBeInTheDocument()
@@ -119,7 +119,7 @@ describe('Hushållsbudget — Löner link row', () => {
       month: new Date().toISOString().slice(0, 7), slot: 'b', income_items: [{ label: 'Lön', amount: 38900 }],
       note: null, submitted_via: 'email', updated_at: '2026-10-03T08:00:00.123456+00:00',
     }])
-    renderRoute()
+    renderRoute('?view=income')
     const row = (await screen.findByText(/^Löner för /)).closest('.salary-link-row') as HTMLElement
     expect(within(row).getByText('Väntar på Alex')).toBeInTheDocument()
   })
@@ -143,7 +143,7 @@ describe('Hushållsbudget — Löner link row', () => {
       vi.mocked(usePersonIdentity).mockReturnValue(identityView(null))
       vi.mocked(salaryStore.list).mockResolvedValue([completeRow])
       vi.mocked(transferStore.list).mockResolvedValue(new Map([['sub-1', requested]]))
-      renderRoute()
+      renderRoute('?view=income')
       const row = (await screen.findByText(/^Löner för /)).closest('.salary-link-row') as HTMLElement
       await within(row).findByText('Klar · väntar på överföring')
     })
@@ -152,7 +152,7 @@ describe('Hushållsbudget — Löner link row', () => {
       vi.mocked(usePersonIdentity).mockReturnValue(identityView(null))
       vi.mocked(salaryStore.list).mockResolvedValue([completeRow])
       vi.mocked(transferStore.list).mockRejectedValue(new Error('offline'))
-      renderRoute()
+      renderRoute('?view=income')
       const row = (await screen.findByText(/^Löner för /)).closest('.salary-link-row') as HTMLElement
       await within(row).findByText('Klar')
       await waitFor(() => expect(transferStore.list).toHaveBeenCalled())

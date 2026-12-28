@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronRight, TriangleAlert } from 'lucide-react'
 import AnimatedRows from '../../../components/AnimatedRows'
+import { DoneMark, Lead, Why } from '../../../components/Explain'
+import FigureChange from '../../../components/FigureChange'
 import Icon from '../../../components/Icon'
 import { useLang, useMessages } from '../../../components/LanguageProvider'
 import ReadFailed from '../../../components/ReadFailed'
 import { monthsWithOpenItems, netBalance, otherPerson, type Item, type Payment, type Person } from '../../../lib/manadsavslut'
 import { owedFor } from '../../../lib/month-end-sort'
 import { m } from '../messages'
-import { boxOf, burst } from '../motion'
+import { boxOf, burst } from '../../../lib/page-motion'
 import { fmtMoney, M } from '../shared'
-import { Bars, Change, type Closing } from './Balance'
-import { DoneMark, Lead, Why } from './Explain'
+import { Bars, type Closing } from './Balance'
 import { vm } from './messages'
 
 const FEW = 3
@@ -88,7 +89,7 @@ export default function SettleView({
             <div className="ma-top">
               <div>
                 <h2 className="view-soft balance-label">{owes ? t.balance.owes(nameOf(balance.from!), nameOf(balance.to!)) : s.even}</h2>
-                <p className="big balance-amount" ref={figure}>{M(balance.amount)}<Change value={balance.amount} /></p>
+                <p className="big balance-amount" ref={figure}>{M(balance.amount)}<FigureChange value={balance.amount} format={fmtMoney} /></p>
                 {!owes && !closing && <p className="view-soft">{s.evenOpen(open.length)}</p>}
               </div>
               <button type="button" className="btn-go is-tall balance-settle" disabled={busy || !!closing} onClick={onSettle}>

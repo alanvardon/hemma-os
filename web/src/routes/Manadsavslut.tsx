@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
-import { ChartPie, CircleHelp, FileUp, Inbox, Landmark, Lightbulb, Plus, ReceiptText, Scale, Settings2, Trash2, Undo2 } from 'lucide-react'
+import { ArrowLeftRight, ChartPie, Check, CircleHelp, FileUp, Inbox, Landmark, Lightbulb, Lock, Plus, ReceiptText, Scale, Settings2, Trash2, Undo2 } from 'lucide-react'
 import type { MenuEntry } from '../components/ActionMenu'
+import { GuidePanel } from '../components/Explain'
+import { m as explainM } from '../components/Explain.messages'
 import { openHouseholdDialog } from '../components/HouseholdMenu'
 import { useLang, useMessages } from '../components/LanguageProvider'
 import { m as sharedM } from '../components/messages'
@@ -10,24 +11,26 @@ import ToolBar, { type ToolBarTab } from '../components/ToolBar'
 import UndoToast from '../components/UndoToast'
 import { useConfirm } from '../components/useConfirm'
 import { useDisplayMenu } from '../components/useDisplayMenu'
+import { useExplanations } from '../components/useExplanations'
+import { useNoticeHeight } from '../components/useNoticeHeight'
 import { usePersonIdentity } from '../components/usePersonIdentity'
 import { usePersonNames } from '../components/usePersonNames'
 import { useReadFailed } from '../components/useReadFailed'
+import { useFigureAway, useToolView } from '../components/useToolView'
 import { subscribeBankNotice, takeBankNotice } from '../lib/bank-callback'
 import { formatConsentDate } from '../lib/bank-consent'
 import { todayISO } from '../lib/date'
 import { netBalance, type Item, type Payment, type Person } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
+import { isCalm, rippleOn } from '../lib/page-motion'
 import { PersistenceError } from '../lib/persistence-error'
 import { shortcutLabel } from '../lib/shortcut'
 import { useToolPageActive } from '../lib/toolTransition'
 import { useMedia } from '../lib/useMedia'
 import { useFileDrop } from './bolanekoll/useFileDrop'
-import { useNoticeHeight } from './bolanekoll/useNoticeHeight'
 import BankConnectionsDialog from './manadsavslut/BankConnectionsDialog'
 import ItemDialog from './manadsavslut/ItemDialog'
 import { m } from './manadsavslut/messages'
-import { isCalm, rippleOn } from './manadsavslut/motion'
 import PaymentPanel from './manadsavslut/PaymentPanel'
 import SettingsDialog from './manadsavslut/SettingsDialog'
 import SettleDialog from './manadsavslut/SettleDialog'
@@ -38,7 +41,6 @@ import { useMonthEnd, type ItemDraft } from './manadsavslut/useMonthEnd'
 import { useSorting } from './manadsavslut/useSorting'
 import type { Closing } from './manadsavslut/views/Balance'
 import BankBox from './manadsavslut/views/BankBox'
-import { GuidePanel } from './manadsavslut/views/Explain'
 import ImportReview from './manadsavslut/views/ImportReview'
 import { vm } from './manadsavslut/views/messages'
 import PurchasesView, { type PurchaseFilter } from './manadsavslut/views/PurchasesView'
@@ -46,16 +48,15 @@ import ReadState from './manadsavslut/views/ReadState'
 import SettleView from './manadsavslut/views/SettleView'
 import SortView from './manadsavslut/views/SortView'
 import SpendingView from './manadsavslut/views/SpendingView'
-import { useExplanations } from './manadsavslut/views/useExplanations'
 
 const VIEWS = ['settle', 'sort', 'purchases', 'spending'] as const
-type View = typeof VIEWS[number]
 const RIPPLES = '.btn-go, .btn-quiet, .ma-choice, .tool-bar-tab, .tool-bar-add, .tool-bar-plus'
 
 export default function Manadsavslut() {
   const { lang } = useLang()
   const t = useMessages(m)
   const v = useMessages(vm)
+  const x = useMessages(explainM)
   const self = useMessages(sharedM).householdPeople.self
   const active = useToolPageActive('/manadsavslut')
   useLayoutEffect(() => { document.documentElement.classList.remove('calc-layout') }, [])
@@ -66,25 +67,17 @@ export default function Manadsavslut() {
   const confirm = useConfirm()
   const [explain, toggleExplain] = useExplanations()
 
-  // The view is in the address, as in Bolånekoll. Not useSearchParams: it would be
-  // added to the JavaScript that Home waits for (e2e/route-pages.spec.ts).
-  const { search } = useLocation()
-  const navigate = useNavigate()
-  const asked = new URLSearchParams(search).get('view')
-  const view: View = VIEWS.find((one) => one === asked) ?? 'settle'
-  const addressOf = (one: View) => {
-    const next = new URLSearchParams(search)
-    if (one === 'settle') next.delete('view')
-    else next.set('view', one)
-    return next.toString()
-  }
-  const showView = (one: View) => { if (one !== view) navigate({ search: addressOf(one) }, { replace: true }) }
+  const main = useRef<HTMLElement>(null)
+  const { view, addressOf, showView } = useToolView(VIEWS, main, () => closeSide())
+  /** For what ends later: somebody who has gone to another view meanwhile stays there. */
+  const viewNow = useRef(view)
+  useEffect(() => { viewNow.current = view }, [view])
 
   const monthEnd = useMonthEnd()
   const { items, payments, settings, read, loading, toast, showToast, undo, saved } = monthEnd
   const feed = useBankFeed({ showToast })
   const sorting = useSorting(monthEnd, feed)
-  const file = useFileImport({ monthEnd, history: sorting.history, onAdded: () => showView('settle') })
+  const file = useFileImport({ monthEnd, history: sorting.history, onAdded: () => { if (viewNow.current === 'sort') showView('settle') } })
   currencyState.current = settings.currency || 'SEK'
 
   // Plan 111: when the A/B slots are bound to the household's canonical people,
@@ -141,29 +134,11 @@ export default function Manadsavslut() {
     return subscribeBankNotice(show)
   }, [showToast, openFeed])
 
-  // ── Moving between the views ──
-  const main = useRef<HTMLElement>(null)
-  const shownView = useRef(view)
-  useEffect(() => {
-    if (shownView.current === view) return
-    shownView.current = view
-    closeSide()
-    window.scrollTo(0, 0)
-    // A tab keeps the focus. A button in the old view is gone, and took it along.
-    if (!document.activeElement || document.activeElement === document.body) main.current?.focus({ preventScroll: true })
-  }, [view])
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => (root.current ? rippleOn(root.current, RIPPLES) : undefined), [])
 
   // The big figure moves up into the top bar when it has been scrolled away.
-  const [figure, setFigure] = useState<HTMLElement | null>(null)
-  const [figureAway, setFigureAway] = useState(false)
-  useEffect(() => {
-    if (!figure || typeof IntersectionObserver === 'undefined') return
-    const watch = new IntersectionObserver(([entry]) => setFigureAway(!entry.isIntersecting && entry.boundingClientRect.top < 200), { rootMargin: '-70px 0px 0px' })
-    watch.observe(figure)
-    return () => { watch.disconnect(); setFigureAway(false) }
-  }, [figure])
+  const [setFigure, figureAway] = useFigureAway()
 
   const dropping = useFileDrop(hasSomething || cloudEmpty, (files) => { if (files[0]) { closeSide(); showView('sort'); void file.read(files[0]) } })
 
@@ -232,10 +207,10 @@ export default function Manadsavslut() {
   // ── Render ──
   const balance = netBalance(openNow)
   const tabs: ToolBarTab[] = !hasSomething ? [] : [
-    { id: 'settle', label: v.tabs.settle, icon: Scale, to: { search: addressOf('settle') } },
-    { id: 'sort', label: v.tabs.sort, icon: Inbox, to: { search: addressOf('sort') }, count: unsorted, note: unsorted ? v.waiting(unsorted) : undefined },
-    { id: 'purchases', label: v.tabs.purchases, icon: ReceiptText, to: { search: addressOf('purchases') } },
-    { id: 'spending', label: v.tabs.spending, icon: ChartPie, to: { search: addressOf('spending') } },
+    { id: 'settle', label: v.tabs.settle, icon: Scale, to: addressOf('settle') },
+    { id: 'sort', label: v.tabs.sort, icon: Inbox, to: addressOf('sort'), count: unsorted, note: unsorted ? v.waiting(unsorted) : undefined },
+    { id: 'purchases', label: v.tabs.purchases, icon: ReceiptText, to: addressOf('purchases') },
+    { id: 'spending', label: v.tabs.spending, icon: ChartPie, to: addressOf('spending') },
   ]
   const connected = feed.own.length > 0
   const add: MenuEntry[] = !hasSomething ? [] : [
@@ -249,8 +224,8 @@ export default function Manadsavslut() {
   const more: MenuEntry[] = [
     { id: 'undo', label: v.menu.undo, hint: undo.canUndo ? undo.message : undefined, icon: Undo2, shortcut: shortcutLabel('Z'), disabled: !undo.canUndo, onSelect: () => void undo.undo() },
     'separator',
-    { id: 'guide', label: v.menu.guide, icon: CircleHelp, onSelect: openGuide },
-    { id: 'help', label: explain ? v.menu.hideHelp : v.menu.showHelp, icon: Lightbulb, onSelect: toggleExplain },
+    { id: 'guide', label: x.more, icon: CircleHelp, onSelect: openGuide },
+    { id: 'help', label: explain ? x.hide : x.show, icon: Lightbulb, onSelect: toggleExplain },
     { id: 'banks', label: v.menu.banks, icon: Landmark, onSelect: () => openBank() },
     'separator',
     ...displayMenu,
@@ -267,7 +242,7 @@ export default function Manadsavslut() {
   </>)
 
   return (
-    <div ref={root} className={'ma-root panel-room' + (active ? ' vt-page' : '')}>
+    <div ref={root} className={'ma-root tool-page panel-room' + (active ? ' vt-page' : '')}>
       <ToolBar path="/manadsavslut" title={t.toolName} tabs={tabs} current={view} add={add} more={more} saveVisible={saved}
         figure={view === 'settle' && figureAway && balance.amount > 0 ? fmtMoney(Math.round(balance.amount)) : null} />
 
@@ -314,7 +289,10 @@ export default function Manadsavslut() {
       <SettleDialog open={settleDlg} openItems={open} waiting={waiting} settings={settings} displayNames={names} selfSlot={selfSlot} onConfirm={settle} onClose={() => setSettleDlg(false)} toasts={toastHost === 'settle' && toasts} />
       <PaymentPanel open={paymentDlg.open} payment={payments.find((one) => one.id === paymentDlg.id) ?? null} items={items.filter((item) => item.payment_id === paymentDlg.id)} nameOf={duName}
         onReopen={(id) => void reopen(id)} onClose={() => setPaymentDlg((now) => ({ ...now, open: false }))} toasts={toastHost === 'payment' && toasts} />
-      <GuidePanel open={guide} onClose={() => setGuide(false)} />
+      <GuidePanel open={guide} onClose={() => setGuide(false)} className="ma-dialog" title={v.guide.title} steps={[
+        [Landmark, v.guide.bank, v.guide.bankText], [Lock, v.guide.private, v.guide.privateText],
+        [ArrowLeftRight, v.guide.sort, v.guide.sortText], [Check, v.guide.settle, v.guide.settleText],
+      ]} />
       <SettingsDialog open={settingsDlg} settings={settings} bound={!!canonA && !!canonB} boundNames={names} onManagePeople={openHouseholdDialog}
         onSave={(patch) => void monthEnd.saveSettings(patch).then((kept) => { if (kept) setSettingsDlg(false) })} onClose={() => setSettingsDlg(false)} onExport={() => void exportBackup()} onImport={(event) => void importBackup(event)}
         onOpenBank={() => { setSettingsDlg(false); openBank() }} />

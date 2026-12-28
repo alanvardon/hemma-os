@@ -5,7 +5,7 @@ import Segmented from '../../../components/Segmented'
 import { fillMonthGaps, grocerySpendByMonth, monthKey, monthLabel, spendByCategory, type Item } from '../../../lib/manadsavslut'
 import { m } from '../messages'
 import { fmtMoney, M } from '../shared'
-import { Lead } from './Explain'
+import { Lead } from '../../../components/Explain'
 import { vm } from './messages'
 
 /** What the household has spent together, by category. */
@@ -43,7 +43,7 @@ export default function SpendingView({ items, explain, onGuide }: { items: Item[
             options={[{ v: 'month', label: t.insights.thisMonth }, { v: '3m', label: t.insights.threeMonths }, { v: 'all', label: t.insights.all }]} />
         </div>
         {!inPeriod.length ? <p className="view-soft">{items.length ? t.insights.noneInPeriod : t.insights.noneYet}</p> : (
-          <div className="ma-share" aria-hidden="true" data-marked={marked ? '' : undefined}>
+          <div className="view-share" aria-hidden="true" data-marked={marked ? '' : undefined}>
             {drawn.map((cat, i) => <i key={cat.key} className={marked === cat.key ? 'is-marked' : undefined} title={`${nameOf(cat.key, cat.label)}: ${fmtMoney(cat.total)}`} style={{ width: `${cat.total / drawnTotal * 100}%`, background: colorOf(i) }} />)}
           </div>
         )}

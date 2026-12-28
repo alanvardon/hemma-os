@@ -183,6 +183,14 @@ describe('a panel beside the page', () => {
     expect(panel().open).toBe(false)
   })
 
+  // Outside it, the menu would be behind the sheet and could not be pressed.
+  it('has the menus of its own content inside it', async () => {
+    view.resize(390)
+    render(<DialogShell open variant="panel" onClose={() => {}}><ActionMenu label="Mer" items={[{ id: 'x', label: 'Ta bort', onSelect: () => {} }]}>…</ActionMenu></DialogShell>)
+    await press('Mer')
+    expect(panel()).toContainElement(screen.getByRole('menu'))
+  })
+
   it('becomes a modal sheet when the window gets narrow, and the other way', async () => {
     render(<Page modal={false} form />)
     await press('Visa skuld')

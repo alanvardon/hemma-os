@@ -22,15 +22,15 @@ function piece(className: string, style: Partial<CSSStyleDeclaration>): HTMLElem
   return element
 }
 /** Inside the page, so that its colours and rules apply. */
-const stage = () => document.querySelector('.ma-root') ?? document.body
+const stage = () => document.querySelector('.tool-page') ?? document.body
 
 /** An amount, or without `text` a dot, flies in an arc. Resolves when it lands. */
-export function fly(from: Box | null, to: Box | null, { text = '', color = 'var(--side-a)', delay = 0, lift = 90, ms = 720 } = {}): Promise<void> {
+export function fly(from: Box | null, to: Box | null, { text = '', color = 'var(--accent)', delay = 0, lift = 90, ms = 720 } = {}): Promise<void> {
   if (!canMove() || !from || !to) return Promise.resolve()
   const [x0, y0] = middle(from)
   const [x1, y1] = middle(to)
-  const path = piece('ma-fly', { left: `${x0}px`, top: `${y0}px` })
-  const body = piece(text ? 'ma-fly-amount' : 'ma-fly-dot', { background: color })
+  const path = piece('move-fly', { left: `${x0}px`, top: `${y0}px` })
+  const body = piece(text ? 'move-fly-amount' : 'move-fly-dot', { background: color })
   body.textContent = text
   path.append(body)
   stage().append(path)
@@ -44,7 +44,7 @@ export function fly(from: Box | null, to: Box | null, { text = '', color = 'var(
   return new Promise((resolve) => { across.onfinish = across.oncancel = () => { path.remove(); resolve() } })
 }
 
-const BITS = ['var(--side-a)', 'var(--accent-light)', 'var(--side-b)', 'var(--copper)', 'var(--rule)']
+const BITS = ['var(--accent)', 'var(--accent-light)', 'var(--cat-2)', 'var(--copper)', 'var(--rule)']
 /** Small pieces fly out and fall: something is finished. */
 export function burst(from: Box | null, count = 28): void {
   if (!canMove() || !from) return
@@ -53,7 +53,7 @@ export function burst(from: Box | null, count = 28): void {
     const angle = i / count * Math.PI * 2 + Math.random() * 0.5
     const far = 70 + Math.random() * 120
     const dx = Math.cos(angle) * far, dy = Math.sin(angle) * far
-    const bit = piece('ma-bit', { left: `${x}px`, top: `${y}px`, background: BITS[i % BITS.length], borderRadius: i % 3 ? '2px' : '50%' })
+    const bit = piece('move-bit', { left: `${x}px`, top: `${y}px`, background: BITS[i % BITS.length], borderRadius: i % 3 ? '2px' : '50%' })
     stage().append(bit)
     const out = bit.animate([
       { transform: 'translate(-50%, -50%) scale(0)', opacity: 1, easing: 'cubic-bezier(.1, .8, .3, 1)' },
@@ -75,7 +75,7 @@ export function rippleOn(page: HTMLElement, selector: string): () => void {
     const button = (event.target as Element).closest<HTMLButtonElement>(selector)
     if (!button || button.disabled || !canMove()) return
     const box = button.getBoundingClientRect()
-    const ring = piece('ma-ripple', { left: `${event.clientX - box.left}px`, top: `${event.clientY - box.top}px` })
+    const ring = piece('move-ripple', { left: `${event.clientX - box.left}px`, top: `${event.clientY - box.top}px` })
     button.append(ring)
     const out = ring.animate([{ transform: 'scale(0)', opacity: 0.28 }, { transform: `scale(${box.width / 9})`, opacity: 0 }], { duration: 620, easing: 'ease-out' })
     out.onfinish = out.oncancel = () => ring.remove()

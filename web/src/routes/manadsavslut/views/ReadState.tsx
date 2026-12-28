@@ -16,7 +16,7 @@ export default function ReadState({ read, loading, hasItems, onRetry }: { read: 
     return t.degraded.rejectedCount(read.rejectedRowCount, reasons.join(', '))
   }, [read, t])
 
-  if (!read) return <p className="ma-reading" role="status">{hasItems ? t.loading.cached : t.loading.reading}</p>
+  if (!read) return <p className="view-reading" role="status">{hasItems ? t.loading.cached : t.loading.reading}</p>
   if (!read.degraded) return null
   return (
     <section className="card" role="alert">

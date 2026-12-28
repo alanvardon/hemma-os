@@ -16,6 +16,7 @@ const routeSheets: readonly RouteSheet[] = [
   { file: 'student-loan.css', root: '.sl-root' },
   { file: 'bolanekoll.css', root: '.bk-root' },
   { file: 'manadsavslut.css', root: '.ma-root' },
+  { file: 'budget-views.css', root: '.bu-root' },
   { file: 'hushallsbudget.css', root: '.hb-root' },
   { file: 'loner.css', root: '.ln-root' },
   { file: 'huskalendern.css', root: '.hk-root' },

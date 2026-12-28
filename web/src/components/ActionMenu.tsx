@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { DropdownMenu } from 'radix-ui'
 import type { LucideIcon } from 'lucide-react'
 import type { Lang } from '../lib/i18n/lang'
@@ -29,13 +29,15 @@ export default function ActionMenu({ label, items, className, children }: {
 }) {
   const trigger = useRef<HTMLButtonElement>(null)
   const chosen = useRef<(() => void) | null>(null)
+  // A menu in a sheet has to be in it too: a modal dialog covers the rest of the page.
+  const [dialog, setDialog] = useState<HTMLElement | null>(null)
   return (
     // Not modal: Radix then locks the scroll of <body>, which lets go of a pinned top bar.
-    <DropdownMenu.Root modal={false}>
+    <DropdownMenu.Root modal={false} onOpenChange={(open) => { if (open) setDialog(trigger.current?.closest('dialog') ?? null) }}>
       <DropdownMenu.Trigger ref={trigger} className={className} aria-label={label} title={label}>
         {children}
       </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
+      <DropdownMenu.Portal container={dialog}>
         <DropdownMenu.Content
           className="action-menu"
           align="end"

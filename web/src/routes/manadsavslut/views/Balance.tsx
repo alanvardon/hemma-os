@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo } from 'react'
+import FigureChange from '../../../components/FigureChange'
 import { useMessages } from '../../../components/LanguageProvider'
 import { netBalance, otherPerson, type Item, type Person } from '../../../lib/manadsavslut'
 import { owedFor } from '../../../lib/month-end-sort'
@@ -41,23 +42,6 @@ export function Bars({ items, nameOf, closing = null, mini = false, onShow }: {
   )
 }
 
-/** By how much a big figure just changed. Seen only: the figure itself says the rest. */
-export function Change({ value }: { value: number }) {
-  const [change, setChange] = useState<{ by: number; n: number } | null>(null)
-  const before = useRef<number | null>(null)
-  useEffect(() => {
-    const from = before.current
-    // Several at once are shown as one.
-    const wait = setTimeout(() => {
-      before.current = value
-      if (from !== null && Math.abs(value - from) >= 0.005) setChange((now) => ({ by: value - from, n: (now?.n ?? 0) + 1 }))
-    }, from === null ? 0 : 260)
-    return () => clearTimeout(wait)
-  }, [value])
-  if (!change) return null
-  return <span key={change.n} className="ma-change" aria-hidden="true">{change.by > 0 ? '+' : '−'}{fmtMoney(Math.abs(change.by))}</span>
-}
-
 /** Who owes whom, beside the list while sorting. */
 export function MiniBalance({ items, nameOf }: { items: readonly Item[]; nameOf: (p: Person) => string }) {
   const t = useMessages(vm)
@@ -66,7 +50,7 @@ export function MiniBalance({ items, nameOf }: { items: readonly Item[]; nameOf:
   return (
     <div className="ma-mini" role="group" aria-label={t.sort.balance}>
       <p className="view-soft">{balance.from && balance.to ? t.settle.owesShort(nameOf(balance.from), nameOf(balance.to)) : t.why.even}</p>
-      <p className="ma-mini-figure">{M(balance.amount)}<Change value={balance.amount} /></p>
+      <p className="ma-mini-figure">{M(balance.amount)}<FigureChange value={balance.amount} format={fmtMoney} /></p>
       <Bars items={open} nameOf={nameOf} mini />
     </div>
   )

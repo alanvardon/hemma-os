@@ -1,8 +1,9 @@
 /* tool-views.css — what the tools with a ToolBar and several views have in
    common: the page, its headings, buttons, rows, sums and messages. Imported just
-   before the tools' own sheets, so that they can change any of it. */
+   before the tools' own sheets, so that they can change any of it.
+   Such a tool's outermost element has the class `tool-page`. */
 
-:is(.bk-root, .ma-root) {
+.tool-page {
   .views {
     position: relative; z-index: 0;
     max-width: 980px; margin: 0 auto; padding: 44px 24px 96px;
@@ -29,6 +30,8 @@
   }
   .btn-go { background: var(--accent); color: var(--on-accent); white-space: nowrap; }
   .btn-quiet { background: none; color: var(--ink); font-weight: 550; padding: 6px 14px; box-shadow: inset 0 0 0 1px var(--rule); }
+  .is-tall { min-height: 52px; padding-inline: 24px; font-size: 16px; }
+  .btn-go, .btn-quiet { position: relative; overflow: hidden; }
   .views .link-btn { min-height: 40px; padding: 0; font-size: 14.5px; text-decoration: none; text-underline-offset: 3px; }
   @media (hover: hover) {
     .btn-go:hover { background: var(--accent-light); }
@@ -36,7 +39,7 @@
     .views .link-btn:hover { text-decoration: underline; }
   }
   .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  :is(.btn-go, .btn-quiet, .line, .views .link-btn):focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
+  :is(.btn-go, .btn-quiet, .line, .fig, .view-why-button, .views .link-btn):focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
 
   /* Rows: what it is to the left, the number to the right, a line between them. */
   .lines { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
@@ -68,8 +71,48 @@
 
   .big {
     margin: 0; font-family: var(--font-display); font-weight: 400; font-size: clamp(52px, 8vw, 84px);
-    line-height: 1; letter-spacing: -0.02em; color: var(--accent); white-space: nowrap;
+    line-height: 1; letter-spacing: -0.02em; color: var(--accent); white-space: nowrap; font-variant-numeric: tabular-nums;
   }
+
+  /* ── Explanations, and what is drawn in several tools ── */
+  .view-reading { position: absolute; top: 14px; left: 24px; font-size: 13px; color: var(--ink-soft); animation: view-late 0.3s 0.8s backwards; }
+  .view-round { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 13px; background: var(--accent-faint); color: var(--accent); }
+  .views > .view-lead + section { margin-top: 30px; }
+  .view-lead p { max-width: 64ch; font-size: 17px; line-height: 1.5; color: var(--ink-mid); text-wrap: pretty; }
+  .views .view-lead .link-btn { min-height: 0; padding: 4px 0; font-size: inherit; white-space: nowrap; }
+  .view-why { margin-top: 18px; }
+  .view-why-button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--accent); font: 550 15px var(--font-ui); cursor: pointer; }
+  .view-why-chevron { transition: transform 0.45s var(--ease-spring); }
+  [aria-expanded="true"] > .view-why-chevron { transform: rotate(180deg); }
+  .view-why-body { max-width: 520px; padding-bottom: 4px; }
+  .view-why-body p { padding: 4px 0 8px; color: var(--ink-mid); }
+  .view-guide { list-style: none; margin: 0; padding: 0; display: grid; gap: 24px; }
+  .view-guide li { display: flex; gap: 16px; }
+  .view-guide b { font-weight: 600; }
+  .view-guide p { color: var(--ink-mid); font-size: 14.5px; line-height: 1.5; }
+  .figure-change { position: absolute; left: calc(100% + 12px); bottom: 12%; font: 400 24px/1 var(--font-display); letter-spacing: 0; color: var(--ink-mid); white-space: nowrap; pointer-events: none; animation: figure-change 1.7s both; }
+  .done-mark { flex: none; width: 76px; fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+  .done-mark > * { stroke-dasharray: 1; }
+  .view-share { display: flex; gap: 2px; height: 48px; margin-top: 14px; border-radius: 12px; overflow: hidden; }
+  .view-share i { flex: none; min-width: 2px; border-radius: 3px; transition: width 0.65s var(--ease-out), opacity 0.2s, transform 0.3s var(--ease-out); }
+  .view-share[data-marked] i:not(.is-marked) { opacity: 0.35; }
+
+  /* A few figures beside each other. Each is a button to where it comes from. */
+  .figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 4px 12px; margin: 18px -12px 0; }
+  .fig { display: flex; flex-direction: column; min-height: 72px; padding: 12px; background: none; border: 0; border-radius: 12px; cursor: pointer; text-align: left; font-family: var(--font-ui); color: inherit; }
+  .fig small { display: block; font-size: 13px; color: var(--ink-soft); }
+  .fig b { font: 400 24px/1.25 var(--font-display); }
+  /* The rolling digits stand a little lower than plain text. */
+  .fig b:not(:has(number-flow-react)) { padding-top: 2px; }
+  @media (hover: hover) { .fig:hover { background: var(--paper-warm); } }
+
+  /* Movement: lib/page-motion.ts */
+  .move-ripple { position: absolute; width: 20px; height: 20px; margin: -10px; border-radius: 50%; background: currentColor; pointer-events: none; }
+  .move-fly { position: fixed; z-index: 90; pointer-events: none; }
+  .move-fly > span { position: absolute; display: block; border-radius: 99px; white-space: nowrap; }
+  .move-fly-amount { padding: 7px 14px; box-shadow: var(--shadow-md); color: var(--on-accent); font-weight: 600; }
+  .move-fly-dot { width: 12px; height: 12px; }
+  .move-bit { position: fixed; z-index: 90; width: 9px; height: 9px; pointer-events: none; }
 
   /* ── Panels and sums ── */
   .sum { margin: 0 0 18px; }
@@ -93,6 +136,12 @@
     .views { padding: 26px 18px 48px; }
     .views > * + section { margin-top: 44px; }
     .views > .card { margin-inline: -6px; }
+    .view-reading { top: 6px; left: 18px; }
+    .view-lead p { font-size: 16px; }
+    .views > .view-lead + section { margin-top: 24px; }
+    .done-mark { width: 60px; }
+    .figs { grid-template-columns: 1fr 1fr; }
+    .fig b { font-size: 21px; }
     .btn-go, .btn-quiet, .views .link-btn { min-height: 44px; }
     .views .segmented .seg { min-height: 40px; min-width: 40px; }
     .view-head > div:first-child { flex-basis: 190px; }
@@ -120,3 +169,21 @@
     }
   }
 }
+@media (prefers-reduced-motion: no-preference) {
+  .tool-page {
+    .view-share { animation: motion-wipe 1s var(--ease-out) 0.15s backwards; }
+    .done-mark > * { animation: done-draw 0.8s cubic-bezier(0.5, 0, 0.2, 1) 0.1s backwards; }
+    .done-mark > path { animation-delay: 0.55s; }
+    .view-why-body .sum-row { --rise: 10px; animation: motion-rise 0.45s var(--ease-out) backwards; }
+    .view-why-body .sum-row:nth-child(2) { animation-delay: 0.07s; }
+    .view-why-body .sum-row:nth-child(3) { animation-delay: 0.14s; }
+    .view-why-body .sum-row:nth-child(4) { animation-delay: 0.21s; }
+    .view-why-body .sum-row:nth-child(n + 5) { animation-delay: 0.28s; }
+    [data-reveal="wait"] :is(.view-share, .done-mark > *) { animation-play-state: paused; }
+  }
+}
+@media (prefers-reduced-motion: reduce) { .tool-page .figure-change { display: none; } }
+@keyframes view-late { from { opacity: 0; } }
+@keyframes done-draw { from { stroke-dashoffset: 1; } }
+@keyframes figure-change { from { opacity: 0; transform: translateY(12px); } 18%, 65% { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-16px); } }
+@keyframes figure-change-over { from { opacity: 0; } 15%, 80% { opacity: 1; } to { opacity: 0; } }

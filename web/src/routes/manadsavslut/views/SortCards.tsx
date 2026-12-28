@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, type CSSProperties, type PointerEve
 import { useMessages } from '../../../components/LanguageProvider'
 import type { Treatment } from '../../../lib/manadsavslut'
 import { isModalOpen } from '../../../lib/modal-open'
-import { riseCard, throwCard } from '../motion'
+import { riseCard, throwCard } from '../../../lib/page-motion'
 import { fmtMoney } from '../shared'
 import { vm } from './messages'
 import type { SortCard } from './SortView'

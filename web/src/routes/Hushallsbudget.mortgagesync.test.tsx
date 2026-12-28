@@ -15,7 +15,7 @@
 //
 // The pure arithmetic is pinned in lib/mortgage-whatif.test.ts; the mock
 // boundary here is hushallsbudget-store + mortgage-store.
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultState, money } from '../lib/hushallsbudget'
@@ -34,17 +34,7 @@ vi.mock('../lib/hushallsbudget-store')
 vi.mock('../lib/mortgage-store')
 vi.mock('../lib/salary-store')
 vi.mock('../components/usePersonIdentity')
-// visx charts need a real ResizeObserver (absent in jsdom) — stub the donut.
-vi.mock('../components/charts/BudgetDonutChart', () => ({ default: () => null }))
-// NumberFlow's getSnapshotBeforeUpdate needs browser layout APIs jsdom lacks,
-// and a synced budget re-renders every summary figure. Swap the animated
-// numbers for plain spans — these specs assert persistence, not animation.
-vi.mock('../components/AnimatedNumber', () => ({
-  Money: ({ value }: { value: number }) => <span>{Math.round(value)}</span>,
-  Percent: ({ value }: { value: number }) => <span>{value}</span>,
-  Num: ({ value }: { value: number }) => <span>{value}</span>,
-  MoneyCompact: ({ value }: { value: number }) => <span>{Math.round(value)}</span>,
-}))
+vi.mock('@number-flow/react', () => import('../test/numberFlow'))
 // Freeze the clock the page captures, so "today's rate" is a fixed assertion
 // rather than whatever day CI happens to run on.
 vi.mock('../lib/date', async (importOriginal) => ({
@@ -103,8 +93,12 @@ function renderRoute() {
   const router = createMemoryRouter([
     { path: '/hushallsbudget', element: <Hushallsbudget /> },
     { path: '/', element: <div>Home</div> },
-  ], { initialEntries: ['/hushallsbudget'] })
+  ], { initialEntries: ['/hushallsbudget?view=costs'] })
   return render(<RouterProvider router={router} />)
+}
+
+async function openMortgage() {
+  fireEvent.click(await screen.findByRole('button', { name: /^Bolån / }))
 }
 
 // The save is debounced by 250 ms. Give it comfortably longer than that before
@@ -120,11 +114,11 @@ function bolanRowsInLastSave(): Row[] {
   return (calls.at(-1)![0] as BudgetState).costs.filter((row) => row.source === 'bolanekoll')
 }
 
-// The synced rows as the user reads them: label + amount, inside the Bolån card.
+// The synced rows as the user reads them: label + amount, inside the Bolån group.
 function renderedBolanRows(): Array<[string, string]> {
   return Array.from(document.querySelectorAll('.bolan-row')).map((row) => [
     row.querySelector('.b-label-static')!.textContent!,
-    row.querySelector('.b-amount-static')!.textContent!,
+    row.querySelector('.b-amount-static')!.textContent!.replace(/\u00a0/g, ' '),
   ])
 }
 
@@ -146,6 +140,7 @@ describe('Hushållsbudget — dated Bolånekoll sync', () => {
     })
     renderRoute()
     await waitFor(() => expect(bolanRowsInLastSave().map((row) => row.amount)).toEqual([8_550, 5_100]))
+    await openMortgage()
     expect(renderedBolanRows()).toEqual([
       ['Bolån — ränta', money(8_550)],
       ['Bolån — amortering', money(5_100)],
@@ -160,6 +155,7 @@ describe('Hushållsbudget — dated Bolånekoll sync', () => {
       { id: 'r-bolan-ranta', label: 'Bolån — ränta', amount: 8_550, owner: 'joint', source: 'bolanekoll' },
       { id: 'r-bolan-amort', label: 'Bolån — amortering', amount: 3_000, owner: 'joint', source: 'bolanekoll' },
     ]))
+    await openMortgage()
     expect(renderedBolanRows()).toEqual([
       ['Bolån — ränta', money(8_550)],
       ['Bolån — amortering', money(3_000)],
@@ -194,6 +190,7 @@ describe('Hushållsbudget — dated Bolånekoll sync', () => {
     expect(banner.textContent).toContain('tidigare värden behålls')
 
     // The retained rows are still on screen with their previous amounts…
+    await openMortgage()
     expect(renderedBolanRows()).toEqual([
       ['Bolån — ränta', money(9_125)],
       ['Bolån — amortering', money(2_500)],
@@ -220,6 +217,7 @@ describe('Hushållsbudget — dated Bolånekoll sync', () => {
     // behaviour, asserted so the new no-write branch cannot swallow it.
     vi.mocked(mortgageStore.loadMortgageSyncSnapshot).mockRejectedValue(new Error('offline'))
     renderRoute()
+    await openMortgage()
     await waitFor(() => expect(renderedBolanRows()).toEqual([
       ['Bolån — ränta', money(9_125)],
       ['Bolån — amortering', money(2_500)],

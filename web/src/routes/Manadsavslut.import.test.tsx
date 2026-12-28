@@ -5,10 +5,10 @@
 // here; only the store is mocked.
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { defaultSettings } from '../lib/manadsavslut'
+import { defaultSettings, makeItem, type Item } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
 import { cloudResult, importFile, openImport, renderMonthEnd } from '../test/monthEnd'
 
@@ -96,6 +96,19 @@ describe('Månadsavslut statement import — formats', () => {
     const drafts = vi.mocked(Store.addItems).mock.calls[0][0]
     expect(drafts.map(d => d.source)).toEqual(Array(drafts.length).fill('import:statement-preamble.xlsx (Kontoutdrag)'))
     expect(drafts.find(d => d.description === 'Nyårsmiddag')).toMatchObject({ date_purchased: '2025-12-31', enter_amount: 899 })
+  })
+
+  it('leaves somebody who went to another view while the rows were saved where they are', async () => {
+    const saved = { ...makeItem({ description: 'Tvål', enter_amount: 40 }), id: 'x', created_at: '2026-12-01T00:00:00Z' } as Item
+    vi.mocked(Store.listItemsDetailed).mockResolvedValue(cloudResult([saved]))
+    let done!: () => void
+    vi.mocked(Store.addItems).mockReturnValue(new Promise((resolve) => { done = () => resolve([saved]) }))
+    const user = userEvent.setup()
+    await drop(fixture('statement-preamble.xlsx'))
+    await user.click(await screen.findByRole('button', { name: /^Lägg till \d+ post/ }))
+    await user.click(screen.getByRole('link', { name: 'Köp' }))
+    await act(async () => done())
+    expect(screen.getByRole('link', { name: 'Köp' })).toHaveAttribute('aria-current', 'page')
   })
 
   it('offers a sheet picker for a two-sheet book and re-derives rows when switching to Blad2', async () => {

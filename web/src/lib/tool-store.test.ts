@@ -70,6 +70,7 @@ beforeEach(() => {
 })
 
 import type { WarningTool } from './i18n/errors'
+import { failedReads } from './read-status'
 import { createToolStateStore } from './tool-store'
 import { activateSyncIdentity, syncCoordinator } from './sync'
 
@@ -122,6 +123,15 @@ describe('createToolStateStore', () => {
     syncCoordinator.writeScoped('cache', JSON.stringify({ a: 7, b: 8 }))
     state.fail = true
     expect(await makeStore().load()).toEqual({ a: 7, b: 8 })
+  })
+
+  it('says when the cloud could not be read, so that nothing is mistaken for "nothing stored"', async () => {
+    state.fail = true
+    expect(await makeStore().load()).toBeNull()
+    expect([...failedReads()]).toEqual(['tool_state:t'])
+    state.fail = false
+    expect(await makeStore().load()).toBeNull()
+    expect([...failedReads()]).toEqual([])
   })
 
   it('does not claim an unscoped legacy blob for the active identity', async () => {

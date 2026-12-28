@@ -1,48 +1,14 @@
-/* hushallsbudget.css — Hushållsbudget route styles.
+/* hushallsbudget.css — Löner and the two pages that the salary emails open.
 
-   Faithful port of the standalone budget.css. Everything is scoped under
-   `.hb-root` (the route wrapper) via native CSS nesting, so the original
-   generic class names (.section, .b-row, .sum-card, .modal-overlay …) are
-   reused 1:1 with the original markup without leaking into the rest of the
-   suite. Design tokens come from the shared tokens.css; only the category
-   palette (--cat-*) — budget-only — is defined here. The page-header, buttons
-   and base resets come from global.css, matching the other React routes.
-
-   Route-local nesting keeps its generic names from colliding with shared
-   sheets, regardless of stylesheet import order. */
+   They grew out of the budget's first page, whose sections, income columns and
+   dialogs these are, under its `.hb-root`. The budget itself has budget-views.css. */
 
 .hb-root {
-  /* Category palette (--cat-1…8) is now the shared data-viz ramp in
-     tokens.css (plan 63) — defined on :root so Månadsavslut and Bolånekoll
-     read the same scheme; it still resolves here through inheritance. */
-
-  /* Lock the split view to the viewport on desktop; the columns scroll
-     independently. Under 900px (below) this relaxes to normal page flow. */
+  /* The page fills the screen and scrolls inside itself, except under 900px (below). */
   display: flex;
   flex-direction: column;
   height: 100svh;
   overflow: hidden;
-
-  /* ── Layout ─────────────────────────────────────────────────── */
-  .layout {
-    display: grid;
-    grid-template-columns: 1fr 380px;
-    gap: 0;
-    max-width: 1280px;
-    width: 100%;
-    margin: 0 auto;
-    flex: 1;
-    min-height: 0;
-  }
-
-  .inputs-col { padding: 2rem 2.25rem 3rem; overflow-y: auto; height: 100%; }
-  .summary-col {
-    padding: 2rem 1.75rem 3rem;
-    background: var(--paper-card);
-    border-left: 1px solid var(--rule);
-    overflow-y: auto;
-    height: 100%;
-  }
 
   /* ── Sections ───────────────────────────────────────────────── */
   .section {
@@ -63,32 +29,12 @@
     border-bottom: 1px solid var(--rule);
   }
 
-  .section-num {
-    font-family: var(--font-display);
-    font-size: 12px;
-    color: var(--accent);
-    background: var(--accent-faint);
-    border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
-    border-radius: 50%;
-    width: 24px; height: 24px;
-    display: flex; align-items: center; justify-content: center;
-    flex-shrink: 0;
-  }
-
   .section-title {
     font-size: 12.5px;
     font-weight: 600;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--ink-mid);
-  }
-
-  .section-total {
-    margin-left: auto;
-    font-family: var(--font-display);
-    font-size: 1.2rem;
-    color: var(--ink);
-    font-variant-numeric: tabular-nums;
   }
 
   .section-note {
@@ -122,28 +68,6 @@
   input[type="month"]:focus { border-color: var(--accent-light); background: var(--input-focus-bg); box-shadow: var(--ring); }
   input::placeholder { color: var(--ink-faint); }
   input[type="month"]::-webkit-calendar-picker-indicator { cursor: pointer; opacity: 0.6; }
-
-  /* ── Who's in the household ─────────────────────────────────── */
-  .who-row {
-    display: flex;
-    align-items: flex-end;
-    gap: 0.75rem;
-    margin-bottom: 1.4rem;
-  }
-  .who-field { flex: 1; display: flex; flex-direction: column; gap: 6px; }
-  .who-field label {
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--ink-soft);
-  }
-  .who-amp { font-family: var(--font-display); font-size: 1.3rem; color: var(--ink-faint); padding-bottom: 6px; }
-  /* Bound: canonical names + a link to the household dialog (plan 111). */
-  .who-row-bound { align-items: center; justify-content: space-between; flex-wrap: wrap; }
-  .who-bound-people { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
-  .who-bound-name { font-family: var(--font-display); font-size: 1.05rem; color: var(--ink); }
-  .who-manage { flex-shrink: 0; }
 
   /* ── Income columns ─────────────────────────────────────────── */
   .income-cols {
@@ -183,128 +107,6 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .income-list { display: flex; flex-direction: column; gap: 7px; margin-bottom: 7px; }
-
-  /* ── Owner blocks (joint / individual side-by-side) ─────────── */
-  .owner-block {
-    background: var(--paper-warm);
-    border: 1px solid var(--rule);
-    border-radius: var(--r-md);
-    padding: 0.9rem 1rem 0.8rem;
-  }
-  .owner-block-head {
-    display: flex;
-    align-items: baseline;
-    gap: 0.6rem;
-    margin-bottom: 0.7rem;
-    padding-bottom: 0.45rem;
-    border-bottom: 1px solid var(--rule);
-  }
-  .owner-block-title {
-    font-size: 12px;
-    font-weight: 600;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    color: var(--ink-mid);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .owner-block-tag {
-    font-size: 10px;
-    font-weight: 500;
-    letter-spacing: 0.02em;
-    text-transform: none;
-    color: var(--accent);
-  }
-  .owner-block-sub {
-    margin-left: auto;
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--ink);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .owner-split-label {
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.07em;
-    text-transform: uppercase;
-    color: var(--ink-soft);
-    margin: 1.1rem 0 0.6rem;
-  }
-  .owner-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem; }
-  .owner-col {
-    background: var(--paper-warm);
-    border: 1px solid var(--rule);
-    border-radius: var(--r-md);
-    padding: 0.85rem 0.85rem 0.7rem;
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-
-  /* Individual costs and savings share this card anatomy: a yielding name
-     track, a stable amount track and a reserved action track. Keep this
-     scoped to owner cards so joint categories and income retain their own
-     row contracts. */
-  .owner-col .owner-block-head {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 92px 26px;
-    align-items: center;
-    gap: 6px;
-  }
-  .owner-col .owner-block-title { grid-column: 1; }
-  .owner-col .owner-block-sub {
-    grid-column: 2;
-    margin-left: 0;
-    padding: 0 9px;
-    text-align: right;
-  }
-  .owner-col .b-list { flex: 1; }
-  .owner-col .b-row .name-display { align-items: flex-start; }
-  .owner-col .b-row .name-text {
-    overflow: visible;
-    white-space: normal;
-    text-overflow: clip;
-    overflow-wrap: anywhere;
-  }
-
-  .b-list { display: flex; flex-direction: column; gap: 7px; margin-bottom: 7px; min-width: 0; }
-
-  /* ── Editable rows (income / cost / saving) ─────────────────── */
-  .b-row {
-    display: grid;
-    grid-template-columns: 1fr 92px auto;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-  }
-
-  .b-row-label { font-size: 13px; padding: 7px 9px !important; }
-  .b-row-amount { text-align: right; font-size: 13px; padding: 7px 9px !important; font-variant-numeric: tabular-nums; }
-
-  .b-row-remove {
-    width: 26px; height: 26px;
-    flex-shrink: 0;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--ink-faint);
-    border-radius: 7px;
-    font-size: 17px;
-    line-height: 1;
-    cursor: pointer;
-    transition: color 0.15s, background 0.15s, border-color 0.15s;
-  }
-  .b-row-remove:hover { color: var(--warn); background: var(--warn-faint); border-color: var(--warn); }
-
-  /* Income columns remain compact; owner cards use the stable row grid above. */
-  .income-col .b-row { grid-template-columns: 1fr auto; }
-  .income-col .b-row-amount { grid-column: 1; }
-  .income-col .b-row-remove { grid-column: 2; grid-row: 1 / span 2; }
-
-  .owner-col .b-row { grid-template-columns: minmax(0, 1fr) 92px 26px; }
-
   .row-add-btn {
     align-self: flex-start;
     font-size: 12px;
@@ -312,286 +114,7 @@
     color: var(--ink-soft);
   }
 
-  /* ── Cost categories (joint) ────────────────────────────────── */
-  .cat-cards { display: flex; flex-direction: column; gap: 0.7rem; }
-  .add-cat-btn { margin: 0.1rem 0 0.2rem; }
-
-  .cat-card {
-    background: var(--paper-warm);
-    border: 1px solid var(--rule);
-    border-radius: var(--r-md);
-    padding: 0.8rem 0.9rem 0.7rem;
-    transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
-  }
-  .cat-card.drag-over {
-    border-color: var(--accent-light);
-    box-shadow: var(--ring);
-    background: var(--accent-faint);
-  }
-
-  .bolan-card {
-    margin-bottom: 0.7rem;
-    border-color: var(--accent-light);
-    background: var(--accent-faint);
-  }
-  .cat-name-static {
-    flex: 1;
-    min-width: 0;
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--ink);
-  }
-  .bolan-src {
-    font-size: 11.5px;
-    font-weight: 450;
-    color: var(--ink-soft);
-  }
-  .bolan-src a { color: var(--accent); text-underline-offset: 2px; }
-  /* Anchor the card total on the same label/amount/action grid as the rows below
-     so the header figure lines up with its two component amounts. The empty
-     third track mirrors the rows' remove column without rendering a control. */
-  .bolan-card .cat-head {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 92px 26px;
-    align-items: center;
-    gap: 6px; /* match .b-row so the total's column-2 track lines up with the rows' */
-  }
-  .bolan-card .cat-head .cat-name-static { grid-column: 1; padding-right: 0.5rem; }
-  .bolan-card .cat-head .cat-sub {
-    grid-column: 2;
-    padding: 0 9px;
-    text-align: right;
-  }
-  /* Mirror editable rows' amount + remove columns. The empty third track keeps
-     read-only amounts aligned without rendering a misleading remove control. */
-  .bolan-row { grid-template-columns: minmax(0, 1fr) 92px 26px; }
-  .b-label-static,
-  .b-amount-static {
-    padding: 7px 9px;
-    font-size: 13px;
-    color: var(--ink);
-  }
-  .b-label-static { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .b-amount-static {
-    grid-column: 2;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-  .link-btn {
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--accent);
-    font: inherit;
-    cursor: pointer;
-    text-decoration: underline;
-    text-underline-offset: 2px;
-  }
-  .link-btn:hover { color: var(--accent-light); }
-  .link-btn:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 3px; border-radius: 2px; }
-  .bolan-off { font-size: 11.5px; color: var(--ink-soft); }
-  .bolan-ghost,
-  .bolan-hint,
-  .bolan-warn {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
-    margin-bottom: 0.7rem;
-    padding: 0.75rem 0.9rem;
-    border: 1px dashed var(--rule);
-    border-radius: var(--r-md);
-    color: var(--ink-soft);
-    font-size: 12px;
-    line-height: 1.45;
-  }
-  .bolan-hint {
-    border-style: solid;
-    border-color: color-mix(in srgb, var(--accent) 25%, var(--rule));
-    background: var(--paper-warm);
-  }
-  /* Plan 126 §7 — the synced bolån figures could not be refreshed. Same warn
-     treatment as Bolånekoll's .missing-rate-prompt so the two pages read as one
-     signal; wrapping keeps the link on its own line on a 320 px screen. */
-  .bolan-warn {
-    flex-wrap: wrap;
-    border-style: solid;
-    border-color: var(--warn-light);
-    background: var(--warn-faint);
-    color: var(--ink-mid);
-  }
-  .bolan-warn b { color: var(--ink); }
-  .bolan-ghost .link-btn,
-  .bolan-hint .link-btn,
-  .bolan-warn .link-btn { flex-shrink: 0; font-size: 12px; }
-
-  .cat-head {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    margin-bottom: 0.6rem;
-    padding-bottom: 0.45rem;
-    border-bottom: 1px solid var(--rule);
-  }
-  .cat-name {
-    flex: 1;
-    min-width: 0;
-    font-size: 12.5px !important;
-    font-weight: 600 !important;
-    padding: 5px 8px !important;
-    background: transparent;
-    border-color: transparent;
-  }
-  .cat-name:hover { border-color: var(--rule); }
-  .cat-name:focus { border-color: var(--accent-light); background: var(--input-focus-bg); }
-  .cat-sub {
-    flex-shrink: 0;
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--ink);
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-  }
-  .cat-remove {
-    flex-shrink: 0;
-    width: 24px; height: 24px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--ink-faint);
-    border-radius: 6px;
-    font-size: 15px;
-    line-height: 1;
-    cursor: pointer;
-    transition: color 0.15s, background 0.15s, border-color 0.15s;
-  }
-  .cat-remove:hover { color: var(--warn); background: var(--warn-faint); border-color: var(--warn); }
-
-  /* ── Locked names (pen-to-edit) ─────────────────────────────── */
-  /* Drops into the same slot the name <input> occupied (1fr grid cell / flex:1),
-     with a transparent border so the row height doesn't jump locked↔editing. */
-  .name-display {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    border: 1px solid transparent;
-    border-radius: 7px;
-    cursor: default;
-  }
-  .name-text {
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    color: var(--ink);
-  }
-  .name-text.is-placeholder { color: var(--ink-faint); }
-
-  .name-edit-btn {
-    flex-shrink: 0;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 22px; height: 22px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--ink-faint);
-    border-radius: 6px;
-    cursor: pointer;
-    opacity: 0;
-    transition: opacity 0.15s, color 0.15s, background 0.15s, border-color 0.15s;
-  }
-  .name-display:hover .name-edit-btn,
-  .name-edit-btn:focus-visible { opacity: 1; }
-  .name-edit-btn:hover { color: var(--accent); background: var(--accent-faint); border-color: var(--accent-light); }
-  /* Touch devices have no hover — keep the pen visible. */
-  @media (hover: none) {
-    .name-edit-btn { opacity: 1; }
-  }
-  /* A finger needs more than the small marks these are drawn as: the area around
-     them counts too, without moving anything. */
-  @media (pointer: coarse) {
-    .name-edit-btn, .link-btn { position: relative; }
-    .name-edit-btn::after, .link-btn::after { content: ''; position: absolute; inset: -11px -6px; }
-    .hb-donut-key { min-height: 36px; }
-  }
-
-  /* Padding / type parity with the inputs they replace, per context. */
-  .b-row .name-display { padding: 7px 9px; font-size: 13px; }
-  .cat-head .name-display { padding: 5px 8px; }
-  .cat-head .name-text { font-size: 12.5px; font-weight: 600; }
-
-  .cat-list:empty {
-    min-height: 30px;
-    border: 1px dashed var(--rule);
-    border-radius: var(--r-sm);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .cat-list:empty::before {
-    content: 'Drop a cost here, or add one below';
-    font-size: 11px;
-    color: var(--ink-faint);
-  }
-
-  /* Draggable joint cost rows: drag handle in front of the label */
-  .b-row.b-draggable { grid-template-columns: auto 1fr 92px auto; }
-  .b-row.b-draggable.dragging { opacity: 0.4; }
-  .b-drag-handle {
-    color: var(--ink-faint);
-    font-size: 14px;
-    line-height: 1;
-    cursor: grab;
-    user-select: none;
-    -webkit-user-select: none;
-    padding: 0 1px;
-  }
-  .b-drag-handle:hover { color: var(--ink-soft); }
-  .b-drag-handle:active { cursor: grabbing; }
-
   /* ── The pot box ────────────────────────────────────────────── */
-  .pot-box {
-    margin-top: 1.4rem;
-    background: linear-gradient(160deg, var(--accent-faint), var(--paper-warm));
-    border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
-    border-radius: var(--r-md);
-    padding: 1.1rem 1.2rem;
-  }
-
-  .pot-flow {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.6rem;
-    flex-wrap: wrap;
-  }
-  .pot-flow-item { display: flex; flex-direction: column; align-items: center; gap: 1px; }
-  .pot-flow-label { font-size: 10.5px; color: var(--ink-soft); letter-spacing: 0.02em; }
-  .pot-flow-val { font-weight: 600; font-size: 14px; font-variant-numeric: tabular-nums; color: var(--ink); }
-  .pot-plus { font-size: 15px; color: var(--ink-faint); font-weight: 300; }
-
-  .pot-total-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    margin-top: 0.9rem;
-    padding-top: 0.8rem;
-    border-top: 1px dashed color-mix(in srgb, var(--accent) 30%, transparent);
-  }
-  .pot-total-label { font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink-mid); }
-  .pot-total-val { font-family: var(--font-display); font-size: 1.4rem; color: var(--ink); font-variant-numeric: tabular-nums; }
-
-  .pot-split-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    margin-top: 0.4rem;
-  }
-  .pot-split-label { font-size: 12.5px; color: var(--accent); font-weight: 550; }
-  .pot-split-val { font-family: var(--font-display); font-size: 1.55rem; color: var(--accent); font-variant-numeric: tabular-nums; }
 
   .pot-transfer {
     display: flex;
@@ -617,32 +140,9 @@
   .pot-transfer-text { font-size: 13.5px; color: var(--ink-mid); line-height: 1.35; }
   .pot-transfer-text strong { color: var(--ink); font-weight: 600; }
   .pot-transfer-text .pot-transfer-amount { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
-  .pot-transfer.even .pot-transfer-icon { background: var(--rule); color: var(--ink-soft); }
-  .pot-transfer-note { font-size: 11px; color: var(--ink-soft); margin-top: 0.45rem; line-height: 1.45; }
-  .pot-transfer-note:empty { display: none; }
 
-  /* Plan 139 — the compact "Löner för <månad>: <status>" row that links to
-     Löner. Text carries the status; the link is a plain text button. */
-  .salary-link-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 0.4rem 0.75rem;
-    margin-top: 1rem;
-    padding: 0.7rem 0.85rem;
-    background: var(--paper-warm);
-    border: 1px solid var(--rule);
-    border-radius: var(--r-md);
-    font-size: 13px;
-    color: var(--ink-mid);
-    line-height: 1.4;
-  }
-  .salary-link-row strong { color: var(--ink); font-weight: 600; }
-
-  /* Plan 132 — "Submitted via email" tag on a SalaryItemColumn head. Reuses
-     the .owner-block-tag look (small, accent-coloured, never the only cue —
-     it's text, not a dot). */
+  /* Plan 132 — "Submitted via email" tag on a SalaryItemColumn head. Text,
+     so that the colour is never the only cue. */
   .income-col-tag {
     display: block;
     font-size: 10px;
@@ -650,273 +150,6 @@
     color: var(--accent);
     white-space: normal;
   }
-
-  /* ── Summary cards ──────────────────────────────────────────── */
-  .summary-title {
-    font-family: var(--font-display);
-    font-size: 1.15rem;
-    font-weight: 400;
-    margin-bottom: 1.1rem;
-    color: var(--ink);
-  }
-
-  .sum-card {
-    position: relative;
-    background: var(--paper-warm);
-    border: 1px solid var(--rule);
-    border-radius: var(--r-md);
-    padding: 1.05rem 1.1rem;
-    margin-bottom: 0.75rem;
-  }
-
-  .sum-card-hero {
-    background: linear-gradient(160deg, var(--accent-faint), var(--paper-warm));
-    border-color: color-mix(in srgb, var(--accent) 30%, transparent);
-  }
-
-  .sum-card-title {
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.07em;
-    text-transform: uppercase;
-    color: var(--ink-soft);
-    margin-bottom: 0.45rem;
-  }
-
-  .sum-big {
-    font-family: var(--font-display);
-    font-size: 1.85rem;
-    font-weight: 400;
-    color: var(--ink);
-    letter-spacing: -0.015em;
-    line-height: 1.15;
-    font-variant-numeric: tabular-nums;
-  }
-  .sum-big.positive { color: var(--accent); }
-  .sum-big.negative { color: var(--warn); }
-
-  .sum-card-subtitle { font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
-
-  .sum-rows { margin-top: 0.6rem; }
-  .sum-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 0.75rem;
-    padding: 5px 0;
-    border-top: 1px solid var(--rule);
-    font-size: 13px;
-  }
-  .sum-row-label { color: var(--ink-soft); min-width: 0; }
-  .sum-row-val { font-weight: 550; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .sum-row-val.positive { color: var(--accent); }
-  .sum-row-val.negative { color: var(--warn); }
-
-  .sum-divider { border: none; border-top: 1px solid var(--rule); margin: 1.1rem 0; }
-
-  /* Per-person comparison — one shared table beats two cramped cards. */
-  .compare-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1fr);
-    column-gap: 0.6rem;
-    margin-top: 0.7rem;
-    align-items: baseline;
-  }
-  .compare-head {
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--ink);
-    text-align: right;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    padding-bottom: 7px;
-  }
-  .compare-head .person-label { justify-content: flex-end; }
-  .compare-head.is-self { border-bottom: 2px solid var(--accent); }
-  .compare-label {
-    font-size: 12px;
-    color: var(--ink-soft);
-    padding: 6px 0;
-    border-top: 1px solid var(--rule);
-  }
-  .compare-val {
-    font-size: 12.5px;
-    font-weight: 550;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    padding: 6px 0;
-    border-top: 1px solid var(--rule);
-  }
-  .compare-val.positive { color: var(--accent); }
-  .compare-val.negative { color: var(--warn); }
-  .compare-foot-label,
-  .compare-foot { border-top-width: 2px; font-weight: 600; padding-top: 7px; }
-  .compare-foot-label { color: var(--ink-mid); }
-
-  /* Household cashflow — the two leftovers combined, below the per-person grid */
-  .compare-household {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 0.75rem;
-    margin-top: 0.7rem;
-    padding-top: 0.7rem;
-    border-top: 1px solid var(--rule);
-  }
-  .compare-household-label {
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--ink-mid);
-  }
-  .compare-household-val {
-    font-family: var(--font-display);
-    font-size: 1.3rem;
-    font-variant-numeric: tabular-nums;
-    color: var(--ink);
-  }
-  .compare-household-val.positive { color: var(--accent); }
-  .compare-household-val.negative { color: var(--warn); }
-
-  /* ── Flow bar ───────────────────────────────────────────────── */
-  .flow-bar {
-    display: flex;
-    height: 12px;
-    border-radius: 6px;
-    overflow: hidden;
-    margin: 0.9rem 0 0.6rem;
-    background: var(--rule);
-  }
-  .flow-seg { height: 100%; transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1); }
-  .flow-seg.flow-joint { background: var(--accent); }
-  .flow-seg.flow-own { background: var(--accent-light); }
-  .flow-seg.flow-sav { background: var(--copper); }
-  .flow-seg.flow-left { background: var(--ink-faint); }
-
-  .flow-legend { display: flex; flex-wrap: wrap; gap: 0.4rem 0.9rem; }
-  .flow-key { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--ink-soft); }
-  .flow-key em { font-style: normal; font-weight: 600; color: var(--ink-mid); font-variant-numeric: tabular-nums; }
-  .flow-dot { width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0; }
-  .flow-dot.flow-joint { background: var(--accent); }
-  .flow-dot.flow-own { background: var(--accent-light); }
-  .flow-dot.flow-sav { background: var(--copper); }
-  .flow-dot.flow-left { background: var(--ink-faint); }
-
-  /* ── Doughnut chart ─────────────────────────────────────────── */
-  .chart-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
-
-  .chart-expand-btn {
-    flex-shrink: 0;
-    width: 28px; height: 28px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid var(--rule);
-    background: var(--paper-card);
-    color: var(--ink-soft);
-    border-radius: 7px;
-    line-height: 1;
-    cursor: pointer;
-    transition: color 0.15s, border-color 0.15s, background 0.15s;
-  }
-  .chart-expand-btn:hover { color: var(--accent); border-color: var(--accent-light); background: var(--paper-warm); }
-
-  /* Donut card grows to fit its canvas (fixed height) + the table legend
-     below, rather than a fixed box that starved the ring (plan 63). */
-  .chart-wrap { position: relative; margin-top: 0.5rem; }
-
-  /* visx donut — fills its container (the 240px card slot or the fullscreen
-     stage); the ring takes the space, the legend sits below it. */
-  .hb-donut { display: flex; flex-direction: column; gap: 0.75rem; }
-  .hb-donut-canvas { position: relative; }
-  /* Inline summary card: fixed, comfortably ≥160px (plan 63) — the ~90px
-     illegible donut was the legend blob starving it of height. */
-  .hb-donut--inline .hb-donut-canvas { height: 190px; }
-  /* Fullscreen overlay: fill the stage. */
-  .hb-donut--full { height: 100%; }
-  .hb-donut--full .hb-donut-canvas { flex: 1; min-height: 0; }
-  .hb-donut-center-label { fill: var(--ink-soft); font-weight: 600; }
-  .hb-donut-center-value {
-    fill: var(--ink);
-    font-family: var(--font-display);
-    font-variant-numeric: tabular-nums;
-  }
-  .hb-donut-center-sub { fill: var(--accent); font-weight: 600; }
-
-  /* Legend as a left-aligned table: swatch · name · right-aligned kr, sorted
-     largest-first to match the arc order — scannable, unlike the old centered
-     wrapped blob (plan 63). */
-  .hb-donut-legend { display: flex; flex-direction: column; gap: 1px; }
-  .hb-donut-key {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 3px 7px;
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: 6px;
-    cursor: default;
-    text-align: left;
-    font-family: inherit;
-    font-size: 12px;
-    line-height: 1.3;
-    transition: background 0.15s, border-color 0.15s;
-  }
-  .hb-donut-key.active { background: var(--paper-warm); border-color: var(--rule); }
-  .hb-donut-swatch { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
-  .hb-donut-key-label { color: var(--ink-mid); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .hb-donut-key-val { justify-self: end; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
-
-  /* ── Fullscreen chart overlay ───────────────────────────────── */
-  .chart-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 200;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    /* svh: a fixed inset:0 box is the large viewport on mobile, so centring in
-       it hid the panel's bottom behind the browser chrome. */
-    height: 100svh;
-    padding: clamp(0.75rem, 4vw, 2rem);
-    background: color-mix(in srgb, var(--ink) 55%, transparent);
-    -webkit-backdrop-filter: blur(6px);
-    backdrop-filter: blur(6px);
-    animation: hb-overlay-in 0.2s ease;
-  }
-  .chart-overlay[hidden] { display: none; }
-
-  .chart-overlay-inner {
-    position: relative;
-    width: min(900px, 100%);
-    /* A fixed `height` cannot shrink, so on a short viewport the panel used to
-       overflow its backdrop rather than fit inside it — cap it too. */
-    height: min(80svh, 760px);
-    max-height: 100%;
-    display: flex;
-    flex-direction: column;
-    background: var(--paper-card);
-    border: 1px solid var(--rule);
-    border-radius: var(--r-lg);
-    box-shadow: var(--shadow-md);
-    padding: 1.25rem 1.4rem 1.4rem;
-    animation: hb-rise-in 0.3s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  .chart-overlay-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    margin-bottom: 0.6rem;
-  }
-  .chart-overlay-title { font-family: var(--font-display); font-size: 1.35rem; color: var(--ink); }
-  .chart-overlay-close { width: 30px; height: 30px; font-size: 18px; }
-  .chart-overlay-stage { position: relative; flex: 1; min-height: 0; }
 
   /* ── Modal (salary submit + history) — native <dialog> via DialogShell ──── */
   /* The dialog IS the card (like bk-dialog): native centres it in the top layer
@@ -1010,7 +243,6 @@
     color: var(--ink-soft);
   }
   .field-optional { font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--ink-faint); }
-  .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
 
   .salary-preview {
     margin-top: 0.3rem;
@@ -1067,97 +299,22 @@
     transition: color 0.15s, background 0.15s, border-color 0.15s;
   }
   .sal-row-remove:hover { color: var(--warn); background: var(--warn-faint); border-color: var(--warn); }
-
-  /* ── Mobile key-figures bar ─────────────────────────────────── */
-  .mobile-bar {
-    display: none;
-    position: fixed;
-    left: 0; right: 0; bottom: 0;
-    z-index: 60;
-    background: var(--glass);
-    -webkit-backdrop-filter: blur(14px);
-    backdrop-filter: blur(14px);
-    border-top: 1px solid var(--rule);
-    padding: 10px 1.25rem calc(10px + env(safe-area-inset-bottom));
-  }
-  .mobile-bar-inner { display: flex; justify-content: space-between; gap: 1.5rem; max-width: 480px; margin: 0 auto; }
-  .mobile-stat { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-  .mobile-stat-label { font-size: 10px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-soft); }
-  .mobile-stat-val { font-family: var(--font-display); font-size: 1.15rem; font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
-  .mobile-stat-val.positive { color: var(--accent); }
-  .mobile-stat-val.negative { color: var(--warn); }
-  .mobile-stat:last-child { text-align: right; }
 }
 
 /* Background scroll while a dialog is open is locked globally now — see
    `html:has(dialog:modal)` in global.css, which covers .hb-modal too. */
 
-@keyframes hb-rise-in {
-  from { opacity: 0; transform: translateY(14px); }
-  to   { opacity: 1; transform: none; }
-}
-@keyframes hb-overlay-in { from { opacity: 0; } to { opacity: 1; } }
-
 /* ── Responsive ─────────────────────────────────────────────── */
-@media (max-width: 1080px) {
-  .hb-root .layout { grid-template-columns: 1fr 340px; }
-  .hb-root .inputs-col { padding: 1.5rem 1.5rem 3rem; }
-  .hb-root .summary-col { padding: 1.5rem 1.25rem 3rem; }
-}
 
 @media (max-width: 900px) {
   /* Relax the viewport lock — the page scrolls normally on mobile. */
   .hb-root { height: auto; overflow: visible; }
-  .hb-root .layout { grid-template-columns: 1fr; flex: none; height: auto; min-height: auto; }
-  .hb-root .inputs-col { overflow-y: visible; height: auto; padding: 1.25rem 1rem 0.5rem; }
-  .hb-root .summary-col {
-    overflow-y: visible; height: auto;
-    border-left: none; border-top: 1px solid var(--rule);
-    padding: 1.5rem 1rem calc(5.5rem + env(safe-area-inset-bottom));
-    background: transparent;
-  }
   .hb-root .page-header { position: sticky; top: 0; }
   .hb-root .section { padding: 1.2rem 1.1rem 1.3rem; }
-  .hb-root .mobile-bar { display: block; }
 }
 
 @media (max-width: 600px) {
-  /* On a phone, names are the content people need to recognise. Let them
-     wrap while the amount field yields to a compact, still usable width. */
-  .hb-root .b-row,
-  .hb-root .b-row.b-draggable { grid-template-columns: minmax(0, 1fr) 88px auto; }
-  .hb-root .b-row.b-draggable { grid-template-columns: auto minmax(0, 1fr) 88px auto; }
-  .hb-root .b-row-amount { min-width: 0; }
-  .hb-root .b-row .name-display { align-items: flex-start; }
-  .hb-root .b-row .name-text,
-  .hb-root .b-label-static {
-    overflow: visible;
-    white-space: normal;
-    text-overflow: clip;
-    overflow-wrap: anywhere;
-  }
-  .hb-root .bolan-row,
-  .hb-root .bolan-card .cat-head { grid-template-columns: minmax(0, 1fr) 88px 26px; }
-
   /* Income columns go full-width; their rows return to a single wide line. */
   .hb-root .income-cols { grid-template-columns: 1fr; }
-  .hb-root .income-col .b-row,
-  .hb-root .owner-col .b-row { grid-template-columns: minmax(0, 1fr) 88px 26px; }
-  .hb-root .income-col .b-row-amount { grid-column: auto; }
-  .hb-root .income-col .b-row-remove { grid-column: auto; grid-row: auto; }
-  .hb-root .owner-col .owner-block-head { grid-template-columns: minmax(0, 1fr) 88px 26px; }
-  .hb-root .bolan-ghost,
-  .hb-root .bolan-hint { align-items: flex-start; flex-direction: column; }
 }
 
-/* Stack owner cards before their three-track rows become cramped. */
-@media (max-width: 680px) {
-  .hb-root .owner-cols { grid-template-columns: 1fr; }
-}
-
-@media (max-width: 480px) {
-  .hb-root .sum-big { font-size: 1.65rem; }
-  /* Below 480px the legend table IS the chart — a sub-160px ring is more
-     decoration than data, so drop it and let the sorted rows carry it (plan 63). */
-  .hb-root .hb-donut--inline .hb-donut-canvas { display: none; }
-}

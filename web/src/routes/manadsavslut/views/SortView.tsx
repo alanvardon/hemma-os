@@ -7,13 +7,14 @@ import Segmented from '../../../components/Segmented'
 import { stockholmTodayISO } from '../../../lib/date'
 import { defaultTriageMonth, monthKey, monthLabel, otherPerson, triageMonthKeys, type Item, type Person, type Treatment } from '../../../lib/manadsavslut'
 import { m, NO_DESCRIPTION } from '../messages'
-import { boxOf, burst, fly, pulse } from '../motion'
+import { boxOf, burst, fly, pulse } from '../../../lib/page-motion'
 import { fmtMoney } from '../shared'
 import type { BankFeed } from '../useBankFeed'
 import type { MonthEnd } from '../useMonthEnd'
 import type { NewRow, Sorting } from '../useSorting'
 import { MiniBalance } from './Balance'
-import { DoneMark } from './Explain'
+import { DoneMark } from '../../../components/Explain'
+import { m as explainM } from '../../../components/Explain.messages'
 import { vm } from './messages'
 import SortCards from './SortCards'
 
@@ -47,6 +48,7 @@ export default function SortView({ monthEnd, feed, sorting, bank, importSection,
 }) {
   const t = useMessages(m)
   const v = useMessages(vm)
+  const x = useMessages(explainM)
   const s = v.sort
   const { lang } = useLang()
   const [mode, setMode] = useState<'list' | 'cards'>('list')
@@ -101,12 +103,12 @@ export default function SortView({ monthEnd, feed, sorting, bank, importSection,
   useEffect(() => {
     if (!arrived || greeted.current === arrived) return
     greeted.current = arrived
-    const from = boxOf(page.current?.querySelector('[data-bank] .ma-round')), to = boxOf(page.current?.querySelector('[data-fresh] h2'))
+    const from = boxOf(page.current?.querySelector('[data-bank] .view-round')), to = boxOf(page.current?.querySelector('[data-fresh] h2'))
     arrived.ids.slice(0, 7).forEach((_, i) => void fly(from, to, { color: 'var(--accent-light)', delay: i * 80, lift: 50 }))
   }, [arrived])
   const hadSome = useRef(false)
   useEffect(() => {
-    if (done && hadSome.current) setTimeout(() => burst(boxOf(page.current?.querySelector('.ma-done-mark')), 34), 620)
+    if (done && hadSome.current) setTimeout(() => burst(boxOf(page.current?.querySelector('.done-mark')), 34), 620)
     hadSome.current = !nothing
   }, [done, nothing])
 
@@ -154,7 +156,7 @@ export default function SortView({ monthEnd, feed, sorting, bank, importSection,
 
   return (
     <section className={`ma-sorting is-${mode}`} ref={page} tabIndex={-1} aria-label={v.tabs.sort}>
-      {explain && <div className="ma-lead"><p>{v.lead.sort} <button type="button" className="link-btn" aria-haspopup="dialog" onClick={onGuide}>{v.lead.more}</button></p></div>}
+      {explain && <div className="view-lead"><p>{v.lead.sort} <button type="button" className="link-btn" aria-haspopup="dialog" onClick={onGuide}>{x.more}</button></p></div>}
       {importSection ?? (<>
         {bank}
         <div className={'ma-sort is-' + mode}>

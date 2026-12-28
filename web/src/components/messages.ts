@@ -471,8 +471,6 @@ export const m = defineMessages({
       policyRateAria: 'Styrränta över tid: förändringar sedan 2010',
       equityStackAria: 'Eget kapital mot banken över tid',
       equityStackTotal: 'Totalt · värde',
-      donutAria: 'Vart potten går',
-      ofPot: (pct: number) => `${pct}% av potten`,
     },
     amortPlanner: {
       currentBalance: 'Nuvarande skuld',
@@ -962,8 +960,6 @@ export const m = defineMessages({
       policyRateAria: `${T.styrranta.en} over time: changes since 2010`,
       equityStackAria: 'Equity vs bank over time',
       equityStackTotal: 'Total · value',
-      donutAria: 'Where the pot goes',
-      ofPot: (pct: number) => `${pct}% of the pot`,
     },
     amortPlanner: {
       currentBalance: 'Current balance',
