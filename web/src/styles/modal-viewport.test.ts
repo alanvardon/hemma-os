@@ -57,21 +57,15 @@ describe('modal viewport sizing', () => {
   })
 
   it('pins fixed-position overlays to the small viewport', () => {
-    // These are not in the top layer, so they can size themselves directly —
+    // It is not in the top layer, so it can size itself directly —
     // `height: 100svh` both covers and centres within the visible band.
-    for (const [file, selector] of [
-      ['modals.css', '.modal-backdrop'],
-      ['charts.css', '.chart-overlay-backdrop'],
-    ] as const) {
-      expect(declarations(read(file), selector, 'height'), `${file} ${selector}`).toEqual(['100svh'])
-    }
+    expect(declarations(read('modals.css'), '.modal-backdrop', 'height')).toEqual(['100svh'])
   })
 
   it('never sizes a modal surface with vh', () => {
     const surfaces = [
       ['modals.css', '.modal {', 'max-height'],
       ['modals.css', '.save-prompt-box', 'max-height'],
-      ['charts.css', '.chart-overlay-panel', 'max-height'],
     ] as const
 
     for (const [file, selector, prop] of surfaces) {

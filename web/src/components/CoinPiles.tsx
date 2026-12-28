@@ -1,19 +1,22 @@
 import { useEffect, useRef } from 'react'
-import { PILES, type Dealt, type Pile } from '../../lib/konsult-view'
-import { isCalm } from '../../lib/page-motion'
-import { isVtActive } from '../../lib/viewTransition'
-import { COLOR } from './shared'
+import type { Coins } from '../lib/coins'
+import { isCalm } from '../lib/page-motion'
+import { isVtActive } from '../lib/viewTransition'
 
-/** Coins beside each other in a pile, and how high there is always room for. */
-const WIDE = 4, ROWS = 12
-const COLUMNS = 5
-/** What is kept and what is missing are never there at once, and share a place. */
-const COLUMN: Record<Pile, number> = { pocket: 0, pension: 1, tax: 2, costs: 3, kept: 4, missing: 4 }
+export interface CoinPile<Key extends string> {
+  key: Key
+  /** Two that are never there at once can share a place. */
+  column: number
+  /** `var(--…)`. */
+  color: string
+  /** Only an outline: money that was never paid. */
+  hollow?: boolean
+}
 const HOP_MS = 620, HOP = 46, FALL_MS = 560
 
 /** Column, place across the pile, and row from the floor: all three also in between. */
 type Place = [column: number, across: number, row: number]
-interface Coin { pile: Pile; was: Pile; from: Place; to: Place; start: number; ms: number; falls?: boolean }
+interface Coin { pile: string; was: string; from: Place; to: Place; start: number; ms: number; falls?: boolean }
 
 const across = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (2 - 2 * t) ** 2 / 2)
 /** Down like something heavy, and a little bounce. */
@@ -30,17 +33,26 @@ const token = (color: string, styles: CSSStyleDeclaration) => styles.getProperty
  * frame while a slider was dragged. Coins that change pile hop over to it; the others
  * stay. It is only a picture: the amounts are written under it.
  */
-export default function CoinPiles({ coins }: { coins: Dealt }) {
+export default function CoinPiles<Key extends string>({ coins, piles, className, wide = 4, rows: least = 12 }: {
+  coins: Coins<Key>
+  /** From left to right. Must stay the same. */
+  piles: readonly CoinPile<Key>[]
+  className: string
+  /** Coins beside each other in a pile, and how high there is always room for. */
+  wide?: number
+  rows?: number
+}) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const show = useRef<(coins: Dealt) => void>(undefined)
+  const show = useRef<(coins: Coins<Key>) => void>(undefined)
 
   useEffect(() => {
     const element = canvas.current!, pen = element.getContext('2d')
     if (!pen) return
     const calm = isCalm()
-    const all = new Map<number, Coin>()
-    let width = 0, height = 0, size = 0, wanted = ROWS, rows = ROWS
-    let colors = {} as Record<Pile, string>
+    const all = new Map<number, Coin>(), columns = 1 + Math.max(...piles.map((pile) => pile.column))
+    const hollow = new Set<string>(piles.flatMap((pile) => (pile.hollow ? pile.key : [])))
+    let width = 0, height = 0, size = 0, wanted = least, rows = least
+    let colors = {} as Record<string, string>
     let frame = 0, seen = calm || typeof IntersectionObserver === 'undefined'
 
     const draw = (now: number) => {
@@ -51,7 +63,7 @@ export default function CoinPiles({ coins }: { coins: Dealt }) {
       rows += (wanted - rows) * (calm ? 1 : 0.18)
       if (Math.abs(wanted - rows) > 0.01) moving = true
       else rows = wanted
-      size = Math.min(height / rows, width / COLUMNS / (WIDE + 0.7))
+      size = Math.min(height / rows, width / columns / (wide + 0.7))
       pen.clearRect(0, 0, width, height)
       // Those in the air are drawn last, over the others.
       const list = [...all.values()].map((coin) => {
@@ -63,7 +75,7 @@ export default function CoinPiles({ coins }: { coins: Dealt }) {
         if (coin.falls && t === 0) continue
         const [column, x, row] = coin.falls ? coin.to : placeOf(coin, now)
         const lift = t === 1 ? 0 : coin.falls ? (1 - down(t)) * height : HOP * 4 * t * (1 - t)
-        circle((column + 0.5) * width / COLUMNS + (x - WIDE / 2 + 0.5) * size, height - (row + 0.5) * size - lift, coin, t)
+        circle((column + 0.5) * width / columns + (x - wide / 2 + 0.5) * size, height - (row + 0.5) * size - lift, coin, t)
       }
       if (moving) next()
     }
@@ -71,10 +83,10 @@ export default function CoinPiles({ coins }: { coins: Dealt }) {
     const circle = (x: number, y: number, coin: Coin, t: number) => {
       const r = Math.max(1, size / 2 - 0.5)
       const round = (radius: number) => { pen.beginPath(); pen.arc(x, y, radius, 0, Math.PI * 2) }
-      const disc = (pile: Pile) => {
-        if (pile === 'missing') {
+      const disc = (pile: string) => {
+        if (hollow.has(pile)) {
           round(r - 1)
-          pen.strokeStyle = colors.missing
+          pen.strokeStyle = colors[pile]
           pen.lineWidth = 1.5
           pen.setLineDash([3, 2.5])
           pen.stroke()
@@ -106,10 +118,10 @@ export default function CoinPiles({ coins }: { coins: Dealt }) {
       const now = performance.now(), first = all.size === 0
       const left = new Set(all.keys())
       let order = 0
-      for (const pile of PILES) {
+      for (const { key: pile, column } of piles) {
         dealt[pile].forEach((id, n) => {
           left.delete(id)
-          const to: Place = [COLUMN[pile], n % WIDE, Math.floor(n / WIDE)]
+          const to: Place = [column, n % wide, Math.floor(n / wide)]
           const coin = all.get(id)
           if (!coin) {
             // `start` is set when they are first seen; until then `from` has the wait.
@@ -123,14 +135,14 @@ export default function CoinPiles({ coins }: { coins: Dealt }) {
         })
       }
       for (const id of left) all.delete(id)
-      wanted = Math.max(ROWS, ...PILES.map((pile) => Math.ceil(dealt[pile].length / WIDE)))
+      wanted = Math.max(least, ...piles.map((pile) => Math.ceil(dealt[pile.key].length / wide)))
       if (first) rows = wanted
       next()
     }
 
     const readColors = () => {
       const styles = getComputedStyle(element)
-      colors = Object.fromEntries(PILES.map((pile) => [pile, token(COLOR[pile], styles)])) as Record<Pile, string>
+      colors = Object.fromEntries(piles.map((pile) => [pile.key, token(pile.color, styles)]))
       next()
     }
     const measure = () => {
@@ -158,8 +170,8 @@ export default function CoinPiles({ coins }: { coins: Dealt }) {
     }, { threshold: 0.3 })
     watch?.observe(element)
     return () => { cancelAnimationFrame(frame); resized.disconnect(); theme.disconnect(); watch?.disconnect(); all.clear() }
-  }, [])
+  }, [piles, wide, least])
   useEffect(() => { show.current?.(coins) }, [coins])
 
-  return <canvas ref={canvas} className="kk-coins" aria-hidden="true" />
+  return <canvas ref={canvas} className={className} aria-hidden="true" />
 }

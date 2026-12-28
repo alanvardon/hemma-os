@@ -26,7 +26,6 @@ vi.mock('../lib/studentloan-store')
 vi.mock('../App', () => ({ useTheme: () => ({ theme: 'light', toggleTheme: () => {} }) }))
 vi.mock('../lib/toolTransition', () => ({ useToolPageActive: () => false }))
 vi.mock('@number-flow/react', () => ({ default: ({ value }: { value: number }) => <span>{value}</span> }))
-vi.mock('../components/charts/StudentLoanChart', () => ({ default: () => <div /> }))
 installNativeDialog()
 
 // A minute on each side of midnight in Sweden, when it is still 2026 in UTC.
@@ -106,8 +105,9 @@ describe('Löneväxling', () => {
 describe('Studielån', () => {
   it('starts with the rate and threshold in force today', async () => {
     renderAt(FIRST_OF_2027, <StudentLoan />)
-    await waitFor(() => expect(screen.getByLabelText('Base interest rate')).toHaveValue('4,1'))
-    expect(digits('Threshold')).toBe('26900')
+    await userEvent.click(await screen.findByRole('button', { name: /^What we count with/ }))
+    expect(screen.getByLabelText('The loan’s rate')).toHaveValue('4,1')
+    expect(digits('Sweden overseas threshold')).toBe('26900')
     expect(StudentLoanStore.save).not.toHaveBeenCalled()
   })
 })

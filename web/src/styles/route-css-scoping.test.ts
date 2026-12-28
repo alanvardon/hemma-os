@@ -11,9 +11,6 @@ type RouteSheet = {
 
 const routeSheets: readonly RouteSheet[] = [
   { file: 'home.css', root: '.hub-root' },
-  { file: 'konsultkalkyl.css', root: '.sl-root' },
-  { file: 'lonevaxling.css', root: '.sl-root' },
-  { file: 'student-loan.css', root: '.sl-root' },
   { file: 'bolanekoll.css', root: '.bk-root' },
   { file: 'manadsavslut.css', root: '.ma-root' },
   { file: 'budget-views.css', root: '.bu-root' },
@@ -25,6 +22,7 @@ const routeSheets: readonly RouteSheet[] = [
   { file: 'purchase-views.css', root: '.bo-root' },
   { file: 'sacrifice-views.css', root: '.lv-root' },
   { file: 'contractor-views.css', root: '.kk-root' },
+  { file: 'loan-views.css', root: '.sl-root' },
   // The CV editor sheets sit beside the route. They scope with `:where(root)`
   // so specificity stays what it was before scoping. The page sheet has its own
   // root because CvPage also renders in the print portal, outside `.cv-editor`.

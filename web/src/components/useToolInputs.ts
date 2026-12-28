@@ -11,7 +11,7 @@ export type InputsStatus = 'loading' | 'failed' | 'example' | 'own'
 
 /** What a calculator counts with: read once, and saved a moment after every change, or
  *  at once when the page is left. `store` and `tool` must stay the same. */
-export function useToolInputs<Inputs extends { kommun?: string }>({ store, tool, example }: {
+export function useToolInputs<Inputs extends object>({ store, tool, example }: {
   store: { load: () => Promise<Inputs | null>; save: (inputs: Inputs) => Promise<void> }
   /** Its row in `tool_state`. */
   tool: string
@@ -49,7 +49,7 @@ export function useToolInputs<Inputs extends { kommun?: string }>({ store, tool,
   }, [saveNow])
 
   const edit = useCallback((change: Partial<Inputs>) => {
-    const next = tidyKommun({ ...now.current, ...change })
+    const next = tidyKommun<Inputs & { kommun?: string }>({ ...now.current, ...change })
     now.current = next
     unsaved.current = next
     setInputs(next)
