@@ -3,14 +3,6 @@
    (A CSS-Modules refactor is an optional later cleanup — parity first.) */
 
 /* ── Fields & inputs ────────────────────────────────────────── */
-.field-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1.1rem 1.4rem;
-}
-
-.field-grid.full { grid-template-columns: 1fr; }
-.field-grid.three { grid-template-columns: 1fr 1fr 1fr; }
 
 .field {
   display: flex;
@@ -143,49 +135,6 @@ input::placeholder { color: var(--ink-faint); }
   background: var(--paper-card);
 }
 
-/* ── Stress slider ──────────────────────────────────────────── */
-.stress-slider-wrap { margin-top: 0.5rem; }
-.stress-slider-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.6rem; }
-.stress-slider-label { font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-soft); }
-.stress-slider-rate { font-size: 26px; font-weight: 400; font-family: var(--font-display); color: var(--ink); font-variant-numeric: tabular-nums; }
-
-.stress-slider-input {
-  width: 100%;
-  -webkit-appearance: none;
-  appearance: none;
-  height: 6px;
-  border-radius: 3px;
-  background: linear-gradient(90deg, var(--accent) 0%, var(--accent) var(--fill, 26%), var(--rule) var(--fill, 26%));
-  outline: none;
-  cursor: pointer;
-}
-
-.stress-slider-input::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 22px; height: 22px;
-  border-radius: 50%;
-  background: var(--paper-card);
-  border: 2px solid var(--accent);
-  cursor: grab;
-  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.22);
-  transition: transform 0.15s;
-}
-
-.stress-slider-input::-webkit-slider-thumb:hover { transform: scale(1.12); }
-.stress-slider-input::-webkit-slider-thumb:active { cursor: grabbing; }
-
-.stress-slider-input::-moz-range-thumb {
-  width: 18px; height: 18px;
-  border-radius: 50%;
-  background: var(--paper-card);
-  border: 2px solid var(--accent);
-  cursor: grab;
-  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.22);
-}
-
-.stress-slider-bounds { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-soft); margin-top: 6px; margin-bottom: 1rem; }
-
 .sum-card {
   position: relative;
   background: var(--paper-warm);
@@ -205,15 +154,6 @@ input::placeholder { color: var(--ink-faint); }
   border-top: 1px solid var(--rule);
   font-size: 13px;
 }
-
-/* ── Toggle switch ──────────────────────────────────────────── */
-.toggle { position: relative; width: 38px; height: 21px; flex-shrink: 0; }
-.toggle input { opacity: 0; width: 0; height: 0; }
-.toggle-slider { position: absolute; inset: 0; background: var(--ink-faint); border-radius: 21px; cursor: pointer; transition: background 0.2s; }
-.toggle-slider::before { content: ''; position: absolute; width: 15px; height: 15px; left: 3px; top: 3px; background: var(--on-accent); border-radius: 50%; box-shadow: 0 1px 3px rgba(0,0,0,0.25); transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
-.toggle input:checked + .toggle-slider { background: var(--accent); }
-.toggle input:checked + .toggle-slider::before { transform: translateX(17px); }
-.toggle input:focus-visible + .toggle-slider { box-shadow: var(--ring); }
 
 /* ── Shared tool shell: Bolånekoll + Månadsavslut ───────────────
    Both routes are faithful ports of standalone apps that share one design
@@ -395,57 +335,21 @@ input::placeholder { color: var(--ink-faint); }
 }
 .save-state.show { opacity: 1; transform: none; }
 
-/* ── Mobile key-figures bar ─────────────────────────────────── */
-.mobile-bar {
-  display: none;
-  position: fixed;
-  left: 0; right: 0; bottom: 0;
-  z-index: 60;
-  background: var(--glass);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-  border-top: 1px solid var(--rule);
-  padding: 10px 1.25rem calc(10px + env(safe-area-inset-bottom));
-}
-
-.mobile-bar-inner {
-  display: flex;
-  justify-content: space-between;
-  gap: 1.5rem;
-  max-width: 480px;
-  margin: 0 auto;
-}
-
-.mobile-stat { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.mobile-stat-label { font-size: 10px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-soft); }
-.mobile-stat-val { font-family: var(--font-display); font-size: 1.15rem; font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
-.mobile-stat-val.positive { color: var(--accent); }
-.mobile-stat-val.negative { color: var(--warn); }
-.mobile-stat:last-child { text-align: right; }
-
 /* ── Responsive ─────────────────────────────────────────────── */
 @media (max-width: 1080px) {
   .layout { grid-template-columns: 1fr 340px; }
-  .inputs-col { padding: 1.5rem 1.5rem 3rem; }
 }
 
 @media (max-width: 900px) {
-  /* html/body scroll-lock release for calc-layout routes already lives,
-     properly scoped, in global.css (`html.calc-layout, html.calc-layout
-     body`) — an unscoped duplicate here was overriding `html`'s
-     `overflow-x: clip` (see global.css) on every route, not just these. */
   body { background: var(--paper); }
   .layout { grid-template-columns: 1fr; flex: none; height: auto; min-height: auto; }
-  .inputs-col { overflow-y: visible; height: auto; padding: 1.25rem 1rem 0.5rem; }
   .page-header { position: sticky; top: 0; padding: 0.9rem 1rem; }
   .page-header .tagline { display: none; }
   .header-brand { gap: 0.6rem; }
   .section { padding: 1.2rem 1.1rem 1.3rem; }
-  .mobile-bar { display: block; }
 }
 
 @media (max-width: 480px) {
-  .field-grid, .field-grid.three { grid-template-columns: 1fr; }
   .header-actions .btn:not(.theme-toggle-btn):not(.lang-toggle-btn) { padding: 7px 12px; font-size: 12px; }
 }
 

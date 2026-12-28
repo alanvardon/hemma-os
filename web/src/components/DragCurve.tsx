@@ -65,6 +65,10 @@ export default function DragCurve({ value, drawn = value, min, max, step, arrow,
           const end = pointX > LABEL + 8
           // To the right of the point the line may climb through the amount, which then goes above it.
           const over = end ? pointY : y(amount(inside(at + LABEL / (width - 2 * EDGE) * (max - min)))) + 14
+          // Where the line falls to the star, its name would lie on the line.
+          const under = star && star.at > min && amount(inside(star.at - (max - min) / pieces / 2)) > amount(star.at) + (high - low) * 0.04
+          // At the very bottom there are the ends' names, so it goes beside it.
+          const beside = under && y(amount(star.at)) > FLOOR - 24
           const markX = mark && mark.at >= min && mark.at <= max ? x(mark.at) : null
           const markEnd = markX !== null && markX > width * 0.74
           return (
@@ -83,7 +87,7 @@ export default function DragCurve({ value, drawn = value, min, max, step, arrow,
               {star && !onStar && star.at >= min && star.at <= max && (
                 <g className="drag-star" transform={`translate(${x(star.at)} ${y(amount(star.at))})`}>
                   <path className="drag-star-shape" d={STAR} />
-                  {Math.abs(x(star.at) - pointX) > LABEL + 12 && <text y="-17" textAnchor="middle">{star.text}</text>}
+                  {Math.abs(x(star.at) - pointX) > LABEL + 12 && <text x={beside ? -18 : 0} y={beside ? -2 : under ? 27 : -17} textAnchor={beside ? 'end' : 'middle'}>{star.text}</text>}
                 </g>
               )}
               <line className="drag-drop" x1={pointX} x2={pointX} y1={pointY} y2={floor} />

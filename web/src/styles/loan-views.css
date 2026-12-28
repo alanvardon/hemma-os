@@ -1,0 +1,103 @@
+/* loan-views.css — Studielån: the scale, the years with their coins, and the three ways. */
+
+.sl-root {
+  .sl-answer { font-size: clamp(44px, 6.4vw, 68px); line-height: 1.04; white-space: normal; text-wrap: balance; }
+  .sl-answer > span { display: inline-block; }
+  .sl-figure { position: relative; width: max-content; margin: 4px 0 8px; }
+  .sl-gain { margin: 14px 0 0; font-size: 16px; line-height: 1.4; color: var(--ink); }
+  .sl-gain b { position: relative; margin-right: 3px; font: 400 30px/1.2 var(--font-display); color: var(--ink); white-space: nowrap; }
+  .sl-gain small { display: block; font-size: 14px; color: var(--ink-soft); }
+  .sl-gain .figure-change { left: 0; bottom: 100%; font-size: 20px; }
+  .sl-says { min-height: 46px; max-width: 60ch; margin-top: 8px; color: var(--ink-mid); text-wrap: pretty; }
+  .sl-hint { text-align: center; }
+  /* The answer stays beside the sliders while they are dragged. */
+  @media (min-width: 821px) { .sl-pair > .view-result { position: sticky; top: calc(var(--notice-height, 0px) + 92px); } }
+
+  /* ── The scale ── */
+  .sl-scale { display: block; width: 100%; max-width: 400px; margin: 14px auto 0; overflow: visible; }
+  .sl-scale path { stroke-linecap: round; stroke-linejoin: round; }
+  .sl-post { fill: none; stroke: var(--ink-soft); stroke-width: 3; }
+  .sl-arm { fill: none; stroke: var(--ink); stroke-width: 4; }
+  .sl-strings { fill: none; stroke: var(--ink-soft); stroke-width: 1.2; }
+  .sl-bowl { fill: var(--paper-warm); stroke: var(--ink); stroke-width: 1.8; }
+  .sl-knot { fill: var(--ink); }
+  .sl-pivot { fill: var(--copper); stroke: var(--paper); stroke-width: 2; }
+  .sl-coin { stroke: rgb(0 0 0 / 0.26); stroke-width: 1; }
+  /* The pans turn back as much as the beam turns, so that they always hang down. */
+  .sl-beam { transform: rotate(var(--turn)); }
+  .sl-pan { transform: rotate(calc(-1 * var(--turn))); }
+  .sl-sides { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 400px; margin: 4px auto 12px; padding: 0; text-align: center; }
+  .sl-sides li { display: grid; justify-items: center; align-content: start; }
+  .sl-sides span { font-weight: 550; }
+  .sl-sides b { font: 400 26px/1.25 var(--font-display); white-space: nowrap; }
+  .sl-sides small { font-size: 13px; line-height: 1.4; color: var(--ink-soft); }
+  .sl-sides .is-best b { color: var(--accent); }
+  .sl-sides em, .sl-ways em { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; font-style: normal; font-size: 13.5px; font-weight: 600; color: var(--accent); }
+
+  /* ── The years ── */
+  .sl-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+  .sl-when { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 28px 48px; align-items: start; }
+  .drag-curve .drag-amount { paint-order: stroke; stroke: var(--paper); stroke-width: 5px; stroke-linejoin: round; }
+  .sl-coins h3 { min-height: 44px; margin: 0; font: 550 15px/1.45 var(--font-ui); letter-spacing: 0; }
+  .sl-coins h3 small { display: block; font-weight: 400; font-size: 13px; color: var(--ink-soft); }
+  .sl-piles-drawn { display: block; width: 100%; height: 160px; margin-top: 8px; border-bottom: 1.8px solid var(--ink); }
+  .sl-piles { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 8px 0 0; padding: 0; text-align: center; }
+  .sl-piles b { display: block; font: 400 22px/1.25 var(--font-display); white-space: nowrap; }
+  .sl-piles small { display: block; min-height: 34px; padding-inline: 3px; font-size: 12.5px; line-height: 1.35; color: var(--ink-soft); }
+
+  .sl-tips .btn-quiet { flex: none; }
+  .sl-foot { max-width: 76ch; margin-top: 18px; font-size: 13px; line-height: 1.55; color: var(--ink-soft); }
+
+  /* ── The three ways ── */
+  .sl-letter { max-width: 60ch; margin-top: 10px; }
+  .sl-letter b { font-weight: 550; color: var(--warn); }
+  .sl-ways { list-style: none; margin: 0; padding: 0; display: grid; gap: 26px; }
+  .sl-ways > li { display: grid; grid-template-columns: 170px minmax(0, 1fr) 130px; align-items: center; gap: 8px 18px; }
+  .sl-ways p b { font-weight: 600; }
+  .sl-ways p small { display: block; font-size: 13px; line-height: 1.4; color: var(--ink-soft); }
+  .sl-ways > li > div { display: grid; gap: 4px; }
+  .sl-ways i { display: block; min-width: 2px; height: 20px; border-radius: 5px; background: var(--accent); transition: width 0.55s var(--ease-out); }
+  .sl-ways i + i { height: 10px; background: var(--ink-faint); }
+  .sl-ways > li:not(.is-best) i:first-child { background: color-mix(in oklab, var(--accent) 50%, var(--paper)); }
+  .sl-way-sum { text-align: right; }
+  .sl-ways .sl-way-sum b { font: 400 26px/1.2 var(--font-display); white-space: nowrap; }
+  .sl-ways .is-best .sl-way-sum b { color: var(--accent); }
+  .sl-key { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 18px 0; font-size: 13.5px; color: var(--ink-mid); }
+  .sl-key span { display: flex; align-items: center; gap: 7px; }
+  .sl-key i { width: 13px; height: 13px; border-radius: 4px; background: var(--accent); }
+  .sl-key span + span i { background: var(--ink-faint); }
+  .sl-chart { height: 300px; margin-bottom: 8px; }
+
+  .sl-switch { cursor: pointer; }
+  .sl-switch .switch { justify-self: end; }
+
+  @media (max-width: 820px) {
+    .sl-pair.sl-pair { gap: 22px; }
+    .sl-when { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+    .sl-buttons { width: 100%; }
+    .sl-buttons .btn-quiet { flex: 1 1 auto; justify-content: center; padding-inline: 10px; }
+    .sl-coins h3 { min-height: 0; }
+    .sl-piles-drawn { height: 148px; }
+    .sl-ways > li { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }
+    .sl-ways > li > div { grid-row: 2; grid-column: 1 / -1; }
+    .sl-chart { height: 260px; margin-inline: -8px; }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sl-root {
+    .sl-answer > span { --rise: 18px; animation: motion-rise 0.55s var(--ease-out); }
+    .sl-beam, .sl-pan { transition: transform 0.9s cubic-bezier(0.3, 1.7, 0.5, 1); }
+    .sl-coin { animation: sl-drop 0.5s cubic-bezier(0.5, 0, 0.6, 1) calc(var(--n) * 55ms + 0.1s) backwards; }
+    .sl-sides em svg, .sl-ways em svg { animation: view-pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1); }
+    .sl-piles li { --rise: 10px; animation: motion-rise 0.5s var(--ease-out) 0.5s backwards; }
+    .sl-piles li:nth-child(2) { animation-delay: 0.6s; }
+    .sl-piles li:nth-child(3) { animation-delay: 0.7s; }
+    .sl-tips .view-round svg { animation: view-pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) 0.2s backwards; }
+    .sl-ways i { transform-origin: left; animation: view-grow 0.8s var(--ease-out) 0.15s backwards; }
+    .sl-ways li:nth-child(2) i { animation-delay: 0.3s; }
+    .sl-ways li:nth-child(3) i { animation-delay: 0.45s; }
+    :is(html[data-vt-dir], [data-reveal="wait"]) :is(.sl-coin, .sl-piles li, .sl-ways i, .view-round svg) { animation-play-state: paused; }
+  }
+}
+@media (prefers-reduced-motion: reduce) { .sl-root .sl-ways i { transition: none; } }
+@keyframes sl-drop { from { transform: translateY(-70px); opacity: 0; } 75% { transform: none; } 88% { transform: translateY(-3px); } }

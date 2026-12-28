@@ -91,14 +91,10 @@ dialog:modal {
    :modal generalises it to every native dialog.) */
 html:has(dialog:modal) { overflow: hidden; }
 
-/* Default: page scrolls normally (hub, future scrollable routes).
-   The .calc-layout class is toggled onto <html> by the Studielån route to
-   lock the viewport and let each column scroll independently. */
 /* clip (not hidden) — cannot create a scroll container, so it can't eat
    scroll gestures or break position:sticky; guards the overscanned hero
    canvas (see home.css .hero-canvas) at the viewport level. */
 html { min-height: 100%; overflow-x: clip; }
-html.calc-layout, html.calc-layout body { height: 100%; overflow: hidden; }
 
 body {
   font-family: var(--font-ui);
@@ -134,26 +130,6 @@ body::before {
   display: flex;
   flex-direction: column;
   min-height: 100svh;
-}
-
-html.calc-layout #root {
-  height: 100%;
-  min-height: 0;
-}
-
-/* Restore the flex/height chain for route wrappers that carry .vt-page. */
-.sl-root {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-}
-
-/* On small screens the columns switch to overflow-y:visible and expect the
-   page to scroll — release the viewport lock so content is reachable. */
-@media (max-width: 900px) {
-  html.calc-layout, html.calc-layout body { height: auto; overflow: visible; }
-  html.calc-layout #root { height: auto; min-height: 100svh; }
 }
 
 ::selection { background: var(--accent); color: var(--on-accent); }
@@ -452,15 +428,6 @@ html.calc-layout #root {
   min-height: 0;
 }
 
-.inputs-col {
-  padding: 2rem 2.25rem 3rem;
-  overflow-y: auto;
-  height: 100%;
-  /* Grid items default to min-width auto — nowrap text inside would set the
-     whole column's min-content and overflow the viewport on phones. */
-  min-width: 0;
-}
-
 /* ── Sections (input column cards) ──────────────────────────── */
 .section {
   background: var(--paper-card);
@@ -469,35 +436,6 @@ html.calc-layout #root {
   box-shadow: var(--shadow-sm);
   padding: 1.5rem 1.6rem 1.6rem;
   margin-bottom: 1.25rem;
-}
-
-.section-label {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 1.25rem;
-  padding-bottom: 0.85rem;
-  border-bottom: 1px solid var(--rule);
-}
-
-.section-num {
-  font-family: var(--font-display);
-  font-size: 12px;
-  color: var(--accent);
-  background: var(--accent-faint);
-  border: 1px solid color-mix(in oklch, var(--accent) 25%, transparent);
-  border-radius: 50%;
-  width: 24px; height: 24px;
-  display: flex; align-items: center; justify-content: center;
-  flex-shrink: 0;
-}
-
-.section-title {
-  font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--ink-mid);
 }
 
 /* Summary column + all component styles live in components.css */

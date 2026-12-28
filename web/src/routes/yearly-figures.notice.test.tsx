@@ -25,7 +25,6 @@ vi.mock('../lib/hushallsbudget-store')
 vi.mock('../App', () => ({ useTheme: () => ({ theme: 'light', toggleTheme: () => {} }) }))
 vi.mock('../lib/toolTransition', () => ({ useToolPageActive: () => false }))
 vi.mock('@number-flow/react', () => ({ default: ({ value }: { value: number }) => <span>{value}</span> }))
-vi.mock('../components/charts/StudentLoanChart', () => ({ default: () => <div /> }))
 
 import Bostadskalkyl from './Bostadskalkyl'
 import Konsultkalkyl from './Konsultkalkyl'
@@ -138,6 +137,9 @@ describe('Löneväxling', () => {
 })
 
 describe('Studielån', () => {
+  let removeDialog = () => {}
+  beforeEach(() => { removeDialog = installNativeDialog() })
+  afterEach(() => { removeDialog() })
   const saved = { ...defaultStudentLoanInputs('2026-03-01'), balance_gbp: 12_345, se_threshold_gbp: 25_000 }
 
   it.each([
@@ -153,9 +155,10 @@ describe('Studielån', () => {
     expect(StudentLoanStore.save).not.toHaveBeenCalled()
     await userEvent.click(button)
 
-    expect(StudentLoanStore.save).toHaveBeenCalledExactlyOnceWith({ ...saved, interest_rate: 4.1 })
-    expect(field('Base interest rate')).toHaveValue('4,1')
+    await waitFor(() => expect(StudentLoanStore.save).toHaveBeenCalledExactlyOnceWith({ ...saved, interest_rate: 4.1 }))
     expect(notice()).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /^What we count with/ }))
+    expect(field('The loan’s rate')).toHaveValue('4,1')
     if (fails) expect(await screen.findByText(failureText)).toBeInTheDocument()
     else expect(screen.queryByText(failureText)).toBeNull()
   })
