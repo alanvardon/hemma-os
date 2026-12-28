@@ -14,7 +14,8 @@ import { vm } from './views/messages'
 export type NewRow = SuggestedRow<Bank.InboxRow>
 export type Purchase = LabelledPurchase<Bank.InboxRow>
 /** A purchase from the bank, or one saved as "ask later", and what was chosen for it. */
-export type Choice = { how: Treatment } & ({ row: Bank.InboxRow; item?: undefined } | { item: Item; row?: undefined })
+/** `there`: left out since it is saved already, and not because it isn't shared. */
+export type Choice = { how: Treatment; there?: boolean } & ({ row: Bank.InboxRow; item?: undefined } | { item: Item; row?: undefined })
 export type Choices = Readonly<Record<string, Treatment>>
 const idOf = (choice: Choice) => (choice.row ?? choice.item).id
 
@@ -61,6 +62,7 @@ function keepChoices(userId: string, { choices, second }: Kept): void {
 
 /**
  * Sorting purchases. A choice is only noted (`choices`) until `add` saves them all.
+ * That a purchase is there already is added at once: nothing new will count.
  *
  * What is added leaves the list at once and is then saved: the items FIRST, and the
  * bank rows are marked as decided only when that has worked. An error puts the
@@ -230,7 +232,7 @@ export function useSorting(monthEnd: MonthEnd, feed: BankFeed) {
     monthEnd.flashSaved()
     monthEnd.undo.offer(marked ? message : t.imp.bankNotMarked, async () => {
       for (const restore of restores) await restore()
-      setChoices((now) => ({ ...now, ...Object.fromEntries(chosen.map((choice) => [idOf(choice), choice.how])) }))
+      setChoices((now) => ({ ...now, ...Object.fromEntries(chosen.filter((choice) => !choice.there).map((choice) => [idOf(choice), choice.how])) }))
     })
     return done
   }

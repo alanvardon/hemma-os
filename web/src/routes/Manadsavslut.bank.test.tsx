@@ -302,23 +302,69 @@ describe('sorting', () => {
       expect(saved.getByText('Tillagt 1 dec')).toBeInTheDocument()
       expect(saved.getByText('“Julmat”')).toBeInTheDocument()
       expect(await screen.findByText(/^Troligen samma köp/)).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: /^Samma köp/ })).toHaveAttribute('aria-pressed', 'false')
-      expect(screen.getByRole('group', { name: 'Dina val' })).toHaveTextContent('Inget valt än · 1 kvar att välja')
+      // Both answers count at once, so there is nothing to add.
+      expect(screen.queryByRole('group', { name: 'Dina val' })).toBeNull()
+      expect(Bank.markInbox).not.toHaveBeenCalled()
       await userEvent.click(saved.getByRole('button', { name: 'Visa köpet' }))
       expect(document.querySelector('dialog.ma-dialog[open]')).not.toBeNull()
     })
 
-    it('"Samma köp" leaves the one from the bank out, and saves nothing twice', async () => {
+    it('"Samma köp" takes the pair away at once, and nothing is left to do', async () => {
       cloud = [twin('x1')]
       renderMonthEnd('sort')
       await press(/^Samma köp/)
-      expect(screen.getByRole('group', { name: 'Dina val' })).toHaveTextContent('1 fanns redan')
-      expect(Bank.markInbox).not.toHaveBeenCalled()
-      await addChosen()
       await waitFor(() => expect(Bank.markInbox).toHaveBeenCalledWith(['r1'], 'dismissed'))
       expect(await screen.findByText('ICA Maxi: Samma köp')).toBeInTheDocument()
-      expect(await screen.findByText('Ett fanns redan och räknas en gång.')).toBeInTheDocument()
+      await waitFor(() => expect(screen.queryByRole('heading', { name: /^Redan med/ })).toBeNull())
+      expect(await screen.findByRole('heading', { name: 'Allt är sorterat' })).toBeInTheDocument()
       expect(Store.addItems).not.toHaveBeenCalled()
+      expect(cloud).toHaveLength(1)
+    })
+
+    it('says that nothing new is left also when there is something to talk about', async () => {
+      cloud = [twin('x1'), item('x2', { description: 'Present', enter_amount: 560, date_purchased: '2026-11-20', fronted_by: 'a', pending: true })]
+      renderMonthEnd('sort')
+      await screen.findByRole('heading', { name: /^Redan med/ })
+      expect(screen.queryByText('Alla nya köp är sorterade')).toBeNull()
+      await press(/^Samma köp/)
+      expect(await screen.findByRole('heading', { name: 'Alla nya köp är sorterade' })).toBeInTheDocument()
+      expect(screen.getByText('Bara 1 kvar att prata om. Det kan vänta.')).toBeInTheDocument()
+    })
+
+    it('only that pair goes: what is chosen for the others is not saved with it', async () => {
+      cloud = [twin('x1')]
+      inbox = [inboxRow('r1', 'ICA Maxi', 249), inboxRow('r3', 'Webhallen', 80)]
+      renderMonthEnd('sort')
+      await sortAs('Webhallen', 'Dela')
+      await press(/^Samma köp/)
+      await waitFor(() => expect(group('Redan med?')).toEqual([]))
+      expect(ready()).toEqual(['Webhallen'])
+      expect(vi.mocked(Bank.markInbox).mock.calls.flatMap(([ids]) => ids)).toEqual(['r1'])
+      expect(Store.addItems).not.toHaveBeenCalled()
+      expect(screen.getByRole('group', { name: 'Dina val' })).toHaveTextContent('1 delas')
+    })
+
+    it('the pair comes back with "Ångra", and is asked about again', async () => {
+      cloud = [twin('x1')]
+      renderMonthEnd('sort')
+      await press(/^Samma köp/)
+      await screen.findByText('ICA Maxi: Samma köp')
+      await press('Ångra')
+      await waitFor(() => expect(group('Redan med?')).toEqual(['ICA Maxi']))
+      expect(Bank.restoreInbox).toHaveBeenCalledWith(['r1'])
+      expect(Store.removeItems).not.toHaveBeenCalled()
+      expect(JSON.stringify(localStorage)).not.toContain('exclude')
+    })
+
+    it('a pair that could not be left out comes back, with the error', async () => {
+      cloud = [twin('x1')]
+      vi.mocked(Bank.markInbox).mockRejectedValue(new Bank.BankFeedClientError('db_error'))
+      renderMonthEnd('sort')
+      await press(/^Samma köp/)
+      expect(await screen.findByText('Köpet kunde inte lämnas utanför. Försök igen.')).toBeInTheDocument()
+      await waitFor(() => expect(group('Redan med?')).toEqual(['ICA Maxi']))
+      expect(screen.queryByText('Räknas en gång. Det från banken tas inte med.')).toBeNull()
+      expect(screen.queryByRole('heading', { name: 'Allt är sorterat' })).toBeNull()
     })
 
     it('"Två olika köp" makes it a new one to choose for, also after a reload', async () => {
@@ -346,7 +392,7 @@ describe('sorting', () => {
       inbox = [inboxRow('r1', 'ICA Maxi', 249), inboxRow('r3', 'Coop', 249)]
       renderMonthEnd('sort')
       await press('Samma köp, alla 2')
-      await press('Lägg till 2')
+      expect(await screen.findByText('2 fanns redan och räknas en gång')).toBeInTheDocument()
       await waitFor(() => expect(vi.mocked(Bank.markInbox).mock.calls.flatMap(([ids, state]) => (state === 'dismissed' ? ids : [])).sort()).toEqual(['r1', 'r3']))
       expect(Store.addItems).not.toHaveBeenCalled()
     })
@@ -359,7 +405,8 @@ describe('sorting', () => {
       cloud = [twin('x1')]
       renderMonthEnd('sort')
       await waitFor(() => expect(group('Redan med?')).not.toEqual([]))
-      expect(within(screen.getByRole('group', { name: 'Dina val' })).getByRole('button', { name: 'Lägg till' })).toBeDisabled()
+      expect(screen.queryByRole('group', { name: 'Dina val' })).toBeNull()
+      expect(Store.addItems).not.toHaveBeenCalled()
     })
   })
 

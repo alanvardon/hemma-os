@@ -12,10 +12,13 @@ import { usePurchaseWords } from './usePurchaseWords'
 
 /**
  * A purchase from the bank beside the saved one that it is like, with what is known
- * about each. The user says whether they are the same: nothing is filled in.
+ * about each. The user says whether they are the same: nothing is filled in. Either
+ * answer takes the pair away at once.
  */
-export default function ComparePair({ card, likely, nameOf, actions, onSame, onSecond }: {
+export default function ComparePair({ card, same, likely, nameOf, actions, onSame, onSecond }: {
   card: PairCard
+  /** Just said to be the same: on its way out. */
+  same: boolean
   likely: 'second' | 'same' | null
   nameOf: (p: Person) => string
   actions: PurchaseActions
@@ -26,7 +29,6 @@ export default function ComparePair({ card, likely, nameOf, actions, onSame, onS
   const s = v.sort
   const words = usePurchaseWords(nameOf)
   const { match } = card.pair
-  const same = card.how === 'exclude'
   const label = match.paid ? 'settled' : match.pending ? 'pending' : match.split ? 'split' : 'full'
   const open = match.paid ? match.payment_id && (() => actions.onOpenPayment(match.payment_id!)) : () => actions.onOpen(match.id)
   const added = Number.isNaN(Date.parse(match.created_at)) ? null : stockholmTodayISO(new Date(match.created_at))
@@ -56,7 +58,7 @@ export default function ComparePair({ card, likely, nameOf, actions, onSame, onS
       </div>
       {(same || likely) && <p className="ma-compare-hint" data-hint={same ? 'done' : likely}><Icon icon={same ? Check : Lightbulb} size={16} />{same ? s.countsOnce : likely === 'second' ? s.hintSecond : s.hintSame}</p>}
       <div className="ma-compare-pick" role="group" aria-label={s.howMany(card.name)}>
-        <button type="button" className="ma-choice" aria-pressed={same} onClick={onSame}>{s.isSame}<small>{s.isSameText}</small></button>
+        <button type="button" className="ma-choice" onClick={onSame}>{s.isSame}<small>{s.isSameText}</small></button>
         <button type="button" className="ma-choice" onClick={onSecond}>{s.isTwo}<small>{s.isTwoText}</small></button>
       </div>
     </div>

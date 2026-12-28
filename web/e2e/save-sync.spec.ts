@@ -1902,7 +1902,10 @@ test('bank feed: opening asks the bank by itself, and what is sorted is there af
   await expect(page.getByRole('group', { name: 'Dina val' })).toContainText('2 delas · 1 kvar att välja')
   expect(backend.bank.inbox.map((r) => r.state)).toEqual(['new', 'new', 'new'])
   await toSort(page, 'ICA Testbutik').getByRole('button', { name: /^Samma köp/ }).click()
-  await page.getByRole('button', { name: 'Lägg till 3' }).click()
+  // That is saved at once, and the pair is gone. The others wait for "Lägg till".
+  await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['dismissed', 'new', 'new'])
+  await expect(page.getByRole('heading', { name: /^Redan med/ })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Lägg till 2' }).click()
   await expect(page.getByRole('heading', { name: 'Allt är sorterat' })).toBeVisible()
   await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['dismissed', 'imported', 'imported'])
 

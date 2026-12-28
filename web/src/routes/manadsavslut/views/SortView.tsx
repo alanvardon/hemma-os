@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import AnimatedRows from '../../../components/AnimatedRows'
 import DoneMark from '../../../components/DoneMark'
 import { m as explainM } from '../../../components/Explain.messages'
@@ -40,7 +41,8 @@ export interface PairCard extends SortCard { pair: DuplicateRow<InboxRow> }
 
 /**
  * All that is to be sorted, in one list. What was chosen last time is filled in, and
- * the rest is marked. Nothing is saved before "Add", which takes everything chosen.
+ * the rest is marked. Nothing is saved before "Add", which takes everything chosen,
+ * except that a purchase is there already: that is saved when it is said.
  */
 export default function SortView({ monthEnd, feed, sorting, bank, importSection, explain, nameOf, actions, onGuide, onSettle }: {
   monthEnd: MonthEnd
@@ -63,8 +65,8 @@ export default function SortView({ monthEnd, feed, sorting, bank, importSection,
   const [oneByOne, setOneByOne] = useState(false)
   const [monthChoice, setMonthChoice] = useState<string | null>(null)
   const [added, setAdded] = useState<ReadonlySet<string>>(new Set())
-  /** Of the added: those that were there already. */
-  const [addedThere, setAddedThere] = useState<readonly string[]>([])
+  /** Said to be there already. */
+  const [merged, setMerged] = useState<ReadonlySet<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const page = useRef<HTMLElement>(null)
   const { fresh, duplicates, talk, choices, itemsNow } = sorting
@@ -89,26 +91,25 @@ export default function SortView({ monthEnd, feed, sorting, bank, importSection,
   const cards = fresh.filter(shown).sort(newest).map((row) => cardOf(row))
   const todo = cards.filter((card) => !card.how)
   const ready = cards.filter((card) => card.how)
-  // One that may be there already is never filled in, and what was chosen before it was
-  // known doesn't count: first it has to be said that it is another purchase.
-  const same = duplicates.filter(shown).sort(newest).map((row): PairCard => ({ ...cardOf(row), how: choices[row.id] === 'exclude' ? 'exclude' : null, pair: row }))
+  // For one that may be there already, what was chosen before that was known doesn't
+  // count: first it has to be said that it is another purchase.
+  const same = duplicates.filter(shown).sort(newest).map((row): PairCard => ({ ...cardOf(row), how: null, pair: row }))
   const likely = (card: PairCard) => likelyMatch(card.pair, feed.decidedRead === 'yes', Date.now())
-  const surelySame = same.filter((card) => !card.how && likely(card) === 'same')
+  const surelySame = same.filter((card) => likely(card) === 'same')
   const talkCards = talk.map((item): SortCard => ({
     id: item.id, item, name: words.name(item.description), when: words.day(item.date_purchased), cardName: s.card(nameOf(item.fronted_by)),
     payer: item.fronted_by, amount: item.enter_amount, last: null, how: choices[item.id] ?? null,
   }))
-  const chosen = [...ready, ...same.filter((card) => card.how), ...talkCards.filter((card) => card.how && card.how !== 'pending')]
+  const chosen = [...ready, ...talkCards.filter((card) => card.how && card.how !== 'pending')]
   const picked = chosen.map((card): Choice => (card.row ? { row: card.row, how: card.how! } : { item: card.item!, how: card.how! }))
   const has = (...hows: Treatment[]) => chosen.filter((card) => hows.includes(card.how!)).length
-  const count = { shared: has('split', 'full'), own: ready.filter((card) => card.how === 'exclude').length + talkCards.filter((card) => card.how === 'exclude').length, there: same.filter((card) => card.how).length, later: has('pending'), left: todo.length + same.filter((card) => !card.how).length }
+  const count = { shared: has('split', 'full'), own: ready.filter((card) => card.how === 'exclude').length + talkCards.filter((card) => card.how === 'exclude').length, later: has('pending'), left: todo.length + same.length }
   const after = netBalance(sorting.withChoices(picked).filter((item) => !item.paid && !item.pending))
 
-  const nothing = !rows.length && !talk.length && !sorting.saving
-  const done = nothing && feed.known && !!monthEnd.read
+  // Nothing new is left. What is saved as "ask later" can wait, and is counted beside it.
+  const done = !rows.length && !sorting.saving && feed.known && !!monthEnd.read
   // What was just added, unless it has been undone.
   const just = sorting.purchases.filter((one) => added.has(one.id) && one.label !== 'choose')
-  const there = addedThere.filter((id) => !rows.some((row) => row.id === id)).length
   const now = netBalance(itemsNow.filter((item) => !item.paid && !item.pending))
   const cardsMode = oneByOne && todo.length > 0
 
@@ -124,7 +125,7 @@ export default function SortView({ monthEnd, feed, sorting, bank, importSection,
     const from = boxOf(page.current?.querySelector('[data-bank] .view-round')), to = boxOf(page.current?.querySelector('[data-fresh] h2'))
     arrived.ids.slice(0, 7).forEach((_, i) => void fly(from, to, { color: 'var(--accent-light)', delay: i * 80, lift: 50 }))
   }, [arrived])
-  const finished = done || just.length + there > 0
+  const finished = done || just.length > 0
   const wasFinished = useRef(finished)
   useEffect(() => {
     if (finished && !wasFinished.current) setTimeout(() => burst(boxOf(page.current?.querySelector('.done-mark')), 34), 620)
@@ -146,6 +147,18 @@ export default function SortView({ monthEnd, feed, sorting, bank, importSection,
     if (todo.some((one) => one.id === card.id)) moveFocus(card.id)
     sorting.choose(card.id, how)
   }
+  /** Saved at once, so that only what is left to do is left on the page. */
+  async function isThere(pairs: readonly PairCard[]) {
+    const ids = pairs.map((card) => card.id)
+    if (pairs.length === 1) moveFocus(ids[0])
+    // Drawn before the pair is gone: this is how it looks on its way out.
+    flushSync(() => setMerged((now) => new Set([...now, ...ids])))
+    const saved = await sorting.add(pairs.map((card): Choice => ({ row: card.pair, how: 'exclude', there: true })), pairs.length === 1 ? s.sortedOne(pairs[0].name, s.isSame) : s.sameMany(pairs.length))
+    if (!page.current?.contains(document.activeElement)) page.current?.focus({ preventScroll: true })
+    // Not saved, or later undone: then it is asked about once more.
+    if (saved.length) await new Promise((done) => setTimeout(done, 900))
+    setMerged((now) => new Set([...now].filter((id) => !ids.includes(id))))
+  }
   /** It leaves for the new ones: its amount shows the way there. */
   function second(card: SortCard) {
     const from = amountOf(card.id)
@@ -161,10 +174,9 @@ export default function SortView({ monthEnd, feed, sorting, bank, importSection,
     const one = chosen.length === 1 ? chosen[0] : null
     setBusy(true)
     try {
-      const ids = await sorting.add(picked, one ? s.sortedOne(one.name, 'pair' in one ? s.isSame : words.labelOf(one.how!, one.payer, one.amount)) : s.sortedMany(chosen.length))
+      const ids = await sorting.add(picked, one ? s.sortedOne(one.name, words.labelOf(one.how!, one.payer, one.amount)) : s.sortedMany(chosen.length))
       if (!ids.length) return
       setAdded(new Set(ids))
-      setAddedThere(same.map((card) => card.id).filter((id) => ids.includes(id)))
       page.current?.focus({ preventScroll: true })
       page.current?.scrollIntoView?.({ behavior: isCalm() ? 'auto' : 'smooth', block: 'start' })
     } finally { setBusy(false) }
@@ -205,9 +217,8 @@ export default function SortView({ monthEnd, feed, sorting, bank, importSection,
           <div className="ma-even">
             <DoneMark />
             <div>
-              <h2 className="big">{done ? s.done : s.sortedCount(just.length + there)}</h2>
-              {there > 0 && <p className="view-soft">{s.wereThere(there)}</p>}
-              <p className="view-soft">{just.length + there > 0 ? (now.from && now.to ? s.nowOwes(nameOf(now.from), nameOf(now.to), fmtMoney(now.amount)) : v.why.even + '.') : s.doneText}</p>
+              <h2 className="big">{!done ? s.sortedCount(just.length) : talk.length ? s.doneNew : s.done}</h2>
+              <p className="view-soft">{just.length > 0 ? (now.from && now.to ? s.nowOwes(nameOf(now.from), nameOf(now.to), fmtMoney(now.amount)) : v.why.even + '.') : talk.length ? s.doneTalk(talk.length) : s.doneText}</p>
               {done && <button type="button" className="btn-go" onClick={onSettle}>{s.goSettle}</button>}
             </div>
           </div>
@@ -225,11 +236,11 @@ export default function SortView({ monthEnd, feed, sorting, bank, importSection,
         {same.length > 0 && (
           <div className="ma-group">
             {head(s.duplicates, same.length, s.duplicatesText, {
-              left: same.some((card) => !card.how),
-              action: surelySame.length > 1 && <button type="button" className="btn-quiet" onClick={() => surelySame.forEach((card) => choose(card, 'exclude'))}>{s.allSame(surelySame.length)}</button>,
+              left: true,
+              action: surelySame.length > 1 && <button type="button" className="btn-quiet" onClick={() => void isThere(surelySame)}>{s.allSame(surelySame.length)}</button>,
             })}
-            <AnimatedRows rows={same} className="ma-pairs">
-              {(card) => <ComparePair card={card} likely={likely(card)} nameOf={nameOf} actions={actions} onSame={() => choose(card, 'exclude')} onSecond={() => second(card)} />}
+            <AnimatedRows rows={same} className="ma-pairs" hold={0.42}>
+              {(card) => <ComparePair card={card} same={merged.has(card.id)} likely={likely(card)} nameOf={nameOf} actions={actions} onSame={() => void isThere([card])} onSecond={() => second(card)} />}
             </AnimatedRows>
           </div>
         )}
@@ -251,7 +262,7 @@ export default function SortView({ monthEnd, feed, sorting, bank, importSection,
             <PurchaseRows rows={just} nameOf={nameOf} actions={actions} />
           </div>
         )}
-        {(rows.length > 0 || chosen.length > 0) && <SortDock count={count} after={after} nameOf={nameOf} busy={busy} onAdd={() => void add()} />}
+        {(cards.length > 0 || chosen.length > 0) && <SortDock count={count} after={after} nameOf={nameOf} busy={busy} onAdd={() => void add()} />}
       </>)}
     </section>
   )
