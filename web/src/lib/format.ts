@@ -16,6 +16,12 @@ export function money(n: number, suffix = ' kr'): string {
   return formatWithSpaces(n) + suffix
 }
 
+const NBSP = '\u00a0'
+/** Whole kronor kept on one line, with a real minus sign. */
+export const kr = (amount: number): string => money(amount).replace('-', '−').replace(/ /g, NBSP)
+/** A percentage with no more decimals than it needs, e.g. 3.5 → "3,5 %". */
+export const pct = (value: number, decimals = 1): string => String(Number(value.toFixed(decimals))).replace('.', ',').replace('-', '−') + NBSP + '%'
+
 /** A fixed number of decimals with the Swedish comma, e.g. 3.5 → "3,50". */
 export function withDecimals(n: number, decimals: number): string {
   return n.toFixed(decimals).replace('.', ',')

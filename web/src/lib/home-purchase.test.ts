@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_CONSTANTS, DEFAULT_INPUTS, derive, type Inputs } from './calc'
-import { cheapest, homesOf, monthParts, sliderEnd, stepSpan, upfrontSteps } from './home-purchase'
+import { stepSpan } from './drawn-figures'
+import { cheapest, homesOf, monthParts, upfrontSteps } from './home-purchase'
 import type { Scenario } from './storage'
 
 const inputs = (over: Partial<Inputs> = {}): Inputs => ({ ...DEFAULT_INPUTS, ...over })
@@ -92,10 +93,4 @@ describe('cheapest', () => {
     const homes = homesOf([home('own', 4_000_000, { constants: own }), home('common', 4_000_000)], { ...DEFAULT_CONSTANTS, lagfartPct: 2 })
     expect(homes.map((one) => one.figures.lagfart)).toEqual([160_000, 80_000])
   })
-})
-
-it('sliderEnd is round and leaves room above the value', () => {
-  expect(sliderEnd(6_500_000, 8_000_000, 1_000_000)).toBe(10_000_000)
-  expect(sliderEnd(0, 8_000_000, 1_000_000)).toBe(8_000_000)
-  expect(sliderEnd(Number.NaN, 5, 1)).toBe(5)
 })

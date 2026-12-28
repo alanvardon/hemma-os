@@ -1,10 +1,9 @@
-/* lonevaxling.css — Löneväxling route styles.
-   Tokens, reset, shared components (.page-header, .btn, .section, .konsult-layout,
-   .ledger, .lr, .hero-card, .mini-readout, etc.) are in tokens.css / global.css /
-   components.css / konsultkalkyl.css. Only classes unique to this route live here. */
+/* lonevaxling.css — the result card and the warnings that Studielån still shares the
+   look of. Löneväxling itself has sacrifice-views.css.
+   Tokens, reset and shared components are in tokens.css / global.css /
+   components.css / konsultkalkyl.css. */
 
 /* ── Suggest button (accent fill variant of .btn) ────────────── */
-.lv-root,
 .sl-root {
   .btn-suggest {
   width: 100%;

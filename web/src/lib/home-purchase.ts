@@ -3,6 +3,7 @@
    showing: every amount comes from `derive` in calc.ts. */
 
 import { derive, type BankFigures, type Constants, type Figures, type Inputs } from './calc'
+import { layOut, type Step } from './drawn-figures'
 import type { Scenario } from './storage'
 
 export type MonthPart = 'interest' | 'amort' | 'drift' | 'fee'
@@ -19,33 +20,20 @@ export function monthParts(bank: BankFigures): Part[] {
 }
 
 export type StepKey = 'sale' | 'mortgage' | 'moving' | 'tax' | 'proceeds' | 'deposit' | 'lagfart' | 'pantbrev' | 'savings' | 'left'
-/** `total`: where things stand after the steps above. The others change it. */
-export interface Step { key: StepKey; amount: number; total?: true; from: number; to: number }
-
 /** From what the home is sold for to what is left when the new one is paid. */
-export function upfrontSteps(i: Inputs, f: Figures, savings: number): Step[] {
-  const steps: Step[] = []
-  let at = 0
-  const total = (key: StepKey, amount: number) => { steps.push({ key, amount, total: true, from: 0, to: amount }); at = amount }
-  const change = (key: StepKey, amount: number) => { steps.push({ key, amount, from: at, to: at + amount }); at += amount }
-  total('sale', i.salePrice)
-  change('mortgage', -i.currentMortgage)
-  change('moving', -(i.agentCost + i.movingCost))
-  if (f.sale.kind === 'gain' && f.sale.tax > 0) change('tax', -f.sale.tax)
-  total('proceeds', f.netProceeds)
-  change('deposit', -i.deposit)
-  change('lagfart', -f.lagfart)
-  change('pantbrev', -f.pantbrevCost)
-  if (savings !== 0) change('savings', savings)
-  total('left', f.cashBalance + savings)
-  return steps
-}
-
-/** The span the steps are drawn on: always with 0 in it. */
-export function stepSpan(steps: readonly Step[]): { low: number; high: number } {
-  const ends = steps.flatMap((step) => [step.from, step.to])
-  const low = Math.min(0, ...ends)
-  return { low, high: Math.max(low + 1, ...ends) }
+export function upfrontSteps(i: Inputs, f: Figures, savings: number): Step<StepKey>[] {
+  return layOut<StepKey>([
+    { key: 'sale', amount: i.salePrice, total: true },
+    { key: 'mortgage', amount: -i.currentMortgage },
+    { key: 'moving', amount: -(i.agentCost + i.movingCost) },
+    ...(f.sale.kind === 'gain' && f.sale.tax > 0 ? [{ key: 'tax' as const, amount: -f.sale.tax }] : []),
+    { key: 'proceeds', amount: f.netProceeds, total: true },
+    { key: 'deposit', amount: -i.deposit },
+    { key: 'lagfart', amount: -f.lagfart },
+    { key: 'pantbrev', amount: -f.pantbrevCost },
+    ...(savings !== 0 ? [{ key: 'savings' as const, amount: savings }] : []),
+    { key: 'left', amount: f.cashBalance + savings, total: true },
+  ])
 }
 
 export interface Home { scenario: Scenario; constants: Constants; figures: Figures }
@@ -60,9 +48,4 @@ export const homesOf = (scenarios: readonly Scenario[], fallback: Constants): Ho
 export function cheapest(homes: readonly Home[]): { home: Home; next: Home | null; less: number } | null {
   const [home, next] = homes.toSorted((a, b) => a.figures.totalMonthly - b.figures.totalMonthly)
   return home ? { home, next: next ?? null, less: next ? next.figures.totalMonthly - home.figures.totalMonthly : 0 } : null
-}
-
-/** A slider's end: round, well above the value, and at least `least`. */
-export function sliderEnd(value: number, least: number, round: number): number {
-  return Number.isFinite(value) ? Math.max(least, Math.ceil(value * 1.5 / round) * round) : least
 }

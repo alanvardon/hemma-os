@@ -43,7 +43,7 @@ import { addressOf, usePurchaseView } from './bostadskalkyl/usePurchaseView'
 import { useTodaysCosts } from './bostadskalkyl/useTodaysCosts'
 import { m } from './Bostadskalkyl.messages'
 
-const RIPPLES = '.btn-go, .btn-quiet, .tool-bar-tab, .tool-bar-add, .tool-bar-plus, .bo-step'
+const RIPPLES = '.btn-go, .btn-quiet, .tool-bar-tab, .tool-bar-add, .tool-bar-plus, .step-bar'
 type Panel = 'running' | 'savings' | 'settings' | 'payoff' | 'guide'
 
 /** All three addresses: the homes side by side, one of them, and the draft (`/new`). */

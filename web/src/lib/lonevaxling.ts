@@ -46,6 +46,7 @@ export interface LonevaxlingResult {
   sgiCeilingMonthly: number
   brytpunktMonthly: number
   maxSafeSacrifice: number
+  /** The same in whole kronor, rounded down: half a krona more would be too much. */
   suggestedSacrifice: number
   flags: LonevaxlingFlags
 }
@@ -132,7 +133,7 @@ export function computeLonevaxling(input: Partial<LonevaxlingInputs>, figures: S
     sgiCeilingMonthly: sgiCeilingMo,
     brytpunktMonthly: brytpunktMo,
     maxSafeSacrifice,
-    suggestedSacrifice: maxSafeSacrifice,
+    suggestedSacrifice: Math.floor(maxSafeSacrifice + EPS),
     flags,
   }
 }

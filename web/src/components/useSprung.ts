@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { isCalm } from '../../lib/page-motion'
+import { isCalm } from '../lib/page-motion'
 
 /** Follows `target` like something on a spring: it can be pulled again while it moves,
  *  and swings past a little when `damping` is low. Only for drawings, never for a figure

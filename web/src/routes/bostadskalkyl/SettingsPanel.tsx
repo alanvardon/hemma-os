@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import AmountCell from '../../components/AmountCell'
 import DialogShell from '../../components/DialogShell'
 import { useMessages } from '../../components/LanguageProvider'
 import { PanelBody, PanelFooter, PanelHeader } from '../../components/PanelParts'
@@ -6,7 +7,6 @@ import { constantsFor, type Constants } from '../../lib/calc'
 import { stockholmYear } from '../../lib/date'
 import { swedishFigures } from '../../lib/yearly-figures'
 import { m } from '../Bostadskalkyl.messages'
-import { AmountCell } from './AmountField'
 
 /** The rules a home is worked out with: its own, or those new homes start with. */
 export default function SettingsPanel({ open, about, value: c, onChange, onReset, onClose, notice, toasts }: {
@@ -24,7 +24,7 @@ export default function SettingsPanel({ open, about, value: c, onChange, onReset
   // What the button brings back, and the year it belongs to.
   const { figures, year } = swedishFigures(stockholmYear())
   const row = (label: string, value: number, set: (value: number) => Constants, { hint, unit = '%' }: { hint?: string; unit?: string } = {}) => (
-    <div className="bo-setting">
+    <div className="setting-row">
       <span><b>{label}</b>{hint && <small>{hint}</small>}</span>
       <AmountCell label={label} unit={unit} decimals={unit !== 'kr'} max={unit === '%' ? 100 : undefined} value={value} onChange={(next) => onChange(set(next))} />
     </div>

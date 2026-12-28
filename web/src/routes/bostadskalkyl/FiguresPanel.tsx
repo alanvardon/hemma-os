@@ -166,7 +166,7 @@ function Buy({ shown }: { shown: Shown }) {
       <AmountField label={t.deposit} {...field('deposit')} warn={low}
         hint={`${messages.month.depositOf(pct(f.depositPct))}. ${low ? messages.month.depositLow(c.minDownPaymentPct, kr(i.newPrice * c.minDownPaymentPct / 100)) : messages.month.depositMin(c.minDownPaymentPct)}`} />
       <AmountField label={t.existingPantbrev} hint={t.existingPantbrevHint} {...field('existingPantbrev')} />
-      <div className="form-field bo-field">
+      <div className="form-field">
         <label htmlFor={linkId}>{t.listing}</label>
         <div className="bo-link">
           <input id={linkId} type="text" inputMode="url" autoComplete="off" aria-describedby={linkId + '-hint'} value={link} placeholder="hemnet.se/bostad/…" onChange={(event) => setLink(event.target.value)} />

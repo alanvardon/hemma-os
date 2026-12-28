@@ -69,7 +69,7 @@ function Form({ target, scenarios, from, onAdd, onSave, onRename }: Pick<Paramet
     const amount = priceOf()
     if (amount !== null) return onAdd(name.trim(), amount, base)
     setBad(true)
-    form.current?.querySelector<HTMLInputElement>('.bo-amount input')?.focus()
+    form.current?.querySelector<HTMLInputElement>('.amount-field input')?.focus()
   }
   return (
     <form ref={form} onSubmit={submit} noValidate>
@@ -78,9 +78,9 @@ function Form({ target, scenarios, from, onAdd, onSave, onRename }: Pick<Paramet
         <div className="form-grid">
           <FormField label={t.name}><input type="text" autoComplete="off" value={name} placeholder={t.placeholder} onChange={(event) => setName(event.target.value)} /></FormField>
           {isNew && (<>
-            <div className="form-field bo-field">
+            <div className="form-field">
               <label htmlFor={priceId}>{t.price}</label>
-              <div className="bo-amount">
+              <div className="amount-field">
                 <input id={priceId} type="text" inputMode="decimal" autoComplete="off" value={price} aria-invalid={bad || undefined} aria-describedby={bad ? priceId + '-bad' : undefined}
                   onChange={(event) => { setPrice(event.target.value); setBad(false) }} onBlur={() => { const amount = priceOf(); if (amount !== null) setPrice(amountText(amount)) }} />
                 <span aria-hidden="true">kr</span>

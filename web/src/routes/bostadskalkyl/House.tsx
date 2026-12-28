@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { useSprung } from './useSprung'
+import { useSprung } from '../../components/useSprung'
 
 const WIDTH = 360, BASE = 182, PLANK = 6
 const share = (value: number) => Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0

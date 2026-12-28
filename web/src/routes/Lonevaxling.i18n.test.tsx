@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Plan 158 — Löneväxling renders one language at a time, including the
-// warnings built by the pure `buildWarnings` helper.
+// Löneväxling is in one language at a time, including the warnings, and its English
+// explains the Swedish terms.
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
@@ -9,11 +9,13 @@ import Lonevaxling from './Lonevaxling'
 import { LanguageProvider } from '../components/LanguageProvider'
 import * as Store from '../lib/lonevaxling-store'
 import type { Lang } from '../lib/i18n/lang'
+import { installNativeDialog } from '../test/nativeDialog'
 
 vi.mock('../lib/lonevaxling-store')
 vi.mock('../App', () => ({ useTheme: () => ({ theme: 'light', toggleTheme: () => {} }) }))
 vi.mock('../lib/toolTransition', () => ({ useToolPageActive: () => false }))
-vi.mock('@number-flow/react', () => ({ default: ({ value }: { value: number }) => <span>{value}</span> }))
+vi.mock('@number-flow/react', () => import('../test/numberFlow'))
+installNativeDialog()
 
 async function renderPage(lang: Lang) {
   render(<LanguageProvider initial={lang}><MemoryRouter><Lonevaxling /></MemoryRouter></LanguageProvider>)
@@ -21,6 +23,7 @@ async function renderPage(lang: Lang) {
 }
 
 beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.clearAllMocks()
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-12-01T10:00:00+01:00'))
@@ -28,31 +31,28 @@ beforeEach(() => {
   vi.mocked(Store.save).mockResolvedValue()
 })
 
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('Lonevaxling copy', () => {
   it('renders statutory terms as "English (svenska)" in English', async () => {
     await renderPage('en')
     expect(screen.getByRole('heading', { name: 'Salary sacrifice' })).toBeTruthy()
-    expect(screen.getByLabelText('Salary sacrifice (löneväxling) / month')).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: /Tax rate 2026/ }))
-    expect(await screen.findByLabelText('Municipal income tax (kommunalskatt)')).toBeTruthy()
-    expect(screen.getByText('Income pension ceiling (pensionstak) / month')).toBeTruthy()
-    expect(screen.getByText('Suggest the optimal amount')).toBeTruthy()
-    expect(screen.getByText(/income pension ceiling \(pensionstak\) of/)).toBeTruthy()
-    expect(screen.queryByText('Föreslå optimalt belopp')).toBeNull()
+    expect(screen.getByRole('textbox', { name: 'Your salary before tax' })).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: /What we count with/ }))
+    expect(await screen.findByRole('textbox', { name: 'Municipal income tax (kommunalskatt)' })).toBeTruthy()
+    expect(screen.getByText(/above the income pension ceiling \(pensionstak\), which is/)).toBeTruthy()
+    expect(screen.getByText(/stays above the income pension ceiling \(pensionstak\) of/)).toBeTruthy()
+    expect(screen.queryByText(/pensionstaket/)).toBeNull()
     await waitFor(() => expect(document.title).toBe('Salary sacrifice — Hemma·OS'))
   })
 
-  it('renders the original Swedish with no English glosses in Swedish', async () => {
+  it('renders Swedish with no English glosses in Swedish', async () => {
     await renderPage('sv')
     expect(screen.getByRole('heading', { name: 'Löneväxling' })).toBeTruthy()
-    expect(screen.getByLabelText('Löneväxling / mån')).toBeTruthy()
-    expect(screen.getByText('Föreslå optimalt belopp')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Återställ' })).toBeTruthy()
+    expect(screen.getByRole('textbox', { name: 'Växla till pension varje månad' })).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: /^Välj det bästa: 3\s913\skr$/ })).toHaveLength(2)
     expect(screen.getByText(/Lönen efter växling håller sig över pensionstaket/)).toBeTruthy()
-    expect(screen.queryByText('Net salary given up')).toBeNull()
-    expect(document.querySelector('.field-en')).toBeNull()
+    expect(screen.queryByText(/pension ceiling|salary/)).toBeNull()
     await waitFor(() => expect(document.title).toBe('Löneväxling — Hemma·OS'))
   })
 })

@@ -5,11 +5,13 @@ import { useEffect, useRef, type CSSProperties, type InputHTMLAttributes, type R
  * movement, `onRelease` when the thumb is let go, a key comes up or the focus
  * leaves. The field takes finer steps than the slider, and values outside it.
  */
-export default function WhatIfSlider({ id, label, value, max, step, fine, text, valueText, unit, fieldLabel, invalid, errorId, onGrab, onCancel, onMove, onText, onRelease, onEnter, children }: {
+export default function WhatIfSlider({ id, label, value, drawn = value, max, step, fine, text, valueText, unit, fieldLabel, invalid, errorId, onGrab, onCancel, onMove, onText, onRelease, onEnter, children }: {
   /** Of the field. */
   id: string
   label: string
   value: number
+  /** Where the thumb is, while it glides to `value`. */
+  drawn?: number
   max: number
   step: number
   /** One arrow press in the field. */
@@ -66,8 +68,8 @@ export default function WhatIfSlider({ id, label, value, max, step, fine, text, 
           <span aria-hidden="true">{unit}</span>
         </span>
       </div>
-      <input type="range" id={id + '-slider'} ref={slider} min={0} max={max} step={step} value={Math.min(value, max)} aria-valuetext={valueText}
-        style={{ '--fill': `${Math.min(value / max, 1) * 100}%` } as CSSProperties}
+      <input type="range" id={id + '-slider'} ref={slider} min={0} max={max} step={step} value={Math.min(drawn, max)} aria-valuetext={valueText}
+        style={{ '--fill': `${Math.min(drawn / max, 1) * 100}%` } as CSSProperties}
         onPointerDown={onGrab} onPointerCancel={onCancel}
         onChange={e => onMove(Number(e.target.value))} onKeyDown={() => { keyIsDown.current = true }} onKeyUp={released} onBlur={released} />
       {children}
