@@ -4,7 +4,8 @@ import type { BankAccount } from './bank-feed-store'
 import { stockholmTodayISO } from './date'
 import { bankAccessEnds, bankItems, type BankAccessEnd } from './bank-deadlines'
 import { rateEnds, rateItems, RATE_END_NOTICE_DAYS, type RateEnd, type RateEndData } from './deadlines'
-import { needsAttention, status, timelineEntries } from './huskalendern'
+import { needsAttention, status } from './huskalendern'
+import { aheadOf } from './huskalendern-view'
 import { groupLoanParts } from './mortgage'
 import type { LoanPart, Mortgage, RatePeriod } from './mortgage'
 
@@ -400,11 +401,10 @@ describe('the automatic rows', () => {
     expect(on(NOW - DAY)).toBe('overdue')
   })
 
-  it('lands in the timeline and the attention strip in date order', () => {
+  it('is ahead in date order, and counted by what needs somebody', () => {
     const rates: RateEnd[] = rateEnds(loan(), TODAY)
     const items = autoItems(rates, [access(), access({ key: 'bank:user-b:SE:SEB Kort', date: '2026-12-10' })], titles)
-    const nodes = timelineEntries(items, TODAY).flatMap((year) => year.nodes)
-    expect(nodes.map((node) => node.date)).toEqual([TODAY, '2026-12-10', END, '2027-05-20'])
+    expect(aheadOf(items, TODAY).map((one) => one.date)).toEqual(['2026-12-10', END, '2027-05-20'])
     expect(needsAttention(items, TODAY).map((item) => item.auto?.source)).toEqual(['bank-access', 'rate-end'])
   })
 })

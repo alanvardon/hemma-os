@@ -1,261 +1,153 @@
-/* huskalendern.css — Huskalendern (plan 71): the vertical timeline around
-   "Idag". Self-contained and scoped under `.hk-root` / `.hk-dialog` so the
-   generic class names (.card/.wrap/.segmented/.form-*) don't leak — the same
-   faithful-port scoping the other tools use. Shell primitives here mirror the
-   shared ones in components.css; the timeline chrome is Huskalendern-specific.
-   Green/copper palette + tokens only. */
+/* huskalendern.css — the House calendar: the year as a ring, the lists beside it, the
+   contracts' bars, and a block for everything that was done. */
 
-/* ── Shell primitives (mirror components.css, scoped to .hk-root) ──────────── */
 .hk-root {
-  .wrap {
-  max-width: 940px; width: 100%;
-  margin: 0 auto; padding: 2rem 2.5rem 5rem;
-  display: flex; flex-direction: column; gap: 1.5rem;
+  .view-round { border-radius: 12px; width: 42px; height: 42px; }
+  .view-round.is-contract { background: var(--warn-faint); color: var(--warn); }
+  .view-round.is-other { background: var(--paper-warm); color: var(--ink-mid); }
+  .btn-go, .btn-quiet { display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; }
+  .hk-title { margin: 0 0 8px; font: 400 26px/1.2 var(--font-display); letter-spacing: -0.005em; }
+  .hk-due { flex: none; font-size: 14px; font-weight: 550; color: var(--ink-soft); white-space: nowrap; }
+  .hk-due.is-soon { color: var(--warn); }
+  .hk-due.is-overdue { padding: 3px 10px; border-radius: 8px; background: var(--warn-faint); color: var(--warn); }
+  .hk-failed + section { margin-top: 26px; }
+
+  /* ── The year ── */
+  .hk-year { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 52px; align-items: start; }
+  .hk-year-ring { position: sticky; top: 84px; }
+  .hk-year-lists { display: grid; gap: 38px; }
+  .hk-year-lists .line.is-chosen::before { background: var(--accent-faint); }
+  .hk-ring { position: relative; max-width: 480px; margin: 0 auto; }
+  .hk-ring svg { overflow: visible; }
+  .hk-ring > svg { display: block; width: 100%; height: auto; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  .hk-ring text { font: 500 13px var(--font-ui); fill: var(--ink-soft); transition: fill 0.3s; }
+  .hk-ring text.is-now { fill: var(--ink); font-weight: 650; }
+  .hk-ring-band { fill: none; stroke: var(--paper-warm); stroke-width: 24; cursor: pointer; }
+  .hk-ring-tick { stroke: var(--rule); stroke-width: 1.5; pointer-events: none; }
+  .hk-ring-arc { fill: none; stroke: var(--accent); stroke-opacity: 0.3; stroke-width: 24; stroke-linecap: round; pointer-events: none; transition: stroke 0.4s; }
+  .hk-ring-arc.is-contract { stroke: var(--warn-light); stroke-opacity: 0.38; }
+  .hk-ring-dot { cursor: pointer; transform-box: fill-box; transform-origin: center; }
+  .hk-ring-dot circle { fill: var(--accent); stroke: var(--paper); stroke-width: 3; transition: r 0.35s var(--ease-spring); }
+  .hk-ring-dot.is-contract circle { fill: var(--warn-light); }
+  .hk-ring-dot .hk-ring-late { fill: none; stroke: var(--warn); stroke-width: 2; transform-box: fill-box; transform-origin: center; }
+  .hk-ring-today { fill: var(--ink); stroke: var(--paper); stroke-width: 2; pointer-events: none; }
+  .hk-ring-hand { color: var(--on-accent); pointer-events: none; }
+  .hk-ring-hand > circle { fill: var(--accent); stroke: var(--paper); stroke-width: 3; transition: fill 0.4s; }
+  .hk-ring-hand.is-contract > circle { fill: var(--warn); }
+  @media (hover: hover) { .hk-ring-dot:hover circle { r: 12px; } }
+
+  .hk-ring-middle { position: absolute; inset: 23%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; pointer-events: none; }
+  .hk-season { color: var(--copper); }
+  .hk-season.is-winter { color: var(--ink-soft); }
+  .hk-season.is-spring { color: var(--accent-light); }
+  .hk-ring-text { display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: 100%; }
+  .hk-ring-text b { font: 400 25px/1.12 var(--font-display); text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .hk-ring-text small { font-size: 13px; color: var(--ink-soft); }
+  .hk-ring-text small.hk-due { font-size: 14px; }
+  .hk-ring-text small:is(.is-soon, .is-overdue) { color: var(--warn); }
+  .hk-ring-text .btn-go { margin-top: 8px; pointer-events: auto; }
+  .hk-ring-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 20px; max-width: 480px; margin: 18px auto 0; }
+  .hk-key { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--ink-soft); }
+  .hk-key span::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; background: var(--ink); }
+  .hk-key .is-job::before { background: var(--accent); }
+  .hk-key .is-contract::before { background: var(--warn-light); }
+  .hk-calm { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-block: 1px solid var(--rule); color: var(--ink-mid); }
+
+  /* ── What a row folds out ── */
+  .hk-details { padding: 6px 0 20px 56px; }
+  .hk-list > li, .hk-lanes > li { list-style: none; }
+  .hk-details dl { display: grid; gap: 7px; margin: 0 0 16px; }
+  .hk-details dl > div { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 12px; font-size: 14px; }
+  .hk-details dt { color: var(--ink-soft); }
+  .hk-details dd { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
+  .hk-details > p { margin: 0 0 14px; font-size: 14px; color: var(--ink-mid); }
+  .hk-details-foot { display: flex; flex-wrap: wrap; gap: 8px; }
+
+  /* ── Contracts ── */
+  .hk-lane { min-height: 76px; }
+  .hk-lane .line-text { flex: 0 1 270px; }
+  .hk-lane-bar { position: relative; flex: 1 1 120px; height: 16px; border-radius: 6px; background: var(--paper-warm); }
+  .hk-lane-bar i { display: block; height: 100%; min-width: 4px; border-radius: 6px; background: var(--accent); transition: width 0.8s var(--ease-out), background 0.4s; }
+  .hk-lane-bar i.is-soon { background: var(--warn-light); }
+  .hk-lane-bar em { position: absolute; top: -5px; bottom: -5px; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--ink); opacity: 0.45; }
+  .hk-lane .line-number { min-width: 118px; }
+  .hk-lane .line-number b.is-soon { color: var(--warn); }
+  .hk-below { margin-top: 14px; }
+
+  /* ── Done ── */
+  .hk-sum { position: relative; width: fit-content; margin: 4px 0 8px; }
+  .hk-stacks { display: flex; gap: 10px; overflow-x: auto; padding: 24px 0 6px; scrollbar-width: none; }
+  .hk-stacks::before { content: ''; margin-right: auto; }
+  .hk-stacks::after { content: ''; margin-left: auto; }
+  .hk-stack { flex: 1 0 44px; max-width: 84px; display: flex; flex-direction: column; justify-content: flex-end; }
+  .hk-stack > div { display: flex; flex-direction: column-reverse; gap: 3px; min-height: 40px; padding-bottom: 6px; border-bottom: 1.5px solid var(--ink-soft); }
+  .hk-stack > span { padding-top: 7px; text-align: center; font-size: 13px; color: var(--ink-soft); }
+  .hk-stack i { display: grid; place-items: center; border-radius: 6px; background: var(--accent); color: var(--on-accent); cursor: pointer; transition: transform 0.25s var(--ease-spring); }
+  /* Light in both themes. */
+  .hk-stack i.is-check { background: var(--cat-5); color: oklch(24% 0.03 153); }
+  .hk-stack i.is-contract { background: var(--warn-light); }
+  .hk-stack i.is-other { background: var(--ink-soft); }
+  @media (hover: hover) { .hk-stack i:hover { transform: scale(1.06); } }
+
+  /* ── Nothing saved yet, and suggestions ── */
+  .hk-start h2 { margin: 0 0 8px; font: 400 32px/1.15 var(--font-display); }
+  .hk-start > p { max-width: 60ch; margin-bottom: 18px; color: var(--ink-mid); }
+  .hk-ideas { display: flex; flex-wrap: wrap; gap: 8px; }
+  .hk-ideas [aria-pressed="true"] { background: var(--accent-faint); box-shadow: inset 0 0 0 1.5px var(--accent-light); }
+  .hk-optional { font-weight: 400; color: var(--ink-soft); }
+  .form-field input { border: 1px solid var(--rule); background: var(--input-bg); color: var(--ink); font-family: var(--font-ui); font-variant-numeric: tabular-nums; outline: none; }
+  .form-field input:focus { border-color: var(--accent-light); box-shadow: var(--ring); background: var(--input-focus-bg); }
+  .form-field input[aria-invalid="true"] { border-color: var(--warn); }
+  .hk-amount { position: relative; display: block; }
+  .hk-amount > span { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); color: var(--ink-soft); pointer-events: none; }
+  .hk-amount input { padding-right: 40px; }
+  .form-grid .form-hint { margin: 6px 0 0; }
+  .form-grid .form-hint:empty { margin: 0; }
+
+  @media (max-width: 960px) {
+    .hk-year { grid-template-columns: minmax(0, 1fr); gap: 34px; }
+    .hk-year-ring { position: static; }
   }
-.card {
-  background: var(--paper-card);
-  border: 1px solid var(--rule);
-  border-radius: var(--r-lg);
-  box-shadow: var(--shadow-sm);
-  padding: 1.5rem 1.6rem;
-}
-.link-btn {
-  background: none; border: none; padding: 0; cursor: pointer;
-  color: var(--accent); font: inherit; font-weight: 550; text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.link-btn:hover { color: var(--accent-light); }
-
-/* ── Attention strip (pinned above the timeline) ──────────────────────────── */
-.hk-attention {
-  background: var(--warn-faint);
-  border: 1px solid var(--warn-light);
-  border-radius: var(--r-lg);
-  padding: 1rem 1.2rem 1.1rem;
-  position: sticky; top: 0.6rem; z-index: 5;
-}
-/* The page header is pinned here instead, and has the room to itself. */
-@media (max-width: 900px) { .hk-attention { position: static; } }
-.hk-attention-head {
-  display: flex; align-items: center; gap: 0.5rem;
-  color: var(--warn); font-weight: 650; font-size: 14px;
-  margin-bottom: 0.7rem;
-}
-.hk-attention-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.hk-att-btn {
-  display: inline-flex; align-items: center; gap: 0.55rem;
-  font: inherit; font-size: 13px; cursor: pointer;
-  background: var(--paper-card); border: 1px solid var(--rule);
-  border-radius: 999px; padding: 5px 13px; color: var(--ink);
-  text-decoration: none; /* a link for rows from other tools */
-}
-.hk-att-btn:hover { border-color: var(--warn-light); }
-.hk-att-item.is-overdue .hk-att-btn { border-color: var(--warn); }
-.hk-att-title { font-weight: 550; }
-.hk-att-due { color: var(--warn); font-weight: 600; font-size: 12px; white-space: nowrap; }
-
-/* ── Empty state (plan 62) ────────────────────────────────────────────────── */
-.hk-empty h2 {
-  font-family: var(--font-display); font-weight: 400; font-size: 1.5rem;
-  letter-spacing: -0.01em; color: var(--ink); margin: 0 0 0.7rem;
-}
-.hk-empty-lead { color: var(--ink-mid); font-size: 15px; line-height: 1.55; margin: 0 0 1.2rem; max-width: 52ch; }
-.hk-empty-cta { color: var(--ink-soft); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; margin: 0 0 0.6rem; }
-.hk-example-row { display: flex; flex-wrap: wrap; gap: 0.55rem; }
-.hk-example {
-  display: inline-flex; align-items: center; gap: 0.45rem;
-  font: inherit; font-size: 13.5px; font-weight: 550; cursor: pointer;
-  color: var(--accent); background: var(--accent-faint);
-  border: 1px solid var(--accent-light); border-radius: 999px; padding: 6px 14px;
-}
-.hk-example:hover { border-color: var(--accent); }
-.hk-example .lucide, .hk-example svg { color: var(--accent); }
-.hk-example-manual { border-radius: 999px; }
-
-/* ── Timeline ─────────────────────────────────────────────────────────────── */
-.hk-timeline {
-  position: relative;
-  padding-left: 0.2rem;
-}
-/* One continuous rail behind every dot; the dot column is 40px wide, its centre
-   at 20px, so the 2px rail sits at left:19px. */
-.hk-timeline::before {
-  content: ''; position: absolute; top: 6px; bottom: 6px; left: 19px;
-  width: 2px; background: var(--rule); border-radius: 2px;
-}
-.hk-year { position: relative; }
-.hk-year-marker { position: relative; padding: 0.7rem 0 0.6rem 3rem; }
-.hk-year-marker span {
-  position: relative; z-index: 1;
-  font-size: 12px; font-weight: 650; letter-spacing: 0.04em;
-  color: var(--ink-soft); background: var(--paper-warm);
-  border: 1px solid var(--rule); border-radius: 999px; padding: 2px 11px;
-}
-
-.hk-nodes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.8rem; }
-.hk-node {
-  position: relative;
-  display: grid; grid-template-columns: 40px 1fr auto; align-items: start;
-  gap: 0.6rem;
-}
-
-/* Dot on the rail */
-.hk-dot {
-  grid-column: 1;
-  width: 30px; height: 30px; margin: 2px 0 0 5px;
-  display: inline-flex; align-items: center; justify-content: center;
-  border-radius: 50%; background: var(--paper-card);
-  border: 2px solid var(--rule); color: var(--ink-soft);
-  z-index: 1; box-shadow: 0 0 0 3px var(--paper);
-}
-
-/* Entry card */
-.hk-card { grid-column: 2; min-width: 0; display: flex; flex-direction: column; gap: 0.15rem; }
-.hk-card-top { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
-.hk-date { font-size: 12.5px; font-weight: 600; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-.hk-kind {
-  font-size: 10.5px; font-weight: 650; letter-spacing: 0.03em; text-transform: uppercase;
-  color: var(--ink-soft); background: var(--paper-warm);
-  border: 1px solid var(--rule); border-radius: 4px; padding: 1px 6px;
-}
-.hk-title { font-size: 15px; font-weight: 550; color: var(--ink); line-height: 1.3; }
-.hk-meta { display: flex; flex-wrap: wrap; gap: 0.3rem 0.8rem; font-size: 12.5px; color: var(--ink-soft); }
-.hk-vendor { color: var(--ink-mid); }
-.hk-cost { font-variant-numeric: tabular-nums; }
-.hk-rel { color: var(--accent); font-weight: 550; }
-.hk-notes { margin: 0.2rem 0 0; font-size: 12.5px; color: var(--ink-soft); font-style: italic; }
-
-.hk-actions { grid-column: 3; display: flex; gap: 0.1rem; align-items: center; }
-/* .icon-btn base + :hover are in the shared tool shell (components.css). */
-.icon-btn[data-del]:hover { color: var(--warn); }
-
-/* A row from another tool (plan 210): a link there instead of edit and delete. */
-.hk-source-link {
-  display: inline-flex; align-items: center; min-height: 40px;
-  font-size: 13px; font-weight: 550; color: var(--accent);
-  text-decoration: underline; text-underline-offset: 2px;
-}
-.hk-source-link:hover { color: var(--accent-light); }
-.hk-source-failed { margin: 0; font-size: 13px; color: var(--ink-soft); }
-
-/* Past milestones: muted/ink, they're history. */
-.hk-node.is-past .hk-title { color: var(--ink-mid); }
-.hk-node.is-past .hk-dot { border-color: var(--ink-faint); color: var(--ink-faint); }
-
-/* Soft (interval) future projections: dashed dot + estimate styling. */
-.hk-node.is-soft .hk-dot { border-style: dashed; background: var(--paper); }
-.hk-node.is-soft .hk-title { color: var(--ink-mid); }
-
-/* Flags (plan 61/63): soon = amber/copper, overdue = red/warn. */
-.hk-flag {
-  font-size: 10.5px; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase;
-  border-radius: 4px; padding: 1px 7px;
-}
-.hk-flag.is-soon { color: var(--copper); background: var(--warn-faint); border: 1px solid var(--warn-light); }
-.hk-flag.is-overdue { color: var(--warn); background: var(--warn-faint); border: 1px solid var(--warn); }
-.hk-node.is-soon .hk-dot { border-color: var(--copper); color: var(--copper); }
-.hk-node.is-overdue .hk-dot { border-color: var(--warn); color: var(--warn); }
-.hk-node.is-soon .hk-rel { color: var(--copper); }
-.hk-node.is-overdue .hk-rel { color: var(--warn); }
-
-/* "Idag" divider — the anchor line, visually distinct. */
-.hk-today {
-  grid-template-columns: 40px 1fr; align-items: center; gap: 0.6rem;
-  margin: 0.3rem 0;
-}
-.hk-today-dot {
-  grid-column: 1; justify-self: center;
-  width: 14px; height: 14px; border-radius: 50%;
-  background: var(--accent); box-shadow: 0 0 0 4px var(--accent-faint), 0 0 0 5px var(--paper);
-  margin-left: 5px;
-}
-.hk-today-label {
-  grid-column: 2;
-  font-family: var(--font-display); font-size: 1.05rem; font-weight: 500;
-  color: var(--accent); letter-spacing: -0.01em;
-}
-
-/* ── Toast ────────────────────────────────────────────────────────────────── */
-.hk-toast {
-  position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 12px);
-  background: var(--ink); color: var(--paper);
-  font-size: 13.5px; font-weight: 550;
-  padding: 10px 18px; border-radius: 999px; box-shadow: var(--shadow-md);
-  opacity: 0; pointer-events: none; transition: opacity 0.22s, transform 0.22s; z-index: 100;
-}
-.hk-toast.show { opacity: 1; transform: translate(-50%, 0); }
-
-/* ── Mobile (≤600px) ──────────────────────────────────────────────────────── */
-@media (max-width: 600px) {
-  .wrap { padding: 1.4rem 1.1rem 4rem; }
-  .hk-timeline::before { left: 17px; }
-  .hk-node { grid-template-columns: 36px 1fr auto; gap: 0.45rem; }
-  .hk-dot { width: 28px; height: 28px; margin-left: 3px; }
-  .hk-year-marker { padding-left: 2.4rem; }
-  .hk-title { font-size: 14.5px; }
-  /* Below the card: beside it the link would squeeze the title. The 40 px to
-     press on are invisible, so the focus ring stays around the text. */
-  .hk-actions.is-source { grid-column: 2 / -1; }
-  .hk-source-link { position: relative; z-index: 1; min-height: 0; }
-  .hk-source-link::after {
-    content: ''; position: absolute; left: 0; right: 0; top: 50%;
-    height: 40px; transform: translateY(-50%);
+  @media (max-width: 640px) {
+    .hk-ring { margin-inline: -4px; }
+    .hk-ring text { font-size: 15px; }
+    .hk-ring-text b { font-size: 21px; }
+    .hk-ring-middle { inset: 22%; gap: 5px; }
+    .hk-ring-text .btn-go { margin-top: 4px; min-height: 40px; }
+    .hk-details { padding-left: 0; }
+    .hk-lane { flex-wrap: wrap; row-gap: 10px; padding-block: 14px; }
+    .hk-lane .line-text { flex: 1 1 0; }
+    .hk-lane .line-number { min-width: 0; }
+    .hk-lane-bar { order: 1; flex: 1 1 100%; }
+    .hk-stacks { gap: 6px; }
+    .hk-stack { flex-basis: 35px; }
+    .line-text b { hyphens: auto; -webkit-hyphens: auto; hyphenate-limit-chars: 12 5 4; }
+  }
+  /* How far off it is goes on a line of its own. */
+  @media (max-width: 360px) {
+    .hk-list .line { flex-wrap: wrap; row-gap: 4px; }
+    .hk-list .line-text { flex: 1 1 calc(100% - 100px); }
+    .hk-list .hk-due { order: 1; margin-left: 56px; }
   }
 }
 
-/* ── Dialog (mirrors .ma-dialog chrome, scoped to .hk-dialog) ──────────────── */
-dialog.hk-dialog {
-  border: 1px solid var(--rule); border-radius: var(--r-lg);
-  background: var(--paper-card); color: var(--ink);
-  box-shadow: var(--shadow-md); padding: 0;
-  width: min(520px, calc(100vw - 2rem)); max-width: 100%;
-}
-.hk-dialog::backdrop { background: var(--modal-backdrop); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
 @media (prefers-reduced-motion: no-preference) {
-  dialog.hk-dialog {
-    transition: opacity 0.22s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
-      overlay 0.22s ease allow-discrete, display 0.22s ease allow-discrete;
+  .hk-root {
+    .hk-ring-dot { animation: hk-pop 0.55s var(--ease-spring) backwards; }
+    .hk-ring-late { animation: hk-late 2.2s ease-out infinite; }
+    .hk-ring-text > * { animation: motion-rise 0.45s var(--ease-out) backwards; --rise: 10px; }
+    .hk-ring-text > :nth-child(2) { animation-delay: 0.05s; }
+    .hk-ring-text > :nth-child(3) { animation-delay: 0.1s; }
+    .hk-ring-text > :nth-child(4) { animation-delay: 0.16s; }
+    .hk-season { animation: hk-season 0.7s var(--ease-spring) backwards; }
+    .hk-lane-bar i { animation: motion-wipe 0.9s var(--ease-out) 0.1s backwards; }
+    .hk-lane-bar em { animation: hk-mark 0.4s 0.8s backwards; }
+    .hk-stack i { animation: hk-drop 0.6s cubic-bezier(0.3, 1.25, 0.5, 1) backwards; }
+    :is(html[data-vt-dir], [data-reveal="wait"]) :is(.hk-ring-dot, .hk-ring-text > *, .hk-season, .hk-lane-bar i, .hk-lane-bar em, .hk-stack i) { animation-play-state: paused; }
   }
-  dialog.hk-dialog:not([open]) { opacity: 0; transform: translateY(8px) scale(0.985); }
-  @starting-style { dialog.hk-dialog[open] { opacity: 0; transform: translateY(8px) scale(0.985); } }
-  .hk-dialog::backdrop { transition: opacity 0.22s ease, overlay 0.22s ease allow-discrete, display 0.22s ease allow-discrete; }
-  .hk-dialog:not([open])::backdrop { opacity: 0; }
-  @starting-style { .hk-dialog[open]::backdrop { opacity: 0; } }
 }
-.hk-dialog .dialog-body { padding: 1.5rem 1.6rem 1.4rem; }
-.hk-dialog .dialog-title { font-family: var(--font-display); font-weight: 400; font-size: 1.5rem; letter-spacing: -0.01em; margin-bottom: 1.1rem; color: var(--ink); }
-.hk-dialog .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem 1rem; }
-.hk-dialog .form-field { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
-.hk-dialog .form-field.form-wide { grid-column: 1 / -1; }
-.hk-dialog .form-field > span { font-size: 12px; font-weight: 600; letter-spacing: 0.02em; color: var(--ink-soft); text-transform: uppercase; }
-.hk-dialog .form-field input[type="text"],
-.hk-dialog .form-field input[type="date"] {
-  font-family: var(--font-ui); font-size: 14px; color: var(--ink);
-  background: var(--input-bg); border: 1px solid var(--rule);
-  border-radius: var(--r-sm); padding: 9px 11px; width: 100%;
-}
-.hk-dialog .form-field input:focus { outline: none; border-color: var(--accent-light); box-shadow: var(--ring); background: var(--input-focus-bg); }
-.hk-dialog .segmented { display: inline-flex; background: var(--input-bg); border: 1px solid var(--rule); border-radius: var(--r-sm); padding: 3px; gap: 2px; flex-wrap: wrap; }
-.hk-dialog .segmented .seg {
-  position: relative;
-  font-family: var(--font-ui); font-size: 13px; font-weight: 550;
-  color: var(--ink-soft); background: none; border: none; cursor: pointer;
-  padding: 6px 12px; border-radius: 6px; transition: color 0.15s; white-space: nowrap;
-}
-.hk-dialog .segmented .seg:hover { color: var(--ink-mid); }
-.hk-dialog .segmented .seg.is-active { color: var(--on-accent); }
-.hk-dialog .segmented-sm { padding: 2px; }
-.hk-dialog .segmented-sm .seg { font-size: 12px; padding: 3px 8px; }
-.hk-dialog .seg-pill { background: var(--accent); border-radius: 6px; }
-.hk-dialog .seg-label { position: relative; z-index: 1; }
-/* Responsive segmented: pills on wide, native <select> on narrow — the
-   .seg-select is hidden by default and swaps in below 640px (matches
-   manadsavslut.css). Without this the select renders alongside the pills. */
-.hk-dialog .seg-select { display: none; font-family: var(--font-ui); font-size: 13px; color: var(--ink); background-color: var(--input-bg); border: 1px solid var(--rule); border-radius: var(--r-sm); padding: 5px 30px 5px 8px; cursor: pointer; width: 100%; }
-@media (max-width: 640px) {
-  .hk-dialog .segmented-responsive { display: none; }
-  .hk-dialog .seg-select { display: inline-block; }
-}
-.hk-dialog .form-hint { font-size: 12.5px; color: var(--ink-soft); margin-top: 0.9rem; line-height: 1.5; }
-.hk-dialog .dialog-actions { display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 1.3rem; }
-}
+@keyframes hk-pop { from { transform: scale(0); } }
+@keyframes hk-late { from { transform: scale(1); opacity: 0.9; } 70%, to { transform: scale(2.3); opacity: 0; } }
+@keyframes hk-season { from { transform: rotate(-60deg) scale(0.3); opacity: 0; } }
+@keyframes hk-mark { from { opacity: 0; transform: scaleY(0); } }
+@keyframes hk-drop { from { transform: translateY(-190px); opacity: 0; } 30% { opacity: 1; } }

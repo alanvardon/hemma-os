@@ -217,3 +217,77 @@ describe('reading house items from the cloud', () => {
     expect(mock().tables.house_items).toMatchObject([{ cost: 250_000, revision: 2 }])
   })
 })
+
+describe('how often something comes back', () => {
+  const job = { ...draft, type: 'contract' as const, title: 'Radonmätning', category: 'besiktning', date: '2027-02-01', cost: null, vendor: null, interval_years: 10 }
+
+  it('is kept for something to do, in the cloud and on the device', async () => {
+    const saved = await store.addItem(job)
+    expect(saved.interval_years).toBe(10)
+    expect(mock().tables.house_items).toMatchObject([{ type: 'contract', interval_years: 10 }])
+    expect(store.cachedSnapshot().items).toMatchObject([{ interval_years: 10 }])
+    expect((await store.updateItem(saved.id, { title: 'Mäta radon' }))?.interval_years).toBe(10)
+  })
+
+  it('is cleared when it is or becomes a contract', async () => {
+    expect((await store.addItem({ ...job, category: 'avtal' })).interval_years).toBeNull()
+    const saved = await store.addItem(job)
+    expect((await store.updateItem(saved.id, { category: 'avtal' }))?.interval_years).toBeNull()
+    expect(mock().tables.house_items.every((row) => row.interval_years === null)).toBe(true)
+  })
+})
+
+describe('markDone', () => {
+  const sweep = { ...draft, title: 'Sotning', category: 'besiktning', date: '2024-11-20', cost: 900, vendor: 'Sotarn', interval_years: 2, notes: 'Stegen är hal' }
+  const rows = () => mock().tables.house_items.map(({ id, type, date, interval_years, cost, notes, vendor }) => ({ id, type, date, interval_years, cost, notes, vendor }))
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+
+  it('keeps the last time as history and counts the next from the new date', async () => {
+    const before = await store.addItem(sweep)
+    const receipt = await store.markDone(before.id, '2026-12-28')
+    expect(rows()).toEqual([
+      { id: before.id, type: 'log', date: '2024-11-20', interval_years: null, cost: 900, notes: 'Stegen är hal', vendor: 'Sotarn' },
+      // What it cost this time isn't known.
+      { id: receipt!.added!.id, type: 'log', date: '2026-12-28', interval_years: 2, cost: null, notes: null, vendor: 'Sotarn' },
+    ])
+    expect(store.cachedSnapshot().items).toHaveLength(2)
+
+    await store.undoDone(receipt!)
+    expect(rows()).toEqual([{ id: before.id, type: 'log', date: '2024-11-20', interval_years: 2, cost: 900, notes: 'Stegen är hal', vendor: 'Sotarn' }])
+    expect(store.cachedSnapshot().items).toEqual([before])
+  })
+
+  it('makes a job that had not been done before into something done', async () => {
+    const before = await store.addItem({ ...sweep, type: 'contract', date: '2027-01-10', cost: 1_200 })
+    const receipt = await store.markDone(before.id, '2026-12-28')
+    expect(receipt!.added).toBeNull()
+    expect(rows()).toEqual([{ id: before.id, type: 'log', date: '2026-12-28', interval_years: 2, cost: 1_200, notes: 'Stegen är hal', vendor: 'Sotarn' }])
+    await store.undoDone(receipt!)
+    expect(rows()).toMatchObject([{ type: 'contract', date: '2027-01-10' }])
+  })
+
+  it('does nothing to a row that is gone', async () => {
+    expect(await store.markDone('gone', '2026-12-28')).toBeNull()
+    expect(mock().tables.house_items ?? []).toEqual([])
+  })
+
+  it('says that the cloud refused, keeps both rows on the device and sends them later', async () => {
+    const before = await store.addItem(sweep)
+    mock().control.failing.add('house_items')
+    await expect(store.markDone(before.id, '2026-12-28')).rejects.toBeTruthy()
+    expect(rows()).toMatchObject([{ date: '2024-11-20', interval_years: 2 }]) // never half of it
+    expect(store.cachedSnapshot().items.map((item) => [item.date, item.interval_years])).toEqual([['2024-11-20', null], ['2026-12-28', 2]])
+
+    mock().control.failing.delete('house_items')
+    await sync.syncCoordinator.replay()
+    expect(rows()).toMatchObject([{ date: '2024-11-20', interval_years: null }, { date: '2026-12-28', interval_years: 2 }])
+  })
+
+  it('leaves the job listed twice, never gone, when the second half of an undo fails', async () => {
+    const before = await store.addItem(sweep)
+    const receipt = await store.markDone(before.id, '2026-12-28')
+    mock().control.failing.add('house_items')
+    await expect(store.undoDone(receipt!)).rejects.toBeTruthy()
+    expect(store.cachedSnapshot().items.find((item) => item.id === before.id)?.interval_years).toBe(2)
+  })
+})

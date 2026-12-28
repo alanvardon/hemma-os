@@ -8,7 +8,7 @@
 // Reads go through readTable (cloud-read.ts), which falls back to the cache;
 // writes surface via throw (toPersistenceError).
 
-import type { HouseItem } from './huskalendern'
+import { isJob, type HouseItem } from './huskalendern'
 import { readTable } from './cloud-read'
 import { genId } from './id'
 import { stamp } from './store-helpers'
@@ -33,16 +33,18 @@ export function normalizeItem(raw: unknown): HouseItem {
     return isFinite(n) ? n : null
   }
   const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null)
+  const category = typeof r.category === 'string' && r.category ? r.category : 'övrigt'
   return {
     id: typeof r.id === 'string' ? r.id : genId('house'),
     created_at: typeof r.created_at === 'string' ? r.created_at : new Date().toISOString(),
     type,
     title: typeof r.title === 'string' ? r.title : '',
-    category: typeof r.category === 'string' && r.category ? r.category : 'övrigt',
+    category,
     date: str(r.date),
     cost: num(r.cost),
     vendor: str(r.vendor),
-    interval_years: type === 'log' ? num(r.interval_years) : null,
+    // A contract runs out once; what is done comes back.
+    interval_years: type === 'log' || isJob({ type, category }) ? num(r.interval_years) : null,
     remind_days: (() => { const n = Number(r.remind_days); return isFinite(n) && n > 0 ? n : 60 })(),
     notes: str(r.notes),
   }
@@ -64,20 +66,18 @@ function _row(it: HouseItem): Record<string, unknown> {
     id: it.id, created_at: it.created_at,
     type: it.type, title: it.title, category: it.category,
     date: it.date || null, cost: it.cost, vendor: it.vendor || null,
-    interval_years: it.type === 'log' ? it.interval_years : null,
+    interval_years: it.interval_years,
     remind_days: it.remind_days, notes: it.notes || null,
   }
 }
 
-// Project a partial patch to columns (defined keys only). Clears interval_years
-// whenever the row is (re)typed as a contract, so a log→contract switch can't
-// leave a stale interval on the DB row.
+// Project a partial patch to columns (defined keys only). normalizeItem then
+// clears the interval of a row that became a contract.
 function _patch(patch: Partial<HouseItem>): Record<string, unknown> {
   const cols: (keyof HouseItem)[] = ['type', 'title', 'category', 'date', 'cost',
     'vendor', 'interval_years', 'remind_days', 'notes']
   const out: Record<string, unknown> = {}
   for (const c of cols) if (c in patch) out[c] = (patch as Record<string, unknown>)[c]
-  if (patch.type === 'contract') out.interval_years = null
   if ('date' in patch) out.date = patch.date || null
   return out
 }
@@ -148,6 +148,41 @@ export async function updateItem(id: string, patch: Partial<HouseItem>): Promise
     _patchCache((e) => { e.items = e.items.map((i) => (i.id === id ? saved : i)) })
   })
   return saved
+}
+
+/**
+ * Something to do is done on `date`: a new log, which is what comes back after the
+ * interval, and the row it came from. That one stays as history when it was a log
+ * itself; a job that had not been done before becomes the log. One write, so that it
+ * can't be half done. Returns what `undoDone` needs.
+ */
+export async function markDone(id: string, date: string): Promise<{ before: HouseItem; added: HouseItem | null } | null> {
+  const before = _readCache().items.find((item) => item.id === id)
+  if (!before) return null
+  if (before.type === 'contract') {
+    await _putRows([normalizeItem({ ...before, type: 'log', date })])
+    return { before, added: null }
+  }
+  // The cost and the note were about that time.
+  const { id: _, created_at: __, ...rest } = before
+  const added = normalizeItem(stamp({ ...rest, date, cost: null, notes: null }, 'house'))
+  await _putRows([added, normalizeItem({ ...before, interval_years: null })])
+  return { before, added }
+}
+
+export async function undoDone({ before, added }: { before: HouseItem; added: HouseItem | null }): Promise<void> {
+  // First what must not be lost: should the second fail, the job is only listed twice.
+  await _putRows([before])
+  if (added) await removeItem(added.id)
+}
+
+async function _putRows(rows: HouseItem[]): Promise<void> {
+  await queueTableUpsert(RESOURCE, rows.map(_row), rows.map((row) => row.id), () => {
+    _patchCache((e) => {
+      const ids = new Set(rows.map((row) => row.id))
+      e.items = [...rows, ...e.items.filter((item) => !ids.has(item.id))]
+    })
+  })
 }
 
 export async function removeItem(id: string): Promise<number> {
