@@ -252,6 +252,8 @@ dialog.ma-dialog:where(:not(.side-panel)) {
 
   /* Settle up */
   .ma-top { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 18px 24px; }
+  .ma-state { width: 100%; order: 1; }
+  .ma-end-go .btn-go { white-space: normal; }
   .balance-amount { position: relative; width: max-content; max-width: 100%; }
   .ma-top .view-soft { margin-bottom: 4px; }
   .ma-for { margin-top: 36px; }
@@ -283,6 +285,7 @@ dialog.ma-dialog:where(:not(.side-panel)) {
   button.ma-todo { cursor: pointer; transition: transform 0.35s var(--ease-spring); }
   .ma-todo-count { flex: none; min-width: 40px; text-align: center; font: 400 46px/1 var(--font-display); color: var(--warn); }
   .ma-todo-go { flex: none; display: flex; align-items: center; gap: 4px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+  .ma-todo-go.btn-go { min-height: 44px; color: var(--on-accent); }
   .ma-todo.is-done { box-shadow: inset 0 0 0 1px var(--rule); }
   .ma-todo.is-done .ma-todo-count { display: grid; place-items: center; color: var(--accent); }
   .ma-checking { display: flex; align-items: center; gap: 10px; min-height: 22px; margin-top: 12px; font-size: 13.5px; color: var(--ink-soft); }
@@ -513,11 +516,13 @@ dialog.ma-dialog:where(:not(.side-panel)) {
     .ma-sort-row .ma-pick { grid-column: 1 / -1; justify-self: start; }
   }
   @media (max-width: 820px) {
-    .ma-top > .btn-go { width: 100%; }
+    .ma-state { order: 0; }
+    .ma-top > .balance-settle { width: 100%; }
     .ma-todo { flex-wrap: wrap; gap: 6px 14px; padding: 16px; }
     .ma-todo-count { font-size: 40px; }
     .ma-todo > .line-text { flex: 1 1 200px; }
     .ma-todo-go { margin-left: 54px; }
+    .ma-todo-go.btn-go { width: 100%; margin: 6px 0 0; justify-content: center; }
     .ma-bank { gap: 12px; padding: 12px; }
     .ma-bank-text { flex: 1; }
     .ma-bank:not([data-bank]) { flex-wrap: wrap; }

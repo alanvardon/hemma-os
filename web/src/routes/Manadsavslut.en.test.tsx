@@ -59,7 +59,7 @@ describe('Månadsavslut language', () => {
 
   it('reads as English with the debtor first: Sam owes Alex 120', async () => {
     renderMonthEnd('settle', 'en')
-    expect(await screen.findByText('Sam owes Alex', { selector: '.balance-label' })).toBeInTheDocument()
+    expect(await screen.findByText(/^Sam owes Alex for [A-Z][a-z]+$/, { selector: '.balance-label' })).toBeInTheDocument()
     expect(document.querySelector('.balance-amount')).toHaveTextContent('120 kr')
     expect(screen.getByRole('button', { name: 'Settle July' })).toBeInTheDocument()
     expect(screen.getByText('Sam owes for what Alex paid')).toBeInTheDocument()
@@ -71,7 +71,7 @@ describe('Månadsavslut language', () => {
 
   it('reads as Swedish with the same direction: Sam är skyldig Alex', async () => {
     renderMonthEnd('settle', 'sv')
-    expect(await screen.findByText('Sam är skyldig Alex', { selector: '.balance-label' })).toBeInTheDocument()
+    expect(await screen.findByText(/^Sam är skyldig Alex för [a-z]+$/, { selector: '.balance-label' })).toBeInTheDocument()
     expect(screen.getByText('Sam är skyldig för det Alex har betalat')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Juni 2026.*Sam betalade Alex/ })).toBeInTheDocument()
     expect(document.title).toBe('Månadsavslut — Hemma·OS')

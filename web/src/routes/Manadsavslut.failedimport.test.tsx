@@ -183,7 +183,7 @@ describe('purchases from the bank', () => {
     renderMonthEnd('sort')
     await waitFor(() => expect(states().filter((state) => state === 'new')).toEqual([]))
     expect(cloudItems()).toHaveLength(151)
-    expect(await screen.findByRole('heading', { name: 'Allt är sorterat' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Dina köp är sorterade' })).toBeInTheDocument()
   }, 20_000)
 
   it('undo takes the item out of the cloud and makes the row undecided again', async () => {

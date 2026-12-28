@@ -5,7 +5,7 @@ import { PanelBody, PanelFooter, PanelHeader } from '../../components/PanelParts
 import { Money } from '../../components/AnimatedNumber'
 import { usePersonNames } from '../../components/usePersonNames'
 import { CURRENCY_SUFFIX } from '../../lib/format'
-import { buildSettlement, monthLabel, monthsWithOpenItems, itemsForMonth } from '../../lib/manadsavslut'
+import { buildSettlement, inScope, monthLabel, monthsWithOpenItems, itemsForMonth } from '../../lib/manadsavslut'
 import type { Item, Payment, MonthEndSettings } from '../../lib/manadsavslut'
 import { useLang, useMessages } from '../../components/LanguageProvider'
 import { m as sharedM } from '../../components/messages'
@@ -14,15 +14,17 @@ import { m } from './messages'
 import { vm } from './views/messages'
 
 interface SettleDlgProps {
-  /** The month to begin with, or 'all' for the newest. */
-  startMonth: string
+  /** The month of the whole tool, or 'all'. Changing it here changes it on the page too. */
+  month: string; onMonth: (month: string) => void
+  /** The other person's name, when it is known who is signed in. */
+  partner: string | null
   open: boolean; openItems: Item[]; waiting: { bank: number; talk: number }; settings: MonthEndSettings
   displayNames?: { a: string; b: string }; selfSlot?: 'a' | 'b' | null
   onConfirm: (draft: Omit<Payment, 'id' | 'created_at'>) => Promise<boolean>; onClose: () => void
   /** The page's messages, while this panel covers them. */
   toasts?: ReactNode
 }
-export default function SettleDialog({ startMonth, open, openItems, waiting, settings, displayNames, selfSlot, onConfirm, onClose, toasts }: SettleDlgProps) {
+export default function SettleDialog({ month: pageMonth, onMonth, partner, open, openItems, waiting, settings, displayNames, selfSlot, onConfirm, onClose, toasts }: SettleDlgProps) {
   const { lang } = useLang()
   const t = useMessages(m)
   const v = useMessages(vm).settle
@@ -31,18 +33,18 @@ export default function SettleDialog({ startMonth, open, openItems, waiting, set
   const { nameOf } = usePersonNames(displayNames?.a ?? settings.person_a_name, displayNames?.b ?? settings.person_b_name)
   const duName = (p: 'a' | 'b' | null | undefined) => (selfSlot && p === selfSlot ? self(nameOf(p)) : nameOf(p))
   const months = useMemo(() => monthsWithOpenItems(openItems), [openItems])
-  const [month, setMonth] = useState<string>('')
+  const month = months.includes(pageMonth) ? pageMonth : months.length === 1 ? months[0] : 'all'
+  const periodOf = (mk: string) => (mk === 'all' ? defaultPeriodLabel(lang) : monthText(mk))
   const [period, setPeriod] = useState('')
   const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
   useEffect(() => {
-    if (open) { const m = months.includes(startMonth) ? startMonth : months[0] ?? '__all__'; setMonth(m); setNote(''); setPeriod(m === '__all__' ? defaultPeriodLabel(lang) : monthText(m)) }
+    if (open) { setNote(''); setPeriod(periodOf(month)) }
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const scope = month === '__all__' ? openItems : itemsForMonth(openItems, month)
-  const pending = useMemo(() => buildSettlement(scope, {}), [scope])
+  const pending = useMemo(() => buildSettlement(inScope(openItems, month), {}), [openItems, month])
 
-  function onMonthChange(mk: string) { setMonth(mk); setPeriod(mk === '__all__' ? defaultPeriodLabel(lang) : monthText(mk)) }
+  function onMonthChange(mk: string) { onMonth(mk); setPeriod(periodOf(mk)) }
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     if (!pending.item_ids.length || saving) return
@@ -63,7 +65,7 @@ export default function SettleDialog({ startMonth, open, openItems, waiting, set
             <FormField label={v.which}>
               <select className="select" value={month} onChange={e => onMonthChange(e.target.value)}>
                 {months.map(mk => <option key={mk} value={mk}>{monthText(mk)} ({itemsForMonth(openItems, mk).length})</option>)}
-                <option value="__all__">{t.settle.allOpen(openItems.length)}</option>
+                <option value="all">{t.settle.allOpen(openItems.length)}</option>
               </select>
             </FormField>
           </div>
@@ -78,6 +80,7 @@ export default function SettleDialog({ startMonth, open, openItems, waiting, set
             <div className="sum-row"><dt>{v.closes}</dt><dd>{pending.item_ids.length}</dd></div>
             {waits > 0 && <div className="sum-row"><dt>{v.waits}</dt><dd>{waits}</dd></div>}
           </dl>
+          <p className="panel-note">{v.askPartner(partner)}</p>
           <div className="form-grid">
             <FormField label={t.settle.period}><input type="text" autoComplete="off" placeholder={t.settle.periodPlaceholder} value={period} onChange={e => setPeriod(e.target.value)} /></FormField>
             <FormField label={`${t.common.note} ${t.common.optional}`}><input type="text" autoComplete="off" value={note} onChange={e => setNote(e.target.value)} /></FormField>

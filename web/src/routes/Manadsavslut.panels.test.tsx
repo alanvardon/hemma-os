@@ -3,7 +3,7 @@
 // taken back, and that a failure is told where the user is looking.
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultSettings, makeItem, type Item, type Payment } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
 import { PersistenceError } from '../lib/persistence-error'
@@ -18,8 +18,12 @@ let items: Item[]
 let payments: Payment[]
 const item = (id: string, over: Partial<Item>): Item => ({ ...makeItem({ date_purchased: '2026-11-20', ...over }), id, created_at: '2026-11-20T00:00:00Z' }) as Item
 
+afterEach(() => { vi.useRealTimers() })
 beforeEach(() => {
   vi.clearAllMocks()
+  // The page begins with the month before today.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-03T10:00:00+01:00'))
   // A paid 240, B paid 100, both split: B owes 120 and A owes 50, so B owes 70.
   items = [item('i1', { description: 'Fiktiv mat', enter_amount: 240, fronted_by: 'a' }), item('i2', { description: 'Fiktiv buss', enter_amount: 100, fronted_by: 'b' })]
   payments = []
@@ -66,9 +70,11 @@ describe('settling', () => {
     })
     renderMonthEnd()
     const amount = () => document.querySelector('.balance-amount')
-    await waitFor(() => expect(amount()).toHaveTextContent('370 kr'))
+    await waitFor(() => expect(amount()).toHaveTextContent(/^70 kr/))
     const month = screen.getByLabelText<HTMLSelectElement>('Månad')
-    expect([...month.options].map((option) => option.textContent)).toEqual(['Alla månader', 'November 2026 (2)', 'Oktober 2026 (1)'])
+    await userEvent.selectOptions(month, 'all')
+    await waitFor(() => expect(amount()).toHaveTextContent('370 kr'))
+    expect([...month.options].map((option) => option.textContent)).toEqual(['Alla månader', 'November 2026', 'Oktober 2026'])
 
     await userEvent.selectOptions(month, '2026-10')
     await waitFor(() => expect(amount()).toHaveTextContent('300 kr'))

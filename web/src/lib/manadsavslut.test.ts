@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { classifyToItemFields, makeItem, buildSettlement, computeOwed, netBalance, personalSums, triageMonthKeys, defaultTriageMonth, merchantKey, buildTreatmentHistory, suggestTreatment, inferSpendSign, flagDuplicates, itemsInPeriod, settleScope } from './manadsavslut'
+import { classifyToItemFields, makeItem, buildSettlement, computeOwed, netBalance, personalSums, triageMonthKeys, defaultTriageMonth, merchantKey, buildTreatmentHistory, suggestTreatment, inferSpendSign, flagDuplicates, itemsInPeriod, inScope, monthsLeft, monthToClose } from './manadsavslut'
 import { normalizeItem } from './manadsavslut-store'
 import type { Item } from './manadsavslut'
 
@@ -368,17 +368,32 @@ describe('itemsInPeriod', () => {
   })
 })
 
-describe('settleScope', () => {
-  const one = (id: string, date_purchased: string) => ({ ...makeItem({ date_purchased, enter_amount: 100 }), id, created_at: '' }) as Item
-  const open = [one('a', '2026-11-30'), one('b', '2026-12-01'), one('c', '')]
-  const ids = (chosen: string) => { const { month, items } = settleScope(open, chosen); return [month, items.map((item) => item.id)] }
-  it('is one month, those without a date, or all', () => {
-    expect(ids('2026-11')).toEqual(['2026-11', ['a']])
-    expect(ids('')).toEqual(['', ['c']])
-    expect(ids('all')).toEqual(['all', ['a', 'b', 'c']])
+describe('the one month that is sorted and settled', () => {
+  const rows = ['2026-11-30', '2026-12-01', '', '2026-11-02', 'nonsense'].map((date_purchased) => ({ date_purchased }))
+  const left = ['2026-12', '2026-11', '2026-10']
+  it('the months with something left: newest first, without a date last', () => {
+    expect(monthsLeft(rows.map((row) => row.date_purchased))).toEqual(['2026-12', '2026-11', ''])
+    expect(monthsLeft([])).toEqual([])
   })
-  it('a month with nothing left becomes all of them, and does not say that all is even', () => {
-    expect(ids('2026-10')).toEqual(['all', ['a', 'b', 'c']])
-    expect(settleScope([], '2026-10')).toEqual({ month: 'all', items: [] })
+  it('begins with the month before today, also over New Year, otherwise with all', () => {
+    expect(monthToClose(left, null, '2026-12-28')).toBe('2026-11')
+    expect(monthToClose(left, null, '2027-01-02')).toBe('2026-12')
+    expect(monthToClose(left, null, '2027-03-10')).toBe('all')
+  })
+  it('keeps what was chosen for as long as something is left in it', () => {
+    expect(monthToClose(left, '2026-10', '2026-12-28')).toBe('2026-10')
+    expect(monthToClose(left, 'all', '2026-12-28')).toBe('all')
+    expect(monthToClose(['2026-12', '2026-11'], '2026-10', '2026-12-28')).toBe('2026-11')
+    expect(monthToClose(['2026-12', ''], '', '2026-12-28')).toBe('')
+  })
+  it('a single month needs no choice', () => {
+    expect(monthToClose(['2026-10'], '2026-10', '2026-12-28')).toBe('all')
+    expect(monthToClose([], null, '2026-12-28')).toBe('all')
+  })
+  it('the purchases of a month, of those without a date, or all', () => {
+    expect(inScope(rows, '2026-11')).toEqual([rows[0], rows[3]])
+    expect(inScope(rows, '')).toEqual([rows[2], rows[4]])
+    expect(inScope(rows, 'all')).toEqual(rows)
+    expect(inScope(rows, '2026-10')).toEqual([])
   })
 })

@@ -34,10 +34,12 @@ export default function SortView({ triage, talk, feed, read, saving, bank, impor
 }) {
   const v = useMessages(vm)
   const s = v.sort
-  const { words, months, month, left, elsewhere } = triage
+  const { words, month, left, elsewhere } = triage
+  // The chosen month stays in the list, also when nothing new is left in it.
+  const months = month === 'all' || triage.months.includes(month) ? triage.months : [...triage.months, month].sort().reverse()
   const page = useRef<HTMLElement>(null)
   // Nothing new is left. What is saved as "ask later" can wait, and is counted beside it.
-  const done = !left && !elsewhere && !saving && feed.known && read
+  const done = !left && !saving && feed.known && read
 
   // New ones come out of the bank.
   const { arrived } = feed
@@ -56,7 +58,7 @@ export default function SortView({ triage, talk, feed, read, saving, bank, impor
         {importSection ?? (<>
           {bank}
           {left > 0 && (
-            <button type="button" className="ma-todo ma-call" aria-haspopup="dialog" onClick={triage.start}>
+            <button type="button" className="ma-todo ma-call" aria-haspopup="dialog" onClick={() => triage.start()}>
               <span className="ma-todo-count">{left}</span>
               <span className="line-text"><b>{s.toGoThrough(left)}</b><small>{s.parts(triage.pairs.length, triage.ask.length, triage.filled.length)}</small></span>
               <span className="ma-todo-go">{s.goThrough}<Icon icon={ChevronRight} size={18} /></span>
@@ -77,8 +79,8 @@ export default function SortView({ triage, talk, feed, read, saving, bank, impor
             <div className="ma-even">
               <DoneMark />
               <div>
-                <h2 className="big">{talk.length ? s.doneNew : s.done}</h2>
-                <p className="view-soft">{talk.length ? s.doneTalk(talk.length) : s.doneText}</p>
+                <h2 className="big">{elsewhere ? s.doneMonth(triage.monthText(month)) : talk.length ? s.doneNew : s.done}</h2>
+                <p className="view-soft">{talk.length ? s.doneTalk(talk.length) : elsewhere ? s.doneMonthText : s.doneText}</p>
                 <button type="button" className="btn-go" onClick={onSettle}>{s.goSettle}</button>
               </div>
             </div>

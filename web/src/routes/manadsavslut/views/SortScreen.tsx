@@ -28,10 +28,12 @@ const HOLD = 0.42
  * What is decided leaves it, and lands in one of the four counts at the bottom. When
  * nothing is left it says so.
  */
-export default function SortScreen({ triage, balance, talk, nameOf, actions, toasts }: {
+export default function SortScreen({ triage, balance, when, talk, nameOf, actions, toasts }: {
   triage: Triage
-  /** With what is decided here. */
+  /** With what is decided here, of the month that is gone through. */
   balance: Transfer
+  /** That month in words. */
+  when: string
   talk: number
   nameOf: (p: Person) => string
   actions: PurchaseActions
@@ -39,13 +41,13 @@ export default function SortScreen({ triage, balance, talk, nameOf, actions, toa
 }) {
   return (
     <DialogShell open={triage.open} onClose={triage.close} closeOnBackdrop={false} className="ma-screen is-stage" ariaLabel={useMessages(vm).sort.screen}>
-      {triage.open && <Screen triage={triage} balance={balance} talk={talk} nameOf={nameOf} actions={actions} />}
+      {triage.open && <Screen triage={triage} balance={balance} when={when} talk={talk} nameOf={nameOf} actions={actions} />}
       {toasts}
     </DialogShell>
   )
 }
 
-function Screen({ triage, balance, talk, nameOf, actions }: { triage: Triage; balance: Transfer; talk: number; nameOf: (p: Person) => string; actions: PurchaseActions }) {
+function Screen({ triage, balance, when, talk, nameOf, actions }: { triage: Triage; balance: Transfer; when: string; talk: number; nameOf: (p: Person) => string; actions: PurchaseActions }) {
   const v = useMessages(vm)
   const s = v.sort
   const { pairs, ask, filled, left, bins, sorted, words, mode } = triage
@@ -195,7 +197,7 @@ function Screen({ triage, balance, talk, nameOf, actions }: { triage: Triage; ba
     <div className="ma-end">
       <DoneMark />
       <h2 className="big">{triage.elsewhere ? s.doneMonth(triage.monthText(triage.scope)) : s.nothingLeft}</h2>
-      {balance.from && balance.to ? <><p className="view-soft">{s.nowOwes(nameOf(balance.from), nameOf(balance.to))}</p><p className="ma-end-figure">{M(balance.amount)}</p></> : <p className="view-soft">{v.why.even}.</p>}
+      {balance.from && balance.to ? <><p className="view-soft">{s.nowOwes(nameOf(balance.from), nameOf(balance.to), when)}</p><p className="ma-end-figure">{M(balance.amount)}</p></> : <p className="view-soft">{v.why.even}.</p>}
       {talk > 0 && <p className="view-soft">{s.doneTalk(talk)}</p>}
       <div className="ma-end-go">
         {triage.elsewhere > 0 && <button type="button" className="btn-go is-tall" onClick={triage.showAll}>{s.goOn(triage.elsewhere)}</button>}

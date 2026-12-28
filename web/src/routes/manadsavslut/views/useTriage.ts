@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLang, useMessages } from '../../../components/LanguageProvider'
 import type { InboxRow } from '../../../lib/bank-feed-store'
-import { stockholmTodayISO } from '../../../lib/date'
-import { defaultTriageMonth, monthKey, monthLabel, triageMonthKeys, type Person, type Treatment } from '../../../lib/manadsavslut'
+import { inScope, monthKey, monthLabel, triageMonthKeys, type Person, type Treatment } from '../../../lib/manadsavslut'
 import { likelyMatch, type DuplicateRow, type PurchaseLabel } from '../../../lib/month-end-sort'
 import { isQueued } from '../../../lib/persistence-error'
 import type { BankFeed } from '../useBankFeed'
@@ -49,14 +48,17 @@ export const binOf = (how: PurchaseLabel, there = false): Bin => (there ? 'there
  * what is left to do. While the screen is open each answer can be taken back, the
  * latest first.
  */
-export function useTriage({ sorting, feed, monthEnd, nameOf }: { sorting: Sorting; feed: BankFeed; monthEnd: MonthEnd; nameOf: (p: Person) => string }) {
+export function useTriage({ sorting, feed, monthEnd, nameOf, month, setMonth }: {
+  sorting: Sorting; feed: BankFeed; monthEnd: MonthEnd; nameOf: (p: Person) => string
+  /** The month of the whole tool, or 'all'. */
+  month: string; setMonth: (month: string) => void
+}) {
   const s = useMessages(vm).sort
   const { lang } = useLang()
   const words = usePurchaseWords(nameOf)
   const { fresh, duplicates, choices, second } = sorting
   const [open, setOpen] = useState(false)
   const [mode, setMode] = useState<SortMode>(readMode)
-  const [monthChoice, setMonth] = useState<string | null>(null)
   const [decided, setDecided] = useState<ReadonlyMap<string, Decision>>(new Map())
   const [steps, setSteps] = useState<readonly Step[]>([])
   const [undoing, setUndoing] = useState(false)
@@ -67,14 +69,12 @@ export function useTriage({ sorting, feed, monthEnd, nameOf }: { sorting: Sortin
   // ── Which months ──
   const rows = useMemo(() => [...fresh, ...duplicates], [fresh, duplicates])
   const months = useMemo(() => triageMonthKeys(rows.map((row) => row.date_purchased)), [rows])
-  const month = months.length < 2 ? 'all' : monthChoice !== null && (monthChoice === 'all' || months.includes(monthChoice))
-    ? monthChoice : defaultTriageMonth(months, stockholmTodayISO())
   // While it is gone through, the month stays the one it was begun with: when its last
   // purchase is gone, the others are offered and don't just turn up.
   const [begun, setBegun] = useState('all')
   const scope = open ? begun : month
   const shown = (row: NewRow) => scope === 'all' || monthKey(row.date_purchased) === scope
-  const elsewhere = rows.filter((row) => !shown(row)).length
+  const elsewhere = rows.length - inScope(rows, scope).length
 
   // ── What is left ──
   const cardOf = (row: NewRow): SortCard => ({
@@ -152,9 +152,9 @@ export function useTriage({ sorting, feed, monthEnd, nameOf }: { sorting: Sortin
   }
 
   // ── The screen ──
-  function start() {
+  function start(from = month) {
     monthEnd.undo.dismiss()
-    setBegun(month); setDecided(new Map()); setSteps([]); setAsked(new Set()); setOpen(true)
+    setBegun(from); setDecided(new Map()); setSteps([]); setAsked(new Set()); setOpen(true)
   }
   function close() {
     if (!open) return
@@ -167,7 +167,9 @@ export function useTriage({ sorting, feed, monthEnd, nameOf }: { sorting: Sortin
   return {
     open, start, close, mode,
     changeMode: (next: SortMode) => { setMode(next); try { localStorage.setItem(MODE_KEY, next) } catch { /* for this visit only */ } },
-    months, month, setMonth, scope, elsewhere, showAll: () => { setMonth('all'); setBegun('all') },
+    months, month, setMonth, scope, elsewhere, 
+    /** On this screen only: what is settled afterwards is still the same month. */
+    showAll: () => setBegun('all'),
     monthText: (key: string) => { const text = monthLabel(key, lang); return text.charAt(0).toUpperCase() + text.slice(1) },
     countIn: (key: string) => rows.filter((row) => monthKey(row.date_purchased) === key).length,
     pairs, ask, filled, left, bins, sorted, words,

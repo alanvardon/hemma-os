@@ -19,8 +19,8 @@ import { useReadFailed } from '../components/useReadFailed'
 import { useFigureAway, useToolView } from '../components/useToolView'
 import { subscribeBankNotice, takeBankNotice } from '../lib/bank-callback'
 import { formatConsentDate } from '../lib/bank-consent'
-import { todayISO } from '../lib/date'
-import { netBalance, settleScope, type Item, type Payment, type Person, type Treatment } from '../lib/manadsavslut'
+import { stockholmTodayISO, todayISO } from '../lib/date'
+import { inScope, monthKey, monthsLeft, monthToClose, netBalance, otherPerson, type Item, type Payment, type Person, type Treatment } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
 import { isCalm, rippleOn } from '../lib/page-motion'
 import { PersistenceError } from '../lib/persistence-error'
@@ -49,6 +49,7 @@ import SettleView from './manadsavslut/views/SettleView'
 import SortScreen from './manadsavslut/views/SortScreen'
 import SortView from './manadsavslut/views/SortView'
 import SpendingView from './manadsavslut/views/SpendingView'
+import { useMonthName } from './manadsavslut/views/usePurchaseWords'
 import { useTriage } from './manadsavslut/views/useTriage'
 
 const VIEWS = ['settle', 'sort', 'purchases', 'spending'] as const
@@ -92,15 +93,25 @@ export default function Manadsavslut() {
   const { a: aName, b: bName, nameOf } = usePersonNames(canonA ?? settings.person_a_name, canonB ?? settings.person_b_name)
   const duName = (p: Person | null | undefined) => (selfSlot && p === selfSlot ? self(nameOf(p)) : nameOf(p))
   const names = { a: aName, b: bName }
-  const triage = useTriage({ sorting, feed, monthEnd, nameOf })
 
   // ── What there is ──
   // "Ask later" items have no agreed split yet, so they're left out of the balance
   // and of a settlement, and only counted as something to sort.
   const open = useMemo(() => items.filter((item) => !item.paid && !item.pending), [items])
   const openNow = useMemo(() => sorting.itemsNow.filter((item) => !item.paid && !item.pending), [sorting.itemsNow])
-  const waiting = { bank: sorting.fresh.length + sorting.duplicates.length, talk: sorting.talk.length }
-  const unsorted = waiting.bank + waiting.talk
+  const news = useMemo(() => [...sorting.fresh, ...sorting.duplicates], [sorting.fresh, sorting.duplicates])
+  const unsorted = news.length + sorting.talk.length
+  // One month for the whole tool: what is sorted, the sum, and what is settled.
+  const [chosenMonth, setChosenMonth] = useState<string | null>(null)
+  const left = useMemo(() => monthsLeft([...openNow, ...news, ...sorting.talk].map((one) => one.date_purchased)), [openNow, news, sorting.talk])
+  // While a month closes on screen, it is still the one that is shown.
+  const [closing, setClosing] = useState<{ items: Item[]; month: string; months: string[]; state: Closing } | null>(null)
+  const months = closing?.months ?? left
+  const month = closing?.month ?? monthToClose(left, chosenMonth, stockholmTodayISO())
+  const waiting = { bank: inScope(news, month).length, talk: inScope(sorting.talk, month).length }
+  const triage = useTriage({ sorting, feed, monthEnd, nameOf, month, setMonth: setChosenMonth })
+  /** The app can't see whether the other one has sorted everything. */
+  const partner = selfSlot ? nameOf(otherPerson(selfSlot)) : null
   // Said on the first view too: a sum with purchases missing looks like any other.
   const { ended, ending } = feed.needs
   const bankNeeds = ended.length ? v.bank.ended(ended[0].display_name) + '.' : feed.code ? v.bank.code + '.'
@@ -119,7 +130,6 @@ export default function Manadsavslut() {
   const [paymentDlg, setPaymentDlg] = useState<{ open: boolean; id: string | null }>({ open: false, id: null })
   const [bankDlg, setBankDlg] = useState<{ open: boolean; renewFor: Person | null }>({ open: false, renewFor: null })
   const [filter, setFilter] = useState<PurchaseFilter>({ kind: 'all', payer: 'both', month: 'all' })
-  const [settleMonth, setSettleMonth] = useState('all')
   const closeSide = () => { setGuide(false); setPaymentDlg((now) => ({ ...now, open: false })) }
   const openItem = (id: string | null) => { closeSide(); setItemDlg({ open: true, id }) }
   const openGuide = () => { closeSide(); setGuide(true) }
@@ -128,7 +138,8 @@ export default function Manadsavslut() {
   const goSort = () => { if (waiting.bank && !file.open) { closeSide(); triage.start() } else showView('sort') }
   const purchaseActions = {
     onRelabel: (purchase: Purchase, how: Treatment, message: string) => void sorting.relabel(purchase, how, message),
-    onOpen: openItem, onOpenPayment: openPayment, onSort: goSort,
+    onOpen: openItem, onOpenPayment: openPayment,
+    onSort: (purchase: Purchase) => { if (file.open) showView('sort'); else { closeSide(); triage.start(monthKey(purchase.date_purchased)) } },
   }
   const openBank = (renewFor: Person | null = null) => { closeSide(); setBankDlg({ open: true, renewFor }) }
   const openImport = () => { closeSide(); file.start(); showView('sort') }
@@ -143,6 +154,7 @@ export default function Manadsavslut() {
     return subscribeBankNotice(show)
   }, [showToast, openFeed])
 
+  const monthName = useMonthName()
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => (root.current ? rippleOn(root.current, RIPPLES) : undefined), [])
 
@@ -153,21 +165,20 @@ export default function Manadsavslut() {
 
   // ── Settling ──
   // The two sides take each other out on screen, from a copy of how it was.
-  const [closing, setClosing] = useState<{ items: Item[]; state: Closing } | null>(null)
   const [settledCount, setSettledCount] = useState(0)
   const timers = useRef<ReturnType<typeof setTimeout>[]>([])
   useEffect(() => () => timers.current.forEach(clearTimeout), [])
   async function settle(draft: Omit<Payment, 'id' | 'created_at'>): Promise<boolean> {
     const calm = isCalm()
-    if (!calm) setClosing({ items, state: { ids: new Set(), step: 1 } })
+    if (!calm) setClosing({ items, month, months, state: { ids: new Set(), step: 1 } })
     const kept = await monthEnd.settle(draft)
     if (kept) setSettleDlg(false)
     if (!kept || calm) { setClosing(null); return kept }
     const ids = new Set(draft.item_ids)
     const at = (ms: number, run: () => void) => timers.current.push(setTimeout(run, ms))
     // The panel goes first.
-    at(300, () => setClosing({ items, state: { ids, step: 1 } }))
-    at(1100, () => setClosing({ items, state: { ids, step: 2 } }))
+    at(300, () => setClosing({ items, month, months, state: { ids, step: 1 } }))
+    at(1100, () => setClosing({ items, month, months, state: { ids, step: 2 } }))
     at(1950, () => { setClosing(null); setSettledCount((n) => n + 1) })
     return kept
   }
@@ -214,9 +225,10 @@ export default function Manadsavslut() {
   }
 
   // ── Render ──
-  const balance = netBalance(openNow)
-  // As the big figure on the first view, which can be of one month.
-  const monthBalance = netBalance(settleScope(openNow, settleMonth).items)
+  // As the big figure on the first view.
+  const monthBalance = netBalance(inScope(openNow, month))
+  // The end of the sorting is about what was sorted there.
+  const sortedOpen = inScope(openNow, triage.scope)
   const tabs: ToolBarTab[] = !hasSomething ? [] : [
     { id: 'settle', label: v.tabs.settle, icon: Scale, to: addressOf('settle') },
     { id: 'sort', label: v.tabs.sort, icon: Inbox, to: addressOf('sort'), count: unsorted, note: unsorted ? v.waiting(unsorted) : undefined },
@@ -274,9 +286,9 @@ export default function Manadsavslut() {
           </section>
         ) : (<>
           {view === 'settle' && (
-            <SettleView items={closing?.items ?? sorting.itemsNow} chosenMonth={settleMonth} onMonth={setSettleMonth} closing={closing?.state ?? null} figure={setFigure} payments={payments} itemsOf={itemsOf}
+            <SettleView items={closing?.items ?? sorting.itemsNow} month={month} months={months} elsewhere={openNow.length + unsorted - inScope(openNow, month).length - waiting.bank - waiting.talk} onMonth={setChosenMonth} partner={partner} closing={closing?.state ?? null} figure={setFigure} payments={payments} itemsOf={itemsOf}
               historyUnknown={historyUnknown} historyRead={!!read} waiting={waiting} checking={feed.checking} bankNeeds={bankNeeds} known={feed.known} settledCount={settledCount} busy={sorting.saving}
-              explain={explain} nameOf={nameOf} onSettle={() => { closeSide(); setSettleDlg(true) }} onSort={goSort} onBank={() => showView('sort')}
+              explain={explain} nameOf={nameOf} onSettle={() => { closeSide(); setChosenMonth(month); setSettleDlg(true) }} onSort={goSort} onBank={() => showView('sort')}
               onOpen={openItem} onOpenPayment={openPayment} onGuide={openGuide} />
           )}
           {view === 'sort' && (
@@ -297,10 +309,10 @@ export default function Manadsavslut() {
       </main>
       {dropping && <div className="drop-veil" aria-hidden="true"><p>{v.drop}</p></div>}
 
-      <SortScreen triage={triage} balance={balance} talk={sorting.talk.length} nameOf={nameOf} actions={purchaseActions} toasts={toastHost === 'sort' && toasts} />
+      <SortScreen triage={triage} balance={netBalance(sortedOpen)} when={monthName(triage.scope, sortedOpen)} talk={sorting.talk.length} nameOf={nameOf} actions={purchaseActions} toasts={toastHost === 'sort' && toasts} />
       <ItemDialog open={itemDlg.open} id={itemDlg.id} items={items} settings={settings} defaultClass={settings.default_split ? 'split' : 'full'} displayNames={names} selfSlot={selfSlot}
         onSave={saveItem} onDelete={(item) => void deleteItem(item)} onClose={() => setItemDlg((now) => ({ ...now, open: false }))} toasts={toastHost === 'item' && toasts} />
-      <SettleDialog startMonth={settleMonth} open={settleDlg} openItems={open} waiting={waiting} settings={settings} displayNames={names} selfSlot={selfSlot} onConfirm={settle} onClose={() => setSettleDlg(false)} toasts={toastHost === 'settle' && toasts} />
+      <SettleDialog month={month} onMonth={setChosenMonth} partner={partner} open={settleDlg} openItems={open} waiting={waiting} settings={settings} displayNames={names} selfSlot={selfSlot} onConfirm={settle} onClose={() => setSettleDlg(false)} toasts={toastHost === 'settle' && toasts} />
       <PaymentPanel open={paymentDlg.open} payment={payments.find((one) => one.id === paymentDlg.id) ?? null} items={items.filter((item) => item.payment_id === paymentDlg.id)} nameOf={duName}
         onReopen={(id) => void reopen(id)} onClose={() => setPaymentDlg((now) => ({ ...now, open: false }))} toasts={toastHost === 'payment' && toasts} />
       <GuidePanel open={guide} onClose={() => setGuide(false)} className="ma-dialog" title={v.guide.title} steps={[

@@ -2003,7 +2003,7 @@ test('bank feed: with an authenticator app, the page says that a code is needed,
   // The mocked session starts over without a code on a reload, like a new sign-in.
   await page.reload()
   await expect(page.getByRole('button', { name: 'Skriv koden' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Allt är sorterat' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Dina köp är sorterade' })).toHaveCount(0)
   await expect(question).toBeHidden()
   expect(errors).toEqual([])
 })

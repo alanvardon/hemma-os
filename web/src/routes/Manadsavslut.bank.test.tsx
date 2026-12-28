@@ -174,13 +174,13 @@ describe('sorting', () => {
     expect(sorting().querySelector('.ma-screen-bar')).toHaveTextContent('1 kvar')
     await sortAs('Webhallen', 'Delas inte')
     const end = await screen.findByRole('heading', { name: 'Inget kvar att sortera' })
-    expect(end.parentElement).toHaveTextContent(/Nu är Person B skyldig Person A125 kr/)
+    expect(end.parentElement).toHaveTextContent(/Nu är Person B skyldig Person A för november125 kr/)
     // What went where, to change here too.
     expect(group('Delas')).toEqual(['ICA Maxi'])
     expect(await screen.findByRole('button', { name: 'ICA Maxi: Dela. Ändra' })).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: 'Webhallen: Delas inte. Ändra' })).toBeInTheDocument()
     await userEvent.click(within(sorting()).getAllByRole('button', { name: 'Klar' })[0])
-    expect(await screen.findByRole('heading', { name: 'Allt är sorterat' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Dina köp är sorterade' })).toBeInTheDocument()
   })
 
   it('choices from before that were never saved are filled in, and approved with one press', async () => {

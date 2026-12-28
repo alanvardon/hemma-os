@@ -89,7 +89,7 @@ describe('purchases that need a code', () => {
     expect(await screen.findByText('Skriv koden från din app för att se nya köp')).toBeInTheDocument()
     noQuestion()
     expect(waiting()).toBe(0)
-    expect(screen.queryByRole('heading', { name: 'Allt är sorterat' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Dina köp är sorterade' })).not.toBeInTheDocument()
 
     await showThem()
     const dialog = await question()
@@ -105,7 +105,7 @@ describe('purchases that need a code', () => {
     renderMonthEnd()
     expect(await screen.findByText(/^Skriv koden från din app för att se nya köp\./)).toBeInTheDocument()
     noQuestion()
-    expect(screen.queryByText('Allt är sorterat')).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Dina köp är sorterade/)).not.toBeInTheDocument()
   })
 
   it('a check that was due is made once the code is entered', async () => {
