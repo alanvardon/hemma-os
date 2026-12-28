@@ -1,8 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
-  nextDue, status, timelineEntries, needsAttention, nextMilestone,
-  isDivider, addYearsISO, daysUntil, INTERVAL_SOON_DAYS,
-  type HouseItem, type TimelineEntry,
+  nextDue, status, needsAttention, nextMilestone, isJob, addYearsISO, daysUntil, INTERVAL_SOON_DAYS,
+  type HouseItem,
 } from './huskalendern'
 
 // ── Fixture builder ───────────────────────────────────────────────────────────
@@ -87,74 +86,19 @@ describe('status', () => {
   })
 })
 
-// ── timelineEntries ───────────────────────────────────────────────────────────
-describe('timelineEntries', () => {
-  const flat = (buckets: ReturnType<typeof timelineEntries>) =>
-    buckets.flatMap((b) => b.nodes)
-
-  it('injects an Idag divider between past and future', () => {
-    const buckets = timelineEntries([
-      item({ id: 'a', type: 'log', date: '2024-01-01', title: 'Roof' }),
-      item({ id: 'b', type: 'contract', date: '2027-01-01', title: 'El' }),
-    ], TODAY)
-    const nodes = flat(buckets)
-    const divIdx = nodes.findIndex(isDivider)
-    expect(divIdx).toBeGreaterThan(-1)
-    // everything before divider is past, everything after is future
-    nodes.slice(0, divIdx).forEach((n) => expect(isDivider(n) || (n as TimelineEntry).past).toBeTruthy())
-    nodes.slice(divIdx + 1).forEach((n) => expect((n as TimelineEntry).past).toBe(false))
+// ── isJob ─────────────────────────────────────────────────────────────────────
+describe('isJob', () => {
+  it('is work with a date, not a contract, a log or a row from another tool', () => {
+    const work = { type: 'contract', date: '2026-09-01', category: 'underhåll' } as const
+    expect(isJob(item(work))).toBe(true)
+    expect(isJob(item({ ...work, category: 'besiktning' }))).toBe(true)
+    expect(isJob(item({ ...work, category: 'avtal' }))).toBe(false)
+    expect(isJob(item({ ...work, category: 'övrigt' }))).toBe(false)
+    expect(isJob(item({ ...work, type: 'log' }))).toBe(false)
+    expect(isJob(item({ ...work, auto: { source: 'rate-end', path: '/bolanekoll' } }))).toBe(false)
   })
-
-  it('an interval log appears BOTH as history and as a future ≈ milestone', () => {
-    const buckets = timelineEntries([
-      item({ id: 'pump', type: 'log', date: '2023-05-01', interval_years: 4, title: 'Avloppsspolning' }),
-    ], TODAY)
-    const entries = flat(buckets).filter((n) => !isDivider(n)) as TimelineEntry[]
-    const forPump = entries.filter((e) => e.itemId === 'pump')
-    expect(forPump).toHaveLength(2)
-    const history = forPump.find((e) => e.kind === 'log')!
-    const future = forPump.find((e) => e.kind === 'interval')!
-    expect(history.date).toBe('2023-05-01')
-    expect(history.past).toBe(true)
-    expect(history.soft).toBe(false)
-    expect(future.date).toBe('2027-05-01') // crosses a year boundary from today
-    expect(future.past).toBe(false)
-    expect(future.soft).toBe(true)          // rendered with "≈" / dashed
-    expect(future.cost).toBeNull()          // projection carries no cost
-  })
-
-  it('a no-interval log appears only once, in history', () => {
-    const buckets = timelineEntries([
-      item({ id: 'once', type: 'log', date: '2022-03-03', title: 'Målning' }),
-    ], TODAY)
-    const entries = flat(buckets).filter((n) => !isDivider(n)) as TimelineEntry[]
-    expect(entries.filter((e) => e.itemId === 'once')).toHaveLength(1)
-    expect(entries[0].kind).toBe('log')
-  })
-
-  it('buckets ascending by year and always has a home for Idag', () => {
-    const buckets = timelineEntries([], TODAY)
-    // Empty → a single bucket for today's year holding just the divider.
-    expect(buckets).toHaveLength(1)
-    expect(buckets[0].year).toBe(2026)
-    expect(buckets[0].nodes.every(isDivider)).toBe(true)
-    // Years strictly ascending for a mixed fixture.
-    const mixed = timelineEntries([
-      item({ id: 'a', type: 'log', date: '2024-01-01' }),
-      item({ id: 'b', type: 'log', date: '2022-06-01' }),
-      item({ id: 'c', type: 'contract', date: '2028-02-01' }),
-    ], TODAY)
-    const years = mixed.map((b) => b.year)
-    expect(years).toEqual([...years].sort((x, y) => x - y))
-  })
-
-  it('all-history fixture still gets an Idag divider (at the end)', () => {
-    const buckets = timelineEntries([
-      item({ id: 'a', type: 'log', date: '2020-01-01' }),
-    ], TODAY)
-    const nodes = flat(buckets)
-    expect(nodes.some(isDivider)).toBe(true)
-    expect(isDivider(nodes[nodes.length - 1])).toBe(true)
+  it('is due on its date, whatever its interval: that is counted from when it is done', () => {
+    expect(nextDue(item({ type: 'contract', category: 'underhåll', date: '2026-09-01', interval_years: 3 }))).toBe('2026-09-01')
   })
 })
 
@@ -205,16 +149,6 @@ describe('automatic rows', () => {
   ]
   const items = [rateEnd, ...saved, bankAccess]
 
-  it('sort into the timeline by date, among the saved rows', () => {
-    const nodes = timelineEntries(items, TODAY).flatMap((b) => b.nodes)
-    expect(nodes.map((n) => (isDivider(n) ? 'idag' : n.itemId)))
-      .toEqual(['roof', 'idag', bankAccess.id, 'el', rateEnd.id, 'tv'])
-    const entry = nodes.find((n): n is TimelineEntry => !isDivider(n) && n.itemId === rateEnd.id)!
-    expect(entry).toMatchObject({ kind: 'expiry', soft: false, past: false, status: 'soon', cost: null })
-    // The page needs `auto` to show a link instead of edit and delete.
-    expect(entry.item.auto).toEqual({ source: 'rate-end', path: '/bolanekoll' })
-  })
-
   it('count like contracts in the attention strip and as the next milestone', () => {
     // 8, 20 and 60 days left; each inside its own window (14, 60 and 60).
     expect(needsAttention(items, TODAY).map((i) => i.id)).toEqual([bankAccess.id, 'el', rateEnd.id])
@@ -224,7 +158,6 @@ describe('automatic rows', () => {
   it('are treated exactly as the same contract without `auto`', () => {
     const plain = items.map(({ auto: _auto, ...rest }) => rest)
     const withoutAuto = (value: unknown) => JSON.parse(JSON.stringify(value, (key, v) => (key === 'auto' ? undefined : v)))
-    expect(withoutAuto(timelineEntries(items, TODAY))).toEqual(withoutAuto(timelineEntries(plain, TODAY)))
     expect(withoutAuto(needsAttention(items, TODAY))).toEqual(needsAttention(plain, TODAY))
     expect(nextMilestone(items, TODAY)).toEqual(nextMilestone(plain, TODAY))
   })

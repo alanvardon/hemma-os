@@ -27,12 +27,12 @@
     animation: motion-rise 0.65s var(--ease-out) calc(var(--reveal-order, 0) * 80ms) backwards;
   }
   /* The rows in it follow, one after the other. The same when a list folds out. */
-  [data-reveal="in"] :is(.lines, .entries, .timeline > ul, .figs, .hk-nodes, .data-table tbody) > *, .cv-document-list > * {
+  [data-reveal="in"] :is(.lines, .entries, .timeline > ul, .figs, .data-table tbody) > *, .cv-document-list > * {
     --rise: 14px;
     --reveal-x: 0;
     animation: motion-rise 0.5s var(--ease-out) calc(var(--step) * 45ms + 60ms) backwards;
   }
-  :is(.lines, .entries, .timeline > ul, .figs, .hk-nodes, .data-table tbody, .cv-document-list, .panel-body, .panel-body > .form-grid, .dialog-body, .confirm-body, .action-menu, .tool-search-list) > * {
+  :is(.lines, .entries, .timeline > ul, .figs, .data-table tbody, .cv-document-list, .panel-body, .panel-body > .form-grid, .dialog-body, .confirm-body, .action-menu, .tool-search-list) > * {
     --step: 8;
     &:nth-child(1) { --step: 0; }
     &:nth-child(2) { --step: 1; }
