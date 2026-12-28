@@ -42,6 +42,7 @@ beforeEach(() => {
   Object.keys(tables).forEach((key) => delete tables[key])
   control.failing.clear()
   control.inTransit = null
+  control.deleted.clear()
   holder.reportError.mockClear()
   useStore.setState({
     inputs: { ...DEFAULT_INPUTS },
@@ -454,6 +455,77 @@ describe('saving a scenario once per pause', () => {
     expect(cloudRow(id)).toBeUndefined()
     expect(sent).toHaveLength(0)
     expect(syncCoordinator.getOutbox()).toHaveLength(0)
+  })
+
+  it('a deleted scenario that is put back gets a new id, as the cloud never takes a deleted one again', async () => {
+    const id = await openSaved()
+    const info = state().deleteScenario(id)!
+    await settle()
+    expect(cloudRow(id)).toBeUndefined()
+
+    const back = state().restoreScenario(info)
+    await settle()
+    expect(back).not.toBe(id)
+    expect(state().scenarios).toMatchObject([{ ...info.deleted, id: back }])
+    expect(cloudRow(back)).toMatchObject({ name: info.deleted.name, inputs: info.deleted.inputs })
+    expect(syncCoordinator.getOutbox()).toHaveLength(0)
+    expect(holder.reportError).not.toHaveBeenCalled()
+  })
+
+  it('a scenario put back while saving fails is still listed, waits to be sent, and the failure is reported', async () => {
+    const id = await openSaved()
+    const info = state().deleteScenario(id)!
+    await settle()
+    holder.current.control.failing.add('scenarios')
+    const back = state().restoreScenario(info)
+    await settle()
+    expect(state().scenarios.map((one) => one.id)).toEqual([back])
+    expect(holder.reportError).toHaveBeenCalled()
+    expect(syncCoordinator.getOutbox()).toMatchObject([{ resource: 'scenarios', entityIds: [back] }])
+  })
+
+  it('a new scenario is saved with its own copy of the settings, and leaves the draft alone', async () => {
+    const draft = { ...DEFAULT_INPUTS, newPrice: 1 }
+    useStore.setState({ draftInputs: draft })
+    const id = state().addScenario(' Villan ', { ...DEFAULT_INPUTS, newPrice: 5_200_000 }, state().globalConstants)
+    await settle()
+    expect(cloudRow(id)).toMatchObject({ name: 'Villan', inputs: { newPrice: 5_200_000 }, constants: { lagfartPct: DEFAULT_CONSTANTS.lagfartPct } })
+    expect(state().scenarios[0].constants).not.toBe(state().globalConstants)
+    expect(state().draftInputs).toBe(draft)
+  })
+
+  it('a new scenario that can\'t be saved is reported and waits to be sent', async () => {
+    holder.current.control.failing.add('scenarios')
+    const id = state().addScenario('Villan', DEFAULT_INPUTS, undefined)
+    await settle()
+    expect(holder.reportError).toHaveBeenCalled()
+    expect(state().scenarios).toMatchObject([{ id, name: 'Villan' }])
+    expect(state().scenarios[0]).not.toHaveProperty('constants')
+    expect(syncCoordinator.getOutbox()).toMatchObject([{ resource: 'scenarios', entityIds: [id] }])
+  })
+
+  it('a draft that is brought back is on the device again, with its settings', async () => {
+    const constants = { ...DEFAULT_CONSTANTS, lagfartPct: 2 }
+    const inputs = { ...DEFAULT_INPUTS, newPrice: 4_100_000 }
+    const stored = (key: string) => JSON.parse(syncCoordinator.readScoped(key) ?? 'null')
+    useStore.setState({ draftInputs: inputs, draftConstants: constants })
+    state().discardDraft()
+    await settle()
+    expect(stored('bostadskalkyl_draft_v1')).toBeNull()
+
+    state().restoreDraft(inputs, constants)
+    await settle()
+    expect(state()).toMatchObject({ draftInputs: inputs, draftConstants: constants })
+    expect(stored('bostadskalkyl_draft_v1')).toMatchObject({ newPrice: 4_100_000 })
+    expect(holder.reportError).not.toHaveBeenCalled()
+  })
+
+  it('a draft that can\'t be stored is still shown, and the failure is reported', async () => {
+    const inputs = { ...DEFAULT_INPUTS, newPrice: Infinity }
+    state().restoreDraft(inputs, null)
+    await settle()
+    expect(state().draftInputs).toEqual(inputs)
+    expect(holder.reportError).toHaveBeenCalled()
   })
 
   it('another household within the pause: nothing is written to it', async () => {

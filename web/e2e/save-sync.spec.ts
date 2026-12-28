@@ -900,13 +900,9 @@ async function openSavedScenario(page: Page, backend: Backend) {
     if (body.p_resource === 'scenarios') savedPrices.push(body.p_rows[0].inputs.newPrice)
   })
   await page.goto('/#/bostadskalkyl/sc-e2e')
-  await expect(page.getByLabel('Scenarionamn')).toHaveValue('Testhuset')
-  const price = page.getByLabel('Den nya bostadens pris')
+  await expect(page.getByLabel('Bostadens namn')).toHaveValue('Testhuset')
+  const price = page.getByRole('textbox', { name: 'Den nya bostadens pris' })
   await expect(price).toHaveValue(/^6\s000\s000$/)
-  // Focusing swaps the spaced text for plain digits, which undoes fill()'s own
-  // selection. Focus first, so that fill() replaces the price.
-  await price.focus()
-  await expect(price).toHaveValue('6000000')
   return { price, savedPrices }
 }
 
@@ -922,6 +918,25 @@ test('Bostadskalkyl: a price changed right before a reload is still there', asyn
 
   await expect(price).toHaveValue(/^7\s250\s000$/)
   await expect.poll(() => cloudPrice(backend)).toBe(7_250_000)
+  expect(errors).toEqual([])
+})
+
+test('Bostadskalkyl: a deleted home that is brought back is still there after a reload', async ({ page }) => {
+  const errors = trackPageErrors(page)
+  const backend = await mockBackend(page)
+  await openSavedScenario(page, backend)
+  await page.goto('/#/bostadskalkyl')
+  await page.getByRole('button', { name: 'Mer om Testhuset' }).click()
+  await page.getByRole('menuitem', { name: 'Ta bort' }).click()
+  await expect(page.getByRole('heading', { name: 'Lägg till den första bostaden' })).toBeVisible()
+  await expect.poll(() => backend.scenarios.length).toBe(0)
+
+  await page.getByRole('button', { name: 'Ångra' }).click()
+  await expect.poll(() => backend.scenarios.map((home) => home.name)).toEqual(['Testhuset'])
+  // The database refuses a deleted id for ever, so it comes back with another.
+  expect(backend.scenarios[0].id).not.toBe('sc-e2e')
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Testhuset', exact: true })).toBeVisible()
   expect(errors).toEqual([])
 })
 

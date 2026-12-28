@@ -1,13 +1,13 @@
 import { useId } from 'react'
-import { outdatedRules, type Constants, type OutdatedRule } from '../lib/calc'
-import { useMessages } from './LanguageProvider'
-import { m } from './messages'
+import { useMessages } from '../../components/LanguageProvider'
+import { outdatedRules, type Constants, type OutdatedRule } from '../../lib/calc'
+import { m } from '../Bostadskalkyl.messages'
 
 // Tells the user that these settings still hold the rules replaced on 1 April
 // 2026. Saved settings are never changed silently: onUpdate is the only way.
 // Renders nothing when there is nothing outdated.
 export default function RulesNotice({ constants, onUpdate }: { constants: Constants; onUpdate: () => void }) {
-  const t = useMessages(m).rulesNotice
+  const t = useMessages(m).rules
   const titleId = useId()
   const outdated = outdatedRules(constants)
   if (outdated.length === 0) return null

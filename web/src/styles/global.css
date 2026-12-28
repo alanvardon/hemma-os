@@ -92,7 +92,7 @@ dialog:modal {
 html:has(dialog:modal) { overflow: hidden; }
 
 /* Default: page scrolls normally (hub, future scrollable routes).
-   The .calc-layout class is toggled onto <html> by the Bostadskalkyl route to
+   The .calc-layout class is toggled onto <html> by the Studielån route to
    lock the viewport and let each column scroll independently. */
 /* clip (not hidden) — cannot create a scroll container, so it can't eat
    scroll gestures or break position:sticky; guards the overscanned hero
@@ -141,10 +141,8 @@ html.calc-layout #root {
   min-height: 0;
 }
 
-/* Restore the flex/height chain for route wrappers that carry .vt-page. The
-   Bostadskalkyl wrapper also propagates its calculator's independently
-   scrolling desktop columns. */
-.bostad-root, .kk-root, .lv-root, .sl-root {
+/* Restore the flex/height chain for route wrappers that carry .vt-page. */
+.kk-root, .lv-root, .sl-root {
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -238,7 +236,6 @@ html.calc-layout #root {
    Update button already signals the active + dirty state, so drop the label
    on narrow headers, then wrap the actions to their own row below the brand. */
 @container header (max-width: 580px) {
-  .active-scenario-label { display: none; }
 }
 @container header (max-width: 440px) {
   /* One row on phones: home pill + ellipsized title + actions stay together
@@ -253,7 +250,6 @@ html.calc-layout #root {
   .page-header .show-sm { display: inline-flex; }
   /* The title wins: smaller, and free to wrap between words (plan 209). */
   .page-header h1 { font-size: 1.2rem; white-space: normal; line-height: 1.05; }
-  .page-header .scenario-title-input { font-size: 1.2rem; }
   /* With the tagline hidden a baseline would leave the title sitting high. */
   .page-header .header-brand { align-items: center; }
   .header-actions { gap: 6px; }
@@ -462,15 +458,6 @@ html.calc-layout #root {
   height: 100%;
   /* Grid items default to min-width auto — nowrap text inside would set the
      whole column's min-content and overflow the viewport on phones. */
-  min-width: 0;
-}
-
-.summary-col {
-  padding: 2rem 1.75rem 3rem;
-  background: var(--paper-card);
-  border-left: 1px solid var(--rule);
-  overflow-y: auto;
-  height: 100%;
   min-width: 0;
 }
 

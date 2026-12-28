@@ -85,13 +85,7 @@ input[type="text"]:focus, input[type="number"]:focus {
 }
 
 input::placeholder { color: var(--ink-faint); }
-
-.input-wrap.has-prefix input { padding-left: 30px; }
 .input-wrap.has-suffix input { padding-right: 44px; }
-
-.listing-row { display: flex; gap: 8px; align-items: center; }
-.listing-row input { font-size: 13px; flex: 1; }
-.listing-row .btn { flex-shrink: 0; font-size: 12px; padding: 8px 12px; }
 
 /* ── Derived rows / boxes ───────────────────────────────────── */
 .derived-row {
@@ -122,193 +116,7 @@ input::placeholder { color: var(--ink-faint); }
 .derived-value.positive { color: var(--accent); }
 .derived-value.negative { color: var(--warn); }
 
-/* "Recalculated" feedback (kept for parity; superseded by NumberFlow in Phase 4) */
-.val-flash { animation: val-flash 0.55s ease-out; }
 @keyframes val-flash { from { opacity: 0.35; } }
-
-.derived-row.derived-total { border-top: 1px solid var(--rule); padding-top: 10px; margin-top: 4px; }
-.derived-row.derived-total .derived-label { font-weight: 550; color: var(--ink); }
-.derived-row.derived-total .derived-value { font-size: 16px; }
-.derived-row.derived-relief { border-top: 1px dashed var(--rule); margin-top: 4px; padding-top: 8px; }
-.derived-row.derived-relief .derived-label { color: var(--accent); }
-.derived-row.derived-effective .derived-label { color: var(--accent); font-weight: 550; }
-
-.derived-box {
-  background: var(--paper-warm);
-  border: 1px solid var(--rule);
-  border-radius: var(--r-md);
-  padding: 0.8rem 1.1rem;
-  margin-top: 1.1rem;
-}
-
-/* ── Bank comparison ────────────────────────────────────────── */
-.bank-compare {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr) 1px minmax(0, 1fr);
-  gap: 0 1.5rem;
-  background: var(--paper-warm);
-  border: 1px solid var(--rule);
-  border-radius: var(--r-md);
-  padding: 1.1rem 1.25rem;
-  margin-bottom: 0.75rem;
-}
-
-.bank-divider {
-  background: var(--rule);
-  width: 1px;
-  align-self: stretch;
-}
-
-.bank-col { display: flex; flex-direction: column; min-width: 0; }
-
-.bank-header { margin-bottom: 0.75rem; }
-
-.bank-name-input {
-  width: 100%;
-  font-family: var(--font-display);
-  font-size: 17px;
-  font-weight: 400;
-  color: var(--ink);
-  background: transparent;
-  border: none;
-  border-bottom: 1px solid var(--rule);
-  border-radius: 0;
-  padding: 2px 0 6px;
-  outline: none;
-  transition: border-color 0.18s;
-}
-
-.bank-name-input:focus { border-bottom-color: var(--accent-light); background: transparent; box-shadow: none; }
-
-/* Top-anchor the comparison rows so they align row-for-row across all three
-   columns. The "Nuvarande bolån" column carries an extra footer (source,
-   freshness, provenance, refresh) below its rows; bottom-anchoring (margin-top:
-   auto) let that footer shove its rows up and out of step with the bank columns. */
-.bank-breakdown { margin-top: 0; }
-
-.bank-col .field { margin-bottom: 0.75rem; }
-
-.current-mortgage-title {
-  display: block;
-  padding: 2px 0 6px;
-  font-family: var(--font-display);
-  font-size: 17px;
-  font-weight: 400;
-  line-height: normal;
-  color: var(--ink);
-  border-bottom: 1px solid var(--rule);
-}
-.current-mortgage-note {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--ink-soft);
-}
-.current-mortgage-rate {
-  min-height: 39px;
-  display: flex;
-  align-items: center;
-  padding: 10px 12px;
-  /* Match the proposed-bank NumberInput exactly. Without an explicit size the
-     output inherits 15px/1.5 line-height and renders ~5px taller than the bank
-     inputs, pushing this column's breakdown rows out of step with them. */
-  font-size: 14px;
-  line-height: normal;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink);
-  background: var(--input-bg);
-  border: 1px solid var(--rule);
-  border-radius: 10px;
-}
-.current-mortgage-state { display: grid; gap: 0.5rem; align-content: start; min-height: 8rem; }
-
-/* Provenance (source · freshness · amortisation basis) lives in an info popover
-   rather than as visible footer text, so the three columns stay lean. */
-.current-mortgage-footer { display: flex; align-items: center; gap: 0.6rem; margin-top: 0.7rem; }
-.current-mortgage-refresh { margin: 0; }
-.current-mortgage-info-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 2px;
-  background: none;
-  border: none;
-  border-radius: 6px;
-  line-height: 0;
-  color: var(--ink-soft);
-  cursor: pointer;
-  transition: color 0.15s;
-}
-.current-mortgage-info-btn:hover { color: var(--accent); }
-.current-mortgage-info-btn:focus-visible { outline: none; box-shadow: var(--ring); }
-.current-mortgage-info-popover {
-  display: grid;
-  gap: 0.3rem;
-  max-width: 15rem;
-  padding: 0.7rem 0.85rem;
-  background: var(--paper-card);
-  border: 1px solid var(--rule);
-  border-radius: var(--r-md);
-  box-shadow: var(--shadow-lg);
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--ink-soft);
-  z-index: 60;
-}
-.current-mortgage-info-popover p { margin: 0; }
-.current-mortgage-info-source { color: var(--accent); font-weight: 600; }
-.current-mortgage-info-arrow { fill: var(--paper-card); }
-.mortgage-comparison-rows { min-width: 0; }
-
-/* Give the label a fixed share of each (equal-width) column so its wrapping
-   depends only on column width, not on the value width beside it. Otherwise a
-   borderline label like "Amortering per månad" wraps to two lines in a column
-   with a wide value but stays on one line where the value is narrow, throwing
-   the rows below it out of alignment between the three columns. The value fills
-   the rest and stays right-aligned for clean tabular reading. */
-.mortgage-comparison-rows .derived-row { gap: 0.5rem; }
-.mortgage-comparison-rows .derived-label { flex: 0 0 50%; min-width: 0; }
-.mortgage-comparison-rows .derived-value { flex: 1 1 auto; min-width: 0; text-align: right; }
-
-.bank-total-row {
-  border-top: 1px solid var(--rule) !important;
-  padding-top: 10px !important;
-  margin-top: 4px;
-}
-
-.bank-total-row .derived-label { font-weight: 550; color: var(--ink); }
-.bank-total-row .derived-value { font-size: 16px; }
-
-.bank-diff-list { display: grid; gap: 0.5rem; margin-bottom: 0.75rem; }
-
-.bank-diff-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.35rem 1rem;
-  /* Long label + nowrap verdict don't fit side-by-side on a phone — let the
-     verdict wrap to its own line inside the pill instead of spilling out. */
-  flex-wrap: wrap;
-  padding: 10px 1.1rem;
-  background: var(--accent-faint);
-  border: 1px solid color-mix(in oklch, var(--accent) 22%, transparent);
-  border-radius: var(--r-md);
-  font-size: 13px;
-}
-.bank-diff-row .derived-value { white-space: normal; }
-
-.proposed-home-costs {
-  padding: 1rem 1.1rem;
-  border: 1px solid var(--rule);
-  border-radius: var(--r-md);
-  background: var(--paper);
-}
-.proposed-home-costs-title { margin: 0; font-size: 13px; font-weight: 650; color: var(--ink); }
-.proposed-home-costs-note { margin: 0.25rem 0 0.8rem; font-size: 12px; line-height: 1.45; color: var(--ink-soft); }
-.proposed-home-cost-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; }
-.proposed-home-cost-column { min-width: 0; }
-.proposed-home-cost-name { display: block; margin-bottom: 0.45rem; font-family: var(--font-display); font-size: 16px; color: var(--ink); }
-.current-shared-cost-status { margin: 0; font-size: 12px; line-height: 1.45; color: var(--ink-soft); }
 
 /* ── Slider ── drawn here, or Safari shows its own grey one. The input is as tall
    as a finger needs; the line is painted in its middle, filled up to --fill. ── */
@@ -377,21 +185,6 @@ input::placeholder { color: var(--ink-faint); }
 }
 
 .stress-slider-bounds { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-soft); margin-top: 6px; margin-bottom: 1rem; }
-.stress-results { border-top: 1px solid var(--rule); }
-.stress-result-row { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--rule); }
-.stress-result-row:last-child { border-bottom: none; }
-.stress-result-label { font-size: 13px; color: var(--ink-soft); }
-.stress-result-value { font-size: 14px; font-weight: 550; color: var(--ink); font-variant-numeric: tabular-nums; }
-.stress-result-relief { color: var(--accent); }
-
-/* ── Summary column ─────────────────────────────────────────── */
-.summary-title {
-  font-family: var(--font-display);
-  font-size: 1.15rem;
-  font-weight: 400;
-  margin-bottom: 1.1rem;
-  color: var(--ink);
-}
 
 .sum-card {
   position: relative;
@@ -403,33 +196,6 @@ input::placeholder { color: var(--ink-faint); }
   transition: background 0.25s, border-color 0.25s, transform 0.2s, box-shadow 0.2s;
 }
 
-.sum-card-title {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: var(--ink-soft);
-  margin-bottom: 0.45rem;
-}
-
-.sum-big {
-  font-family: var(--font-display);
-  /* Fluid display size (Phase 6): ~1.6rem on a phone → 1.85rem on desktop. */
-  font-size: clamp(1.6rem, 1.45rem + 0.6vw, 1.85rem);
-  font-weight: 400;
-  color: var(--ink);
-  letter-spacing: -0.015em;
-  line-height: 1.15;
-  font-variant-numeric: tabular-nums;
-}
-
-.sum-big.positive { color: var(--accent); }
-.sum-big.negative { color: var(--warn); }
-
-.sum-card-subtitle { font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
-
-.sum-rows { margin-top: 0.6rem; }
-
 .sum-row {
   display: flex;
   justify-content: space-between;
@@ -439,85 +205,6 @@ input::placeholder { color: var(--ink-faint); }
   border-top: 1px solid var(--rule);
   font-size: 13px;
 }
-
-.sum-row-label { color: var(--ink-soft); }
-.sum-row-val { font-weight: 550; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.sum-row-val.positive { color: var(--accent); }
-.sum-row-val.negative { color: var(--warn); }
-
-.sum-divider {
-  border: none;
-  border-top: 1px solid var(--rule);
-  margin: 1.1rem 0;
-}
-
-.sum-card.pnl-positive {
-  background: linear-gradient(160deg, color-mix(in oklch, var(--accent) 14%, var(--paper-warm)), var(--accent-faint));
-  border-color: color-mix(in oklch, var(--accent) 35%, transparent);
-}
-.sum-card.pnl-negative {
-  background: linear-gradient(160deg, color-mix(in oklch, var(--warn) 12%, var(--paper-warm)), var(--warn-faint));
-  border-color: color-mix(in oklch, var(--warn) 35%, transparent);
-}
-
-.sum-card-clickable { cursor: pointer; }
-.sum-card-clickable:hover {
-  border-color: var(--accent-light);
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-md);
-}
-
-.sum-card-title-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 0.45rem;
-}
-
-.sum-card-title-row .sum-card-title { margin-bottom: 0; }
-
-.sum-card-hint {
-  font-size: 11px;
-  color: var(--accent-light);
-  font-weight: 550;
-  letter-spacing: 0.02em;
-  opacity: 0;
-  transform: translateX(-4px);
-  transition: opacity 0.2s, transform 0.2s;
-}
-
-.sum-card-clickable:hover .sum-card-hint { opacity: 1; transform: none; }
-
-@media (hover: none) {
-  .sum-card-hint { opacity: 1; transform: none; }
-}
-
-/* LTV / equity bar */
-.ltv-bar-wrap { margin-top: 0.7rem; }
-.ltv-bar-bg {
-  height: 8px;
-  background: var(--rule);
-  border-radius: 4px;
-  overflow: hidden;
-  margin-bottom: 5px;
-}
-.ltv-bar-fill {
-  height: 100%;
-  border-radius: 4px;
-  background: linear-gradient(90deg, var(--accent-light), var(--accent));
-  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1), background 0.3s;
-}
-.ltv-labels {
-  display: flex;
-  justify-content: space-between;
-  font-size: 11px;
-  color: var(--ink-soft);
-}
-
-/* Affordability inline controls */
-.afford-input { width: 52px; padding: 4px 6px; font-size: 12px; text-align: center; border-radius: 7px; }
-.afford-unit { font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
-.afford-row { align-items: center; }
 
 /* ── Toggle switch ──────────────────────────────────────────── */
 .toggle { position: relative; width: 38px; height: 21px; flex-shrink: 0; }
@@ -562,13 +249,11 @@ input::placeholder { color: var(--ink-faint); }
   font-family: var(--font-display); font-weight: 400;
   font-size: 1.4rem; letter-spacing: -0.01em; color: var(--ink); margin: 0;
 }
-.bk-root .card-en, .ma-root .card-en { color: var(--ink-soft); font-family: var(--font-ui); font-size: 0.95rem; font-weight: 400; }
 .bk-root .count-pill, .ma-root .count-pill {
   font-size: 12px; font-weight: 600;
   color: var(--ink-mid); background: var(--paper-warm);
   border: 1px solid var(--rule); border-radius: 999px; padding: 2px 11px;
 }
-.bk-root .card-actions, .ma-root .card-actions { margin-left: auto; display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
 .bk-root .empty, .ma-root .empty { color: var(--ink-soft); font-size: 14px; padding: 1.2rem 0.2rem; text-align: center; }
 
 /* Import-config grid + native <select> */
@@ -697,31 +382,6 @@ input::placeholder { color: var(--ink-faint); }
 }
 .bk-root .icon-btn:hover, .ma-root .icon-btn:hover, .hk-root .icon-btn:hover { background: var(--accent-faint); color: var(--ink); border-color: var(--rule); }
 
-/* Scenarios-dashboard layout (grid, toolbar, cards) lives in dashboard.css. */
-
-/* Inline-editable scenario title in the calculator header — looks like the h1
-   it replaces, reveals an edit affordance on hover/focus. */
-.scenario-title-input {
-  font-family: var(--font-display);
-  font-size: clamp(1.4rem, 1.15rem + 1.1vw, 1.85rem);
-  font-weight: 400;
-  color: var(--ink);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  padding: 2px 7px;
-  margin: -2px -7px;
-  max-width: min(60vw, 460px);
-  width: 100%;
-}
-.scenario-title-input:hover { border-color: var(--rule); }
-.scenario-title-input:focus {
-  border-color: var(--accent-light);
-  background: var(--input-focus-bg);
-  outline: none;
-}
-.save-indicator { color: var(--accent); font-weight: 550; }
-
 /* Header save badge, rendered by the shared PageHeader on every tool route.
    One definition here replaces the identical per-tool copies. */
 .save-state {
@@ -767,16 +427,6 @@ input::placeholder { color: var(--ink-faint); }
 @media (max-width: 1080px) {
   .layout { grid-template-columns: 1fr 340px; }
   .inputs-col { padding: 1.5rem 1.5rem 3rem; }
-  .summary-col { padding: 1.5rem 1.25rem 3rem; }
-}
-
-/* The comparison has three dense legs. Stack before the calculator's main
-   two-column shell becomes narrow, rather than squeezing currency amounts into
-   an overflowing mini-table. Source order remains Current → Bank A → Bank B. */
-@media (max-width: 1120px) {
-  .bank-compare { grid-template-columns: 1fr; gap: 1.25rem 0; }
-  .bank-divider { width: 100%; height: 1px; }
-  .proposed-home-cost-grid { grid-template-columns: 1fr; gap: 1rem; }
 }
 
 @media (max-width: 900px) {
@@ -787,12 +437,6 @@ input::placeholder { color: var(--ink-faint); }
   body { background: var(--paper); }
   .layout { grid-template-columns: 1fr; flex: none; height: auto; min-height: auto; }
   .inputs-col { overflow-y: visible; height: auto; padding: 1.25rem 1rem 0.5rem; }
-  .summary-col {
-    overflow-y: visible; height: auto;
-    border-left: none; border-top: 1px solid var(--rule);
-    padding: 1.5rem 1rem calc(6.5rem + env(safe-area-inset-bottom));
-    background: transparent;
-  }
   .page-header { position: sticky; top: 0; padding: 0.9rem 1rem; }
   .page-header .tagline { display: none; }
   .header-brand { gap: 0.6rem; }
@@ -1150,10 +794,6 @@ header.tool-bar {
 @media (max-width: 359.98px) {
   .tool-bar-tab { font-size: 10.5px; letter-spacing: -0.01em; }
   .tool-bar-plus { width: 48px; margin: 0 2px; }
-}
-
-@media (max-width: 480px) {
-  .ma-root .card-actions .segmented:not(.segmented-sm) .seg { padding-inline: 8px; }
 }
 
 /* Small controls in a list are drawn small, but a finger needs more room. */

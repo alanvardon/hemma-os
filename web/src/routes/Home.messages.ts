@@ -44,7 +44,7 @@ export const m = defineMessages({
       },
       bostadskalkyl: {
         name: 'Bostadskalkyl',
-        desc: 'Bostadskalkyl för Sverige — kostnader vid köpet, lagfart och pantbrev, bankjämförelse, stresstester och sparade scenarier.',
+        desc: 'Bostadskalkyl för Sverige — kostnader vid köpet, lagfart och pantbrev, bankjämförelse, stresstester och bostäder att jämföra.',
       },
       konsultkalkyl: {
         name: 'Konsultkalkyl',
@@ -93,7 +93,7 @@ export const m = defineMessages({
       rateDate: TERMS.villkorsandringsdag.sv as string,
       monthlyCost: 'Månadskostnad',
       perMonth: '/mån',
-      savedScenarios: 'Sparade scenarier',
+      savedScenarios: 'Sparade bostäder',
     },
   },
   en: {
@@ -134,7 +134,7 @@ export const m = defineMessages({
       },
       bostadskalkyl: {
         name: toolNames.Bostadskalkyl,
-        desc: 'House purchase calculator for Sweden — upfront costs, lagfart & pantbrev, bank comparison, stress tests and saved scenarios.',
+        desc: 'House purchase calculator for Sweden — upfront costs, lagfart & pantbrev, bank comparison, stress tests and homes to compare.',
       },
       konsultkalkyl: {
         name: toolNames.Konsultkalkyl,
@@ -183,7 +183,7 @@ export const m = defineMessages({
       rateDate: 'Rate reset date',
       monthlyCost: 'Monthly cost',
       perMonth: '/mo',
-      savedScenarios: 'Saved scenarios',
+      savedScenarios: 'Saved homes',
     },
   },
 })

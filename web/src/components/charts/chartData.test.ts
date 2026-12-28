@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { DEFAULT_INPUTS } from '../../lib/calc'
-import { amortSeries, equitySeries, stressSeries, solveTargetLumpSum } from './chartData'
+import { amortSeries, equitySeries, solveTargetLumpSum } from './chartData'
 
 describe('amortSeries', () => {
   const s = amortSeries(DEFAULT_INPUTS)
@@ -37,20 +37,6 @@ describe('equitySeries', () => {
   it('caps equity at the purchase price', () => {
     const pts = equitySeries({ ...DEFAULT_INPUTS, amortRate: 20 })
     expect(pts.at(-1)!.equity).toBe(6_500_000) // capped at newPrice
-  })
-})
-
-describe('stressSeries', () => {
-  const pts = stressSeries(DEFAULT_INPUTS)
-
-  it('spans the slider range', () => {
-    expect(pts[0].rate).toBe(0.5)
-    expect(pts.at(-1)!.rate).toBe(12)
-    expect(pts).toHaveLength(47)
-  })
-
-  it('monthly cost rises strictly with the rate', () => {
-    for (let n = 1; n < pts.length; n++) expect(pts[n].total).toBeGreaterThan(pts[n - 1].total)
   })
 })
 

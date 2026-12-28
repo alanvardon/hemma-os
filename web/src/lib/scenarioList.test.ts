@@ -29,8 +29,8 @@ describe('sortScenarios', () => {
   it('price → high→low', () => {
     expect(ids(sortScenarios(all, 'price', DEFAULT_CONSTANTS, 'Untitled'))).toEqual(['c', 'b', 'a'])
   })
-  it('monthly → high→low', () => {
-    expect(ids(sortScenarios(all, 'monthly', DEFAULT_CONSTANTS, 'Untitled'))).toEqual(['c', 'b', 'a'])
+  it('monthly → the cheapest first', () => {
+    expect(ids(sortScenarios(all, 'monthly', DEFAULT_CONSTANTS, 'Untitled'))).toEqual(['a', 'b', 'c'])
   })
   it('does not mutate the input array', () => {
     const input = [...all]

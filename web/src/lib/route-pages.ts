@@ -12,7 +12,7 @@ type Load = () => Promise<{ default: ComponentType }>
  *  `loadPageFor` and `prefetchPages`: add a tool here and all three know it.
  *  Home is not in it, because it is always needed. */
 export const pages: Record<string, Load> = {
-  '/bostadskalkyl': () => import('../routes/ScenariosDashboard'),
+  '/bostadskalkyl': () => import('../routes/Bostadskalkyl'),
   '/bostadskalkyl/new': () => import('../routes/Bostadskalkyl'),
   '/bostadskalkyl/:id': () => import('../routes/Bostadskalkyl'),
   '/bolanekoll': () => import('../routes/Bolanekoll'),

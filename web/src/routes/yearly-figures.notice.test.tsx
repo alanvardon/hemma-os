@@ -4,7 +4,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const holder = vi.hoisted(() => ({
@@ -30,7 +30,6 @@ vi.mock('../components/charts/StudentLoanChart', () => ({ default: () => <div />
 import Bostadskalkyl from './Bostadskalkyl'
 import Konsultkalkyl from './Konsultkalkyl'
 import Lonevaxling from './Lonevaxling'
-import ScenariosDashboard from './ScenariosDashboard'
 import StudentLoan from './StudentLoan'
 import { LanguageProvider } from '../components/LanguageProvider'
 import PersistenceNotice from '../components/PersistenceNotice'
@@ -46,16 +45,18 @@ import * as StudentLoanStore from '../lib/studentloan-store'
 import { activateSyncIdentity, quarantineSyncIdentity, syncCoordinator } from '../lib/sync'
 import { swedishFigures } from '../lib/yearly-figures'
 import { useStore } from '../store/useStore'
+import { choose } from '../test/bolanekoll'
+import { installNativeDialog } from '../test/nativeDialog'
 
 const NEW_YEAR = '2027-01-02T10:00:00+01:00'
 const rejected = () => new PersistenceError('offline')
 const failureText = persistenceErrorMessage(rejected(), 'en')
 
-function renderAt(now: string, page: ReactElement) {
+function renderAt(now: string, page: ReactElement, address = '/') {
   vi.setSystemTime(new Date(now))
   return render(
     <LanguageProvider initial="en">
-      <MemoryRouter>{page}</MemoryRouter>
+      <MemoryRouter initialEntries={[address]}>{page}</MemoryRouter>
       <PersistenceNotice />
     </LanguageProvider>,
   )
@@ -176,7 +177,9 @@ describe('Bostadskalkyl settings', () => {
     vi.mocked(MortgageStore.loadActiveMortgageCostSnapshot).mockResolvedValue(null)
     vi.mocked(BudgetStore.loadBudget).mockResolvedValue(null)
   })
-  afterEach(() => { quarantineSyncIdentity() })
+  let removeDialog = () => {}
+  beforeEach(() => { removeDialog = installNativeDialog() })
+  afterEach(() => { removeDialog(); quarantineSyncIdentity() })
 
   it.each([
     ['is saved', false],
@@ -187,8 +190,8 @@ describe('Bostadskalkyl settings', () => {
       hydrated: true,
       scenarios: [{ id: 'villa', name: 'Villa', savedAt: '2026-07-01T00:00:00.000Z', inputs: DEFAULT_INPUTS }],
     })
-    renderAt(NEW_YEAR, <ScenariosDashboard />)
-    await userEvent.click(await screen.findByRole('button', { name: 'Default calculation settings' }))
+    renderAt(NEW_YEAR, <Bostadskalkyl />, '/bostadskalkyl')
+    await choose('More', 'Calculation settings')
     const dialog = await screen.findByRole('dialog')
     expect(syncCoordinator.getOutbox()).toEqual([])
     expect(savedGlobals()).toBeUndefined()
@@ -201,7 +204,7 @@ describe('Bostadskalkyl settings', () => {
 
     const updated = { ...OWN, fastighetsavgiftCap: 10_824 }
     expect(useStore.getState().globalConstants).toEqual(updated)
-    expect(field('Cap for detached houses (småhus)')).toHaveValue(10_824)
+    expect(digits('Cap for houses (småhus)')).toBe('10824')
     expect(within(dialog).queryByRole('note', { name: 'Yearly figures' })).toBeNull()
     if (fails) {
       expect(await screen.findByText(failureText)).toBeInTheDocument()
@@ -212,10 +215,10 @@ describe('Bostadskalkyl settings', () => {
   })
 
   it('changes only the cap of the open scenario, and saves nothing before that', async () => {
-    renderAt(NEW_YEAR, <Bostadskalkyl />)
+    renderAt(NEW_YEAR, <Routes><Route path="/bostadskalkyl/:id" element={<Bostadskalkyl />} /></Routes>, '/bostadskalkyl/villa')
     await waitFor(() => expect(useStore.getState().hydrated).toBe(true))
     await act(async () => {})
-    act(() => { expect(useStore.getState().openScenario('villa')).toBe(true) })
+    expect(useStore.getState().activeScenarioId).toBe('villa')
     await settle()
     expect(scenarioConstants()).toEqual(OWN)
     expect(holder.current.tables.scenarios[0].revision).toBe(1)

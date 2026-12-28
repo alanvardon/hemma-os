@@ -41,6 +41,8 @@ export interface SupabaseMockControl {
   inTransit: ((table: string) => void | Promise<void>) | null
   /** Runs before every rpc is answered, and may change this object: a connection lost half-way. */
   onRpc: ((name: string, args: Record<string, unknown>) => void) | null
+  /** `resource:id` of every row deleted: the database refuses to take such an id back. */
+  deleted: Set<string>
 }
 
 /** The code the mocked authenticator app shows, and the key it is made from. */
@@ -72,7 +74,7 @@ export function createSupabaseMock() {
   const control: SupabaseMockControl = {
     fail: false, failing: new Set(), errors: {}, rpcHandlers: {}, lostResponseOnce: new Set(), user: null,
     factors: [], aal: 'aal1', hiddenWithoutCode: new Set(['bank_inbox']),
-    maxRows: 1000, inTransit: null, onRpc: null,
+    maxRows: 1000, inTransit: null, onRpc: null, deleted: new Set(),
   }
   const receipts = new Map<string, unknown>()
 
@@ -229,6 +231,7 @@ export function createSupabaseMock() {
         const revision = existing ? Number(existing.revision ?? 1) : null
         current[key] = revision
         if (!(input.p_seed && revision !== null) && input.p_expected_revisions?.[key] !== revision) conflict = true
+        if (!input.p_seed && revision === null && control.deleted.has(key)) conflict = true
       }
       if (conflict) data = { status: 'conflict', revisions: current }
       else {
@@ -298,6 +301,7 @@ export function createSupabaseMock() {
       if (conflict) data = { status: 'conflict', revisions: current }
       else {
         const ids = new Set(input.p_ids)
+        input.p_ids.forEach((id) => control.deleted.add(`${input.p_resource}:${id}`))
         tables[input.p_resource] = rowsOf(input.p_resource).filter((row) => !ids.has(String(row.id)))
         data = { status: 'applied', revisions: Object.fromEntries(input.p_ids.map((id) => [`${input.p_resource}:${id}`, null])) }
       }
