@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { classifyToItemFields, makeItem, buildSettlement, computeOwed, netBalance, personalSums, triageMonthKeys, defaultTriageMonth, merchantKey, buildTreatmentHistory, suggestTreatment, inferSpendSign, flagDuplicates } from './manadsavslut'
+import { classifyToItemFields, makeItem, buildSettlement, computeOwed, netBalance, personalSums, triageMonthKeys, defaultTriageMonth, merchantKey, buildTreatmentHistory, suggestTreatment, inferSpendSign, flagDuplicates, itemsInPeriod, settleScope } from './manadsavslut'
 import { normalizeItem } from './manadsavslut-store'
 import type { Item } from './manadsavslut'
 
@@ -341,5 +341,44 @@ describe('buildTreatmentHistory + suggestTreatment', () => {
     const h = buildTreatmentHistory([item({ description: '(no description)', split: false, date_purchased: '2026-11-01' })])
     expect(h.size).toBe(0)
     expect(suggestTreatment(h, 'a', '(no description)')).toBeNull()
+  })
+})
+
+describe('itemsInPeriod', () => {
+  const at = (...dates: string[]) => dates.map((date_purchased) => ({ date_purchased }))
+  const dates = (items: { date_purchased: string }[]) => items.map((one) => one.date_purchased)
+  const items = at('2025-10-31', '2025-11-01', '2025-12-31', '2026-01-01', '2026-01-31', '2026-12-31', '2027-01-01', '')
+
+  it('this year is the calendar year, from its first day to its last', () => {
+    expect(dates(itemsInPeriod(items, 'year', '2026-12-28'))).toEqual(['2026-01-01', '2026-01-31', '2026-12-31'])
+    expect(dates(itemsInPeriod(items, 'year', '2026-01-01'))).toEqual(['2026-01-01', '2026-01-31', '2026-12-31'])
+    // On New Year's Eve it is still the old one.
+    expect(dates(itemsInPeriod(items, 'year', '2025-12-31'))).toEqual(['2025-10-31', '2025-11-01', '2025-12-31'])
+  })
+  it('three months go back over the new year', () => {
+    expect(dates(itemsInPeriod(items, '3m', '2026-01-15'))).toEqual(['2025-11-01', '2025-12-31', '2026-01-01', '2026-01-31'])
+  })
+  it('one month', () => {
+    expect(dates(itemsInPeriod(items, 'month', '2026-01-15'))).toEqual(['2026-01-01', '2026-01-31'])
+    expect(dates(itemsInPeriod(items, 'month', '2025-12-01'))).toEqual(['2025-12-31'])
+  })
+  it('one without a date is only among all', () => {
+    expect(itemsInPeriod(items, 'all', '2026-12-28')).toHaveLength(items.length)
+    expect(itemsInPeriod(at('', 'nonsense'), 'year', '2026-12-28')).toEqual([])
+  })
+})
+
+describe('settleScope', () => {
+  const one = (id: string, date_purchased: string) => ({ ...makeItem({ date_purchased, enter_amount: 100 }), id, created_at: '' }) as Item
+  const open = [one('a', '2026-11-30'), one('b', '2026-12-01'), one('c', '')]
+  const ids = (chosen: string) => { const { month, items } = settleScope(open, chosen); return [month, items.map((item) => item.id)] }
+  it('is one month, those without a date, or all', () => {
+    expect(ids('2026-11')).toEqual(['2026-11', ['a']])
+    expect(ids('')).toEqual(['', ['c']])
+    expect(ids('all')).toEqual(['all', ['a', 'b', 'c']])
+  })
+  it('a month with nothing left becomes all of them, and does not say that all is even', () => {
+    expect(ids('2026-10')).toEqual(['all', ['a', 'b', 'c']])
+    expect(settleScope([], '2026-10')).toEqual({ month: 'all', items: [] })
   })
 })

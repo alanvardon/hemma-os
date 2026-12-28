@@ -7,7 +7,7 @@ import FigureChange from '../../../components/FigureChange'
 import Icon from '../../../components/Icon'
 import { useLang, useMessages } from '../../../components/LanguageProvider'
 import ReadFailed from '../../../components/ReadFailed'
-import { monthsWithOpenItems, netBalance, otherPerson, type Item, type Payment, type Person } from '../../../lib/manadsavslut'
+import { itemsForMonth, monthLabel, monthsWithOpenItems, netBalance, otherPerson, settleScope, type Item, type Payment, type Person } from '../../../lib/manadsavslut'
 import { owedFor } from '../../../lib/month-end-sort'
 import { m } from '../messages'
 import { boxOf, burst } from '../../../lib/page-motion'
@@ -19,10 +19,13 @@ const FEW = 3
 
 /** Who owes whom, why, what is still to sort, and the months that are settled. */
 export default function SettleView({
-  items, closing, figure, payments, itemsOf, historyUnknown, historyRead, waiting, checking, bankNeeds, known, settledCount, busy, explain, nameOf, onSettle, onSort, onBank, onOpen, onOpenPayment, onGuide,
+  items, chosenMonth, onMonth, closing, figure, payments, itemsOf, historyUnknown, historyRead, waiting, checking, bankNeeds, known, settledCount, busy, explain, nameOf, onSettle, onSort, onBank, onOpen, onOpenPayment, onGuide,
 }: {
   /** What the figures are made of: with a settlement on its way out, as it was before. */
   items: readonly Item[]
+  /** YYYY-MM, or 'all'. */
+  chosenMonth: string
+  onMonth: (month: string) => void
   closing: Closing
   /** The big figure, for the top bar to follow. */
   figure: (element: HTMLElement | null) => void
@@ -55,12 +58,14 @@ export default function SettleView({
   const s = v.settle
   const { lang } = useLang()
   const [all, setAll] = useState(false)
-  const open = useMemo(() => items.filter((item) => !item.paid && !item.pending), [items])
+  const allOpen = useMemo(() => items.filter((item) => !item.paid && !item.pending), [items])
+  const { month: inMonth, items: open } = useMemo(() => settleScope(allOpen, chosenMonth), [allOpen, chosenMonth])
   const balance = useMemo(() => netBalance(closing?.step === 2 ? open.filter((item) => !closing.ids.has(item.id)) : open), [open, closing])
   const sides = useMemo(() => ({ a: owedFor(open, 'a').total, b: owedFor(open, 'b').total }), [open])
-  const months = useMemo(() => monthsWithOpenItems(open), [open])
-  const month = months.length === 1 && months[0]
-    ? new Date(Number(months[0].slice(0, 4)), Number(months[0].slice(5)) - 1, 1).toLocaleDateString(lang === 'en' ? 'en-GB' : 'sv-SE', { month: 'long' })
+  const months = useMemo(() => monthsWithOpenItems(allOpen), [allOpen])
+  const only = inMonth !== 'all' ? inMonth : months.length === 1 ? months[0] : ''
+  const month = only
+    ? new Date(Number(only.slice(0, 4)), Number(only.slice(5)) - 1, 1).toLocaleDateString(lang === 'en' ? 'en-GB' : 'sv-SE', { month: 'long' })
     : null
   const unsorted = waiting.bank + waiting.talk
   const owes = !!balance.from && balance.amount > 0
@@ -89,6 +94,17 @@ export default function SettleView({
       <section>
         {open.length ? (
           <>
+            {months.length > 1 && (
+              <div className="ma-sort-tools ma-settle-month">
+                <label className="ma-month"><span className="visually-hidden">{v.sort.month}</span>
+                  <select className="select" value={inMonth} disabled={!!closing} onChange={(event) => onMonth(event.target.value)}>
+                    <option value="all">{v.sort.all}</option>
+                    {months.map((key) => <option key={key} value={key}>{v.sort.monthOption(key === '' ? t.noDate : monthLabel(key, lang), itemsForMonth(allOpen, key).length)}</option>)}
+                  </select>
+                </label>
+                {inMonth !== 'all' && <p className="view-soft ma-hidden">{v.sort.hidden(allOpen.length - open.length)} <button type="button" className="link-btn" disabled={!!closing} onClick={() => onMonth('all')}>{v.sort.showHidden}</button></p>}
+              </div>
+            )}
             <div className="ma-top">
               <div>
                 <h2 className="view-soft balance-label">{owes ? t.balance.owes(nameOf(balance.from!), nameOf(balance.to!)) : s.even}</h2>
@@ -100,7 +116,7 @@ export default function SettleView({
               </button>
             </div>
             {explain && <Why {...why} />}
-            <WhatFor items={open} nameOf={nameOf} closing={closing} onOpen={onOpen} />
+            <WhatFor key={inMonth} items={open} nameOf={nameOf} closing={closing} onOpen={onOpen} />
           </>
         ) : items.some((item) => item.paid) || !unsorted ? (
           <div className="ma-even" ref={done}>

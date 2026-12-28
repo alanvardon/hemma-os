@@ -330,6 +330,7 @@ dialog.ma-dialog:where(:not(.side-panel)) {
   .ma-sort-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-top: 22px; }
   .ma-month { min-width: 0; }
   .ma-month .select { min-height: 40px; max-width: 100%; }
+  .ma-settle-month { margin: 0 0 22px; }
   .ma-hidden { margin: 0; font-size: 14px; }
   .views .ma-hidden .link-btn { min-height: 0; font-size: inherit; }
   .ma-group { margin-top: 36px; }
@@ -445,6 +446,7 @@ dialog.ma-dialog:where(:not(.side-panel)) {
   .ma-labelled-pick { display: flex; justify-content: flex-end; padding: 2px 0 14px; }
   .ma-filters { display: flex; align-items: center; justify-content: space-between; gap: 12px 20px; }
   .ma-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ma-selects { flex: none; display: flex; gap: 8px; }
   .ma-kind { position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 14px; border: 0; border-radius: 20px; background: none; box-shadow: inset 0 0 0 1px var(--rule); color: var(--ink-mid); font: 550 14px var(--font-ui); cursor: pointer; transition: background-color 0.25s, color 0.2s; }
   .ma-kind small { font-size: 12.5px; opacity: 0.75; font-variant-numeric: tabular-nums; }
   .ma-kind[data-kind="choose"] small { opacity: 1; color: var(--warn); font-weight: 700; }
@@ -553,7 +555,8 @@ dialog.ma-dialog:where(:not(.side-panel)) {
     .ma-choice { min-height: 46px; padding: 4px 6px; font-size: 13px; }
     .ma-filters { display: block; }
     .ma-kind { min-height: 44px; }
-    .ma-filters .ma-month { display: block; margin-top: 12px; }
+    .ma-selects { margin-top: 12px; }
+    .ma-selects .ma-month { flex: 1 1 0; }
     .ma-labelled-line { flex-wrap: wrap; gap: 0 12px; }
     .ma-labelled-line > .line { flex: 1 1 100%; padding-bottom: 4px; min-height: 0; }
     .ma-label { width: auto; min-height: 40px; margin-bottom: 12px; }
