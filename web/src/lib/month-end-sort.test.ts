@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildTreatmentHistory, makeItem, netBalance, type Item } from './manadsavslut'
 import {
-  addOrigins, AUTO_CHECK_EVERY_MS, byMonth, decidedItem, groupInbox, inboxIdOf, labelPurchases, owedFor, shouldAutoCheck, sortDraft, withOrigins, type SortableRow,
+  addOrigins, AUTO_CHECK_EVERY_MS, byMonth, decidedItem, bankRowsOf, groupInbox, inboxIdOf, labelPurchases, likelyMatch, owedFor, shouldAutoCheck, sortDraft, withOrigins, type SortableRow,
 } from './month-end-sort'
 
 const HOUR = 3_600_000
@@ -69,6 +69,32 @@ describe('groupInbox', () => {
     expect(groupInbox([second], items, new Map(), none, new Set(['r1'])).fresh.map((r) => r.id)).toEqual(['r2'])
     // Not sorted here: it can be the same purchase, fetched again after the card was linked anew.
     expect(groupInbox([second], items, new Map(), none, none).duplicates.map((r) => r.id)).toEqual(['r2'])
+  })
+  it('names the saved purchase it is like, one for each row, those without a bank row of their own first', () => {
+    const typed = item({ description: 'Kaffebaren', date_purchased: '2026-11-28', enter_amount: 45 })
+    const fetched = item({ description: 'Kaffebaren', date_purchased: '2026-11-28', enter_amount: 45 })
+    const linked = new Map([[fetched.id, row('old', 'Kaffebaren', 45)]])
+    const rows = ['r1', 'r2', 'r3'].map((id) => row(id, ' KAFFEBAREN', 45))
+    const g = groupInbox(rows, [fetched, typed], new Map(), none, none, linked)
+    expect(g.duplicates.map((r) => [r.id, r.match.id, r.linked])).toEqual([['r1', typed.id, false], ['r2', fetched.id, true]])
+    // Three at the bank and two saved: the third is new.
+    expect(g.fresh.map((r) => r.id)).toEqual(['r3'])
+    expect(groupInbox([row('r1', 'Kaffebaren', 45.5)], [typed], new Map(), none, none).duplicates).toEqual([])
+  })
+  it('finds the bank row an item came from: the one it names, otherwise one just like it, each once', () => {
+    const like = { description: 'Coop', date_purchased: '2026-11-28', enter_amount: 80 }
+    const [first, second, third] = [item(like), item({ ...like, source: 'bank:r1' }), item(like)]
+    const made = bankRowsOf([first, second, third], [row('r1', 'Coop', 80), row('r2', 'Coop', 80)])
+    expect([...made].map(([id, r]) => [id, r.id]).sort()).toEqual([[first.id, 'r2'], [second.id, 'r1']].sort())
+  })
+  it('says what is likely only when it can be known', () => {
+    const match = (days: number) => item({ created_at: ago(days * 24) })
+    expect(likelyMatch({ match: match(200), linked: true }, false, NOW)).toBe('second')
+    expect(likelyMatch({ match: match(3), linked: false }, true, NOW)).toBe('same')
+    // The bank rows could not be read, or are deleted after 90 days.
+    expect(likelyMatch({ match: match(3), linked: false }, false, NOW)).toBeNull()
+    expect(likelyMatch({ match: match(90), linked: false }, true, NOW)).toBeNull()
+    expect(likelyMatch({ match: { ...match(1), created_at: '' }, linked: false }, true, NOW)).toBeNull()
   })
   it('never treats an "ask later" item as a decision', () => {
     const items = [item({ description: 'Bio Rio', date_purchased: '2026-10-01', enter_amount: 300, pending: true })]

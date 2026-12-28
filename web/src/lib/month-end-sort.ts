@@ -52,26 +52,78 @@ export function addOrigins(origins: Origins, items: readonly Item[]): Origins {
   return found.length ? { ...origins, ...Object.fromEntries(found) } : origins
 }
 
+const asItem = (row: SortableRow) => ({ date_purchased: row.date_purchased, description: row.description, enter_amount: row.charge, fronted_by: row.frontedBy })
+
+function byFingerprint<T>(rows: Iterable<T>, of: (row: T) => Partial<Item>): Map<string, T[]> {
+  const groups = new Map<string, T[]>()
+  for (const row of rows) {
+    const key = itemFingerprint(of(row))
+    const group = groups.get(key)
+    if (group) group.push(row); else groups.set(key, [row])
+  }
+  return groups
+}
+
+/** Item id → the user's own bank row that it was made from: known on this device,
+ *  otherwise one that is just like it. */
+export function bankRowsOf<T extends SortableRow>(items: readonly Item[], imported: readonly T[]): Map<string, T> {
+  const free = new Map(imported.map((row) => [row.id, row]))
+  const made = new Map<string, T>()
+  for (const item of items) {
+    const row = free.get(inboxIdOf(item.source) ?? '')
+    if (row) { made.set(item.id, row); free.delete(row.id) }
+  }
+  const alike = byFingerprint(free.values(), asItem)
+  for (const item of items) {
+    if (made.has(item.id)) continue
+    const row = alike.get(itemFingerprint(item))?.shift()
+    if (row) made.set(item.id, row)
+  }
+  return made
+}
+
+/** A row that may be there already: `match` is the saved item just like it, and
+ *  `linked` that this item came from another bank row. */
+export type DuplicateRow<T> = SuggestedRow<T> & { match: Item; linked: boolean }
+
+/** Decided bank rows are deleted after this long, so older items can't be told apart. */
+const ROWS_KEPT_MS = 90 * 86_400_000
+/**
+ * What is most likely for a row that may be there already. An item that came from
+ * another bank row leaves this one over: a second purchase. An item without a bank
+ * row is most likely this one, added in another way. Null when it can't be known.
+ */
+export function likelyMatch({ match, linked }: { match: Item; linked: boolean }, importedRead: boolean, nowMs: number): 'second' | 'same' | null {
+  if (linked) return 'second'
+  const age = nowMs - Date.parse(match.created_at)
+  return importedRead && age < ROWS_KEPT_MS ? 'same' : null
+}
+
 /**
  * The undecided rows in the groups they are shown in.
  * - `saved`: the item is there, but the row could not be marked. Not shown.
  * - `duplicates`: the same shop, day, amount and card as a saved item. An item
- *   made from another row here (`sortedHere`) is a purchase of its own.
+ *   made from another row here (`sortedHere`) is a purchase of its own. Items
+ *   without a bank row (`linked`: those with one) are matched first.
  */
 export function groupInbox<T extends SortableRow>(
   rows: readonly T[], items: readonly Item[], history: TreatmentHistory, notDuplicates: ReadonlySet<string>, sortedHere: ReadonlySet<string>,
-): { fresh: SuggestedRow<T>[]; duplicates: SuggestedRow<T>[]; saved: string[] } {
+  linked: ReadonlyMap<string, unknown> = new Map(),
+): { fresh: SuggestedRow<T>[]; duplicates: DuplicateRow<T>[]; saved: string[] } {
   const made = new Set(items.map((item) => inboxIdOf(item.source)).filter((id) => id !== null))
   const left = rows.filter((row) => !made.has(row.id))
-  const same = flagDuplicates(
-    items.filter((item) => !sortedHere.has(inboxIdOf(item.source) ?? '')),
-    left.map((row) => ({ date_purchased: row.date_purchased, description: row.description, enter_amount: row.charge, fronted_by: row.frontedBy })),
+  const fromBank = (item: Item) => linked.has(item.id) || inboxIdOf(item.source) !== null
+  const alike = byFingerprint(
+    items.filter((item) => !sortedHere.has(inboxIdOf(item.source) ?? '')).sort((x, y) => Number(fromBank(x)) - Number(fromBank(y))), (item) => item,
   )
-  const groups = { fresh: [] as SuggestedRow<T>[], duplicates: [] as SuggestedRow<T>[], saved: rows.filter((row) => made.has(row.id)).map((row) => row.id) }
-  left.forEach((row, i) => {
-    const group = same[i] && !notDuplicates.has(row.id) ? groups.duplicates : groups.fresh
-    group.push({ ...row, suggested: suggestTreatment(history, row.frontedBy, row.description) })
-  })
+  const groups = { fresh: [] as SuggestedRow<T>[], duplicates: [] as DuplicateRow<T>[], saved: rows.filter((row) => made.has(row.id)).map((row) => row.id) }
+  for (const row of left) {
+    // Taken by this row also when it was called new: two alike need two saved ones.
+    const match = alike.get(itemFingerprint(asItem(row)))?.shift()
+    const shown = { ...row, suggested: suggestTreatment(history, row.frontedBy, row.description) }
+    if (match && !notDuplicates.has(row.id)) groups.duplicates.push({ ...shown, match, linked: fromBank(match) })
+    else groups.fresh.push(shown)
+  }
   return groups
 }
 
@@ -114,21 +166,7 @@ export interface LabelledPurchase<T> {
 export function labelPurchases<T extends SortableRow>(
   items: readonly Item[], { undecided, imported, dismissed }: { undecided: readonly T[]; imported: readonly T[]; dismissed: readonly T[] },
 ): LabelledPurchase<T>[] {
-  const asItem = (row: T) => ({ date_purchased: row.date_purchased, description: row.description, enter_amount: row.charge, fronted_by: row.frontedBy })
-  // Which row an item was made from: known on this device, otherwise the one that is just like it.
-  const free = new Map(imported.map((row) => [row.id, row]))
-  const made = new Map<string, T>()
-  for (const item of items) {
-    const row = free.get(inboxIdOf(item.source) ?? '')
-    if (row) { made.set(item.id, row); free.delete(row.id) }
-  }
-  const alike = new Map<string, T[]>()
-  for (const row of free.values()) alike.set(itemFingerprint(asItem(row)), [...(alike.get(itemFingerprint(asItem(row))) ?? []), row])
-  for (const item of items) {
-    if (made.has(item.id)) continue
-    const row = alike.get(itemFingerprint(item))?.shift()
-    if (row) made.set(item.id, row)
-  }
+  const made = bankRowsOf(items, imported)
   const ofRow = (row: T, label: PurchaseLabel): LabelledPurchase<T> =>
     ({ id: row.id, label, date_purchased: row.date_purchased, description: row.description, amount: row.charge, payer: row.frontedBy, row })
   const already = flagDuplicates([...items], dismissed.map(asItem))
