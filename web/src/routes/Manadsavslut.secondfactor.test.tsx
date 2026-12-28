@@ -11,7 +11,7 @@ import { defaultSettings, type Item } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
 import { PersistenceError } from '../lib/persistence-error'
 import type { createSupabaseMock } from '../lib/testSupabaseMock'
-import { cloudResult, fresh, hoursAgo, importFile, inDays, press, renderMonthEnd, review, sortAs, toast } from '../test/monthEnd'
+import { cloudResult, fresh, hoursAgo, importFile, inDays, press, renderMonthEnd, review, sortAndAdd, toast } from '../test/monthEnd'
 import { redirectTo } from './manadsavslut/redirect'
 
 const state = vi.hoisted(() => ({
@@ -221,7 +221,7 @@ describe('"Kolla banken" when a code is needed', () => {
 
   it('sorting asks before anything is saved, and cancelling saves nothing and keeps the purchase', async () => {
     await open()
-    await sortAs('ICA Maxi', 'Dela')
+    await sortAndAdd('ICA Maxi', 'Dela')
     await question()
     expect(Store.addItems).not.toHaveBeenCalled()
     await cancel()
@@ -234,7 +234,7 @@ describe('"Kolla banken" when a code is needed', () => {
 
   it('sorting saves the item once and marks its row after the right code', async () => {
     await open()
-    await sortAs('ICA Maxi', 'Dela')
+    await sortAndAdd('ICA Maxi', 'Dela')
     await enterCode('123456')
     await waitFor(() => expect(inboxStates()).toEqual(['imported', 'new']))
     expect(Store.addItems).toHaveBeenCalledTimes(1)
@@ -254,7 +254,7 @@ describe('"Kolla banken" when a code is needed', () => {
     await open()
     state.mock.control.factors = [...factors]
     noAnswerFromAuth()
-    await sortAs('ICA Maxi', 'Dela')
+    await sortAndAdd('ICA Maxi', 'Dela')
     expect(await screen.findByText('Sparat, men banklistan kunde inte uppdateras')).toBeInTheDocument()
     noQuestion()
     expect(Store.addItems).toHaveBeenCalledTimes(1)
@@ -269,7 +269,7 @@ describe('"Kolla banken" when a code is needed', () => {
       vi.mocked(Store.listItemsDetailed).mockResolvedValue({ ...cloudResult(drafts.map((d, i) => ({ ...d, id: 'q' + i, created_at: '' }) as Item)), source: 'cache', degraded: true })
       throw new PersistenceError('offline', { queued: true })
     })
-    await sortAs('ICA Maxi', 'Dela')
+    await sortAndAdd('ICA Maxi', 'Dela')
     await waitFor(() => expect(Store.addItems).toHaveBeenCalledTimes(1))
     noQuestion()
     await waitFor(() => expect(fresh()).toEqual(['Coop']))

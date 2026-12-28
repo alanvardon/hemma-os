@@ -1,28 +1,34 @@
 import { useMemo, useState } from 'react'
-import { ChevronRight, Lock } from 'lucide-react'
-import AnimatedRows from '../../../components/AnimatedRows'
+import { Lock, TriangleAlert } from 'lucide-react'
+import { Lead } from '../../../components/Explain'
 import Icon from '../../../components/Icon'
 import { useLang, useMessages } from '../../../components/LanguageProvider'
-import Segmented from '../../../components/Segmented'
-import { monthLabel, type Item, type Person } from '../../../lib/manadsavslut'
-import { itemsByMonth } from '../../../lib/month-end-sort'
-import { m, NO_DESCRIPTION } from '../messages'
+import { monthLabel, type Person } from '../../../lib/manadsavslut'
+import { byMonth, type PurchaseLabel } from '../../../lib/month-end-sort'
+import { m } from '../messages'
 import { fmtMoney } from '../shared'
-import { Lead } from '../../../components/Explain'
+import type { Purchase } from '../useSorting'
 import { vm } from './messages'
+import PurchaseRows, { type PurchaseActions } from './PurchaseRows'
 
-export type PurchaseFilter = 'open' | 'all' | 'a' | 'b'
+const KINDS = {
+  all: null, choose: ['choose'], shared: ['split', 'full'], pending: ['pending'], exclude: ['exclude'], settled: ['settled'],
+} as const satisfies Record<string, readonly PurchaseLabel[] | null>
+type Kind = keyof typeof KINDS
+export interface PurchaseFilter { kind: Kind; payer: Person | 'both' }
 const MONTHS_AT_FIRST = 3
 
-/** Every purchase that is saved, month by month. */
-export default function PurchasesView({ items, filter, setFilter, explain, nameOf, onOpen, onOpenPayment, onGuide }: {
-  items: readonly Item[]
+/** Every purchase, month by month: shared, settled, undecided, and one's own that are not shared. */
+export default function PurchasesView({ purchases, filter, setFilter, explain, nameOf, ownMissing, onRetryOwn, actions, onGuide }: {
+  purchases: readonly Purchase[]
   filter: PurchaseFilter
   setFilter: (filter: PurchaseFilter) => void
   explain: boolean
   nameOf: (p: Person) => string
-  onOpen: (id: string) => void
-  onOpenPayment: (id: string) => void
+  /** The ones that are not shared could not be read. */
+  ownMissing: boolean
+  onRetryOwn: () => void
+  actions: PurchaseActions
   onGuide: () => void
 }) {
   const t = useMessages(m)
@@ -30,42 +36,41 @@ export default function PurchasesView({ items, filter, setFilter, explain, nameO
   const c = v.purchases
   const { lang } = useLang()
   const [older, setOlder] = useState(false)
-  const months = useMemo(() => itemsByMonth(items.filter((item) => (filter === 'all' ? true : filter === 'open' ? !item.paid : item.fronted_by === filter))), [items, filter])
+  const ofPayer = useMemo(() => purchases.filter((one) => filter.payer === 'both' || one.payer === filter.payer), [purchases, filter.payer])
+  const count = (kind: Kind) => (KINDS[kind] ? ofPayer.filter((one) => (KINDS[kind] as readonly PurchaseLabel[]).includes(one.label)).length : ofPayer.length)
+  const kinds = (Object.keys(KINDS) as Kind[]).filter((kind) => kind === 'all' || kind === 'shared' || kind === filter.kind || count(kind) > 0)
+  const months = useMemo(() => byMonth(ofPayer.filter((one) => !KINDS[filter.kind] || (KINDS[filter.kind] as readonly PurchaseLabel[]).includes(one.label))), [ofPayer, filter.kind])
   const shown = older ? months : months.slice(0, MONTHS_AT_FIRST)
-  const day = (date: string) => (date ? new Date(date + 'T12:00:00').toLocaleDateString(lang === 'en' ? 'en-GB' : 'sv-SE', { day: 'numeric', month: 'short' }).replace('.', '') : t.noDate)
-  const howOf = (item: Item) => (item.pending && !item.paid ? c.later : !item.split ? c.full(nameOf(item.owed_by)) : item.personal_items?.length ? c.splitPersonal : c.split)
+  const change = (next: Partial<PurchaseFilter>) => { setFilter({ ...filter, ...next }); setOlder(false) }
 
   return (
     <>
       {explain && <Lead onGuide={onGuide}>{v.lead.purchases}</Lead>}
       <section>
-        <Segmented value={filter} ariaLabel={c.showAria}
-          onChange={(next) => { setFilter(next); setOlder(false) }}
-          options={[{ v: 'open', label: c.open }, { v: 'all', label: c.all }, { v: 'a', label: c.paid(nameOf('a')) }, { v: 'b', label: c.paid(nameOf('b')) }]} />
+        <div className="ma-filters">
+          <div className="ma-kinds" role="group" aria-label={c.showAria}>
+            {kinds.map((kind) => (
+              <button key={kind} type="button" className="ma-kind" data-kind={kind} aria-pressed={filter.kind === kind} onClick={() => change({ kind })}>{c.kinds[kind]}<small>{count(kind)}</small></button>
+            ))}
+          </div>
+          <label className="ma-month"><span className="visually-hidden">{c.payerAria}</span>
+            <select className="select" value={filter.payer} onChange={(event) => change({ payer: event.target.value as PurchaseFilter['payer'] })}>
+              <option value="both">{c.both}</option>
+              <option value="a">{c.paid(nameOf('a'))}</option>
+              <option value="b">{c.paid(nameOf('b'))}</option>
+            </select>
+          </label>
+        </div>
+        {filter.kind === 'exclude' && <p className="ma-private ma-own-note"><Icon icon={Lock} size={16} />{c.ownNote}</p>}
+        {ownMissing && <p className="ma-missing"><Icon icon={TriangleAlert} size={16} /><span>{c.ownMissing} <button type="button" className="link-btn" onClick={onRetryOwn}>{v.bank.retry}</button></span></p>}
         {!months.length && <p className="view-soft ma-nothing">{c.nothing}</p>}
         {shown.map(([key, rows]) => (
-          <div key={filter + key} className="ma-group">
+          <div key={filter.kind + filter.payer + key} className="ma-group">
             <div className="view-head ma-month-head">
               <div><h2>{key === '' ? t.noDate : monthLabel(key, lang)}</h2></div>
-              <span className="view-soft">{v.spending.count(rows.length)} · {fmtMoney(rows.reduce((sum, item) => sum + item.enter_amount, 0))}</span>
+              <span className="view-soft">{v.spending.count(rows.length)} · {fmtMoney(rows.reduce((sum, one) => sum + one.amount, 0))}</span>
             </div>
-            <AnimatedRows rows={rows} className="lines">
-              {(item) => (
-                <button type="button" className="line is-button" aria-haspopup="dialog" title={item.paid ? c.settledHint : undefined}
-                  disabled={item.paid && !item.payment_id}
-                  onClick={() => (item.paid ? onOpenPayment(item.payment_id!) : onOpen(item.id))}>
-                  <span className="line-text">
-                    <b>{item.description === NO_DESCRIPTION ? t.noDescription : item.description}</b>
-                    <small>{c.line(day(item.date_purchased), nameOf(item.fronted_by), howOf(item))}{item.note && ` · ${item.note}`}</small>
-                  </span>
-                  <span className="line-number">
-                    <b>{fmtMoney(item.enter_amount)}</b>
-                    <small>{item.paid ? c.settled : item.pending ? t.items.askLater : (item.amount < 0 ? c.gets : c.owes)(nameOf(item.owed_by), fmtMoney(Math.abs(item.amount)))}</small>
-                  </span>
-                  <Icon icon={item.paid ? Lock : ChevronRight} size={item.paid ? 15 : 18} className={item.paid ? 'line-icon' : 'line-chevron'} />
-                </button>
-              )}
-            </AnimatedRows>
+            <PurchaseRows rows={rows} nameOf={nameOf} actions={actions} />
           </div>
         ))}
         {months.length > shown.length && <button type="button" className="btn-quiet ma-older" onClick={() => setOlder(true)}>{c.older}</button>}

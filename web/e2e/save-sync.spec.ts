@@ -1408,7 +1408,7 @@ test('an .xlsx statement import survives reload, and the lazy parser chunk loads
 
   const imported = ['Nyårsmiddag', 'Taxi Stockholm', 'Apotek Hjärtat', 'Biltvätt']
   // From the balance it lands on, to the list. The oldest of the months is folded.
-  const purchase = (description: string) => page.getByRole('button', { name: new RegExp(`^${description}`) })
+  const purchase = (description: string) => page.getByRole('button', { name: new RegExp(`^${description}(?!:)`) })
   await page.getByRole('link', { name: 'Köp', exact: true }).click()
   await page.getByRole('button', { name: 'Visa äldre' }).click()
   for (const description of imported) await expect(purchase(description)).toBeVisible()
@@ -1900,21 +1900,32 @@ test('bank feed: opening asks the bank by itself, and what is sorted is there af
   await page.getByRole('link', { name: /^Att sortera.*3 köp att sortera/ }).click()
 
   await toSort(page, 'Testbageriet').getByRole('button', { name: 'Dela', exact: true }).click()
-  await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['new', 'imported', 'new'])
   await expect(toSort(page, 'Retur Testkläder')).toContainText('återbetalning')
   await toSort(page, 'Retur Testkläder').getByRole('button', { name: 'Dela', exact: true }).click()
+  // Chosen, but nothing is saved yet. The choices are there after a reload.
+  await page.reload()
+  await expect(page.getByRole('group', { name: 'Dina val' })).toContainText('2 delas · 1 kvar att välja')
+  expect(backend.bank.inbox.map((r) => r.state)).toEqual(['new', 'new', 'new'])
   await toSort(page, 'ICA Testbutik').getByRole('button', { name: 'Ta inte med' }).click()
+  await page.getByRole('button', { name: 'Lägg till 3' }).click()
   await expect(page.getByRole('heading', { name: 'Allt är sorterat' })).toBeVisible()
   await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['dismissed', 'imported', 'imported'])
 
   await page.goto('/#/manadsavslut?view=purchases')
   await page.reload()
-  const purchase = (name: string) => page.getByRole('button', { name: new RegExp(`^${name}`) })
+  const purchase = (name: string) => page.getByRole('button', { name: new RegExp(`^${name}(?!:)`) })
   await expect(purchase('Testbageriet')).toContainText('591,70 kr')
   await expect(purchase('Retur Testkläder')).toContainText('60,25 kr')
   // The duplicate stays a single row: it was left out, never added again.
   await expect(purchase('ICA Testbutik')).toHaveCount(1)
   expect(backend.monthendItems).toHaveLength(3)
+
+  // Another label, pressed here: no longer shared, and still so after a reload.
+  await page.getByRole('button', { name: 'Testbageriet: Dela. Ändra' }).click()
+  await page.getByRole('group', { name: 'Vem betalar för Testbageriet?' }).getByRole('button', { name: 'Delas inte' }).click()
+  await expect.poll(() => [backend.bank.inbox.map((r) => r.state), backend.monthendItems.length]).toEqual([['dismissed', 'dismissed', 'imported'], 2])
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Testbageriet: Delas inte. Ändra' })).toBeVisible()
 
   // The bank has just been asked, so a reload doesn't ask again. The button does.
   expect(backend.bank.syncCalls).toBe(1)
@@ -1932,6 +1943,7 @@ test('bank feed: undo makes a sorted purchase undecided again, also after a relo
   backend.bank.feed.push({ id: 'cccccccc-0000-4000-8000-000000000002', date_purchased: '2026-11-21', description: 'Testbageriet', charge: 1183.4, created_at: '2026-12-01T10:00:01Z' })
   await page.goto('/#/manadsavslut?view=sort')
   await toSort(page, 'Testbageriet').getByRole('button', { name: 'Dela', exact: true }).click()
+  await page.getByRole('button', { name: 'Lägg till 1' }).click()
   await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['imported'])
   await page.getByRole('button', { name: 'Ångra' }).click()
   await expect(toSort(page, 'Testbageriet')).toBeVisible()
@@ -1974,6 +1986,7 @@ test('bank feed: with an authenticator app, the page says that a code is needed,
 
   // The check that was waiting for the code is made at once.
   await toSort(page, 'Testbageriet').getByRole('button', { name: 'Dela', exact: true }).click()
+  await page.getByRole('button', { name: 'Lägg till 1' }).click()
   await expect(question).toBeHidden()
   await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['imported'])
   expect(backend.bank.syncCalls).toBe(1)

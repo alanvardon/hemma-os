@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { createSupabaseMock } from './testSupabaseMock'
 import {
-  BANK_ACCOUNT_COLUMNS, BankFeedClientError, completeLink, currentUserId, disconnectBank, listBankAccounts, listBanks, listDismissedInbox, listNewInbox,
+  BANK_ACCOUNT_COLUMNS, BankFeedClientError, completeLink, currentUserId, disconnectBank, listBankAccounts, listBanks, listDecidedInbox, listNewInbox, redecideInbox,
   markInbox, requireBankAccess, restoreInbox, startLink, syncBanks, updateBankAccount,
 } from './bank-feed-store'
 
@@ -159,7 +159,7 @@ describe('bank accounts and inbox', () => {
     )
     await listBankAccounts()
     await listNewInbox()
-    await listDismissedInbox()
+    await listDecidedInbox('dismissed')
     await updateBankAccount(ACC_A, { display_name: 'Mitt kort' })
     expect(state.selects.filter(([table]) => table === 'bank_accounts').map(([, columns]) => columns))
       .toEqual([BANK_ACCOUNT_COLUMNS, BANK_ACCOUNT_COLUMNS, BANK_ACCOUNT_COLUMNS, 'id'])
@@ -204,7 +204,7 @@ describe('bank accounts and inbox', () => {
     await expect(listNewInbox()).rejects.toMatchObject({ code: 'db_error' })
   })
 
-  it('listDismissedInbox returns only dismissed rows with their account person and decision time', async () => {
+  it('listDecidedInbox returns only dismissed rows with their account person and decision time', async () => {
     state.mock.tables.bank_inbox = [
       inbox('1', ACC_A, '2026-11-28', 249, '2026-12-01T10:00:00Z', 'dismissed'),
       inbox('2', ACC_B, '2026-11-29', -50, '2026-12-01T10:00:01Z', 'dismissed'),
@@ -212,15 +212,26 @@ describe('bank accounts and inbox', () => {
       inbox('4', ACC_A, '2026-11-30', 10, '2026-12-01T10:00:03Z'),
       inbox('5', 'ffffffff-0000-4000-8000-000000000000', '2026-11-30', 10, '2026-12-01T10:00:04Z', 'dismissed'),
     ]
-    expect(await listDismissedInbox()).toEqual([
-      { date_purchased: '2026-11-28', description: 'Rad 1', charge: 249, frontedBy: 'a', decided_at: '2026-12-02T00:00:00Z' },
-      { date_purchased: '2026-11-29', description: 'Rad 2', charge: -50, frontedBy: 'b', decided_at: '2026-12-02T00:00:00Z' },
+    expect(await listDecidedInbox('dismissed')).toEqual([
+      { id: '1', account_id: ACC_A, accountName: expect.any(String), date_purchased: '2026-11-28', description: 'Rad 1', charge: 249, frontedBy: 'a', decided_at: '2026-12-02T00:00:00Z' },
+      { id: '2', account_id: ACC_B, accountName: expect.any(String), date_purchased: '2026-11-29', description: 'Rad 2', charge: -50, frontedBy: 'b', decided_at: '2026-12-02T00:00:00Z' },
     ])
   })
 
-  it('listDismissedInbox throws on a failed read', async () => {
+  it('redecideInbox moves a decided row between shared and not shared, and never an undecided one', async () => {
+    state.mock.tables.bank_inbox = [
+      inbox('1', ACC_A, '2026-11-28', 249, '2026-12-01T10:00:00Z', 'dismissed'),
+      inbox('2', ACC_A, '2026-11-29', 10, '2026-12-01T10:00:01Z'),
+    ]
+    await redecideInbox('1', 'imported')
+    await redecideInbox('2', 'imported')
+    expect((await listDecidedInbox('imported')).map((r) => r.id)).toEqual(['1'])
+    expect((await listNewInbox()).map((r) => r.id)).toEqual(['2'])
+  })
+
+  it('listDecidedInbox throws on a failed read', async () => {
     state.mock.control.failing.add('bank_inbox')
-    await expect(listDismissedInbox()).rejects.toMatchObject({ code: 'db_error' })
+    await expect(listDecidedInbox('dismissed')).rejects.toMatchObject({ code: 'db_error' })
   })
 
   it('markInbox stamps decided_at together with the state', async () => {
@@ -320,7 +331,8 @@ describe('the inbox and the second factor (plan 170)', () => {
   const turnedOn = { id: 'app', factor_type: 'totp' as const, status: 'verified' as const }
   const calls = [
     ['listNewInbox', () => listNewInbox()],
-    ['listDismissedInbox', () => listDismissedInbox()],
+    ['listDecidedInbox', () => listDecidedInbox('dismissed')],
+    ['redecideInbox', () => redecideInbox('1', 'dismissed')],
     ['markInbox', () => markInbox(['1'], 'imported')],
     ['restoreInbox', () => restoreInbox(['2'])],
     ['requireBankAccess', () => requireBankAccess()],
@@ -358,7 +370,7 @@ describe('the inbox and the second factor (plan 170)', () => {
   ] as const)('works as before %s', async (_what, factors, aal) => {
     Object.assign(state.mock.control, { factors: [...factors], aal })
     expect((await listNewInbox()).map((r) => r.id)).toEqual(['1'])
-    expect((await listDismissedInbox()).map((r) => r.description)).toEqual(['Rad 2'])
+    expect((await listDecidedInbox('dismissed')).map((r) => r.description)).toEqual(['Rad 2'])
     await markInbox(['1'], 'imported')
     expect(state.mock.tables.bank_inbox[0]).toMatchObject({ state: 'imported' })
   })
@@ -380,9 +392,9 @@ describe('long inbox lists (plan 204)', () => {
     expect(ids).toEqual(many('new').map((r) => r.id))
   })
 
-  it('listDismissedInbox returns all 1 001 rows', async () => {
+  it('listDecidedInbox returns all 1 001 rows', async () => {
     state.mock.tables.bank_inbox = many('dismissed')
-    expect(await listDismissedInbox()).toHaveLength(1001)
+    expect(await listDecidedInbox('dismissed')).toHaveLength(1001)
   })
 
   it('throws, without a part of the list, when a later page fails', async () => {

@@ -240,7 +240,7 @@ export function inferSpendSign(amounts: number[]): number {
   return neg > pos ? -1 : 1
 }
 
-function itemFingerprint(it: Partial<Item> | null): string {
+export function itemFingerprint(it: Partial<Item> | null): string {
   it = it || {}
   const date = String(it.date_purchased == null ? '' : it.date_purchased).trim()
   const desc = String(it.description == null ? '' : it.description).trim().toLowerCase().replace(/\s+/g, ' ')
@@ -427,7 +427,7 @@ const CATEGORIES: Category[] = [
   { key: 'home', label: 'Home & bills', test: /(\bhyra\b|vattenfall|\beon\b|e\.on|ellevio|telia|telenor|\btre\b|comviq|hallon|bredband|fortum|försäkring|forsakring|elnät|elnat|fjärrvärme|sophämtning|\bbrf\b)/ },
 ]
 
-function categorize(description: string | null | undefined): string {
+export function categorize(description: string | null | undefined): string {
   const s = String(description == null ? '' : description).toLowerCase()
   for (let i = 0; i < CATEGORIES.length; i++) { if (CATEGORIES[i].test.test(s)) return CATEGORIES[i].key }
   return 'other'

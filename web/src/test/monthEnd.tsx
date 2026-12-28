@@ -46,7 +46,10 @@ export function group(heading: string): string[] {
   const at = [...document.querySelectorAll<HTMLElement>('.ma-group')].find((one) => one.querySelector('h2')?.textContent?.startsWith(heading))
   return [...(at?.querySelectorAll('li:not([inert]) [data-row] b') ?? [])].map((name) => name.textContent ?? '')
 }
-export const fresh = () => group('Nytt från banken')
+export const toChoose = () => group('Du behöver välja')
+export const ready = () => group('Klara att lägga till')
+/** All from the bank that are not added yet. */
+export const fresh = () => [...toChoose(), ...ready()]
 export const purchase = async (name: string) => waitFor(() => {
   const row = [...document.querySelectorAll<HTMLElement>('li:not([inert]) [data-row]')].find((one) => one.querySelector('b')?.textContent === name)
   if (!row) throw new Error(`${name} is not there to sort`)
@@ -54,7 +57,14 @@ export const purchase = async (name: string) => waitFor(() => {
 })
 /** Presses one of the choices of a purchase. */
 export const sortAs = async (name: string, how: string | RegExp) => userEvent.click(within(await purchase(name)).getByRole('button', { name: how }))
-export const lastTime = async (name: string) => (await purchase(name)).querySelector('.is-last')?.textContent ?? null
+/** What is chosen for a purchase that is not added yet. */
+export const chosen = async (name: string) => within(await purchase(name)).queryByRole('button', { pressed: true })?.textContent ?? null
+/** Saves all that is chosen. */
+export const addChosen = () => press(/^Lägg till \d+$/)
+export async function sortAndAdd(name: string, how: string | RegExp) {
+  await sortAs(name, how)
+  await addChosen()
+}
 
 // ── A file ──
 export const review = () => document.querySelector<HTMLTableElement>('table.triage-table')

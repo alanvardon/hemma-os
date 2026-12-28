@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildTreatmentHistory, makeItem, netBalance, type Item } from './manadsavslut'
 import {
-  addOrigins, AUTO_CHECK_EVERY_MS, groupInbox, inboxIdOf, itemsByMonth, owedFor, shouldAutoCheck, sortDraft, withOrigins, type SortableRow,
+  addOrigins, AUTO_CHECK_EVERY_MS, byMonth, decidedItem, groupInbox, inboxIdOf, labelPurchases, owedFor, shouldAutoCheck, sortDraft, withOrigins, type SortableRow,
 } from './month-end-sort'
 
 const HOUR = 3_600_000
@@ -113,7 +113,7 @@ describe('origins: the cloud does not keep which bank row an item was made from'
 describe('owedFor: what the other one owes for what one has paid', () => {
   const items = [
     item({ description: 'ICA', enter_amount: 1284, fronted_by: 'a' }),
-    item({ description: 'Bauhaus', enter_amount: 1490, fronted_by: 'a' }),
+    item({ description: 'Vattenfall', enter_amount: 1490, fronted_by: 'a' }),
     item({ description: 'Retur', enter_amount: -100, fronted_by: 'a' }),
     item({ description: 'SL', enter_amount: 1020, fronted_by: 'b', split: false }),
   ]
@@ -122,26 +122,62 @@ describe('owedFor: what the other one owes for what one has paid', () => {
     expect([a.total, b.total]).toEqual([1337, 1020])
     expect(netBalance(items)).toEqual({ from: 'b', to: 'a', amount: a.total - b.total })
   })
-  it('has one part per purchase, together as long as the total', () => {
-    const { parts, total } = owedFor(items, 'a')
-    expect(parts.map((p) => p.item.description)).toEqual(['ICA', 'Bauhaus'])
-    expect(parts.reduce((s, p) => s + p.size, 0)).toBeCloseTo(total, 6)
+  it('says what it was for, the largest first, and the groups add up to the total', () => {
+    const { groups, total } = owedFor(items, 'a')
+    expect(groups.map((g) => [g.key, g.total, g.items.map((i) => i.description)])).toEqual([
+      ['home', 745, ['Vattenfall']], ['groceries', 642, ['ICA']], ['other', -50, ['Retur']],
+    ])
+    expect(groups.reduce((s, g) => s + g.total, 0)).toBeCloseTo(total, 6)
   })
-  it('has no parts when refunds are larger, and none for a purchase nobody owes for', () => {
-    expect(owedFor([item({ enter_amount: 10 }), item({ enter_amount: -100 })], 'a')).toEqual({ total: -45, parts: [] })
-    expect(owedFor([item({ enter_amount: 10, fronted_by: 'a', owed_by: 'a' })], 'a')).toEqual({ total: 0, parts: [] })
+  it('can be negative, and leaves out a purchase nobody owes for', () => {
+    expect(owedFor([item({ enter_amount: 10 }), item({ enter_amount: -100 })], 'a').total).toBe(-45)
+    expect(owedFor([item({ enter_amount: 10, fronted_by: 'a', owed_by: 'a' })], 'a')).toEqual({ total: 0, groups: [] })
   })
   it('rounds to öre', () => {
     expect(owedFor([item({ enter_amount: 0.1, split: false }), item({ enter_amount: 0.2, split: false })], 'a').total).toBe(0.3)
   })
 })
 
-describe('itemsByMonth', () => {
+describe('byMonth', () => {
   it('newest month and day first, those without a date last', () => {
     const list = [
       item({ description: '1', date_purchased: '2026-10-05' }), item({ description: '2', date_purchased: '' }),
       item({ description: '3', date_purchased: '2026-11-02' }), item({ description: '4', date_purchased: '2026-11-20' }),
     ]
-    expect(itemsByMonth(list).map(([k, rows]) => [k, rows.map((r) => r.description)])).toEqual([['2026-11', ['4', '3']], ['2026-10', ['1']], ['', ['2']]])
+    expect(byMonth(list).map(([k, rows]) => [k, rows.map((r) => r.description)])).toEqual([['2026-11', ['4', '3']], ['2026-10', ['1']], ['', ['2']]])
+  })
+})
+
+describe('labelPurchases: what every purchase is', () => {
+  const labels = (list: ReturnType<typeof labelPurchases>) => list.map((p) => [p.id, p.label])
+  const rows = { undecided: [], imported: [], dismissed: [] }
+  it('names the undecided, the saved, the settled and those that are not shared', () => {
+    const items = [
+      item({ id: 'i1', description: 'Coop', enter_amount: 80 }), item({ id: 'i2', description: 'SL', split: false }),
+      item({ id: 'i3', description: 'Bio', pending: true }), item({ id: 'i4', description: 'Hyra', paid: true, pending: true }),
+    ]
+    expect(labels(labelPurchases(items, { undecided: [row('r1', 'ICA', 10)], imported: [], dismissed: [row('r2', 'Gym', 449)] }))).toEqual([
+      ['r1', 'choose'], ['i1', 'split'], ['i2', 'full'], ['i3', 'pending'], ['i4', 'settled'], ['r2', 'exclude'],
+    ])
+  })
+  it('finds the bank row of an item: the known one first, then one just like it, each only once', () => {
+    const coffee = { description: 'Kaffebaren', date_purchased: '2026-11-28', enter_amount: 45 }
+    const items = [item({ ...coffee, id: 'i1' }), item({ ...coffee, id: 'i2', source: 'bank:r1' }), item({ ...coffee, id: 'i3' })]
+    const imported = [row('r1', 'Kaffebaren', 45), row('r2', 'Kaffebaren', 45)]
+    expect(labelPurchases(items, { ...rows, imported }).map((p) => [p.id, p.item?.id, p.row?.id])).toEqual([['r2', 'i1', 'r2'], ['r1', 'i2', 'r1'], ['i3', 'i3', undefined]])
+  })
+  it('does not call a purchase "not shared" when its row was left out as already added', () => {
+    const items = [item({ id: 'i1', description: 'Coop', date_purchased: '2026-11-28', enter_amount: 80 })]
+    expect(labels(labelPurchases(items, { ...rows, dismissed: [row('r3', 'Coop', 80), row('r4', 'Coop', 80)] }))).toEqual([['i1', 'split'], ['r4', 'exclude']])
+  })
+})
+
+describe('decidedItem', () => {
+  it('works out the share again, with personal parts, and only stops counting when it is undecided', () => {
+    const shared = item({ enter_amount: 1000, personal_items: [{ person: 'b', amount: 200, note: '' }] })
+    expect(shared.amount).toBe(600)
+    expect(decidedItem(shared, 'full')).toEqual({ split: false, amount: 1000, pending: false })
+    expect(decidedItem(shared, 'split')).toEqual({ split: true, amount: 600, pending: false })
+    expect(decidedItem(shared, 'pending')).toEqual({ split: true, amount: 600, pending: true })
   })
 })

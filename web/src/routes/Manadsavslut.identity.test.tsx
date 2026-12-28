@@ -44,7 +44,7 @@ const openItem: Item = {
 /** The purchase in the list, and its panel. */
 async function open() {
   renderMonthEnd('purchases')
-  const row = await screen.findByRole('button', { name: /Fiktiv mat/ })
+  const row = await screen.findByRole('button', { name: /^Fiktiv mat(?!:)/ })
   await userEvent.click(row)
   return { row, panel: within(document.querySelector<HTMLElement>('dialog.ma-dialog[open]')!) }
 }
