@@ -414,6 +414,27 @@ export function itemsForMonth(items: Item[], mk: string): Item[] {
   return (items || []).filter(it => it && monthKey(it.date_purchased) === mk)
 }
 
+/** The purchases to settle in the chosen month, or in all. A month with nothing left
+    to settle is not kept: then it is all of them. */
+export function settleScope(open: Item[], chosen: string): { month: string; items: Item[] } {
+  const items = chosen === 'all' ? [] : itemsForMonth(open, chosen)
+  return items.length ? { month: chosen, items } : { month: 'all', items: open }
+}
+
+export type SpendPeriod = 'month' | '3m' | 'year' | 'all'
+/** Purchases in the calendar month or year of `todayISO`, or in that month and the two
+    before it. One without a readable date is only in 'all'. */
+export function itemsInPeriod<T extends { date_purchased: string }>(items: readonly T[], period: SpendPeriod, todayISO: string): T[] {
+  if (period === 'all') return [...items]
+  const today = monthKey(todayISO), year = Number(today.slice(0, 4)), month = Number(today.slice(5))
+  const inPeriod = (key: string) => (period === 'year' ? key.slice(0, 4) === today.slice(0, 4)
+    : Array.from({ length: period === '3m' ? 3 : 1 }, (_, back) => {
+        const n = year * 12 + month - 1 - back
+        return `${Math.floor(n / 12)}-${String(n % 12 + 1).padStart(2, '0')}`
+      }).includes(key))
+  return items.filter((item) => { const key = monthKey(item.date_purchased); return key !== '' && inPeriod(key) })
+}
+
 // ── Spending categories & analytics ──────────────────────────────────────────
 
 interface Category { key: string; label: string; test: RegExp }

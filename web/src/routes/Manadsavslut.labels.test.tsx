@@ -81,6 +81,31 @@ describe('the labels', () => {
     expect(screen.queryByRole('button', { name: /^Vattenfall: / })).not.toBeInTheDocument()
   })
 
+  it('one month can be shown alone, together with a kind, and the counts follow', async () => {
+    await open()
+    const month = screen.getByLabelText<HTMLSelectElement>('Månad')
+    const options = () => [...month.options].map((option) => option.textContent)
+    expect(options()).toEqual(['Alla månader', 'November 2026 (4)', 'Oktober 2026 (1)'])
+    await userEvent.selectOptions(month, '2026-10')
+    await waitFor(() => expect(labels()).toEqual({ Vattenfall: 'Uppgjort' }))
+    expect(screen.getByRole('button', { name: /^Alla\s?1$/ })).toBeInTheDocument()
+    // Nothing of that kind that month, so it isn't offered.
+    expect(screen.queryByRole('button', { name: /^Delas inte/ })).not.toBeInTheDocument()
+
+    await userEvent.selectOptions(month, '2026-11')
+    await press(/^Delas\s?2$/)
+    await waitFor(() => expect(labels()).toEqual({ Hemköp: 'Dela', 'Kontant loppis': 'Dela' }))
+    expect(options()).toEqual(['Alla månader', 'November 2026 (2)'])
+    await userEvent.selectOptions(screen.getByLabelText('Vem som betalade'), 'b')
+    expect(screen.getByText('Inget här.')).toBeInTheDocument()
+    // Still said which month it is.
+    expect(month).toHaveDisplayValue('November 2026 (0)')
+    // Kept when another view has been looked at.
+    await userEvent.click(screen.getByRole('link', { name: /^Utgifter/ }))
+    await userEvent.click(screen.getByRole('link', { name: /^Köp/ }))
+    expect(await screen.findByLabelText('Månad')).toHaveDisplayValue('November 2026 (0)')
+  })
+
   it('an undecided one leads to where it is decided', async () => {
     await open()
     await press('Välj för Coop')
@@ -181,5 +206,22 @@ describe('what it was for', () => {
     expect(groceries).toHaveAttribute('aria-expanded', 'true')
     await press(/^Hemköp 20 nov/)
     expect(within(document.querySelector<HTMLElement>('dialog.ma-dialog[open]')!).getByLabelText('Beskrivning')).toHaveValue('Hemköp')
+  })
+})
+
+describe('spending', () => {
+  it('"I år" sums the calendar year', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-28T10:00:00+01:00') })
+    try {
+      cloud = [...cloud, item('i9', { description: 'Fiktiv soffa', enter_amount: 5000, date_purchased: '2025-12-31' }), item('i8', { description: 'Hemköp', enter_amount: 60, date_purchased: '2026-01-01' })]
+      renderMonthEnd('spending')
+      const total = () => screen.getByRole('heading', { name: 'Gemensamma utgifter' }).parentElement!.textContent!.replace(/\s/g, '')
+      await waitFor(() => expect(total()).toContain('6200kr'))
+      await userEvent.click(screen.getByRole('radio', { name: 'I år' }))
+      await waitFor(() => expect(total()).toContain('1200kr'))
+      await userEvent.click(screen.getByRole('radio', { name: 'Denna månad' }))
+      expect(await screen.findByText('Inga utgifter i den här perioden.')).toBeInTheDocument()
+    } finally { vi.useRealTimers(); vi.unstubAllGlobals() }
   })
 })
