@@ -7,7 +7,9 @@
 // Two item kinds:
 //  - 'log'      — something that was done on `date`. With `interval_years` it
 //                 also projects a SOFT future milestone ("due again ≈ …").
-//  - 'contract' — something that runs out ON `date`; flagged within `remind_days`.
+//  - 'contract' — something that has a last day, `date`; flagged within `remind_days`.
+//                 Mostly a contract that runs out, but in a work category
+//                 (isJob) it is something to do that has not been done before.
 
 export type HouseItemType = 'log' | 'contract'
 export type HouseCategory = 'underhåll' | 'avtal' | 'besiktning' | 'övrigt'
@@ -22,7 +24,7 @@ export interface HouseItem {
   date: string | null
   cost: number | null
   vendor: string | null
-  /** logs only: "every N years" soft hint. */
+  /** logs and jobs: "every N years" soft hint. */
   interval_years: number | null
   /** contracts: flag when within this many days of `date`. */
   remind_days: number
@@ -36,6 +38,11 @@ export interface HouseItem {
     /** It has already run out, whatever the time of day. */
     expired?: boolean
   }
+}
+
+/** Something to do by its `date`, as opposed to a contract that runs out on it. */
+export function isJob(item: Pick<HouseItem, 'type' | 'category' | 'auto'>): boolean {
+  return item.type === 'contract' && !item.auto && (item.category === 'underhåll' || item.category === 'besiktning')
 }
 
 export type ItemStatus = 'overdue' | 'soon' | 'ok' | 'none'
@@ -115,127 +122,9 @@ export function status(item: HouseItem, today: string): ItemStatus {
   return days <= window ? 'soon' : 'ok'
 }
 
-// ── Timeline ─────────────────────────────────────────────────────────────────
+// ── What needs somebody (the page and the hub) ──
 
-export type MilestoneKind = 'log' | 'expiry' | 'interval'
-
-/**
- * One dot on the rail. A log with an interval produces TWO entries: its
- * done-date (kind 'log', in the past) AND its projected next-due
- * (kind 'interval', in the future, `soft: true`, rendered with "≈").
- */
-export interface TimelineEntry {
-  id: string          // item id (+ suffix for the interval projection)
-  itemId: string      // the underlying house_item id (both entries share it)
-  kind: MilestoneKind // 'log' (history) · 'expiry' (contract) · 'interval' (soft future)
-  date: string        // YYYY-MM-DD of this milestone
-  title: string
-  category: string
-  vendor: string | null
-  cost: number | null
-  notes: string | null
-  soft: boolean       // interval projections only — render dashed + "≈"
-  past: boolean       // strictly before today
-  status: ItemStatus  // attention status of the parent item (drives colour)
-  item: HouseItem     // the source row, for the edit dialog
-}
-
-/** The "Idag" divider injected into the sorted stream. */
-export interface TodayDivider { kind: 'today'; date: string }
-
-export type TimelineNode = TimelineEntry | TodayDivider
-
-export function isDivider(n: TimelineNode): n is TodayDivider {
-  return (n as TodayDivider).kind === 'today'
-}
-
-/** A year's worth of nodes, in ascending date order. */
-export interface YearBucket { year: number; nodes: TimelineNode[] }
-
-/**
- * Build the timeline: one entry per milestone — every log's done-date (past)
- * and every item's nextDue (future) — sorted ascending, with a `today` divider
- * injected at the today boundary, then bucketed by year.
- *
- * An interval log therefore appears twice: as history AND as a future soft
- * ("≈") milestone. A contract appears once, as its expiry. The divider's year
- * bucket is `today`'s year; if a year has only the divider it still gets a
- * bucket so the "Idag" line always has a home.
- */
-export function timelineEntries(items: HouseItem[], today: string): YearBucket[] {
-  const entries: TimelineEntry[] = []
-  const todayDays = 0 // reference; we compare via daysUntil(date, today)
-
-  for (const item of items || []) {
-    if (!item) continue
-    const st = status(item, today)
-
-    // History milestone: a log's done-date (contracts have no "done" event).
-    if (item.type === 'log' && item.date) {
-      const d = daysUntil(item.date, today)
-      if (d != null) {
-        entries.push({
-          id: item.id + ':log', itemId: item.id, kind: 'log', date: item.date,
-          title: item.title, category: item.category, vendor: item.vendor,
-          cost: item.cost, notes: item.notes, soft: false,
-          past: d < todayDays, status: st, item,
-        })
-      }
-    }
-
-    // Future (or overdue) milestone: contract expiry, or interval projection.
-    const due = nextDue(item)
-    if (due) {
-      const d = daysUntil(due, today)
-      if (d != null) {
-        const kind: MilestoneKind = item.type === 'contract' ? 'expiry' : 'interval'
-        entries.push({
-          id: item.id + ':' + kind, itemId: item.id, kind, date: due,
-          title: item.title, category: item.category, vendor: item.vendor,
-          // A projected interval milestone carries no cost (it hasn't happened).
-          cost: item.type === 'contract' ? item.cost : null,
-          notes: item.notes, soft: kind === 'interval',
-          past: d < todayDays, status: st, item,
-        })
-      }
-    }
-  }
-
-  // Sort ascending by date; ties keep past logs before future projections, then
-  // by title for stability.
-  entries.sort((a, b) =>
-    a.date.localeCompare(b.date) ||
-    (a.past === b.past ? 0 : a.past ? -1 : 1) ||
-    a.title.localeCompare(b.title),
-  )
-
-  // Inject the "Idag" divider at the today boundary — before the first strictly
-  // future node (past === false).
-  const nodes: TimelineNode[] = []
-  const divider: TodayDivider = { kind: 'today', date: today }
-  let placed = false
-  for (const e of entries) {
-    if (!placed && !e.past) { nodes.push(divider); placed = true }
-    nodes.push(e)
-  }
-  if (!placed) nodes.push(divider) // all history (or empty) → divider at the end
-
-  // Bucket by year (divider counts toward its own calendar year).
-  const buckets: YearBucket[] = []
-  let current: YearBucket | null = null
-  for (const n of nodes) {
-    const year = Number(n.date.slice(0, 4))
-    if (!current || current.year !== year) {
-      current = { year, nodes: [] }
-      buckets.push(current)
-    }
-    current.nodes.push(n)
-  }
-  return buckets
-}
-
-/** Items needing attention (soon/overdue), for the "Behöver ses över" strip and
- * the hub count. Sorted by nearest due date first. */
+/** Items needing attention (soon/overdue), for the hub count. Sorted by nearest due date first. */
 export function needsAttention(items: HouseItem[], today: string): HouseItem[] {
   return (items || [])
     .filter((it) => it && (status(it, today) === 'soon' || status(it, today) === 'overdue'))

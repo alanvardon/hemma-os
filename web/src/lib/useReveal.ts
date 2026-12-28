@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, type RefObject } from 'react'
 import { isVtActive } from './viewTransition'
 
 /** The blocks a page is made of. Only the outermost ones move. */
-const BLOCKS = '.card, .section, .sum-card, .views > section, .ledger-col > *, .hk-wrap > section, .cv-library'
+const BLOCKS = '.card, .section, .sum-card, .views > section, .ledger-col > *, .cv-library'
 
 const canMove = () => typeof IntersectionObserver !== 'undefined'
   && !window.matchMedia('(prefers-reduced-motion: reduce)').matches

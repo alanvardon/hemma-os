@@ -160,6 +160,7 @@ async function mockBackend(page: Page): Promise<Backend> {
     cv_documents: cvDocuments,
     cv_themes: cvThemes,
     bank_accounts: bank.accounts,
+    house_items: [],
   }
   const receipts = new Map<string, unknown>()
   const PERSON_A = '11111111-1111-4111-8111-111111111111'
@@ -1225,6 +1226,38 @@ test('the payment filter is kept while the views are changed', async ({ page }) 
   await tab(/^Betalningar/).click()
   await expect(down).toHaveAttribute('aria-checked', 'true')
   await expect(page.locator('.pay-row')).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+// ── House calendar ──────────────────────────────────────────────────────────
+
+test('House calendar: what is marked as done stays done after a reload, with the next time worked out', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  const backend = await mockBackend(page)
+  await page.goto('/#/huskalendern')
+  await page.getByRole('button', { name: 'Sotning' }).click()
+  await page.getByLabel('När?').fill('2026-01-15')
+  await page.getByLabel('Kommer tillbaka').selectOption('2')
+
+  // A save that doesn't reach the cloud is said, kept on the device and sent later.
+  backend.failInserts = true
+  await page.getByRole('button', { name: 'Spara', exact: true }).click()
+  await expect(page.locator('.bk-toast.show')).not.toBeEmpty()
+  await expect(page.locator('dialog[open]')).toHaveCount(0)
+  await expect(page.locator('.hk-list .line')).toHaveCount(1)
+  backend.failInserts = false
+  await page.reload()
+  const line = page.locator('.hk-list .line', { hasText: 'Sotning' })
+  await expect(line).toContainText('försenat')
+
+  await page.locator('.hk-ring').getByRole('button', { name: 'Klart: Sotning' }).click()
+  await expect(page.locator('.undo-toast.open')).toContainText('Nästa gång')
+  await page.reload()
+  await expect(line).toHaveCount(1)
+  await expect(line).toContainText(/om \d+ (månader|år)/)
+  await page.getByRole('link', { name: 'Gjort' }).click()
+  await expect(page.locator('main .lines .line')).toHaveCount(1)
   expect(errors).toEqual([])
 })
 

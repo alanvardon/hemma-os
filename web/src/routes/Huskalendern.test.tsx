@@ -1,18 +1,23 @@
 // @vitest-environment jsdom
-// Plan 157 — Huskalendern renders in English and Swedish; the stored category
-// values stay Swedish, only their labels translate.
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+// The House calendar: what the household sees in both languages, the rows from other
+// tools, and every write: that it is saved, that it can be undone, and that a failed
+// one is said without losing what was written.
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LanguageProvider, useLang } from '../components/LanguageProvider'
 import type { BankAccount } from '../lib/bank-feed-store'
 import * as Bank from '../lib/bank-feed-store'
 import { addDaysISO, todayISO } from '../lib/date'
-import * as Mortgage from '../lib/mortgage-store'
+import { addYearsISO, type HouseItem } from '../lib/huskalendern'
+import * as Store from '../lib/huskalendern-store'
 import type { Lang } from '../lib/i18n/lang'
+import * as Mortgage from '../lib/mortgage-store'
+import { PersistenceError } from '../lib/persistence-error'
 import { reportRead } from '../lib/read-status'
 import { reloadApp } from '../lib/version'
-import * as Store from '../lib/huskalendern-store'
+import { installNativeDialog } from '../test/nativeDialog'
 import Huskalendern from './Huskalendern'
 
 vi.mock('../lib/huskalendern-store')
@@ -27,11 +32,35 @@ const identity = vi.hoisted(() => ({
 vi.mock('../components/usePersonIdentity', () => ({ usePersonIdentity: () => identity.value }))
 vi.mock('../lib/version', () => ({ reloadApp: vi.fn() }))
 vi.mock('../lib/toolTransition', () => ({ useToolPageActive: () => false }))
-vi.mock('../components/ThemeToggle', () => ({ default: () => null }))
+vi.mock('@number-flow/react', () => import('../test/numberFlow'))
 
+let restoreDialog: () => void
+/** What the cloud holds. The store's writes below change it. */
+let rows: HouseItem[]
 beforeEach(() => {
-  Element.prototype.scrollIntoView = vi.fn()
-  vi.mocked(Store.listItems).mockResolvedValue([])
+  restoreDialog = installNativeDialog()
+  rows = []
+  let n = 0
+  vi.mocked(Store.listItems).mockImplementation(async () => rows)
+  vi.mocked(Store.addItem).mockReset().mockImplementation(async (draft) => {
+    const saved = { ...draft, id: 'new' + ++n, created_at: '' }
+    rows = [...rows, saved]
+    return saved
+  })
+  vi.mocked(Store.updateItem).mockReset().mockImplementation(async (id, patch) => {
+    rows = rows.map((row) => (row.id === id ? { ...row, ...patch } : row))
+    return rows.find((row) => row.id === id) ?? null
+  })
+  vi.mocked(Store.removeItem).mockReset().mockImplementation(async (id) => { rows = rows.filter((row) => row.id !== id); return rows.length })
+  vi.mocked(Store.markDone).mockReset().mockImplementation(async (id, date) => {
+    const before = rows.find((row) => row.id === id)!
+    const added = { ...before, id: 'done' + ++n, date, cost: null }
+    rows = [...rows.map((row) => (row.id === id ? { ...row, interval_years: null } : row)), added]
+    return { before, added }
+  })
+  vi.mocked(Store.undoDone).mockReset().mockImplementation(async ({ before, added }) => {
+    rows = rows.filter((row) => row.id !== added?.id).map((row) => (row.id === before.id ? before : row))
+  })
   vi.mocked(Mortgage.listMortgages).mockResolvedValue([])
   vi.mocked(Mortgage.listLoanParts).mockResolvedValue([])
   vi.mocked(Mortgage.listRatePeriods).mockResolvedValue([])
@@ -40,40 +69,311 @@ beforeEach(() => {
   vi.mocked(Bank.currentUserId).mockResolvedValue('user-a')
   identity.value = { myPerson: null, people: [] }
 })
+afterEach(() => restoreDialog())
 
-const renderPage = (lang: Lang) =>
-  render(<LanguageProvider initial={lang}><MemoryRouter><Huskalendern /></MemoryRouter></LanguageProvider>)
+const renderPage = (lang: Lang, view: 'year' | 'contracts' | 'done' = 'year') =>
+  render(<LanguageProvider initial={lang}><MemoryRouter initialEntries={['/huskalendern' + (view === 'year' ? '' : '?view=' + view)]}><Huskalendern /></MemoryRouter></LanguageProvider>)
 
-describe('Huskalendern bilingual copy (plan 157)', () => {
-  it('shows the English empty state', async () => {
-    renderPage('en')
-    expect(await screen.findByText("The house's memory, in one place")).toBeTruthy()
-    expect(screen.getByText('Drain flushing')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Add' })).toBeTruthy()
-    expect(screen.queryByText('Avloppsspolning')).toBeNull()
-    await waitFor(() => expect(document.title).toBe('House calendar — Hemma·OS'))
+const user = () => userEvent.setup()
+const press = async (name: string | RegExp) => user().click(await screen.findByRole('button', { name }))
+const page = () => within(screen.getByRole('main'))
+/** The rows of the lists, without the ring. */
+const list = () => [...document.querySelectorAll<HTMLElement>('main li:not([aria-hidden]) .line')]
+const titles = () => list().map((row) => row.querySelector('b')!.textContent)
+const row = (title: string) => list().find((one) => one.querySelector('b')!.textContent === title)!
+const openRow = async (title: string) => { await waitFor(() => expect(row(title)).toBeTruthy()); await user().click(row(title)) }
+const inRing = () => document.querySelector('.hk-ring-text b')?.textContent
+const heading = (name: string) => screen.findByRole('heading', { name })
+const panelEl = () => document.querySelector<HTMLDialogElement>('dialog[open]')
+const panel = () => within(panelEl()!)
+const toast = () => document.querySelector('.bk-toast.show')?.textContent || null
+const undoText = () => document.querySelector('.undo-toast.open span')?.textContent ?? null
+const undo = () => user().click(document.querySelector('.undo-toast.open button')!)
+const add = async (kind: string) => { await press('Lägg till'); await user().click(await screen.findByRole('menuitem', { name: kind })); await waitFor(() => expect(panelEl()).not.toBeNull()) }
+const set = (label: string | RegExp, value: string) => fireEvent.change(panel().getByLabelText(label), { target: { value } })
+const save = () => user().click(panel().getByRole('button', { name: 'Spara' }))
+
+const today = todayISO()
+const work = (over: Partial<HouseItem> = {}): HouseItem => ({
+  id: 'sweep', created_at: '', type: 'log', title: 'Sotning', category: 'besiktning', date: addYearsISO(addDaysISO(today, -20), -2),
+  cost: 900, vendor: 'Sotarn · 08-123 45 67', interval_years: 2, remind_days: 60, notes: null, ...over,
+})
+
+describe('What the calendar shows', () => {
+  it.each([
+    ['sv', 'Husets minne, på ett ställe', 'Rensa hängrännor', 'Lägg till', 'Huskalendern — Hemma·OS'],
+    ['en', 'The house’s memory, in one place', 'Clean the gutters', 'Add', 'House calendar — Hemma·OS'],
+  ] as const)('starts with suggestions when there is nothing (%s)', async (lang, title, idea, addName, docTitle) => {
+    renderPage(lang)
+    expect(await heading(title)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: idea })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: addName })).toBeInTheDocument()
+    expect(document.querySelector('.hk-ring')).toBeNull()
+    expect(document.title).toBe(docTitle)
   })
 
-  it('shows the Swedish empty state unchanged', async () => {
+  it('sorts what is ahead into now, this year and later, and starts the ring at the most urgent', async () => {
+    rows = [
+      work(), house({ id: '2' }), house({ id: '3', title: 'Hemförsäkring', date: inDays(200) }), house({ id: '4', title: 'Bredband', date: inDays(800) }),
+      work({ id: '5', title: 'Nytt tak', interval_years: null }),
+    ]
+    renderPage('en')
+    const now = (await heading('Needs you')).parentElement!
+    expect(within(now).getAllByRole('button').map((one) => one.querySelector('b')?.textContent)).toEqual(['Sotning', 'Elavtal'])
+    expect(titles()).toEqual(['Sotning', 'Elavtal', 'Hemförsäkring', 'Bredband'])
+    expect(within((await heading('More than a year away')).parentElement!).getByText('Bredband')).toBeInTheDocument()
+    expect(within(row('Sotning')).getByText('20 days late')).toBeInTheDocument()
+    expect(within(row('Elavtal')).getByText('in 10 days')).toBeInTheDocument()
+    expect(inRing()).toBe('Sotning')
+    expect(screen.getByRole('link', { name: /The year/ })).toHaveTextContent('2')
+    expect(document.body).not.toHaveTextContent(/försenat|Behöver/)
+  })
+
+  it('says that nothing is needed now, and what is next', async () => {
+    rows = [house({ title: 'Hemförsäkring', date: inDays(200) })]
     renderPage('sv')
-    expect(await screen.findByText('Husets minne, på ett ställe')).toBeTruthy()
-    expect(screen.getByText('Avloppsspolning')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Lägg till' })).toBeTruthy()
-    await waitFor(() => expect(document.title).toBe('Huskalendern — Hemma·OS'))
+    expect(await screen.findByText(/^Inget behöver göras nu\. Nästa är Hemförsäkring, om \d månader\.$/)).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Behöver ses över' })).toBeNull()
   })
 
-  it('translates timeline rows and the dialog in English', async () => {
-    const today = new Date()
-    const iso = (d: Date) => d.toISOString().slice(0, 10)
-    const soon = new Date(today.getTime() + 10 * 86400000)
-    vi.mocked(Store.listItems).mockResolvedValue([
-      { id: '1', created_at: '', type: 'contract', title: 'Elavtal', category: 'avtal', date: iso(soon), cost: null, vendor: null, interval_years: null, remind_days: 60, notes: null },
-    ] as never)
-    renderPage('en')
-    expect(await screen.findByText(/^Needs attention \(1\)$/)).toBeTruthy()
-    expect(screen.getAllByText('in 10 days').length).toBeGreaterThan(0)
-    expect(screen.getByText('Expires')).toBeTruthy()
-    expect(screen.queryByText(/Behöver/)).toBeNull()
+  it('folds out what is known about a row, with the number to call, and moves the ring to it', async () => {
+    rows = [house({ id: '2' }), work({ date: addYearsISO(inDays(100), -2) })]
+    renderPage('sv')
+    await openRow('Sotning')
+    expect(row('Sotning')).toHaveAttribute('aria-expanded', 'true')
+    expect(inRing()).toBe('Sotning')
+    expect(page().getByText('vartannat år')).toBeInTheDocument()
+    expect(page().getByText(/^900\skr$/)).toBeInTheDocument()
+    expect(page().getByRole('link', { name: 'Ring 081234567' })).toHaveAttribute('href', 'tel:081234567')
+  })
+
+  it('plays the year, one thing after the other, and stops', async () => {
+    rows = [house({ id: '1' }), house({ id: '2', title: 'Två', date: inDays(90) }), house({ id: '3', title: 'Tre', date: inDays(200) })]
+    renderPage('sv')
+    await heading('Behöver ses över')
+    vi.useFakeTimers()
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'Spela upp året' }))
+      act(() => vi.advanceTimersByTime(1800))
+      expect(inRing()).toBe('Två')
+      fireEvent.click(screen.getByRole('button', { name: 'Stoppa' }))
+      act(() => vi.advanceTimersByTime(5000))
+      expect(inRing()).toBe('Två')
+      fireEvent.click(screen.getByRole('button', { name: 'Spela upp året' }))
+      expect(inRing()).toBe('Elavtal') // from the start again
+      act(() => vi.advanceTimersByTime(1800)); act(() => vi.advanceTimersByTime(1800))
+      expect(inRing()).toBe('Tre')
+      act(() => vi.advanceTimersByTime(1800))
+      expect(screen.getByRole('button', { name: 'Spela upp året' })).toBeInTheDocument()
+    } finally { vi.useRealTimers() }
+  })
+
+  it('shows the contracts with the least time left first', async () => {
+    rows = [house({ id: '1', title: 'Bredband', date: inDays(800) }), house({ id: '2', vendor: 'Elbolaget' }), work()]
+    renderPage('sv', 'contracts')
+    await waitFor(() => expect(titles()).toEqual(['Elavtal', 'Bredband']))
+    expect(row('Elavtal')).toHaveTextContent('Elbolaget')
+    expect(document.querySelectorAll('.hk-lane-bar i.is-soon')).toHaveLength(1)
+  })
+
+  it('adds up what is done, says what has no cost and opens it to write it', async () => {
+    rows = [
+      work({ id: '1', title: 'Nytt tak', date: '2019-09-14', cost: 214_000, interval_years: null }), work({ id: '2', title: 'Golv', date: '2019-06-20', cost: 22_000.4, interval_years: null }),
+      work({ id: '3', title: 'Rännor', date: '2024-04-12', cost: null, interval_years: null }), house({ cost: 400 }),
+    ]
+    renderPage('sv', 'done')
+    expect((await screen.findByTestId('sum')).firstChild).toHaveTextContent(/^236\s000\skr$/)
+    expect(screen.getByText('3 saker gjorda. 1 sak saknar kostnad.')).toBeInTheDocument()
+    expect(titles()).toEqual(['Rännor', 'Nytt tak', 'Golv'])
+    expect(row('Rännor')).toHaveTextContent('Skriv kostnad')
+  })
+
+  it('hides and shows the explanations', async () => {
+    rows = [work()]
+    renderPage('sv')
+    expect(await screen.findByText(/^Husets år, med början idag/)).toBeInTheDocument()
+    await press(/^Mer/)
+    await user().click(await screen.findByRole('menuitem', { name: /Dölj/ }))
+    expect(screen.queryByText(/^Husets år, med början idag/)).toBeNull()
+    localStorage.clear()
+  })
+})
+
+describe('Saving', () => {
+  const failed = () => new PersistenceError('unknown')
+  const queued = () => new PersistenceError('offline', { queued: true })
+
+  it('marks something as done from the ring, moves on, and can be undone', async () => {
+    rows = [work(), house({ id: '2' })]
+    renderPage('sv')
+    await waitFor(() => expect(inRing()).toBe('Sotning'))
+    await user().click(within(document.querySelector<HTMLElement>('.hk-ring')!).getByRole('button', { name: 'Klart: Sotning' }))
+    await waitFor(() => expect(undoText()).toMatch(/^Klart\. Nästa gång omkring \S+ \d{4}\.$/))
+    expect(Store.markDone).toHaveBeenCalledWith('sweep', today)
+    expect(inRing()).toBe('Elavtal')
+    expect(row('Elavtal')).toHaveFocus()
+    expect(within((await heading('Om mer än ett år')).parentElement!).getByText('Sotning')).toBeInTheDocument()
+
+    await undo()
+    await waitFor(() => expect(row('Sotning')).toHaveTextContent('20 dagar försenat'))
+    expect(Store.undoDone).toHaveBeenCalledTimes(1)
+    expect(inRing()).toBe('Sotning')
+  })
+
+  it('leaves the job where it is when Done is not saved, and says so', async () => {
+    rows = [work()]
+    vi.mocked(Store.markDone).mockReset().mockRejectedValue(failed())
+    renderPage('sv')
+    await waitFor(() => expect(inRing()).toBe('Sotning'))
+    await user().click(screen.getAllByRole('button', { name: 'Klart: Sotning' })[0])
+    await waitFor(() => expect(toast()).toBeTruthy())
+    expect(row('Sotning')).toHaveTextContent('20 dagar försenat')
+    expect(undoText()).toBeNull()
+  })
+
+  it('adds something to do from a suggestion, with how often it comes back', async () => {
+    renderPage('sv')
+    await press('Rensa hängrännor')
+    await waitFor(() => expect(panelEl()).not.toBeNull())
+    expect(panel().getByLabelText('Vad?')).toHaveValue('Rensa hängrännor')
+    await save()
+    expect(panel().getByText('Välj ett datum.')).toBeInTheDocument()
+    expect(Store.addItem).not.toHaveBeenCalled()
+    set('När?', inDays(30)); set(/^Kostnad/, '1 500,50')
+    await save()
+    await waitFor(() => expect(panelEl()).toBeNull())
+    expect(Store.addItem).toHaveBeenCalledExactlyOnceWith({
+      type: 'contract', title: 'Rensa hängrännor', category: 'underhåll', date: inDays(30), cost: 1500.5, vendor: null, interval_years: 1, remind_days: 60, notes: null,
+    })
+    await waitFor(() => expect(titles()).toEqual(['Rensa hängrännor']))
+    expect(undoText()).toBe('Tillagt')
+    await undo()
+    await waitFor(() => expect(screen.getByText('Husets minne, på ett ställe')).toBeInTheDocument())
+  })
+
+  it('adds a contract, which never comes back, and something done, which goes to its own list', async () => {
+    renderPage('sv')
+    await add('Avtal')
+    set('Vad?', 'Elavtal'); set('Går ut', inDays(300)); set('Påminn mig', '90')
+    expect(panel().queryByLabelText('Kommer tillbaka')).toBeNull()
+    await save()
+    await waitFor(() => expect(Store.addItem).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'contract', category: 'avtal', interval_years: null, remind_days: 90 })))
+    await waitFor(() => expect(panelEl()).toBeNull())
+
+    await add('Något som är gjort')
+    expect(panel().getByLabelText('Gjordes')).toHaveValue(today)
+    set('Vad?', 'Nytt tak'); set('Gjordes', inDays(1))
+    await save()
+    expect(panel().getByText(/^Den dagen har inte varit än/)).toBeInTheDocument()
+    set('Gjordes', '2024-05-02'); set(/^Kostnad/, '-5')
+    await save()
+    expect(panel().getByText(/^Skriv ett belopp/)).toBeInTheDocument()
+    expect(Store.addItem).toHaveBeenCalledTimes(1)
+    set(/^Kostnad/, '0')
+    await save()
+    await waitFor(() => expect(Store.addItem).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'log', category: 'underhåll', date: '2024-05-02', cost: 0 })))
+    expect(await screen.findByRole('heading', { name: 'År för år' })).toBeInTheDocument()
+    expect(titles()).toEqual(['Nytt tak'])
+  })
+
+  it('keeps the panel and what was written when a save fails, and saves it the next time', async () => {
+    vi.mocked(Store.addItem).mockRejectedValueOnce(failed())
+    renderPage('sv')
+    await heading('Husets minne, på ett ställe')
+    await add('Avtal')
+    set('Vad?', 'Elavtal'); set('Går ut', inDays(30))
+    await save()
+    await waitFor(() => expect(within(panelEl()!).getByText(toast()!)).toBeInTheDocument()) // said in the panel, which covers the page
+    expect(panel().getByLabelText('Vad?')).toHaveValue('Elavtal')
+    expect(undoText()).toBeNull()
+    await save()
+    await waitFor(() => expect(panelEl()).toBeNull())
+    expect(titles()).toEqual(['Elavtal'])
+  })
+
+  it('takes what waits for a connection as saved, so that it is not saved twice', async () => {
+    vi.mocked(Store.addItem).mockReset().mockImplementation(async (draft) => { rows = [{ ...draft, id: 'local', created_at: '' }]; throw queued() })
+    renderPage('sv')
+    await heading('Husets minne, på ett ställe')
+    await add('Avtal')
+    set('Vad?', 'Elavtal'); set('Går ut', inDays(30))
+    await save()
+    await waitFor(() => expect(panelEl()).toBeNull())
+    expect(titles()).toEqual(['Elavtal'])
+    expect(toast()).toBeTruthy()
+    expect(undoText()).toBeNull()
+    expect(Store.addItem).toHaveBeenCalledTimes(1)
+  })
+
+  it('changes a row, and what was not shown is kept', async () => {
+    rows = [house({ category: 'övrigt', remind_days: 45, notes: 'Bindning', cost: 0 })]
+    renderPage('sv')
+    await openRow('Elavtal')
+    await press('Ändra')
+    await waitFor(() => expect(panelEl()).not.toBeNull())
+    expect(panel().getByLabelText('Påminn mig')).toHaveValue('45')
+    expect(panel().getByLabelText(/^Kostnad/)).toHaveValue('0')
+    set('Vad?', 'Elavtal 2')
+    await save()
+    await waitFor(() => expect(Store.updateItem).toHaveBeenCalledWith('1', {
+      type: 'contract', title: 'Elavtal 2', category: 'övrigt', date: inDays(10), cost: 0, vendor: null, interval_years: null, remind_days: 45, notes: 'Bindning',
+    }))
+    await waitFor(() => expect(titles()).toEqual(['Elavtal 2']))
+    await undo()
+    await waitFor(() => expect(titles()).toEqual(['Elavtal']))
+  })
+
+  it('can make a contract into something to do', async () => {
+    rows = [house({ title: 'Radonmätning' })]
+    renderPage('sv')
+    await openRow('Radonmätning')
+    await press('Ändra')
+    await waitFor(() => expect(panelEl()).not.toBeNull())
+    set('Vad är det?', 'job'); set('Kommer tillbaka', '10')
+    await user().click(panel().getByRole('radio', { name: 'Besiktning' }))
+    await save()
+    await waitFor(() => expect(Store.updateItem).toHaveBeenCalledWith('1', expect.objectContaining({ type: 'contract', category: 'besiktning', interval_years: 10 })))
+    expect((await screen.findAllByRole('button', { name: 'Klart: Radonmätning' })).length).toBeGreaterThan(0)
+  })
+
+  it('renews a contract a year at a time, until a day that has not been', async () => {
+    rows = [house({ date: addYearsISO(inDays(-5), -1) })]
+    renderPage('sv', 'contracts')
+    await openRow('Elavtal')
+    await press('Förnyat')
+    await waitFor(() => expect(panelEl()).not.toBeNull())
+    const next = addYearsISO(addYearsISO(addYearsISO(inDays(-5), -1), 1), 1)!
+    expect(panel().getByLabelText('Går ut')).toHaveValue(next)
+    expect(panel().queryByRole('button', { name: 'Ta bort' })).toBeNull()
+    await save()
+    await waitFor(() => expect(Store.updateItem).toHaveBeenCalledWith('1', expect.objectContaining({ date: next })))
+  })
+
+  it('deletes a row, and can bring it back', async () => {
+    rows = [house(), work()]
+    renderPage('sv')
+    await openRow('Elavtal')
+    await press('Ändra')
+    await waitFor(() => expect(panelEl()).not.toBeNull())
+    await user().click(panel().getByRole('button', { name: 'Ta bort' }))
+    await waitFor(() => expect(undoText()).toBe('Elavtal är borttaget'))
+    expect(Store.removeItem).toHaveBeenCalledWith('1')
+    await waitFor(() => expect(titles()).toEqual(['Sotning']))
+    await undo()
+    await waitFor(() => expect(titles()).toEqual(['Sotning', 'Elavtal']))
+  })
+
+  it('keeps the row and says so when it could not be deleted', async () => {
+    rows = [house()]
+    vi.mocked(Store.removeItem).mockReset().mockRejectedValue(failed())
+    renderPage('sv')
+    await openRow('Elavtal')
+    await press('Ändra')
+    await waitFor(() => expect(panelEl()).not.toBeNull())
+    await user().click(panel().getByRole('button', { name: 'Ta bort' }))
+    await waitFor(() => expect(toast()).toBeTruthy())
+    expect(panelEl()).not.toBeNull()
+    expect(titles()).toEqual(['Elavtal'])
   })
 })
 
@@ -89,7 +389,7 @@ describe('Huskalendern when the household cannot be read (plan 204)', () => {
     renderPage('sv')
     expect(await screen.findByText('Kunde inte hämta Huskalendern.')).toBeTruthy()
     expect(screen.queryByText('Husets minne, på ett ställe')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Avloppsspolning' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Rensa hängrännor' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Försök igen' }))
     expect(reloadApp).toHaveBeenCalledTimes(1)
 
@@ -103,7 +403,7 @@ describe('Huskalendern when the household cannot be read (plan 204)', () => {
     renderPage('en')
     expect(await screen.findByText('Could not fetch the House calendar.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Drain flushing' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Clean the gutters' })).toBeNull()
   })
 
   it('shows the normal start screen after a good, empty read', async () => {
@@ -117,7 +417,7 @@ describe('Huskalendern when the household cannot be read (plan 204)', () => {
     vi.mocked(Store.listItems).mockImplementation(answer('failed', [
       { id: '1', created_at: '', type: 'log', title: 'Nytt tak', category: 'underhåll', date: '2025-01-01', cost: null, vendor: null, interval_years: null, remind_days: 60, notes: null },
     ]))
-    renderPage('sv')
+    renderPage('sv', 'done')
     expect(await screen.findByText('Nytt tak')).toBeTruthy()
     expect(screen.queryByText('Kunde inte hämta Huskalendern.')).toBeNull()
   })
@@ -136,7 +436,7 @@ describe('Huskalendern when the household cannot be read (plan 204)', () => {
 // ── Rows from other tools (plan 210) ─────────────────────────────────────────
 // Dates are counted from today, so the tests don't go out of date.
 const inDays = (days: number) => addDaysISO(todayISO(), days)!
-const house = (over: Record<string, unknown> = {}) => ({
+const house = (over: Partial<HouseItem> = {}): HouseItem => ({
   id: '1', created_at: '', type: 'contract', title: 'Elavtal', category: 'avtal', date: inDays(10),
   cost: null, vendor: null, interval_years: null, remind_days: 60, notes: null, ...over,
 })
@@ -160,61 +460,32 @@ const account = (over: Partial<BankAccount> = {}): BankAccount => ({
 const withBank = (...accounts: BankAccount[]) =>
   vi.mocked(Bank.listBankAccounts).mockResolvedValue(accounts.length ? accounts : [account()])
 
-const timeline = () => document.querySelector('.hk-timeline') as HTMLElement | null
-const strip = () => document.querySelector('.hk-attention') as HTMLElement | null
-const rowTitles = () => Array.from(document.querySelectorAll('.hk-title'), (el) => el.textContent)
-const dialogOpen = () => !!document.querySelector('dialog.hk-dialog[open]')
 const RATES_FAILED = 'Kunde inte läsa räntedatum från Bolånekoll.'
 const BANK_FAILED = 'Kunde inte läsa bankåtkomst från Månadsavslut.'
 const EMPTY = 'Husets minne, på ett ställe'
+const RATE = 'Villkorsändringsdag: Del 1', BANK = 'Bankåtkomst går ut: Testbanken (du)'
 
 describe('Huskalendern rows from other tools (plan 210)', () => {
-  beforeEach(() => {
-    HTMLDialogElement.prototype.showModal = function () { this.open = true }
-    HTMLDialogElement.prototype.close = function () { this.open = false }
-    vi.mocked(Store.addItem).mockReset()
-    vi.mocked(Store.updateItem).mockReset()
-    vi.mocked(Store.removeItem).mockReset()
-  })
-
-  it('gives an automatic row a source label and a link, and no edit or delete button', async () => {
+  it('gives an automatic row its source and a link, and nothing to change it with', async () => {
     withRate(['Del 1', 'Del 2'])
     withBank()
     renderPage('sv')
-    await screen.findByRole('link', { name: 'Öppna Månadsavslut' })
-    expect(rowTitles()).toEqual(['Bankåtkomst går ut: Testbanken (du)', 'Villkorsändringsdag: Del 1, Del 2'])
-    expect(screen.getByRole('link', { name: 'Öppna Bolånekoll' }).getAttribute('href')).toBe('/bolanekoll')
-    expect(screen.getByRole('link', { name: 'Öppna Månadsavslut' }).getAttribute('href')).toBe('/manadsavslut')
-    expect(screen.getByText('Från Bolånekoll')).toBeTruthy()
-    expect(screen.getByText('Från Månadsavslut')).toBeTruthy()
-    expect(screen.queryByText('Går ut')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Redigera' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Ta bort' })).toBeNull()
+    await openRow(BANK)
+    expect(titles()).toEqual([BANK, 'Villkorsändringsdag: Del 1, Del 2'])
+    expect(screen.getByRole('link', { name: 'Öppna Månadsavslut' })).toHaveAttribute('href', '/manadsavslut')
+    expect(page().getByText(/^Från Månadsavslut\./)).toBeInTheDocument()
+    await openRow('Villkorsändringsdag: Del 1, Del 2')
+    expect(screen.getByRole('link', { name: 'Öppna Bolånekoll' })).toHaveAttribute('href', '/bolanekoll')
+    for (const name of ['Ändra', 'Förnyat', /^Klart/]) expect(page().queryByRole('button', { name })).toBeNull()
   })
 
-  it('links from the attention strip to the tool and never opens the dialog', async () => {
+  it('counts saved and automatic rows together, and only the saved one can be changed', async () => {
     withRate()
+    rows = [house()]
     renderPage('sv')
-    await screen.findByText('Behöver ses över (1)')
-    const link = strip()!.querySelector('a') as HTMLAnchorElement
-    expect(link.getAttribute('href')).toBe('/bolanekoll')
-    expect(strip()!.querySelector('button')).toBeNull()
-    fireEvent.click(link)
-    fireEvent.click(screen.getByRole('link', { name: 'Öppna Bolånekoll' }))
-    expect(dialogOpen()).toBe(false)
-    expect(Store.updateItem).not.toHaveBeenCalled()
-    expect(Store.removeItem).not.toHaveBeenCalled()
-  })
-
-  it('counts saved and automatic rows together and keeps the buttons on the saved one', async () => {
-    withRate()
-    vi.mocked(Store.listItems).mockResolvedValue([house()] as never)
-    renderPage('sv')
-    expect(await screen.findByText('Behöver ses över (2)')).toBeTruthy()
-    expect(screen.getAllByRole('button', { name: 'Redigera' }).length).toBe(1)
-    expect(screen.getAllByRole('button', { name: 'Ta bort' }).length).toBe(1)
-    fireEvent.click(strip()!.querySelector('button')!)
-    expect(dialogOpen()).toBe(true)
+    expect(await screen.findByRole('link', { name: /Året/ })).toHaveTextContent('2')
+    await openRow('Elavtal')
+    expect(screen.getByRole('button', { name: 'Ändra' })).toBeInTheDocument()
   })
 
   it('switches the titles with the language', async () => {
@@ -224,23 +495,21 @@ describe('Huskalendern rows from other tools (plan 210)', () => {
     }
     withRate([''])
     withBank(account({ user_id: 'user-b' }))
-    render(<LanguageProvider initial="sv"><MemoryRouter><ToEnglish /><Huskalendern /></MemoryRouter></LanguageProvider>)
-    await screen.findByRole('link', { name: 'Öppna Månadsavslut' })
-    expect(rowTitles()).toEqual(['Bankåtkomst går ut: Testbanken (din partner)', 'Villkorsändringsdag: Lånedel'])
+    render(<LanguageProvider initial="sv"><MemoryRouter initialEntries={['/huskalendern?view=contracts']}><ToEnglish /><Huskalendern /></MemoryRouter></LanguageProvider>)
+    await waitFor(() => expect(titles()).toEqual(['Bankåtkomst går ut: Testbanken (din partner)', 'Villkorsändringsdag: Lånedel']))
     fireEvent.click(screen.getByRole('button', { name: 'to-en' }))
-    expect(rowTitles()).toEqual(['Bank access expires: Testbanken (your partner)', 'Rate reset date: Loan part'])
-    expect(screen.getByRole('link', { name: 'Open Mortgage tracker' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Open Month-end settlement' })).toBeTruthy()
-    expect(screen.getByText('From Mortgage tracker')).toBeTruthy()
-    expect(screen.getByText('From Month-end settlement')).toBeTruthy()
+    expect(titles()).toEqual(['Bank access expires: Testbanken (your partner)', 'Rate reset date: Loan part'])
+    expect(screen.getByText('From Mortgage tracker')).toBeInTheDocument()
+    expect(screen.getByText('From Month-end settlement')).toBeInTheDocument()
+    await openRow('Rate reset date: Loan part')
+    expect(screen.getByRole('link', { name: 'Open Mortgage tracker' })).toBeInTheDocument()
   })
 
   it('names the other person, but not on my own access', async () => {
     identity.value = { myPerson: { id: 'me', display_name: 'Alex' }, people: [{ id: 'me', display_name: 'Alex' }, { id: 'you', display_name: 'Robin' }] }
     withBank(account(), account({ id: 'c2', user_id: 'user-b', aspsp_name: null, display_name: '' }))
     renderPage('sv')
-    await screen.findAllByRole('link', { name: 'Öppna Månadsavslut' })
-    expect(rowTitles().sort()).toEqual(['Bankåtkomst går ut: Testbanken (du)', 'Bankåtkomst går ut: okänd bank (Robin)'])
+    await waitFor(() => expect(titles().sort()).toEqual([BANK, 'Bankåtkomst går ut: okänd bank (Robin)']))
   })
 
   it.each([
@@ -249,33 +518,30 @@ describe('Huskalendern rows from other tools (plan 210)', () => {
   ])('says that the access has expired when %s', async (_, over) => {
     withBank(account(over))
     renderPage('sv')
-    await screen.findByRole('link', { name: 'Öppna Månadsavslut' })
-    expect(rowTitles()).toEqual(['Bankåtkomsten har gått ut: Testbanken (du)'])
-    expect(strip()!.querySelector('.is-overdue')).toBeTruthy()
-    expect(screen.queryByText('Snart')).toBeNull()
+    await waitFor(() => expect(titles()).toEqual(['Bankåtkomsten har gått ut: Testbanken (du)']))
+    expect(document.querySelector('.line .hk-due.is-overdue')).toHaveTextContent(/gick ut|har gått ut/)
   })
 
   it('does not wait for the bank read, and shows its row when it arrives', async () => {
     let answer: (rows: BankAccount[]) => void = () => {}
     vi.mocked(Bank.listBankAccounts).mockReturnValue(new Promise((resolve) => { answer = resolve }))
-    vi.mocked(Store.listItems).mockResolvedValue([house()] as never)
+    rows = [house()]
     withRate()
     renderPage('sv')
-    expect(await screen.findByRole('link', { name: 'Öppna Bolånekoll' })).toBeTruthy()
+    await waitFor(() => expect(titles()).toEqual(['Elavtal', RATE]))
     expect(screen.queryByText('Laddar…')).toBeNull()
     expect(screen.queryByText(BANK_FAILED)).toBeNull()
     await act(async () => { answer([account()]) })
-    expect(screen.getByRole('link', { name: 'Öppna Månadsavslut' })).toBeTruthy()
-    expect(screen.getByText('Behöver ses över (3)')).toBeTruthy()
+    expect(titles()).toHaveLength(3)
+    expect(screen.getByRole('link', { name: /Året/ })).toHaveTextContent('3')
   })
 
   it.each(['listBankAccounts', 'currentUserId'] as const)('says that the bank access could not be read when %s fails', async (which) => {
     vi.mocked(Bank[which]).mockRejectedValue(new Error('offline'))
     withRate()
     renderPage('sv')
-    expect((await screen.findByText(BANK_FAILED)).getAttribute('role')).toBe('status')
-    expect(screen.getByRole('link', { name: 'Öppna Bolånekoll' })).toBeTruthy()
-    expect(screen.queryByRole('link', { name: 'Öppna Månadsavslut' })).toBeNull()
+    expect(await screen.findByText(BANK_FAILED)).toHaveAttribute('role', 'status')
+    expect(titles()).toEqual([RATE])
   })
 
   describe('when the mortgage cannot be read', () => {
@@ -290,93 +556,68 @@ describe('Huskalendern rows from other tools (plan 210)', () => {
     afterEach(() => LISTS.forEach((resource) => reportRead(resource, 'cloud')))
 
     it('says so when there is no saved copy, and shows the rest', async () => {
-      vi.mocked(Store.listItems).mockResolvedValue([house()] as never)
+      rows = [house()]
       failed()
       renderPage('sv')
-      expect((await screen.findByText(RATES_FAILED)).getAttribute('role')).toBe('status')
-      expect(rowTitles()).toEqual(['Elavtal'])
+      expect(await screen.findByText(RATES_FAILED)).toHaveAttribute('role', 'status')
+      expect(titles()).toEqual(['Elavtal'])
     })
 
     it('says so and shows the rest when the read breaks altogether', async () => {
-      vi.mocked(Store.listItems).mockResolvedValue([house()] as never)
+      rows = [house()]
       vi.mocked(Mortgage.listRatePeriods).mockRejectedValue(new Error('broken'))
       renderPage('sv')
-      expect(await screen.findByText(RATES_FAILED)).toBeTruthy()
-      expect(rowTitles()).toEqual(['Elavtal'])
+      expect(await screen.findByText(RATES_FAILED)).toBeInTheDocument()
+      expect(titles()).toEqual(['Elavtal'])
       expect(screen.queryByText('Laddar…')).toBeNull()
     })
 
     it('says it in English', async () => {
       failed()
       renderPage('en')
-      expect(await screen.findByText('Could not read rate dates from Mortgage tracker.')).toBeTruthy()
+      expect(await screen.findByText('Could not read rate dates from Mortgage tracker.')).toBeInTheDocument()
     })
 
     it('shows the saved rate rows without the message', async () => {
       withRate()
       failed()
       renderPage('sv')
-      expect(await screen.findByRole('link', { name: 'Öppna Bolånekoll' })).toBeTruthy()
+      await waitFor(() => expect(titles()).toEqual([RATE]))
       expect(screen.queryByText(RATES_FAILED)).toBeNull()
     })
   })
 
-  it('shows the start screen and the timeline for an empty calendar with automatic rows, without scrolling', async () => {
+  it('shows the suggestions and then the year for an empty calendar with automatic rows', async () => {
     withRate()
     renderPage('sv')
-    const start = await screen.findByText(EMPTY)
-    expect(timeline()).toBeTruthy()
-    expect(start.compareDocumentPosition(timeline()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
-  })
-
-  it('shows only the start screen for an empty calendar without automatic rows', async () => {
-    renderPage('sv')
-    expect(await screen.findByText(EMPTY)).toBeTruthy()
-    expect(timeline()).toBeNull()
-    expect(document.querySelector('.hk-source-failed')).toBeNull()
+    const start = await heading(EMPTY)
+    const ring = document.querySelector('.hk-ring')!
+    expect(start.compareDocumentPosition(ring) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(titles()).toEqual([RATE])
   })
 
   it('shows automatic rows below the message when the calendar could not be read', async () => {
     vi.mocked(Store.listItems).mockImplementation(async () => { reportRead('house_items', 'failed'); return [] })
     withRate()
     renderPage('sv')
-    expect(await screen.findByText('Kunde inte hämta Huskalendern.')).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Öppna Bolånekoll' })).toBeTruthy()
+    expect(await screen.findByText('Kunde inte hämta Huskalendern.')).toBeInTheDocument()
+    expect(titles()).toEqual([RATE])
     expect(screen.queryByText(EMPTY)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Lägg till' })).toBeNull()
     act(() => { reportRead('house_items', 'cloud') })
-  })
-
-  it('scrolls to today once when there are saved rows', async () => {
-    let answer: (rows: BankAccount[]) => void = () => {}
-    vi.mocked(Bank.listBankAccounts).mockReturnValue(new Promise((resolve) => { answer = resolve }))
-    vi.mocked(Store.listItems).mockResolvedValue([house()] as never)
-    renderPage('sv')
-    await screen.findByText('Behöver ses över (1)')
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1)
-    await act(async () => { answer([account()]) })
-    expect(Element.prototype.scrollIntoView).toHaveBeenCalledTimes(1)
   })
 
   it('reloads only the saved rows after a save', async () => {
     withRate()
     renderPage('sv')
-    await screen.findByText(EMPTY)
-    for (const read of [Mortgage.listMortgages, Mortgage.listLoanParts, Mortgage.listRatePeriods, Mortgage.listPayments, Bank.listBankAccounts, Store.listItems]) {
-      vi.mocked(read).mockClear()
-    }
-    vi.mocked(Store.listItems).mockResolvedValue([house({ title: 'Nytt avtal' })] as never)
-    fireEvent.click(screen.getByRole('button', { name: 'Lägg till' }))
-    fireEvent.change(screen.getByPlaceholderText('t.ex. Avloppsspolning'), { target: { value: 'Nytt avtal' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Spara' }))
-    await waitFor(() => expect(rowTitles()).toContain('Nytt avtal'))
-    expect(Store.addItem).toHaveBeenCalledTimes(1)
+    await heading(EMPTY)
+    const others = [Mortgage.listMortgages, Mortgage.listLoanParts, Mortgage.listRatePeriods, Mortgage.listPayments, Bank.listBankAccounts]
+    for (const read of [...others, Store.listItems]) vi.mocked(read as () => unknown).mockClear()
+    await add('Avtal')
+    set('Vad?', 'Nytt avtal'); set('Går ut', inDays(20))
+    await save()
+    await waitFor(() => expect(titles()).toEqual(['Nytt avtal', RATE]))
     expect(Store.listItems).toHaveBeenCalledTimes(1)
-    expect(Mortgage.listMortgages).not.toHaveBeenCalled()
-    expect(Mortgage.listLoanParts).not.toHaveBeenCalled()
-    expect(Mortgage.listRatePeriods).not.toHaveBeenCalled()
-    expect(Mortgage.listPayments).not.toHaveBeenCalled()
-    expect(Bank.listBankAccounts).not.toHaveBeenCalled()
-    expect(rowTitles()).toContain('Villkorsändringsdag: Del 1')
+    for (const read of others) expect(read).not.toHaveBeenCalled()
   })
 })
