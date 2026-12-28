@@ -10,8 +10,4 @@
        the route stylesheet order. */
     font-size: 16px !important;
   }
-
-  /* The affordability field was sized for 12px digits. Leave enough room for
-     the touch font while the phone field grids collapse to one column. */
-  .afford-input { width: 64px; }
 }

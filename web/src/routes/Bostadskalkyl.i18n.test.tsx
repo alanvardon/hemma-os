@@ -1,11 +1,9 @@
 // @vitest-environment jsdom
-// Plan 158 — Bostadskalkyl renders in both languages. English is the route's original
-// copy; Swedish reuses the shared components' financial wording.
-import { render, screen, waitFor } from '@testing-library/react'
+// Plan 158 — one home, and the draft, in both languages.
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import { describe, it, expect, beforeEach, vi } from 'vitest'
-import Bostadskalkyl from './Bostadskalkyl'
+import { RouterProvider } from 'react-router-dom'
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { LanguageProvider } from '../components/LanguageProvider'
 import { useStore } from '../store/useStore'
 import { DEFAULT_INPUTS, DEFAULT_CONSTANTS } from '../lib/calc'
@@ -14,33 +12,15 @@ import * as BudgetStore from '../lib/hushallsbudget-store'
 import * as storage from '../lib/storage'
 import type { Scenario } from '../lib/storage'
 import type { Lang } from '../lib/i18n/lang'
+import { choose } from '../test/bolanekoll'
+import { purchaseRouter } from '../test/homePurchase'
+import { installNativeDialog } from '../test/nativeDialog'
 
 vi.mock('../lib/mortgage-store')
 vi.mock('../lib/hushallsbudget-store')
-vi.mock('@number-flow/react', () => ({ default: ({ value }: { value: number }) => <span>{value}</span> }))
+vi.mock('@number-flow/react', () => import('../test/numberFlow'))
 
-vi.mock('../lib/storage', () => ({
-  runMigrations: vi.fn(),
-  loadScenarios: vi.fn(async () => [] as Scenario[]),
-  saveScenarios: vi.fn(async () => {}),
-  deleteScenarios: vi.fn(async () => {}),
-  loadDraft: vi.fn(async () => null),
-  saveDraft: vi.fn(async () => {}),
-  clearDraft: vi.fn(async () => {}),
-  loadSession: vi.fn(async () => null),
-  clearSession: vi.fn(async () => {}),
-  loadDriftItems: vi.fn(async () => []),
-  saveDriftItems: vi.fn(async () => {}),
-  loadSavingsItems: vi.fn(async () => []),
-  saveSavingsItems: vi.fn(async () => {}),
-  loadDriftYearly: vi.fn(async () => false),
-  saveDriftYearly: vi.fn(async () => {}),
-  loadGlobalConstants: vi.fn(async () => null),
-  saveGlobalConstants: vi.fn(async () => {}),
-  loadDraftConstants: vi.fn(async () => null),
-  saveDraftConstants: vi.fn(async () => {}),
-  clearDraftConstants: vi.fn(async () => {}),
-}))
+vi.mock('../lib/storage', () => import('../test/purchaseStorage'))
 
 function resetStore() {
   useStore.setState({
@@ -59,15 +39,13 @@ function resetStore() {
   })
 }
 
-function renderRoute(path: string, lang: Lang) {
-  const router = createMemoryRouter(
-    [{ path: '/bostadskalkyl/:id', element: <Bostadskalkyl /> }, { path: '/bostadskalkyl/new', element: <Bostadskalkyl /> }, { path: '/bostadskalkyl', element: <div /> }],
-    { initialEntries: [path] },
-  )
-  return render(<LanguageProvider initial={lang}><RouterProvider router={router} /></LanguageProvider>)
-}
+const renderRoute = (path: string, lang: Lang) =>
+  render(<LanguageProvider initial={lang}><RouterProvider router={purchaseRouter(path)} /></LanguageProvider>)
 
+let removeDialog = () => {}
+afterEach(() => removeDialog())
 beforeEach(() => {
+  removeDialog = installNativeDialog()
   vi.clearAllMocks()
   resetStore()
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
@@ -81,58 +59,51 @@ const saved = (name: string, over: Partial<Scenario> = {}): Scenario => ({
   inputs: DEFAULT_INPUTS, constants: DEFAULT_CONSTANTS, ...over,
 })
 
-describe('Bostadskalkyl route copy', () => {
-  it('renders the draft header, mobile bar and title in English', async () => {
-    renderRoute('/bostadskalkyl/new', 'en')
-    expect(await screen.findByRole('heading', { name: 'New scenario' })).toBeTruthy()
-    expect(screen.getByText('Unsaved draft — save it to keep it')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Calculation settings' })).toBeTruthy()
-    expect(screen.getByText('Surplus / shortfall')).toBeTruthy()
-    expect(screen.getByText('Monthly')).toBeTruthy()
-    await waitFor(() => expect(document.title).toBe('Home purchase calculator — Hemma·OS'))
+const main = () => document.querySelector('main')!
+
+describe('the draft and a home', () => {
+  it.each([
+    ['sv', { draft: 'Ny bostad', unsaved: 'Inte sparad än. Finns bara på den här enheten.', month: 'Att betala varje månad, före ränteavdraget', cash: /Kvar när ni har flyttat|Så mycket saknas/, tab: 'Vid köpet', title: 'Bostadskalkyl — Hemma·OS' }],
+    ['en', { draft: 'New home', unsaved: 'Not saved yet. Only on this device.', month: 'To pay each month, before the interest deduction', cash: /Left over when you have moved|You are short of/, tab: 'Up front', title: 'Home purchase calculator — Hemma·OS' }],
+  ] as const)('the draft in %s', async (lang, t) => {
+    renderRoute('/bostadskalkyl/new', lang)
+    expect(await screen.findByRole('heading', { name: t.draft })).toBeTruthy()
+    expect(screen.getByText(t.unsaved)).toBeTruthy()
+    expect(screen.getByRole('heading', { name: t.month })).toBeTruthy()
+    await userEvent.click(screen.getByRole('link', { name: t.tab }))
+    expect(await screen.findByRole('heading', { name: t.cash })).toBeTruthy()
+    await waitFor(() => expect(document.title).toBe(t.title))
   })
 
-  it('renders the draft header, mobile bar and title in Swedish', async () => {
-    renderRoute('/bostadskalkyl/new', 'sv')
-    expect(await screen.findByRole('heading', { name: 'Nytt scenario' })).toBeTruthy()
-    expect(screen.getByText('Osparat utkast — spara det för att behålla det')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Beräkningsinställningar' })).toBeTruthy()
-    // Same wording as SummaryColumn's cash figure.
-    expect(screen.getAllByText('Kontantöverskott / underskott').length).toBeGreaterThan(0)
-    expect(screen.queryByText('Surplus / shortfall')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Växla mörkt läge' })).toBeTruthy()
-    await waitFor(() => expect(document.title).toBe('Bostadskalkyl — Hemma·OS'))
-  })
-
-  it('renders a bound scenario header in Swedish and English', async () => {
+  it.each([
+    ['sv', 'Bostadens namn', 'Sparat', 'Mer', 'Gör en kopia'],
+    ['en', 'Name of the home', 'Saved', 'More', 'Make a copy'],
+  ] as const)('a saved home in %s', async (lang, name, saved_, more, copy) => {
     vi.mocked(storage.loadScenarios).mockResolvedValue([saved('Villa')])
-    const sv = renderRoute('/bostadskalkyl/Villa', 'sv')
-    expect(await screen.findByLabelText('Scenarionamn')).toBeTruthy()
-    expect(screen.getByText('✓ Alla ändringar sparade')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Duplicera' })).toBeTruthy()
-    sv.unmount()
-    renderRoute('/bostadskalkyl/Villa', 'en')
-    expect(await screen.findByLabelText('Scenario name')).toBeTruthy()
-    expect(screen.getByText('✓ All changes saved')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Duplicate' })).toBeTruthy()
+    renderRoute('/bostadskalkyl/Villa', lang)
+    expect(await screen.findByLabelText(name)).toHaveValue('Villa')
+    expect(within(main()).getByText(saved_)).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: more }))
+    expect(await screen.findByRole('menuitem', { name: copy })).toBeTruthy()
   })
 
-  it('opens the settings dialog with a Swedish title and subtitle', async () => {
+  it('says whose settings are open', async () => {
     renderRoute('/bostadskalkyl/new', 'sv')
-    await userEvent.click(await screen.findByRole('button', { name: 'Beräkningsinställningar' }))
-    expect(await screen.findByText('Gäller detta utkast')).toBeTruthy()
+    await choose('Mer', 'Beräkningsinställningar')
+    expect(within(await screen.findByRole('dialog', { name: 'Beräkningsinställningar' })).getByText('Gäller utkastet')).toBeTruthy()
   })
 })
 
-describe('Bostadskalkyl scenario names', () => {
+describe('the names of homes', () => {
   it.each([
-    ['sv', 'Duplicera', 'Villa (kopia)'],
-    ['en', 'Duplicate', 'Villa (copy)'],
-  ] as const)('the header button opens a copy named in %s, with its own settings', async (lang, button, expected) => {
+    ['sv', 'Mer', 'Gör en kopia', 'Villa (kopia)'],
+    ['en', 'More', 'Make a copy', 'Villa (copy)'],
+  ] as const)('a copy is named in %s, has its own settings, and is opened', async (lang, more, copy, expected) => {
     const constants = { ...DEFAULT_CONSTANTS, lagfartPct: 3 }
     vi.mocked(storage.loadScenarios).mockResolvedValue([saved('Villa', { constants })])
     renderRoute('/bostadskalkyl/Villa', lang)
-    await userEvent.click(await screen.findByRole('button', { name: button }))
+    await screen.findByDisplayValue('Villa')
+    await choose(more, copy)
     expect(await screen.findByDisplayValue(expected)).toBeTruthy()
     expect(useStore.getState().scenarios.map((s) => s.name)).toEqual(['Villa', expected])
     expect(useStore.getState().activeScenarioId).not.toBe('Villa')
@@ -142,8 +113,8 @@ describe('Bostadskalkyl scenario names', () => {
   it.each([['sv', 'Namnlöst'], ['en', 'Untitled']] as const)('saving without a name uses the %s wording', async (lang, expected) => {
     vi.mocked(storage.loadScenarios).mockResolvedValue([])
     renderRoute('/bostadskalkyl/new', lang)
-    await userEvent.click(await screen.findByRole('button', { name: lang === 'sv' ? /^Spara/ : /^Save/ }))
-    await userEvent.type(await screen.findByRole('textbox', { name: lang === 'sv' ? 'Scenarionamn' : 'Scenario name' }), '  {Enter}')
+    await userEvent.click(await screen.findByRole('button', { name: lang === 'sv' ? 'Spara bostaden' : 'Save the home' }))
+    await userEvent.type(await screen.findByRole('textbox', { name: lang === 'sv' ? 'Namn' : 'Name' }), '  {Enter}')
     await waitFor(() => expect(useStore.getState().scenarios.map((s) => s.name)).toEqual([expected]))
   })
 })

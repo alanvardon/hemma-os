@@ -8,7 +8,7 @@ import { currencyState, fmtMoney, fmtPct, M, monthsToWhen } from '../shared'
 import type { MortgageFigures } from '../useMortgageFigures'
 import { rateFixed, type WhatIfRate } from '../useWhatIfRate'
 import DebtChart from './DebtChart'
-import WhatIfSlider from './WhatIfSlider'
+import WhatIfSlider from '../../../components/WhatIfSlider'
 
 const RATE_MAX = 10
 const EXTRA_MAX = 15_000

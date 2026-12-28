@@ -2,7 +2,7 @@
 // Kept separate from the chart components (which stay dumb) and from calc.ts
 // (which returns scalar figures), and unit-tested alongside the golden figures.
 
-import { buildAmortSchedule, stressAt, DEFAULT_CONSTANTS, type AmortPoint, type Inputs, type LumpPayment, type Constants } from '../../lib/calc'
+import { buildAmortSchedule, type AmortPoint, type Inputs, type LumpPayment } from '../../lib/calc'
 
 export interface AmortSeries {
   years: number[]
@@ -66,27 +66,8 @@ export function equitySeries(i: Inputs, horizon = 30): EquityPoint[] {
   }))
 }
 
-export interface StressPoint {
-  rate: number // %
-  total: number // total monthly cost
-  afterRelief: number // after ränteavdrag
-}
-
-/** Total monthly cost across the interest-rate range — the stress curve. */
-export function stressSeries(i: Inputs, c: Constants = DEFAULT_CONSTANTS, lo = 0.5, hi = 12, step = 0.25): StressPoint[] {
-  const points: StressPoint[] = []
-  // Avoid float drift on the loop bound by stepping an integer count.
-  const count = Math.round((hi - lo) / step)
-  for (let n = 0; n <= count; n++) {
-    const rate = lo + n * step
-    const s = stressAt(i, rate, c)
-    points.push({ rate, total: s.total, afterRelief: s.afterRelief })
-  }
-  return points
-}
-
-// Structured outcome; AmortPlanner turns `reason` (+ the years) into copy via
-// messages.amortPlanner so this module stays text-free (plan 155).
+// Structured outcome; the panel for extra payments turns `reason` (+ the years) into
+// words, so this module stays text-free (plan 155).
 export interface TargetSolution {
   kind: 'has-result' | 'already' | 'no-solution'
   amount: number | null // required lump sum (rounded up to nearest 1000); 0 if already paid off in time

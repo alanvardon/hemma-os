@@ -104,8 +104,10 @@ interface AppState {
   renameScenario: (id: string, name: string) => void
   duplicateScenario: (id: string, name?: string) => string | null
   deleteScenario: (id: string) => DeletedInfo | null
-  restoreScenario: (info: DeletedInfo) => void
+  restoreScenario: (info: DeletedInfo) => string // the id it has now
+  addScenario: (name: string, inputs: Inputs, constants: Constants | undefined) => string
   discardDraft: () => void
+  restoreDraft: (inputs: Inputs, constants: Constants | null) => void // takes back discardDraft
   setDriftItems: (items: LineItem[]) => void
   applyDriftItems: (items: LineItem[]) => void
   setDriftYearly: (yearly: boolean) => void
@@ -285,16 +287,41 @@ export const useStore = create<AppState>((set, get) => ({
     return { deleted }
   },
 
+  // With a new id: the cloud remembers deleted ones and refuses them, so that a
+  // device that was offline can't bring them back.
   restoreScenario: ({ deleted }) => {
-    const scenarios = [...get().scenarios, deleted]
+    const back: Scenario = { ...deleted, id: newId() }
+    const scenarios = [...get().scenarios, back]
     set({ scenarios })
     persist(storage.saveScenarios(scenarios))
+    return back.id
+  },
+
+  // Without `constants` it follows the common settings (see duplicateScenario).
+  addScenario: (name, inputs, constants) => {
+    const scenario: Scenario = {
+      id: newId(),
+      name: name.trim(),
+      savedAt: nowISO(),
+      inputs: { ...inputs },
+      ...(constants ? { constants: cloneConstants(constants) } : {}),
+    }
+    const scenarios = [...get().scenarios, scenario]
+    set({ scenarios })
+    persist(storage.saveScenarios(scenarios))
+    return scenario.id
   },
 
   discardDraft: () => {
     set({ draftInputs: null, draftConstants: null })
     storage.clearDraft()
     storage.clearDraftConstants()
+  },
+
+  restoreDraft: (inputs, constants) => {
+    set({ draftInputs: inputs, draftConstants: constants })
+    persist(storage.saveDraft(inputs))
+    if (constants) persist(storage.saveDraftConstants(constants))
   },
 
   // Persist only — label edits + adding a (zero) item must NOT touch

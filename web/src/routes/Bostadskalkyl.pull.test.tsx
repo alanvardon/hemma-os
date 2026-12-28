@@ -11,9 +11,8 @@
 // genuine authoritative balance, not a hand-fed constant.
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+import { RouterProvider } from 'react-router-dom'
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
-import Bostadskalkyl from './Bostadskalkyl'
 import { flushScenarioSave, useStore } from '../store/useStore'
 import { DEFAULT_INPUTS, DEFAULT_CONSTANTS, type Constants } from '../lib/calc'
 import PersistenceNotice from '../components/PersistenceNotice'
@@ -25,35 +24,16 @@ import type { Scenario } from '../lib/storage'
 import type { LoanPart, Payment, Mortgage, RatePeriod, Valuation } from '../lib/mortgage'
 import type { ActiveMortgageBalanceSnapshot, ActiveMortgageCostSnapshot } from '../lib/mortgage-store'
 import { defaultState } from '../lib/hushallsbudget'
+import { choose } from '../test/bolanekoll'
+import { openFigures, purchaseRouter } from '../test/homePurchase'
+import { installNativeDialog } from '../test/nativeDialog'
 
 vi.mock('../lib/mortgage-store')
 vi.mock('../lib/hushallsbudget-store')
-vi.mock('@number-flow/react', () => ({ default: ({ value }: { value: number }) => <span>{value}</span> }))
+vi.mock('@number-flow/react', () => import('../test/numberFlow'))
 
-// Fully mock the persistence adapter so hydrate + auto-save run against
-// controllable stubs (real storage would hit idb/localStorage jsdom lacks).
-vi.mock('../lib/storage', () => ({
-  runMigrations: vi.fn(),
-  loadScenarios: vi.fn(async () => [] as Scenario[]),
-  saveScenarios: vi.fn(async () => {}),
-  deleteScenarios: vi.fn(async () => {}),
-  loadDraft: vi.fn(async () => null),
-  saveDraft: vi.fn(async () => {}),
-  clearDraft: vi.fn(async () => {}),
-  loadSession: vi.fn(async () => null),
-  clearSession: vi.fn(async () => {}),
-  loadDriftItems: vi.fn(async () => []),
-  saveDriftItems: vi.fn(async () => {}),
-  loadSavingsItems: vi.fn(async () => []),
-  saveSavingsItems: vi.fn(async () => {}),
-  loadDriftYearly: vi.fn(async () => false),
-  saveDriftYearly: vi.fn(async () => {}),
-  loadGlobalConstants: vi.fn(async () => null),
-  saveGlobalConstants: vi.fn(async () => {}),
-  loadDraftConstants: vi.fn(async () => null),
-  saveDraftConstants: vi.fn(async () => {}),
-  clearDraftConstants: vi.fn(async () => {}),
-}))
+// The persistence adapter is a stand-in, so hydrate and auto-save run against stubs.
+vi.mock('../lib/storage', () => import('../test/purchaseStorage'))
 
 // ── Snapshot fixtures (real activeAgreementBalance resolves the number) ───────
 const mortgage = (over: Partial<Mortgage> = {}): Mortgage => ({ id: 'm1', created_at: '', bank_id: 'b1', label: 'Bolån', start_date: '2024-01-01', archived: false, end_date: null, ...over })
@@ -97,13 +77,9 @@ function resetStore() {
   })
 }
 
-function renderRoute(path: string) {
-  const router = createMemoryRouter(
-    [{ path: '/bostadskalkyl/:id', element: <Bostadskalkyl /> }, { path: '/bostadskalkyl/new', element: <Bostadskalkyl /> }, { path: '/bostadskalkyl', element: <Bostadskalkyl /> }],
-    { initialEntries: [path] },
-  )
-  return render(<RouterProvider router={router} />)
-}
+const renderRoute = (path: string) => render(<RouterProvider router={purchaseRouter(path)} />)
+/** Text without the difference between kinds of spaces. */
+const plain = (element: HTMLElement) => (element.textContent ?? '').replace(/\s/g, ' ')
 
 const scenario = (over: Partial<Scenario> = {}): Scenario => ({
   id: 'sc1', name: 'Nuvarande bostad', savedAt: '2026-07-01T00:00:00.000Z',
@@ -111,7 +87,10 @@ const scenario = (over: Partial<Scenario> = {}): Scenario => ({
   constants: DEFAULT_CONSTANTS, ...over,
 })
 
+let removeDialog = () => {}
+afterEach(() => removeDialog())
 beforeEach(() => {
+  removeDialog = installNativeDialog()
   vi.clearAllMocks()
   resetStore()
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
@@ -120,18 +99,21 @@ beforeEach(() => {
   vi.mocked(BudgetStore.loadBudget).mockResolvedValue(null)
 })
 
-describe('Bostadskalkyl — live Bolånkoll mortgage comparison (plan 125)', () => {
-  it('shows that current shared costs are still loading rather than a made-up total', async () => {
+const shared = () => screen.findByTestId('shared-costs')
+const today = () => screen.findByTestId('leg-now')
+
+describe('what the household shares today, from Hushållsbudget', () => {
+  it('says that it is being fetched rather than showing a made-up total', async () => {
     const request = deferred<Awaited<ReturnType<typeof BudgetStore.loadBudget>>>()
     vi.mocked(BudgetStore.loadBudget).mockReturnValueOnce(request.promise)
-
     renderRoute('/bostadskalkyl/new')
 
-    expect(await screen.findByTestId('current-shared-cost-column')).toHaveTextContent('Hämtar delade kostnader från Hushållsbudget…')
+    expect(await shared()).toHaveTextContent('Hämtar gemensamma kostnader från Hushållsbudget…')
+    expect(await shared()).not.toHaveTextContent(/\d/)
     request.resolve(null)
   })
 
-  it('loads the saved Hushållsbudget joint-cost total read-only', async () => {
+  it('shows only the joint costs, and writes nothing', async () => {
     const budget = defaultState()
     budget.costs = [
       { id: 'joint-a', label: 'Boende', amount: 30_000, owner: 'joint' },
@@ -139,122 +121,100 @@ describe('Bostadskalkyl — live Bolånkoll mortgage comparison (plan 125)', () 
       { id: 'individual', label: 'Eget', amount: 999, owner: 'a' },
     ]
     vi.mocked(BudgetStore.loadBudget).mockResolvedValue(budget)
-
     renderRoute('/bostadskalkyl/new')
 
-    const proposedCosts = await screen.findByLabelText('Föreslagen bostads övriga kostnader')
-    await waitFor(() => expect(proposedCosts).toHaveAttribute('data-current-shared-cost-status', 'ready'))
-    expect(proposedCosts).toHaveAttribute('data-current-shared-cost', '40000')
-    const currentCosts = screen.getByTestId('current-shared-cost-column')
-    expect(currentCosts).toHaveTextContent('Hushåll nu')
-    expect(currentCosts).toHaveTextContent('40000')
-    expect(currentCosts).toHaveTextContent('Ingår i Hushåll nu')
-    expect(currentCosts).toHaveTextContent('Inte beräknad')
+    const box = await shared()
+    await waitFor(() => expect(plain(box)).toContain('40 000 kr'))
+    expect(box).toHaveTextContent('Allt ni delar på i dag')
     expect(BudgetStore.saveBudget).not.toHaveBeenCalled()
     expect(storage.saveScenarios).not.toHaveBeenCalled()
     expect(storage.saveDraft).not.toHaveBeenCalled()
   })
 
-  it('distinguishes no saved Hushållsbudget from a rejected read without using defaults', async () => {
+  it('tells no saved budget from one that cannot be read, and can ask again', async () => {
     vi.mocked(BudgetStore.loadBudget).mockResolvedValueOnce(null)
     const first = renderRoute('/bostadskalkyl/new')
-    const missing = await screen.findByLabelText('Föreslagen bostads övriga kostnader')
-    await waitFor(() => expect(missing).toHaveAttribute('data-current-shared-cost-status', 'empty'))
-    expect(missing).not.toHaveAttribute('data-current-shared-cost')
-    expect(screen.getByTestId('current-shared-cost-column')).toHaveTextContent('Ingen sparad Hushållsbudget hittades.')
+    await waitFor(async () => expect(await shared()).toHaveTextContent('Det finns ingen sparad hushållsbudget.'))
+    expect(await shared()).not.toHaveTextContent(/\d/)
     first.unmount()
 
     resetStore()
     vi.mocked(BudgetStore.loadBudget).mockRejectedValueOnce(new Error('budget unavailable'))
     renderRoute('/bostadskalkyl/new')
-    const rejected = await screen.findByLabelText('Föreslagen bostads övriga kostnader')
-    await waitFor(() => expect(rejected).toHaveAttribute('data-current-shared-cost-status', 'unavailable'))
-    expect(rejected).not.toHaveAttribute('data-current-shared-cost')
-    expect(screen.getByTestId('current-shared-cost-column')).toHaveTextContent('Hushållsbudget är inte tillgänglig just nu. Ingen nuvarande kostnad visas.')
+    await waitFor(async () => expect(await shared()).toHaveTextContent('Hushållsbudget går inte att nå just nu. Ingen kostnad för i dag visas.'))
+    expect(await shared()).not.toHaveTextContent(/\d/)
     expect(BudgetStore.saveBudget).not.toHaveBeenCalled()
-  })
 
-  it('auto-loads a read-only current leg without persisting or replacing Plan 118 currentMortgage', async () => {
+    vi.mocked(BudgetStore.loadBudget).mockResolvedValueOnce({ ...defaultState(), costs: [{ id: 'j', label: 'Mat', amount: 8_000, owner: 'joint' }] })
+    await userEvent.click(within(await shared()).getByRole('button', { name: 'Försök igen' }))
+    await waitFor(async () => expect(plain(await shared())).toContain('8 000 kr'))
+  })
+})
+
+describe('the loan today beside the new one (plan 125)', () => {
+  it('compares the three without saving, or replacing the debt written in the home', async () => {
     vi.mocked(storage.loadScenarios).mockResolvedValue([scenario()])
     vi.mocked(MortgageStore.loadActiveMortgageCostSnapshot).mockResolvedValue(costSnapshot())
     renderRoute('/bostadskalkyl/sc1')
 
-    expect(await screen.findByTestId('current-mortgage-column')).toBeTruthy()
-    expect(await screen.findByTestId('current-mortgage-info')).toBeTruthy()
-    expect(screen.getByTestId('mortgage-comparison')).toBeTruthy()
-    expect(screen.getByTestId('current-mortgage-column')).toBeTruthy()
-    expect(screen.getByTestId('proposed-bank-a')).toBeTruthy()
-    expect(screen.getByTestId('proposed-bank-b')).toBeTruthy()
-    expect(screen.getByText('Föreslagen bostad · utöver bolånejämförelsen')).toBeTruthy()
-    // The current leg uses the same rate slot as both proposed banks; the rate
-    // is not repeated in the aligned monthly-breakdown rows below it.
-    expect(screen.getByTestId('current-mortgage-rate')).toHaveTextContent('3,25 %')
-    expect(screen.getAllByText('Räntesats')).toHaveLength(3)
-    expect(screen.getByText(/Hushåll nu visar alla delade kostnader från Hushållsbudget/)).toBeTruthy()
-    // Deterministic fixture/defaults: current 6 337,50 kr/mån gross, Bank A
-    // 26 812,50 and Bank B 28 762,50. All three gross-payment comparisons
-    // must identify the cheaper leg and keep Swedish grouped `kr/mån` copy.
-    const deltas = screen.getByLabelText('Skillnader i bolånebetalning').textContent ?? ''
-    expect(deltas).toMatch(/Bank A j.mf.rt med nuvarande/)
-    expect(deltas).toMatch(/Bank B j.mf.rt med nuvarande/)
-    expect(deltas).toMatch(/Bank A j.mf.rt med Bank B/)
-    expect(deltas).toMatch(/Nuvarande bol.n .r 20\s?475 kr\/m.n billigare/)
-    expect(deltas).toMatch(/Nuvarande bol.n .r 22\s?425 kr\/m.n billigare/)
-    expect(deltas).toMatch(/Bank A .r 1\s?950 kr\/m.n billigare/)
-    const currentLeg = screen.getByTestId('current-mortgage-column').textContent ?? ''
-    expect(currentLeg).toMatch(/6\s?337[,.]5/)
-    // Provenance now lives behind the info popover (source · freshness ·
-    // amortisation basis), keeping the column lean; open it to assert.
-    const user = userEvent.setup()
-    await user.click(screen.getByTestId('current-mortgage-info'))
-    const info = await screen.findByTestId('current-mortgage-info-popover')
-    expect(info).toHaveTextContent('Uppdaterad nu')
-    expect(info).toHaveTextContent(/amortering hittad/)
+    await waitFor(async () => expect(plain(await today())).toContain('3,25 %'))
+    expect(plain(await today())).toMatch(/6 33[78] kr/)
+    // Today 6 337,50 kr a month before the deduction, Bank A 26 812,50 and Bank B 28 762,50.
+    const all = plain(screen.getByTestId('mortgage-comparison'))
+    expect(all).toContain('Bank A kostar 20 475 kr mer varje månad än i dag.')
+    expect(all).toContain('Bank B kostar 22 425 kr mer varje månad än i dag.')
+    expect(all).toContain('Bank A är 1 950 kr billigare än Bank B.')
+    // Where today's figures come from, and how the repayment was found.
+    expect(all).toContain('Från Bolånekoll, hämtat nyss. Ingen löpande amortering hittades.')
+
+    await userEvent.click(within(screen.getByTestId('mortgage-comparison')).getByRole('button', { name: 'Alla siffror' }))
+    const rows = Object.fromEntries(screen.getAllByRole('row').map((row) => [...row.children].map((cell) => plain(cell as HTMLElement))).map(([name, ...cells]) => [name, cells]))
+    expect(rows['Ränta'][0]).toBe('3,25 %')
+    expect(rows['Lån'][0]).toBe('2 340 000')
+    // What belongs to the new home is not known for today, so it isn't shown as 0.
+    for (const name of ['Fastighetsavgift', 'Drift', 'Hela boendet', 'Hela boendet efter avdraget']) {
+      expect(rows[name][0]).toBe('–')
+      expect(rows[name][1]).toMatch(/\d/)
+    }
+
     expect(useStore.getState().inputs.currentMortgage).toBe(1_000_000)
     expect(storage.saveScenarios).not.toHaveBeenCalled()
     expect(storage.saveDraft).not.toHaveBeenCalled()
   })
 
-  it('keeps no plausible 0 kr leg for empty, missing-rate, or unavailable Bolånkoll data', async () => {
-    vi.mocked(MortgageStore.loadActiveMortgageCostSnapshot).mockResolvedValueOnce({ mortgages: [], parts: [], periods: [], payments: [] })
-    const first = renderRoute('/bostadskalkyl/new')
-    expect(await screen.findByText(/Inget aktivt bolån med saldo/)).toBeTruthy()
-    first.unmount()
-
-    resetStore()
-    vi.mocked(MortgageStore.loadActiveMortgageCostSnapshot).mockResolvedValueOnce(costSnapshot({ periods: [] }))
-    const second = renderRoute('/bostadskalkyl/new')
-    expect(await screen.findByText(/saknar räntesats/)).toBeTruthy()
-    second.unmount()
-
-    resetStore()
-    vi.mocked(MortgageStore.loadActiveMortgageCostSnapshot).mockResolvedValueOnce(null)
+  it.each([
+    ['no active loan', () => ({ mortgages: [], parts: [], periods: [], payments: [] }), 'Det finns inget pågående bolån med skuld i Bolånekoll.'],
+    ['a loan without a rate', () => costSnapshot({ periods: [] }), 'Lånet i Bolånekoll saknar ränta.'],
+    ['Bolånekoll out of reach', () => null, 'Bolånekoll går inte att nå just nu. Ingen kostnad för i dag visas.'],
+  ])('shows no believable 0 kr for %s', async (_, answer, text) => {
+    vi.mocked(MortgageStore.loadActiveMortgageCostSnapshot).mockResolvedValueOnce(answer())
     renderRoute('/bostadskalkyl/new')
-    expect(await screen.findByText(/inte tillgängligt just nu/)).toBeTruthy()
-    expect(screen.queryByText('0 kr')).toBeNull()
+    await waitFor(async () => expect(await today()).toHaveTextContent(text))
+    expect(await today()).not.toHaveTextContent(/\d/)
+    expect(screen.queryByText(/varje månad än i dag/)).toBeNull()
+    // The two banks can still be compared.
+    expect(plain(screen.getByTestId('mortgage-comparison'))).toContain('Bank A är 1 950 kr billigare än Bank B.')
   })
 
-  it('retries unavailable data and discards a superseded household-scope request', async () => {
+  it('asks again after a failure, and drops an answer that has been overtaken', async () => {
     const first = deferred<ActiveMortgageCostSnapshot | null>()
-    const second = deferred<ActiveMortgageCostSnapshot | null>()
-    vi.mocked(MortgageStore.loadActiveMortgageCostSnapshot)
-      .mockReturnValueOnce(first.promise)
-      .mockReturnValueOnce(second.promise)
+    vi.mocked(MortgageStore.loadActiveMortgageCostSnapshot).mockResolvedValueOnce(null)
     const user = userEvent.setup()
     renderRoute('/bostadskalkyl/new')
+    const retry = await within(await today()).findByRole('button', { name: 'Försök igen' })
 
-    await user.click(await screen.findByRole('button', { name: /Uppdatera igen/ }))
-    first.resolve(costSnapshot({ payments: [saldo('p1', 9_990_000)] }))
-    second.resolve(costSnapshot())
-    expect(await screen.findByTestId('current-mortgage-rate')).toBeTruthy()
-    expect(screen.queryByText(/9\s?990\s?000/)).toBeNull()
-
-    vi.mocked(MortgageStore.loadActiveMortgageCostSnapshot).mockResolvedValueOnce(null)
-    await user.click(screen.getByRole('button', { name: /Uppdatera/ }))
-    expect(await screen.findByText(/inte tillgängligt just nu/)).toBeTruthy()
     vi.mocked(MortgageStore.loadActiveMortgageCostSnapshot).mockResolvedValueOnce(costSnapshot())
-    await user.click(screen.getByRole('button', { name: /Försök igen/ }))
-    expect(await screen.findByTestId('current-mortgage-rate')).toBeTruthy()
+    await user.click(retry)
+    const again = await screen.findByRole('button', { name: 'Hämta igen' })
+
+    // Pressed twice at once: the first question is answered last.
+    vi.mocked(MortgageStore.loadActiveMortgageCostSnapshot)
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(costSnapshot())
+    act(() => { again.click(); again.click() })
+    await waitFor(async () => expect(plain(await today())).toMatch(/6 33[78] kr/))
+    await act(async () => first.resolve(costSnapshot({ payments: [saldo('p1', 9_990_000)] })))
+    expect(plain(await today())).toMatch(/6 33[78] kr/)
   })
 })
 
@@ -264,11 +224,12 @@ describe('Bostadskalkyl — Hämta från Bolånekoll (plan 118)', () => {
     vi.mocked(MortgageStore.loadMortgageBalanceSnapshot).mockResolvedValue(snapshotWithBalance())
     const user = userEvent.setup()
     renderRoute('/bostadskalkyl/sc1')
+    await openFigures('sale')
 
-    await screen.findByRole('button', { name: /Hämta från Bolånekoll/ })
-    await user.click(screen.getByRole('button', { name: /Hämta från Bolånekoll/ }))
+    await screen.findByRole('button', { name: 'Hämta skulden från Bolånekoll' })
+    await user.click(screen.getByRole('button', { name: 'Hämta skulden från Bolånekoll' }))
     // Preview appears with an explicit apply step — never auto-applied.
-    const apply = await screen.findByRole('button', { name: /Använd/ })
+    const apply = await screen.findByRole('button', { name: 'Använd skulden' })
     expect(useStore.getState().scenarios[0].inputs.currentMortgage).toBe(1_000_000) // still unchanged pre-apply
 
     await user.click(apply)
@@ -287,9 +248,10 @@ describe('Bostadskalkyl — Hämta från Bolånekoll (plan 118)', () => {
     vi.mocked(MortgageStore.loadMortgageBalanceSnapshot).mockResolvedValue(snapshotWithBalance())
     const user = userEvent.setup()
     renderRoute('/bostadskalkyl/new')
+    await openFigures('sale')
 
-    await user.click(await screen.findByRole('button', { name: /Hämta från Bolånekoll/ }))
-    await user.click(await screen.findByRole('button', { name: /Använd/ }))
+    await user.click(await screen.findByRole('button', { name: 'Hämta skulden från Bolånekoll' }))
+    await user.click(await screen.findByRole('button', { name: 'Använd skulden' }))
 
     await waitFor(() => expect(useStore.getState().draftInputs?.currentMortgage).toBe(PULLED))
     expect(useStore.getState().inputs.currentMortgage).toBe(PULLED)
@@ -303,8 +265,9 @@ describe('Bostadskalkyl — Hämta från Bolånekoll (plan 118)', () => {
     vi.mocked(MortgageStore.loadMortgageBalanceSnapshot).mockResolvedValue(null)
     const user = userEvent.setup()
     renderRoute('/bostadskalkyl/sc1')
+    await openFigures('sale')
 
-    await user.click(await screen.findByRole('button', { name: /Hämta från Bolånekoll/ }))
+    await user.click(await screen.findByRole('button', { name: 'Hämta skulden från Bolånekoll' }))
     await screen.findByText(/Kunde inte hämta/)
     expect(screen.queryByRole('button', { name: /^Använd/ })).toBeNull()
     expect(useStore.getState().scenarios[0].inputs.currentMortgage).toBe(1_000_000) // untouched
@@ -315,9 +278,10 @@ describe('Bostadskalkyl — Hämta från Bolånekoll (plan 118)', () => {
     vi.mocked(MortgageStore.loadMortgageBalanceSnapshot).mockResolvedValue(emptySnapshot())
     const user = userEvent.setup()
     renderRoute('/bostadskalkyl/sc1')
+    await openFigures('sale')
 
-    await user.click(await screen.findByRole('button', { name: /Hämta från Bolånekoll/ }))
-    await screen.findByText(/saknar aktuellt saldo/)
+    await user.click(await screen.findByRole('button', { name: 'Hämta skulden från Bolånekoll' }))
+    await screen.findByText('Bolånekoll har ingen skuld just nu')
     expect(screen.queryByRole('button', { name: /^Använd/ })).toBeNull()
     expect(useStore.getState().scenarios[0].inputs.currentMortgage).toBe(1_000_000) // never overwritten with 0
   })
@@ -326,9 +290,9 @@ describe('Bostadskalkyl — Hämta från Bolånekoll (plan 118)', () => {
 // Plan 208 — the same two steps for what the home was bought for.
 describe('Bostadskalkyl — fetch the purchase price from Bolånekoll (plan 208)', () => {
   const valuation = (over: Partial<Valuation> = {}): Valuation => ({ id: 'v1', created_at: '', date: '2020-01-01', value: 4_000_000, note: '', is_purchase: true, ...over })
-  const fetchButton = () => screen.findByRole('button', { name: /Hämta inköpspris från Bolånekoll/ })
-  const field = () => screen.getByRole('textbox', { name: /Inköpspris/ })
-  const useButton = () => screen.findByRole('button', { name: 'Använd inköpspriset' })
+  const fetchButton = () => screen.findByRole('button', { name: 'Hämta köpesumman från Bolånekoll' })
+  const field = () => screen.getByRole('textbox', { name: 'Det ni betalade för bostaden' })
+  const useButton = () => screen.findByRole('button', { name: 'Använd köpesumman' })
   const stored = () => useStore.getState().scenarios[0].inputs.purchasePrice
 
   beforeEach(() => {
@@ -338,6 +302,7 @@ describe('Bostadskalkyl — fetch the purchase price from Bolånekoll (plan 208)
   async function open() {
     const user = userEvent.setup()
     renderRoute('/bostadskalkyl/sc1')
+    await openFigures('sale')
     await user.click(await fetchButton())
     return user
   }
@@ -363,10 +328,10 @@ describe('Bostadskalkyl — fetch the purchase price from Bolånekoll (plan 208)
   it('Avbryt leaves the field alone', async () => {
     vi.mocked(MortgageStore.loadPurchasePriceSnapshot).mockResolvedValue([valuation()])
     const user = await open()
-    await user.click(await screen.findByRole('button', { name: 'Avbryt hämtningen av inköpspriset' }))
+    await user.click(await screen.findByRole('button', { name: 'Avbryt hämtningen av köpesumman' }))
 
     expect(stored()).toBe(0)
-    expect(field()).toHaveValue('0')
+    expect(field()).toHaveValue('')
     expect(await fetchButton()).toBeTruthy()
     expect(storage.saveScenarios).not.toHaveBeenCalled()
   })
@@ -377,11 +342,11 @@ describe('Bostadskalkyl — fetch the purchase price from Bolånekoll (plan 208)
   ])('a failed read (%s) shows a retryable error and leaves the field untouched', async (_, read) => {
     vi.mocked(MortgageStore.loadPurchasePriceSnapshot).mockImplementationOnce(read)
     const user = await open()
-    expect((await screen.findByText('Kunde inte hämta – försök igen')).closest('[role="alert"]')).not.toBeNull()
+    expect((await screen.findByText('Kunde inte hämta')).closest('[role="alert"]')).not.toBeNull()
     expect(stored()).toBe(0)
 
     vi.mocked(MortgageStore.loadPurchasePriceSnapshot).mockResolvedValueOnce([valuation()])
-    await user.click(screen.getByRole('button', { name: 'Försök igen med inköpspriset' }))
+    await user.click(screen.getByRole('button', { name: 'Försök hämta köpesumman igen' }))
     expect(await useButton()).toBeTruthy()
     expect(stored()).toBe(0)
   })
@@ -392,7 +357,7 @@ describe('Bostadskalkyl — fetch the purchase price from Bolånekoll (plan 208)
   ])('nothing to fetch (%s) says so and leaves the field untouched', async (_, rows) => {
     vi.mocked(MortgageStore.loadPurchasePriceSnapshot).mockResolvedValue(rows)
     await open()
-    expect(await screen.findByText('Bolånekoll saknar köpeskilling')).toBeTruthy()
+    expect(await screen.findByText('Bolånekoll har ingen köpesumma')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /^Använd/ })).toBeNull()
     expect(stored()).toBe(0)
   })
@@ -403,8 +368,8 @@ describe('Bostadskalkyl — fetch the purchase price from Bolånekoll (plan 208)
     vi.mocked(MortgageStore.loadMortgageBalanceSnapshot).mockResolvedValue(snapshotWithBalance())
     const user = await open()
 
-    await user.click(screen.getByRole('button', { name: /Hämta från Bolånekoll/ }))
-    const applyMortgage = await screen.findByRole('button', { name: /^Använd ›/ })
+    await user.click(screen.getByRole('button', { name: 'Hämta skulden från Bolånekoll' }))
+    const applyMortgage = await screen.findByRole('button', { name: 'Använd skulden' })
     await act(async () => purchase.resolve([valuation()]))
     await user.click(applyMortgage)
 
@@ -437,10 +402,7 @@ describe('Bostadskalkyl — update to today’s rules', () => {
   const old = (id: string) => scenario({ id, name: id, constants: structuredClone(OLD), inputs: { ...DEFAULT_INPUTS, amortRate: 3 } })
 
   function renderCalculator(path: string) {
-    const router = createMemoryRouter(
-      [{ path: '/bostadskalkyl/new', element: <Bostadskalkyl /> }, { path: '/bostadskalkyl/:id', element: <Bostadskalkyl /> }],
-      { initialEntries: [path] },
-    )
+    const router = purchaseRouter(path)
     const view = render(<><RouterProvider router={router} /><PersistenceNotice /></>)
     return { ...view, router }
   }
@@ -548,11 +510,12 @@ describe('Bostadskalkyl — update to today’s rules', () => {
     renderCalculator('/bostadskalkyl/A')
     await user.click(await update())
 
-    await user.click(screen.getByRole('button', { name: 'Beräkningsinställningar' }))
-    const lagfart = within(await screen.findByRole('dialog')).getByRole('spinbutton', { name: /Lagfart/ })
+    await choose('Mer', 'Beräkningsinställningar')
+    const lagfart = within(await screen.findByRole('dialog')).getByRole('textbox', { name: /Lagfart/ })
     await user.type(lagfart, '{Backspace}9')
 
-    expect(screen.queryByRole('button', { name: 'Ångra', hidden: true })?.closest('.undo-toast')).not.toHaveClass('open')
+    expect(undoButton()).toBeNull()
+    expect(stored('A').constants?.lagfartPct).toBe(2.9)
     expect(stored('A').constants?.minDownPaymentPct).toBe(10)
   })
 

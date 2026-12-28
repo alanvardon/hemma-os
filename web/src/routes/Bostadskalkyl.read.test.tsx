@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-// Plan 204 — when the scenarios cannot be read and none are saved on this device,
+// Plan 204 — when the homes cannot be read and none are saved on this device,
 // the pages must not say that there are none. The real routes, store and storage
 // run; only the Supabase client and the page reload are stand-ins.
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+import { RouterProvider } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const holder = vi.hoisted(() => ({
@@ -21,10 +21,8 @@ vi.mock('../lib/version', async (importOriginal) => ({
 }))
 vi.mock('../lib/mortgage-store')
 vi.mock('../lib/hushallsbudget-store')
-vi.mock('@number-flow/react', () => ({ default: ({ value }: { value: number }) => <span>{value}</span> }))
+vi.mock('@number-flow/react', () => import('../test/numberFlow'))
 
-import Bostadskalkyl from './Bostadskalkyl'
-import ScenariosDashboard from './ScenariosDashboard'
 import { LanguageProvider } from '../components/LanguageProvider'
 import { DEFAULT_CONSTANTS, DEFAULT_INPUTS } from '../lib/calc'
 import * as BudgetStore from '../lib/hushallsbudget-store'
@@ -33,21 +31,15 @@ import * as MortgageStore from '../lib/mortgage-store'
 import { reportRead, setReadOwner } from '../lib/read-status'
 import { activateSyncIdentity, quarantineSyncIdentity, syncCoordinator } from '../lib/sync'
 import { useStore } from '../store/useStore'
+import { choose } from '../test/bolanekoll'
+import { purchaseRouter } from '../test/homePurchase'
 
-const START_SCREEN = /Modellera ditt första bostadsköp|Model your first home purchase/
-const LIST_FAILED = 'Kunde inte hämta dina scenarier.'
-const ONE_FAILED = 'Kunde inte hämta scenariot.'
+const START_SCREEN = /Lägg till den första bostaden|Add the first home/
+const LIST_FAILED = 'Kunde inte hämta dina bostäder.'
+const ONE_FAILED = 'Kunde inte hämta bostaden.'
 
 function renderAt(path: string, lang: Lang = 'sv') {
-  const router = createMemoryRouter(
-    [
-      { path: '/', element: <p>home</p> },
-      { path: '/bostadskalkyl', element: <ScenariosDashboard /> },
-      { path: '/bostadskalkyl/new', element: <Bostadskalkyl /> },
-      { path: '/bostadskalkyl/:id', element: <Bostadskalkyl /> },
-    ],
-    { initialEntries: [path] },
-  )
+  const router = purchaseRouter(path)
   render(<LanguageProvider initial={lang}><RouterProvider router={router} /></LanguageProvider>)
   return router
 }
@@ -85,10 +77,10 @@ afterEach(async () => {
   await syncCoordinator.waitForIdle()
 })
 
-describe('the scenario list', () => {
+describe('all the homes', () => {
   it.each([
     ['sv', LIST_FAILED, 'Försök igen'],
-    ['en', 'Could not fetch your scenarios.', 'Try again'],
+    ['en', 'Could not fetch your homes.', 'Try again'],
   ] as const)('says that it could not be fetched, with a retry (%s)', async (lang, text, retry) => {
     failReads()
     renderAt('/bostadskalkyl', lang)
@@ -105,7 +97,7 @@ describe('the scenario list', () => {
     const router = renderAt('/bostadskalkyl')
     await screen.findByText(LIST_FAILED)
 
-    await userEvent.click(screen.getByRole('button', { name: 'Nytt scenario' }))
+    await choose('Lägg till', /^Räkna utan att spara/)
     expect(router.state.location.pathname).toBe('/bostadskalkyl/new')
   })
 
@@ -118,12 +110,12 @@ describe('the scenario list', () => {
     renderAt('/bostadskalkyl')
     await act(async () => {})
 
-    expect(screen.getByText('Laddar scenarier…')).toBeTruthy()
+    expect(screen.getByText('Hämtar bostäderna…')).toBeTruthy()
     expect(screen.queryByText(START_SCREEN)).toBeNull()
     expect(screen.queryByText(LIST_FAILED)).toBeNull()
 
     await act(async () => { arrive() })
-    expect(await screen.findByText('Villa')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Villa' })).toBeTruthy()
   })
 
   it('still shows the start screen when there really are none', async () => {
@@ -140,7 +132,7 @@ describe('the scenario list', () => {
     failReads()
     renderAt('/bostadskalkyl')
 
-    expect(await screen.findByText('Sparad kopia')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Sparad kopia' })).toBeTruthy()
     expect(screen.queryByText(LIST_FAILED)).toBeNull()
   })
 
@@ -150,14 +142,14 @@ describe('the scenario list', () => {
     renderAt('/bostadskalkyl')
 
     expect(await screen.findByText(LIST_FAILED)).toBeTruthy()
-    expect(screen.getByText('Osparat utkast')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Ny bostad' })).toBeTruthy()
   })
 })
 
-describe('one scenario by its address', () => {
+describe('one home by its address', () => {
   it.each([
     ['sv', ONE_FAILED],
-    ['en', 'Could not fetch the scenario.'],
+    ['en', 'Could not fetch the home.'],
   ] as const)('says that it could not be fetched instead of leaving the page (%s)', async (lang, text) => {
     failReads()
     const router = renderAt('/bostadskalkyl/villa', lang)
@@ -167,7 +159,7 @@ describe('one scenario by its address', () => {
     expect(router.state.location.pathname).toBe('/bostadskalkyl/villa')
     // No calculator: its fields would edit something else.
     expect(screen.queryByRole('textbox')).toBeNull()
-    expect(screen.getByRole('link', { name: lang === 'sv' ? 'Till scenarierna' : 'Back to scenarios' }).getAttribute('href')).toBe('/bostadskalkyl')
+    expect(screen.getByRole('link', { name: lang === 'sv' ? 'Jämför' : 'Compare' }).getAttribute('href')).toBe('/bostadskalkyl')
   })
 
   it('still goes to the list when the read worked and the scenario is gone', async () => {

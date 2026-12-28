@@ -1,6 +1,6 @@
 // Display labels for Bostadskalkyl's default running-cost categories (plan 158).
 //
-// DriftModal seeds five default categories. Once a scenario is saved their
+// The panel for running costs starts with five categories. Once one is changed their
 // labels are persisted verbatim — historically a mix of English and Swedish
 // ("Electricity", "Vatten / avlopp"). Persisted data is never rewritten: this
 // maps a stored label to the current language at DISPLAY time, and only when it
@@ -9,7 +9,7 @@
 import type { Lang } from './lang'
 
 interface DefaultDriftLabel {
-  /** The label DriftModal's DEFAULT_DRIFT has persisted since Phase 7. */
+  /** The label DEFAULT_DRIFT in ItemsPanels has persisted since Phase 7. */
   legacy: string
   sv: string
   en: string

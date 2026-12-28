@@ -1,405 +1,301 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useReveal } from '../lib/useReveal'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Copy, Moon, Settings2, Sun } from 'lucide-react'
-import { derive, isBeforeTax, withCurrentRules, type Constants } from '../lib/calc'
-import { flushScenarioSave, useStore } from '../store/useStore'
-import { useTheme } from '../App'
-import Icon from '../components/Icon'
-import LanguageToggle from '../components/LanguageToggle'
-import InputsColumn, { type CurrentMortgageComparatorState, type CurrentSharedCostState } from '../components/InputsColumn'
-import SummaryColumn from '../components/SummaryColumn'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { CalendarDays, Calculator, CircleHelp, Copy, House, KeyRound, Lightbulb, PiggyBank, Plus, Rows3, Settings2, SlidersHorizontal, Trash2, TrendingUp, Undo2, Wallet } from 'lucide-react'
+import type { MenuEntry } from '../components/ActionMenu'
+import { GuidePanel } from '../components/Explain'
+import { m as explainM } from '../components/Explain.messages'
 import { useMessages } from '../components/LanguageProvider'
-import { m as sharedMessages } from '../components/messages'
-import { bostadMessages, dashboardMessages } from './Bostadskalkyl.messages'
 import ReadFailed from '../components/ReadFailed'
-import { useReadFailed } from '../components/useReadFailed'
-import { failedReads } from '../lib/read-status'
-import SavePrompt from '../components/SavePrompt'
-import DriftModal from '../components/DriftModal'
-import SavingsModal from '../components/SavingsModal'
-import ConstantsModal from '../components/ConstantsModal'
-import RulesNotice from '../components/RulesNotice'
-import YearlyFiguresNotice from '../components/YearlyFiguresNotice'
-import { stockholmYear } from '../lib/date'
+import { SHEET_QUERY } from '../components/sheetQuery'
+import ToolBar, { type ToolBarTab } from '../components/ToolBar'
 import UndoToast from '../components/UndoToast'
-import { Money } from '../components/AnimatedNumber'
-import { loadActiveMortgageCostSnapshot, loadMortgageBalanceSnapshot, loadPurchasePriceSnapshot } from '../lib/mortgage-store'
-import { activeAgreementBalance, activeAgreementMonthlyCost, activeAgreementMortgage, purchasePrice } from '../lib/mortgage'
-import { useBolanekollPull } from '../components/useBolanekollPull'
-import { loadBudget } from '../lib/hushallsbudget-store'
-import { computeBudget } from '../lib/hushallsbudget'
+import { useDisplayMenu } from '../components/useDisplayMenu'
+import { useExplanations } from '../components/useExplanations'
+import { useNoticeHeight } from '../components/useNoticeHeight'
+import { useReadFailed } from '../components/useReadFailed'
+import { useSaveFlash } from '../components/useSaveFlash'
+import { useToast } from '../components/useToast'
+import { useFigureAway } from '../components/useToolView'
+import { useUndo } from '../components/useUndo'
+import YearlyFiguresNotice from '../components/YearlyFiguresNotice'
+import { DEFAULT_INPUTS, derive, withCurrentRules, type Constants } from '../lib/calc'
+import { stockholmYear } from '../lib/date'
+import { cheapest, homesOf } from '../lib/home-purchase'
+import { boxOf, burst, rippleOn } from '../lib/page-motion'
+import { failedReads } from '../lib/read-status'
+import { shortcutLabel } from '../lib/shortcut'
+import type { Scenario } from '../lib/storage'
+import { useToolPageActive } from '../lib/toolTransition'
+import { useMedia } from '../lib/useMedia'
+import { flushScenarioSave, useStore } from '../store/useStore'
+import CompareView from './bostadskalkyl/CompareView'
+import FiguresPanel, { type FiguresTarget } from './bostadskalkyl/FiguresPanel'
+import HomeHead from './bostadskalkyl/HomeHead'
+import HomePanel, { type HomeTarget } from './bostadskalkyl/HomePanel'
+import { RunningPanel, SavingsPanel } from './bostadskalkyl/ItemsPanels'
+import MonthView from './bostadskalkyl/MonthView'
+import type { Lump } from './bostadskalkyl/OverTime'
+import PayoffPanel from './bostadskalkyl/PayoffPanel'
+import RulesNotice from './bostadskalkyl/RulesNotice'
+import SettingsPanel from './bostadskalkyl/SettingsPanel'
+import { kr, type OpenFigures, type Shown } from './bostadskalkyl/shared'
+import UpfrontView from './bostadskalkyl/UpfrontView'
+import { addressOf, usePurchaseView } from './bostadskalkyl/usePurchaseView'
+import { useTodaysCosts } from './bostadskalkyl/useTodaysCosts'
+import { m } from './Bostadskalkyl.messages'
 
+const RIPPLES = '.btn-go, .btn-quiet, .tool-bar-tab, .tool-bar-add, .tool-bar-plus, .bo-step'
+type Panel = 'running' | 'savings' | 'settings' | 'payoff' | 'guide'
+
+/** All three addresses: the homes side by side, one of them, and the draft (`/new`). */
 export default function Bostadskalkyl() {
-  const { theme, toggleTheme } = useTheme()
-  const navigate = useNavigate()
-  const t = useMessages(bostadMessages)
-  const listTitle = useMessages(dashboardMessages).title
-  const shared = useMessages(sharedMessages)
-  const { id } = useParams() // present on /bostadskalkyl/:id; absent on /new
-  const isNew = !id
-
+  const t = useMessages(m)
+  const x = useMessages(explainM)
+  const active = useToolPageActive('/bostadskalkyl')
+  useLayoutEffect(() => { document.documentElement.classList.remove('calc-layout') }, [])
+  useNoticeHeight()
+  useEffect(() => { document.title = t.docTitle }, [t])
+  const sheet = useMedia(SHEET_QUERY)
+  const displayMenu = useDisplayMenu()
+  const [explain, toggleExplain] = useExplanations()
+  const { toast, showToast } = useToast()
+  const { saveVisible, flashSaved } = useSaveFlash()
+  const undo = useUndo({ failedMessage: t.home.undoFailed, onUndone: () => showToast(t.home.undone) })
   const [thisYear] = useState(() => stockholmYear())
 
-  // Lock viewport scroll for the two-column calculator layout
-  useLayoutEffect(() => {
-    document.documentElement.classList.add('calc-layout')
-    return () => document.documentElement.classList.remove('calc-layout')
-  }, [])
-
-  // Store
-  const inputs = useStore((s) => s.inputs)
-  const setField = useStore((s) => s.setField)
-  const constants = useStore((s) => s.constants)
-  const setConstants = useStore((s) => s.setConstants)
-  const mode = useStore((s) => s.mode)
-  const scenarios = useStore((s) => s.scenarios)
-  const activeScenarioId = useStore((s) => s.activeScenarioId)
-  const hydrate = useStore((s) => s.hydrate)
-  const openScenario = useStore((s) => s.openScenario)
-  const openDraft = useStore((s) => s.openDraft)
-  const saveDraftAsScenario = useStore((s) => s.saveDraftAsScenario)
-  const renameScenario = useStore((s) => s.renameScenario)
-  const duplicateScenario = useStore((s) => s.duplicateScenario)
-  const savingsItems = useStore((s) => s.savingsItems)
-  const savePending = useStore((s) => s.savePending)
-  const hydrated = useStore((s) => s.hydrated)
+  // ── Store ──
+  const { inputs, constants, mode, scenarios, activeScenarioId, draftInputs, draftConstants, globalConstants, hydrated, savePending, savingsItems } = useStore()
+  const { setField, setConstants, setGlobalConstants, hydrate, openScenario, openDraft, saveDraftAsScenario, renameScenario, duplicateScenario, deleteScenario, restoreScenario, addScenario, discardDraft, restoreDraft } = useStore.getState()
   const readFailed = useReadFailed('scenarios')
-  // Not found after a failed read is not the same as deleted: the scenario may
-  // only be missing from the copy on this device.
-  const unfetched = !isNew && hydrated && readFailed && !scenarios.some((s) => s.id === id)
 
-  // Bind the calculator to the route: the scratch draft (/new) or a saved
-  // scenario (/:id). Hydrate is idempotent, so this is safe on every mount.
+  // ── Views and panels ──
+  const main = useRef<HTMLElement>(null)
+  const [panel, setPanel] = useState<Panel | null>(null)
+  const [figuresAt, setFiguresAt] = useState<FiguresTarget | null>(null)
+  const [homeAt, setHomeAt] = useState<HomeTarget | null>(null)
+  const opened = useRef(0)
+  const open = (next: { panel?: Panel; figures?: Omit<FiguresTarget, 'key'>; home?: { mode: 'new' | 'save' } | { mode: 'rename'; scenario: Scenario } }) => {
+    const key = ++opened.current
+    setPanel(next.panel ?? null)
+    setFiguresAt(next.figures ? { ...next.figures, key } : null)
+    setHomeAt(next.home ? { ...next.home, key } : null)
+  }
+  const { home, view, toCompare, toHome } = usePurchaseView(main, () => open({}))
+  const [setFigure, figureAway] = useFigureAway()
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => (root.current ? rippleOn(root.current, RIPPLES) : undefined), [])
+
+  // The home in the address is the one the store edits. A waiting edit belongs to
+  // the one before, and is sent before it is let go of.
+  const latest = useRef({ toCompare, undo })
+  useEffect(() => { latest.current = { toCompare, undo } })
+  /** The latest undo is about the home that is open, so it goes when that does. */
+  const undoIsLocal = useRef(false)
   useEffect(() => {
+    let left = false
     void hydrate().then(() => {
-      if (isNew) openDraft()
-      else if (id && !openScenario(id) && !failedReads().has('scenarios')) navigate('/bostadskalkyl', { replace: true })
+      if (left || !home) return
+      if (home === 'new') openDraft()
+      // Not found after a failed read is not the same as deleted: the home may only
+      // be missing from the copy on this device.
+      else if (!openScenario(home) && !failedReads().has('scenarios')) latest.current.toCompare()
     })
-  }, [id, isNew, hydrate, openScenario, openDraft, navigate])
-
-  // Save a waiting edit on hide / page close / leaving the route.
-  useEffect(() => {
-    const onHide = () => {
-      if (document.visibilityState === 'hidden') flushScenarioSave()
+    return () => {
+      left = true
+      flushScenarioSave()
+      if (undoIsLocal.current) { undoIsLocal.current = false; latest.current.undo.clear() }
     }
+  }, [home, hydrate, openDraft, openScenario])
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState === 'hidden') flushScenarioSave() }
     document.addEventListener('visibilitychange', onHide)
     window.addEventListener('pagehide', flushScenarioSave)
     return () => {
       document.removeEventListener('visibilitychange', onHide)
       window.removeEventListener('pagehide', flushScenarioSave)
-      flushScenarioSave()
     }
   }, [])
 
-  // Sync theme-color meta + page title on this route
-  useEffect(() => {
-    const meta = document.querySelector('meta[name="theme-color"]')
-    if (meta) {
-      const paper = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim()
-      meta.setAttribute('content', paper)
-    }
-    document.title = t.documentTitle
-  }, [theme, t])
+  // ── What is shown ──
+  const scenario = home && home !== 'new' ? scenarios.find((one) => one.id === home) ?? null : null
+  const ready = hydrated && (home === null || (home === 'new' ? mode === 'draft' : mode === 'bound' && activeScenarioId === home && !!scenario))
+  const unfetched = hydrated && readFailed && home !== null && home !== 'new' && !scenario
+  const shown: Shown = useMemo(() => ({
+    id: home === 'new' ? null : home, inputs, constants, figures: derive(inputs, constants), setField,
+  }), [home, inputs, constants, setField])
+  const savings = useMemo(() => savingsItems.reduce((sum, item) => sum + (item.amount || 0), 0), [savingsItems])
+  const best = useMemo(() => cheapest(homesOf(scenarios, globalConstants)), [scenarios, globalConstants])
+  const costs = useTodaysCosts(home !== null)
+  // Extra payments are tried on one home, and forgotten with it.
+  const [lumps, setLumps] = useState<{ home: string | null; list: Lump[] }>({ home: null, list: [] })
+  const tried = lumps.home === home ? lumps.list : []
 
-  const figures = useMemo(() => derive(inputs, constants), [inputs, constants])
-  // Savings augment the cash surplus / shortfall (P&L + mobile bar), Phase 7.
-  const savingsTotal = useMemo(() => savingsItems.reduce((s, i) => s + (i.amount || 0), 0), [savingsItems])
-  const totalBalance = figures.cashBalance + savingsTotal
+  // Which home the other tabs lead to: the one last open, or the cheapest.
+  const lastOpen = mode === 'bound' && scenarios.some((one) => one.id === activeScenarioId) ? activeScenarioId : draftInputs ? 'new' : null
+  const next = home ?? lastOpen ?? best?.home.scenario.id ?? 'new'
 
-  const [driftOpen, setDriftOpen] = useState(false)
-  const [savingsOpen, setSavingsOpen] = useState(false)
-  const [savePromptOpen, setSavePromptOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
-
-  const active = scenarios.find((s) => s.id === activeScenarioId)
-  const isBound = mode === 'bound' && !!active
-
-  // Undo for "update to today's rules". It may only write back to the scenario
-  // or draft it came from, and never over a later edit, so it is forgotten as
-  // soon as the target or the settings object differs from what the update left.
+  // Undo for "update to today's rules". It may only write back to the home it came
+  // from, and never over a later edit, so it is forgotten as soon as the home or
+  // the settings differ from what the update left.
   const [rulesUndo, setRulesUndo] = useState<{ previous: Constants; applied: Constants; scenarioId: string | null } | null>(null)
-  if (rulesUndo && (rulesUndo.applied !== constants || rulesUndo.scenarioId !== activeScenarioId)) {
-    setRulesUndo(null)
-  }
+  if (rulesUndo && (rulesUndo.applied !== constants || rulesUndo.scenarioId !== activeScenarioId)) setRulesUndo(null)
   useEffect(() => {
     if (!rulesUndo) return
     const timer = setTimeout(() => setRulesUndo(null), 6000)
     return () => clearTimeout(timer)
   }, [rulesUndo])
-
-  const handleUpdateRules = () => {
+  const updateRules = () => {
     const applied = withCurrentRules(constants)
     setConstants(applied)
     setRulesUndo({ previous: constants, applied, scenarioId: activeScenarioId })
   }
-  const handleUndoRules = () => {
-    if (!rulesUndo) return
-    setConstants(rulesUndo.previous)
-    setRulesUndo(null)
+  const undoRules = () => { if (rulesUndo) setConstants(rulesUndo.previous); setRulesUndo(null) }
+
+  // ── Homes ──
+  const nameOf = (name: string) => name.trim() || t.untitled
+  const openHome = (to: string) => toHome(to, view === 'upfront' ? { view } : undefined)
+  const add = (name: string, price: number, from: string) => {
+    const base = scenarios.find((one) => one.id === from)
+    const id = addScenario(name, { ...DEFAULT_INPUTS, ...base?.inputs, newPrice: price }, base?.constants)
+    open({})
+    showToast(t.home.added(nameOf(name)))
+    flashSaved()
+    if (home) toHome(id)
   }
-
-  // Plan 118 — explicit pull of Bolånekoll's current mortgage balance into this
-  // scenario/draft, and plan 208 the same for what the home was bought for. The
-  // store reads guard household scope internally.
-  const mortgagePull = useBolanekollPull(async () => {
-    const snap = await loadMortgageBalanceSnapshot()
-    if (!snap) return null
-    // A genuine "no debt to pull" (no active agreement or no scoped parts).
-    if (activeAgreementMortgage(snap.mortgages) == null || snap.parts.length === 0) return 0
-    return activeAgreementBalance(snap.mortgages, snap.parts, snap.payments)
-  }, (amount) => setField('currentMortgage', amount))
-  const purchasePull = useBolanekollPull(async () => {
-    const valuations = await loadPurchasePriceSnapshot()
-    return valuations && purchasePrice(valuations)
-  }, (amount) => setField('purchasePrice', amount))
-
-  // Plan 125 — this is deliberately a second, live read-only view. It never
-  // touches inputs.currentMortgage: that field remains Plan 118's explicit
-  // scenario snapshot and can therefore differ from today's Bolånkoll costs.
-  const [currentComparator, setCurrentComparator] = useState<CurrentMortgageComparatorState>({ status: 'loading' })
-  const comparatorReqRef = useRef(0)
-
-  // The current household total shown in Bolånkoll comes from the saved
-  // Hushållsbudget's joint costs. Keep this independent from the mortgage
-  // snapshot: a missing budget is authoritative empty data, while a rejected
-  // read is unavailable and must never fall back to the example budget.
-  const [currentSharedCosts, setCurrentSharedCosts] = useState<CurrentSharedCostState>({ status: 'loading' })
-  const sharedCostsReqRef = useRef(0)
-
-  const refreshCurrentComparator = useCallback(async () => {
-    const reqId = ++comparatorReqRef.current
-    setCurrentComparator({ status: 'loading' })
-    let snapshot: Awaited<ReturnType<typeof loadActiveMortgageCostSnapshot>>
-    try {
-      snapshot = await loadActiveMortgageCostSnapshot()
-    } catch {
-      snapshot = null
-    }
-    // A manual refresh, route unmount, or a household-scope transition can
-    // supersede this read. Never paint its data after that point.
-    if (reqId !== comparatorReqRef.current) return
-    if (!snapshot) {
-      setCurrentComparator({ status: 'unavailable' })
-      return
-    }
-    const cost = activeAgreementMonthlyCost(snapshot.mortgages, snapshot.parts, snapshot.periods, snapshot.payments)
-    if (!cost.mortgageId || cost.balance <= 0) {
-      setCurrentComparator({ status: 'empty' })
-      return
-    }
-    if (cost.rate == null || cost.interest == null) {
-      setCurrentComparator({ status: 'missing-rate', missingRatePartIds: cost.missingRatePartIds })
-      return
-    }
-    setCurrentComparator({ status: 'ready', cost: { ...cost, rate: cost.rate, interest: cost.interest }, updatedAt: new Date() })
-  }, [])
-
-  const loadCurrentSharedCosts = useCallback(async () => {
-    const reqId = ++sharedCostsReqRef.current
-    setCurrentSharedCosts({ status: 'loading' })
-    try {
-      const budget = await loadBudget()
-      if (reqId !== sharedCostsReqRef.current) return
-      if (!budget) {
-        setCurrentSharedCosts({ status: 'empty' })
-        return
-      }
-      setCurrentSharedCosts({ status: 'ready', costsJoint: computeBudget(budget).costsJoint })
-    } catch {
-      if (reqId !== sharedCostsReqRef.current) return
-      setCurrentSharedCosts({ status: 'unavailable' })
-    }
-  }, [])
-
-  // Auto-load on every Bostadskalkyl visit. The snapshot loader captures one
-  // household scope and returns either all four resources or no live result.
-  useEffect(() => {
-    const comparatorRequests = comparatorReqRef
-    const sharedCostRequests = sharedCostsReqRef
-    void refreshCurrentComparator()
-    void loadCurrentSharedCosts()
-    return () => {
-      comparatorRequests.current++
-      sharedCostRequests.current++
-    }
-  }, [loadCurrentSharedCosts, refreshCurrentComparator])
-
-  const header = useRef<HTMLElement>(null)
-  useReveal(header, unfetched ? -1 : 0)
-
-  if (unfetched) {
-    return (
-      <div className="bostad-root">
-        <header className="page-header">
-          <div className="header-brand">
-            <Link className="hub-link" to="/bostadskalkyl" aria-label={t.backLabel}>‹<span className="hide-sm">{t.back}</span></Link>
-            <h1>{listTitle}</h1>
-          </div>
-          <div className="header-actions">
-            <button
-              className="btn btn-ghost theme-toggle-btn"
-              title={shared.themeToggle.label}
-              aria-label={shared.themeToggle.label}
-              onClick={toggleTheme}
-            >
-              <Icon icon={theme === 'dark' ? Moon : Sun} size={18} />
-            </button>
-            <LanguageToggle />
-          </div>
-        </header>
-        <div className="dashboard">
-          <ReadFailed className="empty-hero dashboard-empty" text={t.readFailed} />
-        </div>
-      </div>
-    )
+  const saveDraft = (name: string) => {
+    const id = saveDraftAsScenario(name || t.untitled)
+    open({})
+    showToast(t.home.added(nameOf(name)))
+    flashSaved()
+    setTimeout(() => burst(boxOf(main.current?.querySelector('.bo-name')), 20), 250)
+    toHome(id, { view: view === 'upfront' ? view : undefined, replace: true })
   }
+  const duplicate = (one: Scenario) => {
+    const id = duplicateScenario(one.id, nameOf(one.name) + t.copySuffix)
+    if (!id) return
+    showToast(t.home.copied)
+    if (home) openHome(id)
+  }
+  const remove = (one: Scenario) => {
+    if (home) toCompare()
+    const info = deleteScenario(one.id)
+    if (info) undo.offer(t.home.deleted(nameOf(one.name)), async () => { restoreScenario(info) })
+  }
+  const discard = () => {
+    if (!draftInputs) return
+    const kept = [draftInputs, draftConstants] as const
+    discardDraft()
+    undo.offer(t.compare.discarded, async () => { restoreDraft(...kept) })
+  }
+  /** A change to the open home that can be taken back while it is open. */
+  const offerLocal = (message: string, run: () => void) => { undoIsLocal.current = true; undo.offer(message, async () => { run() }) }
+  const openFigures: OpenFigures = (part, field) => open({ figures: { part, field } })
+
+  // ── Render ──
+  const unread = hydrated && readFailed && !scenarios.length
+  const tabs: ToolBarTab[] = !hydrated ? [] : [
+    { id: 'compare', label: t.tabs.compare, icon: Rows3, to: '/bostadskalkyl' },
+    { id: 'month', label: t.tabs.month, icon: CalendarDays, to: addressOf(next) },
+    { id: 'upfront', label: t.tabs.upfront, icon: KeyRound, to: addressOf(next, 'upfront') },
+  ]
+  const addMenu: MenuEntry[] = !hydrated ? [] : [
+    { id: 'add', label: t.menu.add, hint: t.menu.addHint, icon: House, onSelect: () => open({ home: { mode: 'new' } }) },
+    ...(home === 'new' ? [] : [{ id: 'try', label: draftInputs ? t.menu.continueDraft : t.menu.tryOut, icon: Calculator, onSelect: () => toHome('new') }]),
+  ]
+  const more: MenuEntry[] = [
+    { id: 'undo', label: t.menu.undo, hint: undo.canUndo ? undo.message : undefined, icon: Undo2, shortcut: shortcutLabel('Z'), disabled: !undo.canUndo, onSelect: () => void undo.undo() },
+    'separator',
+    { id: 'guide', label: x.more, icon: CircleHelp, onSelect: () => open({ panel: 'guide' }) },
+    { id: 'help', label: explain ? x.hide : x.show, icon: Lightbulb, onSelect: toggleExplain },
+    ...(hydrated ? [{ id: 'savings', label: t.menu.savings, icon: PiggyBank, onSelect: () => open({ panel: 'savings' }) }] : []),
+    ...(hydrated && ready ? [{ id: 'settings', label: t.menu.settings, icon: Settings2, onSelect: () => open({ panel: 'settings' }) }] : []),
+    ...(scenario && ready ? [
+      'separator' as const,
+      { id: 'duplicate', label: t.menu.duplicate, icon: Copy, onSelect: () => duplicate(scenario) },
+      { id: 'delete', label: t.menu.remove, icon: Trash2, danger: true, onSelect: () => remove(scenario) },
+    ] : []),
+    'separator',
+    ...displayMenu,
+  ]
+  const { figures: f } = shown
+  const left = f.cashBalance + savings
+  const away = home === null ? best?.home.figures.totalMonthly : view === 'month' ? f.totalMonthly : left
+
+  // A panel that covers the page shows the messages itself.
+  const toasts = (<>
+    <div className={'bk-toast' + (toast.show ? ' show' : '')} role="status" aria-live="polite">{toast.msg}</div>
+    <UndoToast open={undo.open && !rulesUndo} message={undo.message} onUndo={() => void undo.undo()} onHold={undo.hold} />
+    <UndoToast open={rulesUndo !== null} message={t.home.rulesUpdated} onUndo={undoRules} />
+  </>)
+  const covering = sheet ? (homeAt ? 'home' : figuresAt ? 'figures' : panel) : homeAt && 'home'
+  const at = (which: typeof covering) => covering === which && toasts
+  const close = () => open({})
+  const inHome = home !== null && ready
+  const shared = { explain, figure: setFigure, onGuide: () => open({ panel: 'guide' }) }
+  const yearly = (value: Constants, onChange: (value: Constants) => void) => (
+    <YearlyFiguresNotice tool="housing" year={thisYear} fastighetsavgiftCap={value.fastighetsavgiftCap} onUpdate={(fastighetsavgiftCap) => onChange({ ...value, fastighetsavgiftCap })} />
+  )
 
   return (
-    <div className="bostad-root">
-      <header ref={header} className="page-header">
-        <div className="header-brand">
-          <Link className="hub-link" to="/bostadskalkyl" aria-label={t.backLabel}>‹<span className="hide-sm">{t.back}</span></Link>
-          <div>
-            {isBound ? (
-              <input
-                className="scenario-title-input"
-                value={active.name}
-                aria-label={t.scenarioName}
-                placeholder={t.untitledPlaceholder}
-                onChange={(e) => renameScenario(active.id, e.target.value)}
-              />
-            ) : (
-              <h1>{t.newScenario}</h1>
-            )}
-            <p className="tagline">
-              {isBound ? (
-                <span className="save-indicator">{savePending ? shared.common.saving : t.allSaved}</span>
-              ) : (
-                t.unsavedDraft
-              )}
-            </p>
-          </div>
-        </div>
-        <div className="header-actions">
-          <button
-            className="btn btn-ghost icon-sm"
-            title={t.settings}
-            aria-label={t.settings}
-            onClick={() => setSettingsOpen(true)}
-          >
-            <Icon icon={Settings2} size={18} />
-          </button>
-          <button
-            className="btn btn-ghost theme-toggle-btn"
-            title={shared.themeToggle.label}
-            aria-label={shared.themeToggle.label}
-            onClick={toggleTheme}
-          >
-            <Icon icon={theme === 'dark' ? Moon : Sun} size={18} />
-          </button>
-          <LanguageToggle />
-          {isBound ? (
-            <button
-              className="btn btn-ghost icon-sm"
-              aria-label={t.duplicate}
-              onClick={() => {
-                const copyName = (active.name.trim() || shared.scenarioCard.untitled) + shared.scenarioCard.copySuffix
-                const copyId = duplicateScenario(active.id, copyName)
-                if (copyId) navigate(`/bostadskalkyl/${copyId}`)
-              }}
-            >
-              <span className="show-sm"><Icon icon={Copy} size={18} /></span>
-              <span className="hide-sm">{t.duplicate}</span>
-            </button>
-          ) : (
-            <button className="btn btn-primary" onClick={() => setSavePromptOpen(true)}>
-              {t.save}<span className="hide-sm">{t.saveSuffix}</span>
-            </button>
-          )}
-        </div>
-      </header>
+    <div ref={root} className={'bo-root tool-page panel-room' + (active ? ' vt-page' : '')}>
+      <ToolBar path="/bostadskalkyl" title={t.toolName} tabs={tabs} current={view} add={addMenu} more={more} saveVisible={saveVisible} figure={ready && figureAway && away !== undefined ? kr(away) : null} />
 
-      <main className="layout">
-        <InputsColumn
-          notice={<>
-            <RulesNotice constants={constants} onUpdate={handleUpdateRules} />
-            {/* Not before the load: the settings shown until then are not the saved ones. */}
-            {hydrated && (
-              <YearlyFiguresNotice
-                tool="housing"
-                year={thisYear}
-                fastighetsavgiftCap={constants.fastighetsavgiftCap}
-                onUpdate={(fastighetsavgiftCap) => setConstants({ ...constants, fastighetsavgiftCap })}
-              />
-            )}
-          </>}
-          inputs={inputs}
-          setField={setField}
-          figures={figures}
-          constants={constants}
-          onOpenDrift={() => setDriftOpen(true)}
-          mortgagePull={mortgagePull}
-          purchasePull={purchasePull}
-          deductionsKey={activeScenarioId ?? 'draft'}
-          currentComparator={currentComparator}
-          onRefreshCurrentComparator={refreshCurrentComparator}
-          currentSharedCosts={currentSharedCosts}
-        />
-        <SummaryColumn
-          inputs={inputs}
-          setField={setField}
-          figures={figures}
-          constants={constants}
-          savingsTotal={savingsTotal}
-          onOpenSavings={() => setSavingsOpen(true)}
-        />
+      <main className="views" ref={main} tabIndex={-1} aria-label={ready ? t.tabs[view] : undefined}>
+        {!ready && !unfetched && <p className="view-reading" role="status">{t.reading}</p>}
+        {unfetched && <section><ReadFailed className="view-empty" text={t.readFailedOne} /></section>}
+        {ready && !home && (
+          <CompareView {...shared} scenarios={scenarios} draft={draftInputs && { inputs: draftInputs, constants: draftConstants ?? globalConstants }}
+            common={globalConstants} savings={savings} unread={unread}
+            onAdd={() => open({ home: { mode: 'new' } })} onOpen={(one) => toHome(one)} onDuplicate={duplicate}
+            onRename={(one) => open({ home: { mode: 'rename', scenario: one } })} onDelete={remove} onDiscard={discard} />
+        )}
+        {inHome && (
+          <HomeHead scenario={scenario} others={scenarios.filter((one) => one !== scenario)} hasDraft={draftInputs !== null} saving={savePending}
+            onRename={(name) => { if (scenario) renameScenario(scenario.id, name) }} onOpen={openHome}
+            onFigures={() => openFigures(view === 'upfront' ? 'sale' : 'buy')} onSave={() => open({ home: { mode: 'save' } })} />
+        )}
+        {inHome && (
+          <div className="bo-notices">
+            <RulesNotice constants={constants} onUpdate={updateRules} />
+            {yearly(constants, setConstants)}
+          </div>
+        )}
+        {inHome && view === 'month' && (
+          <MonthView key={home} {...shared} shown={shown} costs={costs} lumps={tried} onRunning={() => open({ panel: 'running' })} onPayoff={() => open({ panel: 'payoff' })} onFigures={openFigures}
+            onRate={(bank, rate) => {
+              const field = bank === 'a' ? 'interestRateA' : 'interestRateB'
+              const before = inputs[field]
+              setField(field, rate)
+              offerLocal(t.rate.changed, () => setField(field, before))
+            }} />
+        )}
+        {inHome && view === 'upfront' && <UpfrontView key={home} {...shared} shown={shown} savings={savings} onSavings={() => open({ panel: 'savings' })} onFigures={openFigures} />}
       </main>
 
-      {/* Mobile key-figures bar */}
-      <div className="mobile-bar">
-        <div className="mobile-bar-inner">
-          <div className="mobile-stat">
-            <span className="mobile-stat-label">{t.mobileMonthly}</span>
-            <span className="mobile-stat-val">
-              <Money value={figures.totalMonthly} />
-            </span>
-          </div>
-          <div className="mobile-stat">
-            <span className="mobile-stat-label">{t.mobileBalance}</span>
-            <span className={`mobile-stat-val ${totalBalance >= 0 ? 'positive' : 'negative'}`}>
-              <Money value={totalBalance} signed />
-            </span>
-            {isBeforeTax(inputs, figures.sale) && <span className="mobile-stat-note">{shared.common.beforeTax}</span>}
-          </div>
-        </div>
-      </div>
-
-      <UndoToast open={rulesUndo !== null} message={t.rulesUpdated} onUndo={handleUndoRules} />
-
-      <SavePrompt
-        open={savePromptOpen}
-        mode="new"
-        activeName=""
-        onOpenChange={setSavePromptOpen}
-        onSaveNew={(name) => {
-          const newScenarioId = saveDraftAsScenario(name.trim() || shared.scenarioCard.untitled)
-          navigate(`/bostadskalkyl/${newScenarioId}`)
-        }}
-        onUpdate={() => {}}
-      />
-
-      <DriftModal open={driftOpen} onOpenChange={setDriftOpen} />
-      <SavingsModal open={savingsOpen} onOpenChange={setSavingsOpen} />
-
-      <ConstantsModal
-        open={settingsOpen}
-        onOpenChange={setSettingsOpen}
-        value={constants}
-        onChange={setConstants}
-        title={t.settings}
-        subtitle={isBound ? t.settingsBound : t.settingsDraft}
-      />
+      <HomePanel target={homeAt} scenarios={scenarios} from={scenario?.id ?? lastOpen?.replace('new', '') ?? best?.home.scenario.id ?? ''} onAdd={add} onSave={saveDraft}
+        onRename={(id, name) => { renameScenario(id, name); close(); flashSaved() }} onClose={close} toasts={at('home')} />
+      {inHome && (<>
+        <FiguresPanel target={figuresAt} shown={shown} onClose={close} onRunning={() => open({ panel: 'running' })} toasts={at('figures')} />
+        <RunningPanel open={panel === 'running'} onClose={close} toasts={at('running')} />
+        <PayoffPanel open={panel === 'payoff'} inputs={inputs} lumps={tried} onLumps={(list) => setLumps({ home, list })} onClose={close} toasts={at('payoff')} />
+      </>)}
+      <SavingsPanel open={panel === 'savings'} onClose={close} toasts={at('savings')} />
+      {ready && (home
+        ? (
+          <SettingsPanel key={home} open={panel === 'settings'} about={scenario ? 'home' : 'draft'} value={constants} onChange={setConstants} onClose={close} toasts={at('settings')}
+            onReset={(value) => { const before = constants; setConstants(value); offerLocal(t.settings.reseted, () => setConstants(before)) }} />
+        ) : (
+          <SettingsPanel key="common" open={panel === 'settings'} about="new" value={globalConstants} onChange={setGlobalConstants} onClose={close} toasts={at('settings')}
+            onReset={(value) => { const before = globalConstants; setGlobalConstants(value); undo.offer(t.settings.reseted, async () => setGlobalConstants(before)) }}
+            notice={<>
+              <RulesNotice constants={globalConstants} onUpdate={() => setGlobalConstants(withCurrentRules(globalConstants))} />
+              {yearly(globalConstants, setGlobalConstants)}
+            </>} />
+        ))}
+      <GuidePanel open={panel === 'guide'} onClose={close} title={t.guide.title} steps={[
+        [Plus, t.guide.add, t.guide.addText], [SlidersHorizontal, t.guide.tryIt, t.guide.tryText],
+        [TrendingUp, t.guide.rate, t.guide.rateText], [Wallet, t.guide.cash, t.guide.cashText],
+      ]} />
+      {!covering && toasts}
     </div>
   )
 }

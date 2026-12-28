@@ -3,9 +3,9 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import RulesNotice from './RulesNotice'
-import { LanguageProvider } from './LanguageProvider'
-import { DEFAULT_CONSTANTS, type Constants } from '../lib/calc'
-import type { Lang } from '../lib/i18n/lang'
+import { LanguageProvider } from '../../components/LanguageProvider'
+import { DEFAULT_CONSTANTS, type Constants } from '../../lib/calc'
+import type { Lang } from '../../lib/i18n/lang'
 
 // The statutory values in force until 31 March 2026.
 const OLD: Constants = {

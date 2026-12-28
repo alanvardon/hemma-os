@@ -29,8 +29,15 @@ describe('sortScenarios', () => {
   it('price → high→low', () => {
     expect(ids(sortScenarios(all, 'price', DEFAULT_CONSTANTS, 'Untitled'))).toEqual(['c', 'b', 'a'])
   })
-  it('monthly → high→low', () => {
-    expect(ids(sortScenarios(all, 'monthly', DEFAULT_CONSTANTS, 'Untitled'))).toEqual(['c', 'b', 'a'])
+  it('monthly → the cheapest first', () => {
+    expect(ids(sortScenarios(all, 'monthly', DEFAULT_CONSTANTS, 'Untitled'))).toEqual(['a', 'b', 'c'])
+  })
+  it('monthly → before the interest deduction, which would turn these two around', () => {
+    // 10 000 a month in interest (7 150 after the deduction), against 9 000 in running costs.
+    const plain = { newPrice: 5_000_000, amortRate: 0, propertyTax: 0, interestRateA: 3 }
+    const loan = make('loan', 'Loan', '2026-06-01T00:00:00Z', { ...plain, deposit: 1_000_000, driftkostnad: 0 })
+    const paid = make('paid', 'Paid', '2026-06-01T00:00:00Z', { ...plain, deposit: 5_000_000, driftkostnad: 9_000 })
+    expect(ids(sortScenarios([loan, paid], 'monthly', DEFAULT_CONSTANTS, 'Untitled'))).toEqual(['paid', 'loan'])
   })
   it('does not mutate the input array', () => {
     const input = [...all]

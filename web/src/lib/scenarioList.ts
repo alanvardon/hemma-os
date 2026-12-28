@@ -9,7 +9,7 @@ export type SortKey = 'recent' | 'name' | 'price' | 'monthly'
 
 // Display order of the sort dropdown. Labels live in the route's messages
 // (`sortLabels`), so only the keys are defined here.
-export const SORT_KEYS: readonly SortKey[] = ['recent', 'name', 'price', 'monthly']
+export const SORT_KEYS: readonly SortKey[] = ['monthly', 'recent', 'name', 'price']
 
 /**
  * Case-insensitive filter by name. Blank query → every scenario (a fresh copy).
@@ -24,7 +24,8 @@ export function filterScenarios(scenarios: Scenario[], query: string, untitled: 
 
 /**
  * Non-mutating sort. `recent` = newest `savedAt` first (the previous default),
- * `name` A→Z (sv collation), `price`/`monthly` high→low. The money keys derive
+ * `name` A→Z (sv collation), `price` high→low, `monthly` the cheapest month before
+ * the interest deduction first. The last one derives
  * each scenario with its own constants, falling back to the global defaults for
  * scenarios saved before per-scenario constants existed. `untitled` is the
  * displayed label for unnamed scenarios (see filterScenarios).
@@ -39,8 +40,8 @@ export function sortScenarios(scenarios: Scenario[], key: SortKey, fallback: Con
     case 'monthly':
       return out.sort(
         (a, b) =>
-          derive(b.inputs, b.constants ?? fallback).totalMonthly -
-          derive(a.inputs, a.constants ?? fallback).totalMonthly,
+          derive(a.inputs, a.constants ?? fallback).totalMonthly -
+          derive(b.inputs, b.constants ?? fallback).totalMonthly,
       )
     case 'recent':
     default:

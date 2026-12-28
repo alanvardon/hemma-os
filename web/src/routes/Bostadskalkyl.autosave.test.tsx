@@ -3,7 +3,7 @@
 // These tests hold the calculator to never losing that edit: the real route,
 // store, storage and sync coordinator run, and only the Supabase client is a stand-in.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { createMemoryRouter, RouterProvider } from 'react-router-dom'
+import { RouterProvider } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const holder = vi.hoisted(() => ({
@@ -16,9 +16,8 @@ vi.mock('../lib/supabase', async () => {
 })
 vi.mock('../lib/mortgage-store')
 vi.mock('../lib/hushallsbudget-store')
-vi.mock('@number-flow/react', () => ({ default: ({ value }: { value: number }) => <span>{value}</span> }))
+vi.mock('@number-flow/react', () => import('../test/numberFlow'))
 
-import Bostadskalkyl from './Bostadskalkyl'
 import PersistenceNotice from '../components/PersistenceNotice'
 import { LanguageProvider } from '../components/LanguageProvider'
 import { DEFAULT_CONSTANTS, DEFAULT_INPUTS, type Inputs } from '../lib/calc'
@@ -28,6 +27,8 @@ import * as MortgageStore from '../lib/mortgage-store'
 import { PERSISTENCE_ERROR_EVENT } from '../lib/persistence-error'
 import { activateSyncIdentity, quarantineSyncIdentity, syncCoordinator } from '../lib/sync'
 import { flushScenarioSave, SAVE_DEBOUNCE_MS, useStore } from '../store/useStore'
+import { openFigures, purchaseRouter } from '../test/homePurchase'
+import { installNativeDialog } from '../test/nativeDialog'
 
 const HOUSE = { userId: 'autosave-user', householdId: 'autosave-house' }
 const CLOUD = 6_000_000
@@ -38,7 +39,8 @@ const cloudPrice = () => (cloudRow().inputs as Inputs).newPrice
 /** The new price in every scenario save waiting in the outbox, oldest first. */
 const queuedPrices = () => syncCoordinator.getOutbox().map((operation) =>
   (operation.payload as { rows: { inputs: Inputs }[] }).rows[0].inputs.newPrice)
-const priceField = () => screen.getByLabelText<HTMLInputElement>(/^(Den nya bostadens pris|New property price)$/)
+const priceField = () => screen.getByRole<HTMLInputElement>('textbox', { name: /^(Den nya bostadens pris|Price of the new home)$/ })
+const saved = () => document.querySelector('.bo-saved')?.textContent
 const typePrice = (value: string) => fireEvent.change(priceField(), { target: { value } })
 const settle = () => act(async () => { await syncCoordinator.waitForIdle() })
 const pause = () => act(async () => { await vi.advanceTimersByTimeAsync(SAVE_DEBOUNCE_MS) })
@@ -49,14 +51,7 @@ function setVisibility(value: DocumentVisibilityState) {
 }
 
 async function openCalculator(path = '/bostadskalkyl/villa', lang: Lang = 'sv') {
-  const router = createMemoryRouter(
-    [
-      { path: '/bostadskalkyl', element: <p>dashboard</p> },
-      { path: '/bostadskalkyl/new', element: <Bostadskalkyl /> },
-      { path: '/bostadskalkyl/:id', element: <Bostadskalkyl /> },
-    ],
-    { initialEntries: [path] },
-  )
+  const router = purchaseRouter(path)
   const view = render(
     <LanguageProvider initial={lang}>
       <RouterProvider router={router} />
@@ -68,7 +63,9 @@ async function openCalculator(path = '/bostadskalkyl/villa', lang: Lang = 'sv') 
   return view
 }
 
+let removeDialog = () => {}
 beforeEach(() => {
+  removeDialog = installNativeDialog()
   localStorage.clear()
   const { tables, control } = holder.current
   Object.keys(tables).forEach((key) => delete tables[key])
@@ -92,6 +89,7 @@ beforeEach(() => {
 
 // The waiting save is module state: with the household gone, flushing drops it.
 afterEach(async () => {
+  removeDialog()
   quarantineSyncIdentity()
   flushScenarioSave()
   setVisibility('visible')
@@ -101,22 +99,20 @@ afterEach(async () => {
   await syncCoordinator.waitForIdle()
 })
 
-describe('the header while an edit waits', () => {
+describe('the home’s heading while an edit waits', () => {
   it.each([
-    ['sv', '✓ Alla ändringar sparade', 'Sparar …'],
-    ['en', '✓ All changes saved', 'Saving …'],
-  ] as const)('says so in %s until the save has run', async (lang, saved, saving) => {
+    ['sv', 'Sparat', 'Sparar…'],
+    ['en', 'Saved', 'Saving…'],
+  ] as const)('says so in %s until the save has run', async (lang, done, saving) => {
     await openCalculator('/bostadskalkyl/villa', lang)
-    expect(screen.getByText(saved)).toBeInTheDocument()
+    expect(saved()).toBe(done)
 
     typePrice(String(EDITED))
-    expect(screen.getByText(saving)).toBeInTheDocument()
-    expect(screen.queryByText(saved)).not.toBeInTheDocument()
+    expect(saved()).toBe(saving)
     expect(cloudPrice()).toBe(CLOUD)
 
     await pause()
-    expect(screen.getByText(saved)).toBeInTheDocument()
-    expect(screen.queryByText(saving)).not.toBeInTheDocument()
+    expect(saved()).toBe(done)
     expect(cloudPrice()).toBe(EDITED)
   })
 })
@@ -137,11 +133,14 @@ describe('an edit is saved before the page can go away', () => {
     expect(cloudPrice()).toBe(EDITED)
   })
 
-  it('when the user leaves the calculator', async () => {
+  it.each([
+    ['goes back to all the homes', 'Jämför', 'Bostäderna'],
+    ['leaves the tool', 'Till Hemma', 'start page'],
+  ])('when the user %s', async (_what, link, arrived) => {
     await openCalculator()
     typePrice(String(EDITED))
-    fireEvent.click(screen.getByRole('link', { name: 'Till scenarierna' }))
-    expect(await screen.findByText('dashboard')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('link', { name: link }))
+    expect(await screen.findByText(arrived)).toBeInTheDocument()
     await settle()
     expect(cloudPrice()).toBe(EDITED)
     expect(useStore.getState().savePending).toBe(false)
@@ -216,22 +215,32 @@ describe('an edit that waits while the user resolves a failed save', () => {
   })
 })
 
-describe('typing in a new calculation', () => {
-  it('shows no error for an empty or half-typed number, only for one that cannot be stored', async () => {
+describe('typing in a new home', () => {
+  it('stores only numbers that can be used, and says so in the field about the rest', async () => {
     await openCalculator('/bostadskalkyl/new')
     const errors = vi.fn()
     window.addEventListener(PERSISTENCE_ERROR_EVENT, errors)
-    const rate = screen.getAllByRole('spinbutton')[0]
     for (const value of ['', '-', '6', '6 5', '6,', '6,5', 'abc', '7250000']) typePrice(value)
     fireEvent.blur(priceField())
-    for (const value of ['', '-', '3', '3.', '3.2']) fireEvent.change(rate, { target: { value } })
-    await settle()
-    expect(errors).not.toHaveBeenCalled()
     expect(useStore.getState().draftInputs?.newPrice).toBe(EDITED)
 
     typePrice('9'.repeat(310)) // larger than any number can be
-    expect(await screen.findByText('Ändringen kunde inte sparas. Kontrollera uppgifterna och försök igen.')).toBeInTheDocument()
-    expect(errors).toHaveBeenCalledTimes(1)
+    fireEvent.blur(priceField())
+    expect(screen.getByText('Skriv ett belopp, till exempel 2 500 000.')).toHaveAttribute('role', 'alert')
+    expect(priceField()).toBeInvalid()
+    expect(priceField().value).toHaveLength(310) // still there to correct
+    expect(useStore.getState().draftInputs?.newPrice).toBe(EDITED)
+
+    await openFigures('banks')
+    const rate = screen.getByRole('textbox', { name: 'Ränta hos Bank A' })
+    for (const value of ['', '-', '3', '3.', '3.2']) fireEvent.change(rate, { target: { value } })
+    expect(useStore.getState().draftInputs?.interestRateA).toBe(3.2)
+    fireEvent.change(rate, { target: { value: '101' } })
+    expect(rate).toBeInvalid()
+    expect(useStore.getState().draftInputs?.interestRateA).toBe(3.2)
+
+    await settle()
+    expect(errors).not.toHaveBeenCalled()
     window.removeEventListener(PERSISTENCE_ERROR_EVENT, errors)
   })
 })

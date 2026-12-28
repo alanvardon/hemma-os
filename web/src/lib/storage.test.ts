@@ -47,6 +47,7 @@ beforeEach(() => {
   Object.keys(tables).forEach((key) => delete tables[key])
   control.failing.clear(); control.errors = {}
   control.inTransit = null
+  control.deleted.clear()
   holder.rpcCalls.length = 0; mem.clear()
   setReadOwner(null)
   vi.stubGlobal('localStorage', {

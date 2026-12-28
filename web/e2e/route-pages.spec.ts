@@ -20,6 +20,8 @@ interface Tool {
   path: string
   /** The page's level-1 heading, different for every tool. */
   heading: string
+  /** Where the page's own heading isn't the first level. */
+  level?: number
   /** The name of its file in `dist/bk-assets`, without the hash. */
   file: string
 }
@@ -30,7 +32,7 @@ const TOOLS: Tool[] = [
   { path: '/manadsavslut', heading: 'Månadsavslut', file: 'Manadsavslut' },
   { path: '/hushallsbudget', heading: 'Hushållsbudget', file: 'Hushallsbudget' },
   { path: '/loner', heading: 'Löner', file: 'Loner' },
-  { path: '/bostadskalkyl', heading: 'Bostadskalkyl', file: 'ScenariosDashboard' },
+  { path: '/bostadskalkyl', heading: 'Bostadskalkyl', file: 'Bostadskalkyl' },
   { path: '/konsultkalkyl', heading: 'Konsultkalkyl', file: 'Konsultkalkyl' },
   { path: '/huskalendern', heading: 'Huskalendern', file: 'Huskalendern' },
   { path: '/husplanen', heading: 'Husplanen', file: 'Husplanen' },
@@ -39,8 +41,8 @@ const TOOLS: Tool[] = [
   { path: '/student-loan', heading: 'Studielån', file: 'StudentLoan' },
 ]
 
-/** A page of its own file, reached from the Bostadskalkyl dashboard. */
-const CALCULATOR: Tool = { path: '/bostadskalkyl/new', heading: 'Nytt scenario', file: 'Bostadskalkyl' }
+/** One home in Bostadskalkyl, which has an address of its own. */
+const CALCULATOR: Tool = { path: '/bostadskalkyl/new', heading: 'Ny bostad', level: 2, file: 'Bostadskalkyl' }
 
 /** The tool used where one is enough. */
 const TOOL = TOOLS.find((tool) => tool.path === '/huskalendern')!
@@ -49,7 +51,7 @@ const TOOL = TOOLS.find((tool) => tool.path === '/huskalendern')!
 const builtFile = (name: string) => new RegExp(`/bk-assets/${name}-[\\w-]{8}\\.js$`)
 
 const card = (page: Page, tool: Tool) => page.locator(`a.app-card[href="#${tool.path}"]`)
-const heading = (page: Page, tool: Tool) => page.getByRole('heading', { level: 1, name: tool.heading, exact: true })
+const heading = (page: Page, tool: Tool) => page.getByRole('heading', { level: tool.level ?? 1, name: tool.heading, exact: true })
 
 async function expectHome(page: Page) {
   await expect(page).toHaveURL(/#\/$/, OPEN)
@@ -145,16 +147,17 @@ for (const tool of TOOLS) {
   })
 }
 
-test('the calculator opens from the dashboard and by direct link, and back returns', async ({ page }) => {
+test('a new home opens from the list and by direct link, and back returns', async ({ page }) => {
   const errors = trackPageErrors(page)
   await mockBackend(page)
   const dashboard = TOOLS.find((tool) => tool.path === '/bostadskalkyl')!
   await page.goto('/#/')
   await card(page, dashboard).click()
-  await page.getByRole('button', { name: /Nytt scenario|Skapa/ }).first().click()
+  await page.getByRole('button', { name: 'Lägg till', exact: true }).click()
+  await page.getByRole('menuitem', { name: /^Räkna utan att spara/ }).click()
   await expect(heading(page, CALCULATOR)).toBeVisible(OPEN)
   await page.goBack()
-  await expect(heading(page, dashboard)).toBeVisible(OPEN)
+  await expect(page.getByRole('heading', { name: 'Lägg till den första bostaden' })).toBeVisible(OPEN)
   await page.goBack()
   await expectHome(page)
 

@@ -68,12 +68,8 @@ export const TERMS = {
   bankar: { sv: 'Bankår', en: 'Day-count year (bankår)' },
   rantemodell: { sv: 'Räntemodell', en: 'Charge basis (räntemodell)' },
   // --- plan 158 ---
-  // Calculators: Bostadskalkyl (route-level figures), Konsultkalkyl,
+  // Calculators: Bostadskalkyl, Konsultkalkyl,
   // Löneväxling, Studielån. Swedish forms match the copy on screen today.
-  // Bostadskalkyl route figures — same wording as the shared SummaryColumn
-  // (#408), so the mobile bar and the summary never label one figure twice.
-  totalManadskostnad: { sv: 'Total månadskostnad', en: 'Total monthly cost' },
-  kontantoverskott: { sv: 'Kontantöverskott / underskott', en: 'Cash surplus / shortfall' },
   // Personal income tax (Konsultkalkyl + Löneväxling, lib/swedish-tax.ts)
   kommunalskatt: { sv: 'Kommunalskatt', en: 'Municipal income tax (kommunalskatt)' },
   statligSkatt: { sv: 'Statlig skatt', en: 'State income tax (statlig skatt)' },
@@ -98,7 +94,7 @@ export const TERMS = {
   nettoUtdelning: { sv: 'Netto utdelning', en: 'Net dividend' },
   regler312: { sv: '3:12-reglerna', en: 'Close-company rules (3:12-reglerna)' },
   // The 3:12 dividend allowance. NOT the ränteavdrag "Gränsbelopp" in
-  // ConstantsModal (en 'Threshold'): same Swedish word, different meaning.
+  // Bostadskalkyl's settings (en 'Limit'): same Swedish word, different meaning.
   gransbelopp312: { sv: 'Gränsbelopp', en: 'Dividend allowance (gränsbelopp)' },
   grundbelopp: { sv: 'Grundbelopp', en: 'Standard amount (grundbelopp)' },
   lonebaseratUtrymme: { sv: 'Lönebaserat utrymme', en: 'Salary-based allowance (lönebaserat utrymme)' },
