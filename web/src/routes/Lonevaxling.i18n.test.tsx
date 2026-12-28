@@ -50,7 +50,7 @@ describe('Lonevaxling copy', () => {
     await renderPage('sv')
     expect(screen.getByRole('heading', { name: 'Löneväxling' })).toBeTruthy()
     expect(screen.getByRole('textbox', { name: 'Växla till pension varje månad' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /^Använd 3\s913\skr$/ })).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: /^Välj det bästa: 3\s913\skr$/ })).toHaveLength(2)
     expect(screen.getByText(/Lönen efter växling håller sig över pensionstaket/)).toBeTruthy()
     expect(screen.queryByText(/pension ceiling|salary/)).toBeNull()
     await waitFor(() => expect(document.title).toBe('Löneväxling — Hemma·OS'))

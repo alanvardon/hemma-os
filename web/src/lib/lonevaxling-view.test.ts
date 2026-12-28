@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { computeLonevaxling, defaultInputs, type LonevaxlingInputs } from './lonevaxling'
-import { coinPart, getSteps, giveSteps, monthlyGain, sacrificeEnd, taxDifference, taxIsMost } from './lonevaxling-view'
+import { bestSacrifice, coinPart, getSteps, giveSteps, monthlyGain, sacrificeEnd, taxDifference, taxIsMost } from './lonevaxling-view'
 import { swedishFigures } from './yearly-figures'
 
 // Frozen: new or corrected figures in the real file must not change these tests.
@@ -28,6 +28,40 @@ it('monthlyGain is the net gain of the calculation at every amount, and nothing 
   const inputs = defaultInputs(), gain = monthlyGain(inputs, figures)
   expect(gain(0)).toBe(0)
   for (const sacrificeMonthly of [3_000, 9_400]) expect(gain(sacrificeMonthly)).toBeCloseTo(of({ sacrificeMonthly }).netBenefit / 12, 9)
+})
+
+describe('bestSacrifice', () => {
+  const best = (over: Partial<LonevaxlingInputs>) => bestSacrifice({ ...defaultInputs(), ...over }, figures)
+  it('is the most that keeps the state pension, when every krona gains', () => {
+    // 60 000 − 56 086,50 and 72 500 − 56 086,50, rounded down.
+    expect(best({})).toEqual({ amount: 3_913, gain: expect.closeTo(951, 0) })
+    expect(best({ grossSalaryMonthly: 72_500 })).toEqual({ amount: 16_413, gain: expect.closeTo(4_043, 0) })
+    // 20 150 kr has a larger number, 1 858 kr, but there state pension is lost that isn't counted.
+    expect(of({ sacrificeMonthly: 20_150 }).netBenefit / 12).toBeCloseTo(1_858, 0)
+  })
+  it('does not depend on what is swapped now', () => {
+    expect(best({ sacrificeMonthly: 0 })).toEqual(best({ sacrificeMonthly: 45_000 }))
+  })
+  it.each([
+    { grossSalaryMonthly: 72_500 }, { grossSalaryMonthly: 69_000, upliftPct: 0, withdrawalTaxPct: 53 }, { grossSalaryMonthly: 67_500, upliftPct: 0, withdrawalTaxPct: 52.5 },
+    { grossSalaryMonthly: 90_000, withdrawalTaxPct: 55 }, { grossSalaryMonthly: 57_000, upliftPct: 0, withdrawalTaxPct: 50 }, { grossSalaryMonthly: 250_000 },
+  ])('no whole krona up to the limit gives more (%o)', (over) => {
+    const inputs = { ...defaultInputs(), ...over }, gain = monthlyGain(inputs, figures)
+    let most = 0
+    for (let amount = 1; amount <= of(over).suggestedSacrifice; amount++) most = Math.max(most, gain(amount))
+    const found = bestSacrifice(inputs, figures)
+    expect(found?.gain ?? 0).toBeCloseTo(most < 0.5 ? 0 : most, 1)
+    if (found) expect(gain(found.amount)).toBe(found.gain)
+  })
+  it('is less than the limit when only the first part gains', () => {
+    // Above about 66 800 kr the next krona is taxed a little harder, and only there is 53 % later less.
+    const over = { grossSalaryMonthly: 69_000, upliftPct: 0, withdrawalTaxPct: 53 }
+    expect(best(over)).toEqual({ amount: 2_202, gain: expect.closeTo(7.7, 1) })
+    expect(of({ ...over, sacrificeMonthly: of(over).suggestedSacrifice }).netBenefit).toBeLessThan(0)
+  })
+  it.each([{ grossSalaryMonthly: 45_000 }, { grossSalaryMonthly: 0 }, { withdrawalTaxPct: 60 }, { withdrawalTaxPct: 100 }])('is nothing without room or without a gain (%o)', (over) => {
+    expect(best(over)).toBeNull()
+  })
 })
 
 it('sacrificeEnd has room above what is safe, but never above the salary', () => {

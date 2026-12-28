@@ -4,9 +4,16 @@ import ChartParentSize from './charts/ChartParentSize'
 const HEIGHT = 250, FLOOR = HEIGHT - 28, EDGE = 14
 /** Room for the amount to the right of the point. */
 const LABEL = 84
+/** Five points, 11 px from the middle. */
+const STAR = 'M' + Array.from({ length: 10 }, (_, n) => {
+  const angle = n * Math.PI / 5, far = n % 2 ? 4.9 : 11
+  return `${(Math.sin(angle) * far).toFixed(2)} ${(-Math.cos(angle) * far).toFixed(2)}`
+}).join('L') + 'Z'
 
 interface Props {
   value: number
+  /** Where the point is, while it glides to `value`. */
+  drawn?: number
   min: number
   max: number
   /** How fine the point can be dragged, and one press on an arrow or a page key. */
@@ -24,6 +31,8 @@ interface Props {
   ends: readonly [string, string]
   /** Something to compare with: a dashed line. With `beyond`, everything after it is hatched. */
   mark?: { at: number; text: string; beyond?: boolean }
+  /** The best value: a star on the line. Dragged close to it, the point lands on it. */
+  star?: { at: number; text: string }
   label: string
   valueText: string
   onChange: (value: number) => void
@@ -33,16 +42,18 @@ interface Props {
 
 /** An amount for every value, as a line with a point to drag. The point is a slider
  *  laid over the drawing, so that it works with the keyboard and by voice. */
-export default function DragCurve({ value, min, max, step, arrow, page, pieces, amount, zero, format, ends, mark, label, valueText, onChange, onCancel = onChange }: Props) {
+export default function DragCurve({ value, drawn = value, min, max, step, arrow, page, pieces, amount, zero, format, ends, mark, star, label, valueText, onChange, onCancel = onChange }: Props) {
   const points = useMemo(() => Array.from({ length: pieces + 1 }, (_, n) => min + n * (max - min) / pieces), [min, max, pieces])
   const amounts = useMemo(() => points.map(amount), [points, amount])
   const before = useRef(value)
   const base = zero ? [0] : []
   const low = Math.min(...base, ...amounts), high = Math.max(...base, ...amounts), room = (high - low) * 0.12 || 1
   const inside = (one: number) => Math.min(max, Math.max(min, one))
-  const at = inside(value)
+  const at = inside(drawn)
   const y = (one: number) => HEIGHT - 40 - (one - low + room * 0.4) / (high - low + room * 1.4) * (HEIGHT - 74)
-  const press = (by: number) => onChange(inside(Math.round((at + by) * 10) / 10))
+  const press = (by: number) => onChange(inside(Math.round((value + by) * 10) / 10))
+  const drag = (next: number) => onChange(star && Math.abs(next - star.at) < step ? star.at : next)
+  const onStar = star && at === star.at
   return (
     <div className="drag-curve">
       <ChartParentSize>
@@ -69,9 +80,16 @@ export default function DragCurve({ value, min, max, step, arrow, page, pieces, 
                 <text className="drag-mark-text" x={markX + (markEnd ? -6 : 6)} y={FLOOR - (zero ? 2 : 8)} textAnchor={markEnd ? 'end' : 'start'}>{mark.text}</text>
               </>)}
               <path className="drag-line" d={line} pathLength="1" />
+              {star && !onStar && star.at >= min && star.at <= max && (
+                <g className="drag-star" transform={`translate(${x(star.at)} ${y(amount(star.at))})`}>
+                  <path className="drag-star-shape" d={STAR} />
+                  {Math.abs(x(star.at) - pointX) > LABEL + 12 && <text y="-17" textAnchor="middle">{star.text}</text>}
+                </g>
+              )}
               <line className="drag-drop" x1={pointX} x2={pointX} y1={pointY} y2={floor} />
               <circle className="drag-halo" cx={pointX} cy={pointY} r="19" />
               <circle className="drag-point" cx={pointX} cy={pointY} r="10" />
+              {onStar && <g transform={`translate(${pointX} ${pointY})`}><path className="drag-point-star" d={STAR} /></g>}
               <text className="drag-amount" x={end ? pointX + 4 : Math.max(EDGE, pointX - 4)} y={Math.max(18, Math.min(pointY, over) - 26)} textAnchor={end ? 'end' : 'start'}>{format(amount(at))}</text>
               <text x={x(min)} y={HEIGHT - 8}>{ends[0]}</text>
               <text x={x(max)} y={HEIGHT - 8} textAnchor="end">{ends[1]}</text>
@@ -81,7 +99,7 @@ export default function DragCurve({ value, min, max, step, arrow, page, pieces, 
       </ChartParentSize>
       <input type="range" min={min} max={max} step={step} value={at} aria-label={label} aria-valuetext={valueText}
         onPointerDown={() => { before.current = value }} onPointerCancel={() => onCancel(before.current)}
-        onChange={(event) => onChange(Number(event.target.value))}
+        onChange={(event) => drag(Number(event.target.value))}
         onKeyDown={(event) => {
           const by = { ArrowUp: arrow, ArrowRight: arrow, ArrowDown: -arrow, ArrowLeft: -arrow, PageUp: page, PageDown: -page }[event.key]
           if (by) { event.preventDefault(); press(by) }

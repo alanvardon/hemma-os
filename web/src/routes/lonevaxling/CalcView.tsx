@@ -7,11 +7,13 @@ import { Lead, Why } from '../../components/Explain'
 import FigureChange from '../../components/FigureChange'
 import Icon from '../../components/Icon'
 import { useMessages } from '../../components/LanguageProvider'
+import { useGlide } from '../../components/useGlide'
 import { sliderEnd } from '../../lib/drawn-figures'
 import type { LonevaxlingInputs, LonevaxlingResult } from '../../lib/lonevaxling'
-import { monthlyGain, sacrificeEnd } from '../../lib/lonevaxling-view'
+import { bestSacrifice, monthlyGain, sacrificeEnd } from '../../lib/lonevaxling-view'
 import type { SwedishFigures } from '../../lib/yearly-figures'
 import { m } from '../Lonevaxling.messages'
+import BestButton from './BestButton'
 import PurseAndJar from './PurseAndJar'
 import { kr, M, pct } from './shared'
 import { notesFor } from './warnings'
@@ -19,17 +21,19 @@ import { notesFor } from './warnings'
 const ICONS = { good: Check, warn: TriangleAlert, info: Info }
 
 /** What a swap gives, and what other amounts, salaries and taxes would. */
-export default function CalcView({ inputs, result: r, figures, year, example, explain, figure, onEdit, onUse, onRates, onGuide }: {
+export default function CalcView({ inputs, result: r, figures, year, example, jump, explain, figure, onEdit, onUse, onRates, onGuide }: {
   inputs: LonevaxlingInputs
   result: LonevaxlingResult
   figures: SwedishFigures
   /** The income year of `figures`. */
   year: number
   example: boolean
+  /** Changes when a button set the values, and the handles glide. */
+  jump: number
   explain: boolean
   figure: (element: HTMLElement | null) => void
   onEdit: (change: Partial<LonevaxlingInputs>) => void
-  /** The suggested amount is taken. */
+  /** The best amount is taken. */
   onUse: (amount: number) => void
   onRates: () => void
   onGuide: () => void
@@ -53,9 +57,11 @@ export default function CalcView({ inputs, result: r, figures, year, example, ex
   const won = r.netBenefit / 12
   const share = Math.round(r.leveragePct)
 
-  const useMost = most > 0 && Math.round(swap) !== most && (
-    <button type="button" className="link-btn" onClick={() => onUse(most)}>{t.use(kr(most))}</button>
-  )
+  const best = useMemo(
+    () => bestSacrifice({ grossSalaryMonthly, upliftPct, withdrawalTaxPct, municipalTaxPct, sacrificeMonthly: 0 }, figures),
+    [grossSalaryMonthly, upliftPct, withdrawalTaxPct, municipalTaxPct, figures])
+  const takeBest = best && <BestButton amount={best.amount} chosen={swap === best.amount} onUse={onUse} />
+  const grossAt = useGlide(gross, jump), swapAt = useGlide(swap, jump), laterAt = useGlide(withdrawalTaxPct, jump)
   return (
     <>
       {explain && <Lead onGuide={onGuide}>{t.lead}</Lead>}
@@ -84,15 +90,19 @@ export default function CalcView({ inputs, result: r, figures, year, example, ex
             )}
           </div>
           <div className="view-sliders">
-            <AmountSlider label={t.gross} value={gross} onChange={(grossSalaryMonthly) => onEdit({ grossSalaryMonthly })} least={120_000} round={10_000} step={500}>
+            <AmountSlider label={t.gross} value={gross} drawn={grossAt} onChange={(grossSalaryMonthly) => onEdit({ grossSalaryMonthly })} least={120_000} round={10_000} step={500}>
               <p>{(over >= 1 ? t.grossOver : over < 0 ? t.grossUnder : (_: string, ceiling: string) => t.grossAt(ceiling))(kr(over > 0 ? Math.floor(over) : Math.ceil(-over)), kr(r.ceilingMonthly))}</p>
             </AmountSlider>
-            <AmountSlider label={t.swap} value={swap} onChange={(sacrificeMonthly) => onEdit({ sacrificeMonthly })} least={end} round={500} step={100}>
+            <AmountSlider label={t.swap} value={swap} drawn={swapAt} onChange={(sacrificeMonthly) => onEdit({ sacrificeMonthly })} least={end} round={500} step={100}>
               <p className={!r.eligible || tooMuch ? 'is-warn' : undefined}>
-                {swap > gross ? t.swapAll(kr(gross)) : !r.eligible ? t.swapNoRoom : tooMuch ? t.swapOver(kr(most)) : t.swapRoom(kr(most))} {useMost}
+                {swap > gross ? t.swapAll(kr(gross)) : !r.eligible ? t.swapNoRoom : tooMuch ? t.swapOver(kr(most)) : t.swapRoom(kr(most))}
               </p>
+              <div className="lv-best-row">
+                {takeBest}
+                <p>{best ? messages.best.gives(kr(best.gain)) : r.eligible && most > 0 ? messages.best.noGain : messages.best.noRoom}</p>
+              </div>
             </AmountSlider>
-            <AmountSlider percent label={t.later} value={inputs.withdrawalTaxPct} onChange={(withdrawalTaxPct) => onEdit({ withdrawalTaxPct })} least={60} round={10} step={1} max={100}>
+            <AmountSlider percent label={t.later} value={withdrawalTaxPct} drawn={laterAt} onChange={(withdrawalTaxPct) => onEdit({ withdrawalTaxPct })} least={60} round={10} step={1} max={100}>
               <p>{t.laterText}</p>
             </AmountSlider>
             {explain && gives && (
@@ -108,9 +118,9 @@ export default function CalcView({ inputs, result: r, figures, year, example, ex
         </div>
       </section>
       <section>
-        <div className="view-head"><div><h2>{c.title}</h2><p className="view-soft">{c.sub}</p></div></div>
-        <DragCurve value={swapped} min={0} max={end} step={end > 40_000 ? 500 : 100} arrow={100} page={1000} pieces={60} amount={gain} zero format={kr} ends={[kr(0), kr(end)]}
-          mark={{ at: r.maxSafeSacrifice, text: c.mark, beyond: true }} label={c.aria} valueText={c.value(kr(swapped), kr(won))} onChange={(sacrificeMonthly) => onEdit({ sacrificeMonthly })} />
+        <div className="view-head"><div><h2>{c.title}</h2><p className="view-soft">{c.sub}</p></div>{takeBest}</div>
+        <DragCurve value={swapped} drawn={Math.min(swapAt, gross)} min={0} max={end} step={end > 40_000 ? 500 : 100} arrow={100} page={1000} pieces={60} amount={gain} zero format={kr} ends={[kr(0), kr(end)]}
+          mark={{ at: r.maxSafeSacrifice, text: c.mark, beyond: true }} star={best ? { at: best.amount, text: messages.best.star } : undefined} label={c.aria} valueText={c.value(kr(swapped), kr(won))} onChange={(sacrificeMonthly) => onEdit({ sacrificeMonthly })} />
         <p className="lv-says">{(won < 0 ? c.saysLoss : c.says)(kr(swapped), kr(Math.abs(won)))} {(!r.eligible || tooMuch) && swapped > 0 && c.beyond}</p>
       </section>
       <section>

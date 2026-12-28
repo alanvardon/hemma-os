@@ -8,11 +8,11 @@ beforeEach(() => { vi.stubGlobal('ResizeObserver', class { observe() {} unobserv
 afterEach(() => { vi.unstubAllGlobals() })
 
 const double = (value: number) => value * 2
-function Curve({ from, onChange }: { from: number; onChange: (value: number) => void }) {
+function Curve({ from, star, onChange }: { from: number; star?: { at: number; text: string }; onChange: (value: number) => void }) {
   const [value, setValue] = useState(from)
   return (
     <DragCurve value={value} min={0} max={1_000} step={10} arrow={100} page={400} pieces={10} amount={double} format={String} ends={['0', '1000']}
-      label="Amount" valueText={`${value} gives ${double(value)}`} onChange={(next) => { setValue(next); onChange(next) }} />
+      star={star} label="Amount" valueText={`${value} gives ${double(value)}`} onChange={(next) => { setValue(next); onChange(next) }} />
   )
 }
 const point = () => screen.getByRole<HTMLInputElement>('slider', { name: 'Amount' })
@@ -34,4 +34,13 @@ it('puts the value back when the finger that touched it scrolls the page', () =>
   fireEvent.pointerCancel(point())
   expect(onChange).toHaveBeenLastCalledWith(450)
   expect(point().value).toBe('450')
+})
+
+it('lands on the star when it is dragged close to it, and the arrows still get past', () => {
+  const onChange = vi.fn()
+  render(<Curve from={450} star={{ at: 623, text: 'Best' }} onChange={onChange} />)
+  fireEvent.change(point(), { target: { value: 610 } })
+  fireEvent.change(point(), { target: { value: 620 } })
+  fireEvent.keyDown(point(), { key: 'ArrowRight' })
+  expect(onChange.mock.calls.flat()).toEqual([610, 623, 723])
 })

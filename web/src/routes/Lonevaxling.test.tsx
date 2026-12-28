@@ -160,11 +160,19 @@ it('leaves what can’t be used in the field, marked, and does not save it', asy
   await waitFor(() => expect(Store.save).toHaveBeenLastCalledWith({ ...saved, withdrawalTaxPct: 14 }))
 })
 
-it('takes the most that is safe in whole kronor, and gives the amount back with an undo', async () => {
+it('takes the best amount, in whole kronor, and gives the old one back with an undo', async () => {
   view()
   await screen.findByDisplayValue(/^72\s500$/)
   // 72 500 − 56 086,50 = 16 413,50: half a krona more would be too much.
-  await user.click(screen.getByRole('button', { name: /^Använd 16\s413\skr$/ }))
+  const [best, byTheLine] = screen.getAllByRole('button', { name: /^Välj det bästa: 16\s413\skr$/ })
+  await user.click(best)
+  // The button stays where it is, with the focus, and says so.
+  expect(best).toHaveFocus()
+  for (const one of [best, byTheLine]) {
+    expect(one).toHaveTextContent(t.best.chosen)
+    expect(one).toHaveAttribute('aria-disabled', 'true')
+  }
+  await user.click(best)
   expect(text(t.calc.swap)).toBe('16 413')
   expect(screen.queryByText(/minskar din allmänna pension\.$/)).toBeNull()
   expect(screen.queryByText(/Du växlar ner under pensionstaket/)).toBeNull()
@@ -172,7 +180,20 @@ it('takes the most that is safe in whole kronor, and gives the amount back with 
 
   await user.click(screen.getByRole('button', { name: 'Ångra' }))
   expect(text(t.calc.swap)).toBe('4 500')
+  expect(best).not.toHaveAttribute('aria-disabled')
   await waitFor(() => expect(Store.save).toHaveBeenLastCalledWith(saved))
+})
+
+it('has no best amount when every swap lowers the state pension, or none pays off', async () => {
+  vi.mocked(Store.load).mockResolvedValue({ ...saved, grossSalaryMonthly: 45_000 })
+  view()
+  expect(await screen.findByText(t.best.noRoom)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /^Välj det bästa/ })).toBeNull()
+  await write(t.calc.gross, '72500')
+  expect(screen.getAllByRole('button', { name: /^Välj det bästa/ })).toHaveLength(2)
+  fireEvent.change(slider(t.calc.later), { target: { value: 60 } })
+  expect(screen.getByText(t.best.noGain)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /^Välj det bästa/ })).toBeNull()
 })
 
 it('resets to the example, and an undo brings every value back', async () => {

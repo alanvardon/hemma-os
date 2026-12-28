@@ -61,12 +61,15 @@ export default function Lonevaxling() {
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => (root.current ? rippleOn(root.current, RIPPLES) : undefined), [])
 
+  // Counts the times that a button, and not a hand on a slider, set the values.
+  const [jump, setJump] = useState(0)
   /** An undo may never write over a later change, so that change ends it. */
   const change = (next: Partial<LonevaxlingInputs>) => { undo.clear(); edit(next) }
   const replace = (next: Partial<LonevaxlingInputs>, message: string) => {
     const before = inputs
-    edit(next)
-    undo.offer(message, async () => { edit(before) })
+    const set = (values: Partial<LonevaxlingInputs>) => { setJump((n) => n + 1); edit(values) }
+    set(next)
+    undo.offer(message, async () => { set(before) })
   }
   const take = (sacrificeMonthly: number) => {
     replace({ sacrificeMonthly }, t.used(kr(sacrificeMonthly)))
@@ -103,7 +106,7 @@ export default function Lonevaxling() {
         {status === 'loading' && <p className="view-reading" role="status">{t.reading}</p>}
         {status === 'failed' && <section><ReadFailed className="view-empty" text={t.readFailed} /></section>}
         {ready && <YearlyFiguresNotice tool="salarySacrifice" year={thisYear} />}
-        {ready && view === 'calc' && <CalcView {...shared} figures={figures} year={year} example={status === 'example'} onEdit={change} onUse={take} onRates={() => setPanel('rates')} />}
+        {ready && view === 'calc' && <CalcView {...shared} figures={figures} year={year} example={status === 'example'} jump={jump} onEdit={change} onUse={take} onRates={() => setPanel('rates')} />}
         {ready && view === 'steps' && <StepsView {...shared} onCalc={() => showView('calc')} />}
       </main>
       {ready && <RatesPanel open={panel === 'rates'} inputs={inputs} figures={figures} year={year} onEdit={change} onClose={() => setPanel(null)} toasts={covered && toasts} />}

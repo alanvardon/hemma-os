@@ -24,6 +24,9 @@
   .drag-mark { stroke: var(--ink-soft); stroke-width: 1.5; stroke-dasharray: 4 4; }
   .drag-drop { stroke: var(--copper); stroke-width: 1.5; }
   .drag-point { fill: var(--copper); stroke: var(--paper); stroke-width: 3; }
+  .drag-star-shape { fill: var(--accent); stroke: var(--paper); stroke-width: 3; paint-order: stroke; stroke-linejoin: round; }
+  .drag-curve .drag-star text { font-weight: 600; fill: var(--accent); paint-order: stroke; stroke: var(--paper); stroke-width: 5px; stroke-linejoin: round; }
+  .drag-point-star { fill: var(--paper); transform: scale(0.62); }
   .drag-halo { fill: var(--copper); opacity: 0.16; transform-box: fill-box; transform-origin: center; transition: transform 0.35s var(--ease-spring); }
   .drag-curve .drag-amount { font: 400 22px var(--font-display); fill: var(--ink); }
   /* The slider itself lies unseen over the whole drawing. */
@@ -76,12 +79,17 @@
     .drag-line { stroke-dasharray: 1; animation: done-draw 1.2s cubic-bezier(0.5, 0, 0.2, 1) 0.15s backwards; }
     .drag-area { animation: view-late 0.8s 0.8s backwards; }
     .drag-curve :is(.drag-point, .drag-drop, .drag-amount) { animation: view-late 0.4s 1.05s backwards; }
+    .drag-star-shape { animation: view-pop 0.55s cubic-bezier(0.3, 1.6, 0.5, 1) 1.2s backwards; }
+    .drag-star text { animation: view-late 0.4s 1.4s backwards; }
+    .drag-point-star { animation: view-star 0.7s cubic-bezier(0.3, 1.5, 0.5, 1); }
     .drag-halo { animation: view-breathe 2.6s ease-in-out 1.1s infinite; }
     /* Each step grows out of the one above. */
     .step-bar-track i { transform-origin: left; animation: view-grow 0.55s var(--ease-out) calc(var(--n) * 90ms + 150ms) backwards; }
     .step-bar-track i[data-back] { transform-origin: right; }
-    :is(html[data-vt-dir], [data-reveal="wait"]) :is(.drag-line, .drag-area, .drag-point, .drag-drop, .drag-amount, .step-bar-track i) { animation-play-state: paused; }
+    :is(html[data-vt-dir], [data-reveal="wait"]) :is(.drag-line, .drag-area, .drag-star-shape, .drag-point, .drag-drop, .drag-amount, .step-bar-track i) { animation-play-state: paused; }
   }
 }
 @keyframes view-breathe { 50% { opacity: 0.45; } }
 @keyframes view-grow { from { transform: scaleX(0); } }
+@keyframes view-pop { from { opacity: 0; transform: scale(0); } }
+@keyframes view-star { from { transform: scale(0) rotate(-140deg); } }
