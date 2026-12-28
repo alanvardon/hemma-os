@@ -402,28 +402,9 @@ export function defaultTriageMonth(monthKeys: string[], todayISO: string): strin
   return monthKeys.includes(prev) ? prev : 'all'
 }
 
-export function monthsWithOpenItems(items: Item[]): string[] {
-  const set: Record<string, boolean> = {}
-  ;(items || []).forEach(it => { if (it && !it.paid) set[monthKey(it.date_purchased)] = true })
-  return Object.keys(set).sort((a, b) => {
-    if (a === '') return 1; if (b === '') return -1; return b.localeCompare(a)
-  })
-}
-
-export function itemsForMonth(items: Item[], mk: string): Item[] {
-  return (items || []).filter(it => it && monthKey(it.date_purchased) === mk)
-}
-
 /** The months with something left to do, newest first; '' (no date) last. */
 export function monthsLeft(dates: readonly (string | null | undefined)[]): string[] {
   return [...new Set(dates.map(monthKey))].sort((a, b) => (a === '' ? 1 : b === '' ? -1 : b.localeCompare(a)))
-}
-
-/** The one month that sorting and settling are about, or 'all'. A chosen month with
-    nothing left to do is not kept; without a choice it is the month before `todayISO`. */
-export function monthToClose(left: string[], chosen: string | null, todayISO: string): string {
-  if (left.length < 2) return 'all'
-  return chosen !== null && (chosen === 'all' || left.includes(chosen)) ? chosen : defaultTriageMonth(left, todayISO)
 }
 
 export function inScope<T extends { date_purchased: string }>(rows: readonly T[], month: string): T[] {

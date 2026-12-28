@@ -58,10 +58,14 @@ export function useUndo(options: Options) {
     startTimer()
   }, [startTimer])
 
-  const offer = useCallback((message: string, run: () => Promise<unknown>) => {
+  /** `quiet`: without the toast, when there is a button for it where the user is. */
+  const offer = useCallback((message: string, run: () => Promise<unknown>, quiet = false) => {
     action.current = { run }
-    show(message)
-  }, [show])
+    if (!quiet) { show(message); return }
+    stopTimer()
+    open.current = false
+    setState({ message, open: false, canUndo: true })
+  }, [show, stopTimer])
 
   const clear = useCallback(() => {
     action.current = null

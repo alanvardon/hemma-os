@@ -16,27 +16,12 @@ function lastChecked(times: (string | null)[], lang: 'sv' | 'en', today: (time: 
     : at.toLocaleDateString(locale, { day: 'numeric', month: 'short' }).replace('.', '')
 }
 
-/** The user's bank: when it was asked, asking it now, and what it needs from them. */
-export default function BankBox({ feed, onRenew, onConnect }: {
-  feed: BankFeed
-  onRenew: (accountId: string) => void
-  onConnect: () => void
-}) {
+/** What the user's bank needs from them before all their purchases can be here. */
+export function BankNeeds({ feed, onRenew }: { feed: BankFeed; onRenew: (accountId: string) => void }) {
   const t = useMessages(m)
   const v = useMessages(vm).bank
   const { lang } = useLang()
-  const { own, checking, arrived, needs: { ended, ending, failed } } = feed
-  if (!feed.loaded) return null
-  if (!own.length) return (
-    <div className="ma-bank">
-      <span className="view-round" aria-hidden="true"><Icon icon={Landmark} size={20} /></span>
-      <div className="ma-bank-text"><b>{v.none}</b><p>{v.noneText}</p></div>
-      <button type="button" className="btn-quiet" onClick={onConnect}>{v.connect}</button>
-    </div>
-  )
-
-  const works = ended.length < own.length
-  const last = lastChecked(own.map((account) => account.last_sync_at), lang, v.today)
+  const { needs: { ended, ending } } = feed
   const renewButton = (id: string, name: string, go: boolean) => (
     <button type="button" className={go ? 'btn-go' : 'btn-quiet'} disabled={feed.renewing !== null} aria-busy={feed.renewing === id}
       aria-label={t.imp.renewAria(name)} onClick={() => onRenew(id)}>
@@ -59,38 +44,46 @@ export default function BankBox({ feed, onRenew, onConnect }: {
           {renewButton(account.id, account.display_name, false)}
         </div>
       ))}
-      {feed.code ? (
+      {feed.code && (
         <div className="ma-bank">
           <span className="view-round" aria-hidden="true"><Icon icon={Lock} size={20} /></span>
           <div className="ma-bank-text"><b>{v.code}</b><p>{v.codeText}</p></div>
           <button type="button" className="btn-go" onClick={() => void feed.enterCode()}>{v.enterCode}</button>
         </div>
-      ) : works && (
-        <div className={'ma-bank' + (checking ? ' is-busy' : '')} data-bank="">
-          <span className="view-round" aria-hidden="true"><Icon icon={Landmark} size={20} /></span>
-          <div className="ma-bank-text" role="status">
-            {checking ? <><b>{v.asking}</b><p>{v.askingText}</p></> : (
-              <>
-                <b>{own.filter((account) => !ended.includes(account)).map((account) => account.display_name).join(', ')}</b>
-                {feed.failure || failed.length > 0
-                  ? <p className="ma-bank-error">{feed.failure ?? (failed[0].error === 'bank_unavailable' ? t.imp.bankUnavailable : t.imp.fetchFailed(failed[0].account.display_name))}</p>
-                  : (
-                    <p>
-                      {last ? v.last(last) : v.never}
-                      {arrived && ' · ' + (arrived.ids.length ? v.got(arrived.ids.length) : v.nothing)}
-                      {arrived && arrived.unreadable > 0 && t.imp.skippedNote(arrived.unreadable)}
-                    </p>
-                  )}
-              </>
-            )}
-          </div>
-          <span className="ma-wire" aria-hidden="true">{checking && [0, 1, 2, 3, 4].map((i) => <i key={i} style={{ animationDelay: `${i * 0.12}s` }} />)}</span>
-          <button type="button" className="btn-quiet" disabled={checking} aria-busy={checking} onClick={() => void feed.check()}>
-            {feed.failure || failed.length > 0 ? v.retry : v.check}
-          </button>
-        </div>
       )}
-      {works && <p className="ma-private"><Icon icon={Lock} size={16} />{v.private}</p>}
     </>
+  )
+}
+
+/** One line about the user's bank: when it was asked, and asking it now. Without one:
+ *  how purchases can come in by themselves. */
+export function BankLine({ feed, onConnect, onFile }: { feed: BankFeed; onConnect: () => void; onFile: () => void }) {
+  const t = useMessages(m)
+  const v = useMessages(vm).bank
+  const { lang } = useLang()
+  const { own, checking, arrived, needs: { ended, failed } } = feed
+  if (!feed.loaded || feed.code || (own.length && ended.length === own.length)) return null
+  if (!own.length) return (
+    <p className="ma-bank-line">
+      <Icon icon={Landmark} size={17} />
+      <span>{v.none} <button type="button" className="link-btn" onClick={onConnect}>{v.connect}</button> · <button type="button" className="link-btn" onClick={onFile}>{v.file}</button></span>
+    </p>
+  )
+  const last = lastChecked(own.map((account) => account.last_sync_at), lang, v.today)
+  const problem = feed.failure ?? (failed.length ? failed[0].error === 'bank_unavailable' ? t.imp.bankUnavailable : t.imp.fetchFailed(failed[0].account.display_name) : null)
+  return (
+    <p className={'ma-bank-line' + (checking ? ' is-busy' : '')} role="status">
+      <Icon icon={Landmark} size={17} />
+      {checking ? <span>{v.asking} <span className="ma-dots" aria-hidden="true"><i /><i /><i /></span></span> : (
+        <span className={problem ? 'ma-bank-error' : undefined}>
+          {problem ?? <>
+            {last ? v.last(last) : v.never}
+            {arrived && ' · ' + (arrived.ids.length ? v.got(arrived.ids.length) : v.nothing)}
+            {arrived && arrived.unreadable > 0 && t.imp.skippedNote(arrived.unreadable)}
+          </>}
+        </span>
+      )}
+      <button type="button" className="link-btn" disabled={checking} aria-busy={checking} onClick={() => void feed.check()}>{problem ? v.retry : v.check}</button>
+    </p>
   )
 }

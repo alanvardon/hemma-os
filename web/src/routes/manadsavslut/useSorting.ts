@@ -15,7 +15,6 @@ export type Purchase = LabelledPurchase<Bank.InboxRow>
 /** A purchase from the bank and what was chosen for it. `there`: left out since it is
  *  saved already, and not because it isn't shared. */
 export interface Choice { row: Bank.InboxRow; how: Treatment; there?: boolean }
-export type Choices = Readonly<Record<string, Treatment>>
 /** What was saved, and what takes it back. */
 export interface Saved { ids: string[]; restore: () => Promise<void> }
 
@@ -36,36 +35,28 @@ function keepUnmarked(userId: string, rows: Origins): void {
   } catch { /* a full device: the rows come back as "already added?" */ }
 }
 
-
-// Choices that are not added yet, so that they are still there after a reload.
-const CHOICES_KEY = 'hemma-month-end-choices'
-const isTreatment = (how: unknown): how is Treatment => how === 'split' || how === 'full' || how === 'pending' || how === 'exclude'
-/** `second`: the rows that look like a saved purchase and were said to be another one. */
-interface Kept { choices: Choices; second: readonly string[] }
-function readChoices(userId: string): Kept {
-  const nothing: Kept = { choices: {}, second: [] }
+// Rows that look like a saved purchase and were said to be another one, so that they
+// are not asked about again after a reload.
+const SECOND_KEY = 'hemma-month-end-choices'
+function readSecond(userId: string): string[] {
   try {
-    const kept = JSON.parse(localStorage.getItem(CHOICES_KEY) ?? 'null') as { user?: unknown; choices?: unknown; second?: unknown } | null
-    if (kept?.user !== userId) return nothing
-    return {
-      choices: kept.choices && typeof kept.choices === 'object' ? Object.fromEntries(Object.entries(kept.choices).filter(([, how]) => isTreatment(how))) : {},
-      second: Array.isArray(kept.second) ? kept.second.filter((id) => typeof id === 'string') : [],
-    }
-  } catch { return nothing }
+    const kept = JSON.parse(localStorage.getItem(SECOND_KEY) ?? 'null') as { user?: unknown; second?: unknown } | null
+    return kept?.user === userId && Array.isArray(kept.second) ? kept.second.filter((id) => typeof id === 'string') : []
+  } catch { return [] }
 }
-function keepChoices(userId: string, { choices, second }: Kept): void {
+function keepSecond(userId: string, second: readonly string[]): void {
   try {
-    if (Object.keys(choices).length || second.length) localStorage.setItem(CHOICES_KEY, JSON.stringify({ user: userId, choices, second }))
-    else localStorage.removeItem(CHOICES_KEY)
+    if (second.length) localStorage.setItem(SECOND_KEY, JSON.stringify({ user: userId, second }))
+    else localStorage.removeItem(SECOND_KEY)
   } catch { /* a full device: they are here until the page is left */ }
 }
 
 /**
- * Sorting purchases. What is only filled in (`choices`) isn't saved before `add`.
+ * Sorting purchases.
  *
  * What is added leaves the list at once and is then saved: the items FIRST, and the
  * bank rows are marked as decided only when that has worked. An error puts the
- * purchases back, with what was chosen. If only the marking fails, the items are
+ * purchases back. If only the marking fails, the items are
  * saved, so the rows stay hidden (this device knows which items they became) and are
  * marked at a later visit. Nothing is saved twice.
  */
@@ -111,22 +102,17 @@ export function useSorting(monthEnd: MonthEnd, feed: BankFeed) {
   }, [items, underway])
   const talk = useMemo(() => items.filter((item) => !item.paid && item.pending), [items])
 
-  // ── What is filled in, before it is saved ──
-  const [choices, setChoices] = useState<Choices>({})
   useEffect(() => {
     if (!userId) return
-    const kept = readChoices(userId)
-    setChoices((now) => ({ ...kept.choices, ...now }))
-    setNotDuplicates((now) => new Set([...kept.second, ...now]))
+    const kept = readSecond(userId)
+    setNotDuplicates((now) => new Set([...kept, ...now]))
   }, [userId])
   const listRead = inboxRead && !!monthEnd.read
   useEffect(() => {
     if (!userId || !listRead) return
     const there = new Set(inbox.map((row) => row.id))
-    keepChoices(userId, { choices: Object.fromEntries(Object.entries(choices).filter(([id]) => there.has(id))), second: [...notDuplicates].filter((id) => there.has(id)) })
-  }, [userId, listRead, inbox, choices, notDuplicates])
-  const choose = useCallback((id: string, how: Treatment) => setChoices((now) => ({ ...now, [id]: how })), [])
-  const forget = useCallback((ids: ReadonlySet<string>) => setChoices((now) => Object.fromEntries(Object.entries(now).filter(([id]) => !ids.has(id)))), [])
+    keepSecond(userId, [...notDuplicates].filter((id) => there.has(id)))
+  }, [userId, listRead, inbox, notDuplicates])
 
   // Rows that could not be marked last time. Quietly: the purchases are saved, and
   // in the cloud, or the read would not say so.
@@ -186,12 +172,9 @@ export function useSorting(monthEnd: MonthEnd, feed: BankFeed) {
   async function save(chosen: Choice[]): Promise<Saved | null> {
     const saved = await saveRows(chosen)
     if (!saved) return null
-    // What was filled in is there again when it is taken back.
-    const before = Object.entries(choices).filter(([id]) => saved.done.includes(id))
-    forget(new Set(saved.done))
     monthEnd.flashSaved()
     if (!saved.marked) monthEnd.showToast(t.imp.bankNotMarked)
-    return { ids: saved.done, restore: async () => { await saved.restore(); setChoices((now) => ({ ...now, ...Object.fromEntries(before) })) } }
+    return { ids: saved.done, restore: saved.restore }
   }
 
   /** The bank rows first: if that fails nothing has changed, and if the items then
@@ -234,12 +217,6 @@ export function useSorting(monthEnd: MonthEnd, feed: BankFeed) {
     queue.current = run.then(() => {}, () => {})
     return run
   }, [])
-  /** One that was said to be there already is undecided again. False when that failed. */
-  async function reopen(row: Bank.InboxRow): Promise<boolean> {
-    if (!(await allowed())) return false
-    try { await takeBack([row], []) } catch { monthEnd.showToast(v.sort.undoFailed); return false }
-    return true
-  }
 
   // ── Changing it afterwards ──
   const purchases = useMemo(
@@ -287,15 +264,12 @@ export function useSorting(monthEnd: MonthEnd, feed: BankFeed) {
   }
 
   /** Not the same as the saved one: from now on a new purchase, without a choice. */
-  const isNew = useCallback((id: string) => {
-    forget(new Set([id]))
-    setNotDuplicates((now) => new Set([...now, id]))
-  }, [forget])
+  const isNew = useCallback((id: string) => setNotDuplicates((now) => new Set([...now, id])), [])
   /** It is asked about once more whether it is there already. */
   const askAgain = useCallback((id: string) => setNotDuplicates((now) => new Set([...now].filter((one) => one !== id))), [])
   return {
-    history, fresh: groups.fresh, duplicates: groups.duplicates, talk, choices, choose, second: notDuplicates, itemsNow, purchases,
-    saving: underway.length > 0, add, reopen, relabel, isNew, askAgain,
+    history, fresh: groups.fresh, duplicates: groups.duplicates, talk, second: notDuplicates, itemsNow, purchases,
+    saving: underway.length > 0, add, relabel, isNew, askAgain,
   }
 }
 export type Sorting = ReturnType<typeof useSorting>

@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest'
+import { monthTabs, openingMonth, progressOf, readLeftCounts, settledMonths, stepNow, sumState, type Progress } from './month-end-page'
+
+const TODAY = '2026-12-28'
+const item = (date_purchased: string, paid: boolean) => ({ date_purchased, paid })
+
+describe('which month', () => {
+  it('opens on the newest month that is over and has something left', () => {
+    expect(openingMonth(['2026-12', '2026-11', '2026-09'], ['2026-10'], TODAY)).toBe('2026-11')
+    expect(openingMonth(['2026-12', '2026-09'], [], TODAY)).toBe('2026-09')
+    expect(openingMonth(['2027-01'], [], '2027-01-02')).toBe('2027-01')
+    expect(openingMonth(['2026-12', ''], [], TODAY)).toBe('2026-12')
+    expect(openingMonth([''], [], TODAY)).toBe('')
+  })
+  it('with nothing left: the one settled last, or none', () => {
+    expect(openingMonth([], ['2026-11', '2026-10'], TODAY)).toBe('2026-11')
+    expect(openingMonth([], [], TODAY)).toBe('all')
+  })
+  it('a month with something open is not settled', () => {
+    expect(settledMonths([item('2026-10-01', true), item('2026-11-01', true), item('2026-11-09', false), item('2026-12-01', false)])).toEqual(['2026-10'])
+    expect(settledMonths([])).toEqual([])
+  })
+  it('tabs: those left, the one settled last, and the one that is shown, oldest first', () => {
+    expect(monthTabs(['2026-12', '2026-11', ''], ['2026-10', '2026-09'], '2026-11')).toEqual(['2026-10', '2026-11', '2026-12', ''])
+    expect(monthTabs(['2026-12'], ['2026-10'], '2026-11')).toEqual(['2026-10', '2026-11', '2026-12'])
+    expect(monthTabs(['2026-12'], [], 'all')).toEqual(['2026-12'])
+  })
+})
+
+describe('the counts from the database', () => {
+  it('takes only months with whole numbers', () => {
+    expect(readLeftCounts({ '2026-11': 3 })).toEqual({ '2026-11': 3 })
+    expect(readLeftCounts({})).toEqual({})
+    for (const bad of [null, undefined, 3, 'x', [], { november: 3 }, { '2026-11': '3' }, { '2026-11': -1 }, { '2026-11': 1.5 }]) expect(readLeftCounts(bad)).toBeNull()
+  })
+})
+
+describe('how far somebody has come', () => {
+  const of = (month: string, counts: Record<string, number> | null, ...asked: (string | null)[]) =>
+    progressOf({ counts, accounts: asked.map((last_sync_at) => ({ last_sync_at })), month, newest: '2026-12', todayISO: TODAY })
+  it('counts what is left, of the month or of all', () => {
+    expect(of('2026-11', { '2026-11': 3, '2026-12': 1 }, '2026-12-28T08:00:00Z')).toEqual({ kind: 'left', n: 3 })
+    expect(of('all', { '2026-11': 3, '2026-12': 1 })).toEqual({ kind: 'left', n: 4 })
+  })
+  it('does not know when it was not told, or when there is no bank', () => {
+    expect(of('2026-11', null, '2026-12-28T08:00:00Z')).toEqual({ kind: 'unknown' })
+    expect(of('2026-11', {})).toEqual({ kind: 'byHand' })
+  })
+  it('a month is done when the bank was asked after it ended, by Swedish time', () => {
+    expect(of('2026-11', {}, '2026-12-01T08:00:00Z')).toEqual({ kind: 'done' })
+    expect(of('2026-11', {}, '2026-11-30T23:30:00Z')).toEqual({ kind: 'done' })
+    expect(of('2026-11', {}, '2026-11-30T22:30:00Z')).toEqual({ kind: 'stale', since: '2026-11-30' })
+  })
+  it('every card has to have been asked', () => {
+    expect(of('2026-11', {}, '2026-12-05T08:00:00Z', '2026-11-20T08:00:00Z')).toEqual({ kind: 'stale', since: '2026-11-20' })
+    expect(of('2026-11', {}, '2026-12-05T08:00:00Z', null)).toEqual({ kind: 'stale', since: null })
+    expect(of('2026-11', {}, 'not a time')).toEqual({ kind: 'stale', since: null })
+  })
+  it('this month, and all of them, are done for today', () => {
+    for (const month of ['2026-12', 'all']) {
+      expect(of(month, {}, '2026-12-28T05:00:00Z')).toEqual({ kind: 'done' })
+      expect(of(month, {}, '2026-12-27T05:00:00Z')).toEqual({ kind: 'stale', since: '2026-12-27' })
+    }
+  })
+})
+
+describe('what is said about the sum, and the next step', () => {
+  const done: Progress = { kind: 'done' }, left: Progress = { kind: 'left', n: 3 }, byHand: Progress = { kind: 'byHand' }
+  const unknown: Progress = { kind: 'unknown' }, stale: Progress = { kind: 'stale', since: '2026-11-20' }
+  const sum = (over: Partial<Parameters<typeof sumState>[0]>) => sumState({ settled: false, mine: done, talk: 0, partner: done, over: true, ...over })
+  it('is final only when both are known to be done', () => {
+    expect(sum({})).toBe('final')
+    expect(sum({ mine: byHand })).toBe('final')
+    for (const one of [{ mine: left }, { partner: left }, { talk: 1 }, { partner: stale }, { mine: stale }, { mine: unknown }]) expect(sum(one)).toBe('open')
+    expect(sum({ partner: unknown })).toBe('none')
+    expect(sum({ partner: byHand })).toBe('none')
+    expect(sum({ over: false })).toBe('soFar')
+    expect(sum({ settled: true, partner: left })).toBe('settled')
+  })
+  const step = (over: Partial<Parameters<typeof stepNow>[0]>) => stepNow({ chosen: null, settled: false, left: 0, talk: 0, partner: done, checked: false, ...over })
+  it('sorts first, checks when something is not certain, and then settles', () => {
+    expect(step({ left: 2 })).toBe(1)
+    expect(step({ left: 2, chosen: 3 })).toBe(3)
+    expect(step({})).toBe(3)
+    for (const one of [{ partner: left }, { partner: unknown }, { partner: byHand }, { partner: stale }, { talk: 1 }]) {
+      expect(step(one)).toBe(2)
+      expect(step({ ...one, checked: true })).toBe(3)
+    }
+    expect(step({ settled: true, partner: left })).toBe(3)
+  })
+})

@@ -11,7 +11,7 @@ import { defaultSettings, type Item } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
 import { PersistenceError } from '../lib/persistence-error'
 import type { createSupabaseMock } from '../lib/testSupabaseMock'
-import { cloudResult, fresh, hoursAgo, importFile, inDays, openSorting, press, renderMonthEnd, review, sortAs, toast, waiting } from '../test/monthEnd'
+import { cloudResult, fresh, hoursAgo, importFile, inDays, openSorting, press, renderMonthEnd, review, sortAs, status, toast, waiting } from '../test/monthEnd'
 import { redirectTo } from './manadsavslut/redirect'
 
 const state = vi.hoisted(() => ({
@@ -54,7 +54,7 @@ const question = () => screen.findByRole('dialog', { name: TITLE })
 const noQuestion = () => expect(screen.queryByRole('dialog', { name: TITLE })).not.toBeInTheDocument()
 const enterCode = async (code: string) => userEvent.type(within(await question()).getByLabelText('Kod (6 siffror)'), code)
 const cancel = async () => userEvent.click(within(await question()).getByRole('button', { name: 'Avbryt' }))
-const reload = () => renderMonthEnd('sort')
+const reload = () => renderMonthEnd()
 const inboxStates = () => state.mock.tables.bank_inbox.map((r) => r.state)
 
 beforeEach(() => {
@@ -89,7 +89,9 @@ describe('purchases that need a code', () => {
     expect(await screen.findByText('Skriv koden från din app för att se nya köp')).toBeInTheDocument()
     noQuestion()
     expect(waiting()).toBe(0)
-    expect(screen.queryByRole('heading', { name: 'Dina köp är sorterade' })).not.toBeInTheDocument()
+    // Nothing is said to be sorted, or final.
+    expect(status()).toBe('Skriv koden för att se dina nya köp.')
+    expect(screen.queryByText('Allt sorterat')).not.toBeInTheDocument()
 
     await showThem()
     const dialog = await question()
@@ -99,13 +101,6 @@ describe('purchases that need a code', () => {
     await waitFor(() => expect(waiting()).toBe(2))
     noQuestion()
     expect(toast()).toBe('')
-  })
-
-  it('on the first view too', async () => {
-    renderMonthEnd()
-    expect(await screen.findByText(/^Skriv koden från din app för att se nya köp\./)).toBeInTheDocument()
-    noQuestion()
-    expect(screen.queryByText(/^Dina köp är sorterade/)).not.toBeInTheDocument()
   })
 
   it('a check that was due is made once the code is entered', async () => {

@@ -9,7 +9,7 @@ import * as Bank from '../lib/bank-feed-store'
 import { defaultSettings, makeItem, type Item } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
 import { PersistenceError } from '../lib/persistence-error'
-import { bankAccount, chosen, cloudResult, filled, fresh, group, hoursAgo, inBin, inboxRow, inDays, ME, press, purchase, renderMonthEnd, renderSorting, sortAs, sorting, takeBack, toast, toChoose } from '../test/monthEnd'
+import { amount, bankAccount, cloudResult, fresh, hoursAgo, inboxRow, inDays, known, ME, pairs, press, purchase, renderMonthEnd, renderSorting, sortAs, status, step, takeBack, toast, toTalkAbout, undoButton, unknown, waiting } from '../test/monthEnd'
 import { redirectTo } from './manadsavslut/redirect'
 
 vi.mock('../lib/manadsavslut-store')
@@ -19,13 +19,13 @@ vi.mock('../lib/bank-feed-store', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/bank-feed-store')>()
   return {
     ...actual,
-    listBankAccounts: vi.fn(), currentUserId: vi.fn(), syncBanks: vi.fn(), listNewInbox: vi.fn(), requireBankAccess: vi.fn(), restoreInbox: vi.fn(), redecideInbox: vi.fn(),
+    partnerLeft: vi.fn(async () => ({})), listBankAccounts: vi.fn(), currentUserId: vi.fn(), syncBanks: vi.fn(), listNewInbox: vi.fn(), requireBankAccess: vi.fn(), restoreInbox: vi.fn(), redecideInbox: vi.fn(),
     markInbox: vi.fn(), listDecidedInbox: vi.fn(async () => []), updateBankAccount: vi.fn(), listBanks: vi.fn(), startLink: vi.fn(), disconnectBank: vi.fn(),
   }
 })
 
 const settings = defaultSettings()
-const WAITING = /^2 ?nya köp att gå igenom/
+const TWO = 'Du har 2 köp att sortera.'
 const SAVED_NOT_MARKED = 'Sparat, men banklistan kunde inte uppdateras'
 const item = (id: string, over: Partial<Item>): Item => ({ ...makeItem(over), id, created_at: '2026-12-01T00:00:00Z' }) as Item
 
@@ -68,33 +68,33 @@ describe('checking the bank on opening', () => {
       inbox = [...inbox, inboxRow('r3', 'Coop', 80)]
       return [{ id: 'acc1', inserted: 1, pending: 0, skipped: 0 }]
     })
-    renderMonthEnd('sort')
-    expect(await screen.findByRole('button', { name: /^2 ?nya köp att gå igenom/ })).toBeInTheDocument()
+    renderMonthEnd()
+    expect(await screen.findByText(TWO)).toBeInTheDocument()
     expect(Bank.syncBanks).toHaveBeenCalledTimes(1)
     expect(toast()).toBe('')
-    expect(screen.getByRole('link', { name: /Att sortera/ })).toHaveAccessibleName(/2 köp att sortera/)
+    expect(screen.getByRole('link', { name: /^Månaden/ })).toHaveAccessibleName(/2 köp att sortera/)
   })
 
   it('does not ask when the bank was asked an hour ago; the button does', async () => {
-    renderMonthEnd('sort')
-    expect(await screen.findByRole('button', { name: WAITING })).toBeInTheDocument()
+    renderMonthEnd()
+    expect(await screen.findByText(TWO)).toBeInTheDocument()
     expect(Bank.syncBanks).not.toHaveBeenCalled()
     await press('Kolla banken')
     await waitFor(() => expect(Bank.syncBanks).toHaveBeenCalledTimes(1))
     expect(await screen.findByText('Inga nya transaktioner')).toBeInTheDocument()
   })
 
-  it('a check that fails is told in the box, not in a message, and is not tried again on the next visit', async () => {
+  it('a check that fails is told beside the bank, not in a message, and is not tried again on the next visit', async () => {
     old()
     vi.mocked(Bank.syncBanks).mockRejectedValue(new Bank.BankFeedClientError('bank_unavailable'))
-    const first = renderMonthEnd('sort')
+    const first = renderMonthEnd()
     expect(await screen.findByText(/Banken svarar inte just nu/)).toHaveClass('ma-bank-error')
     expect(toast()).toBe('')
-    expect(screen.getByRole('button', { name: WAITING })).toBeInTheDocument()
+    expect(screen.getByText(TWO)).toBeInTheDocument()
     first.unmount()
 
-    renderMonthEnd('sort')
-    expect(await screen.findByRole('button', { name: WAITING })).toBeInTheDocument()
+    renderMonthEnd()
+    expect(await screen.findByText(TWO)).toBeInTheDocument()
     expect(Bank.syncBanks).toHaveBeenCalledTimes(1)
     await press('Kolla banken')
     await waitFor(() => expect(toast()).toMatch(/Banken svarar inte just nu/))
@@ -104,7 +104,7 @@ describe('checking the bank on opening', () => {
   it('a card of the partner is theirs to check: the user is offered to connect their own', async () => {
     vi.mocked(Bank.listBankAccounts).mockResolvedValue([bankAccount('acc1', 'Partnerns kort', 'a', { user_id: 'someone-else', last_sync_at: null })])
     cloud = [item('x1', { description: 'Bio Rio', enter_amount: 300, date_purchased: '2026-11-01' })]
-    renderMonthEnd('sort')
+    renderMonthEnd()
     expect(await screen.findByRole('button', { name: 'Koppla en bank' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Kolla banken' })).not.toBeInTheDocument()
     expect(Bank.syncBanks).not.toHaveBeenCalled()
@@ -121,7 +121,8 @@ describe('sorting', () => {
     expect(vi.mocked(Store.addItems).mock.calls.flatMap(([drafts]) => drafts.map((d) => [d.source, d.fronted_by, d.owed_by, d.enter_amount, d.amount]))).toEqual([
       ['bank:r1', 'a', 'b', 249, 124.5], ['bank:r2', 'b', 'a', -50, -50],
     ])
-    expect(await screen.findByRole('heading', { name: 'Inget kvar att sortera' })).toBeInTheDocument()
+    await waitFor(() => expect(status()).toBe('Dina köp är sorterade.'))
+    expect(step()).toBe(2)
   })
 
   it('"Delas inte" marks the row and saves nothing the partner could see', async () => {
@@ -136,22 +137,21 @@ describe('sorting', () => {
     await renderSorting()
     await sortAs('ICA Maxi', 'Fråga senare')
     await waitFor(() => expect(cloud).toHaveLength(1))
-    expect(inBin('Fråga senare')).toBe(1)
     expect(vi.mocked(Store.addItems).mock.calls[0][0][0]).toMatchObject({ pending: true, source: 'bank:r1' })
-    await press('Stäng och fortsätt senare')
-    await waitFor(() => expect(group('Att prata om')).toEqual(['ICA Maxi']))
+    await press('Visa Kolla')
+    await waitFor(() => expect(toTalkAbout()).toEqual(['ICA Maxi']))
   })
 
   it('undo puts the purchase back: the row first, then the item is deleted', async () => {
     await renderSorting()
     await sortAs('ICA Maxi', 'Dela')
     expect(fresh()).toEqual(['Webhallen'])
-    expect(inBin('Delas')).toBe(1)
+    expect(waiting()).toBe(1)
     await takeBack()
     await waitFor(() => expect(fresh()).toEqual(expect.arrayContaining(['ICA Maxi', 'Webhallen'])))
     expect(Bank.restoreInbox).toHaveBeenCalledWith(['r1'])
     expect(Store.removeItems).toHaveBeenCalledWith(['i1'])
-    expect(inBin('Delas')).toBe(0)
+    expect(waiting()).toBe(2)
     expect(vi.mocked(Bank.restoreInbox).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(Store.removeItems).mock.invocationCallOrder[0])
   })
 
@@ -161,82 +161,46 @@ describe('sorting', () => {
     await sortAs('ICA Maxi', 'Dela')
     await waitFor(() => expect(cloud).toHaveLength(1))
     await takeBack()
-    expect(await within(sorting()).findByText('Det gick inte att ångra. Försök igen.')).toBeInTheDocument()
+    expect(await screen.findByText('Det gick inte att ångra. Försök igen.')).toBeInTheDocument()
     expect(Store.removeItems).not.toHaveBeenCalled()
     expect(fresh()).toEqual(['Webhallen'])
   })
 
-  it('each answer is saved at once, and counts in the sum when the screen is closed', async () => {
+  it('each answer is saved at once and counts in the sum beside it, and the next step opens after the last one', async () => {
     await renderSorting()
     await sortAs('ICA Maxi', 'Dela')
-    await waitFor(() => expect(cloud).toHaveLength(1))
-    expect(toChoose()).toEqual(['Webhallen'])
-    expect(sorting().querySelector('.ma-screen-bar')).toHaveTextContent('1 kvar')
+    await waitFor(() => expect(amount()).toHaveTextContent('124,50 kr'))
+    expect(document.querySelector('.balance-label')).toHaveTextContent('Person B är skyldig Person A för november')
+    expect(unknown()).toEqual(['Webhallen'])
+    expect(waiting()).toBe(1)
+    expect(step()).toBe(1)
     await sortAs('Webhallen', 'Delas inte')
-    const end = await screen.findByRole('heading', { name: 'Inget kvar att sortera' })
-    expect(end.parentElement).toHaveTextContent(/Nu är Person B skyldig Person A för november125 kr/)
-    // What went where, to change here too.
-    expect(group('Delas')).toEqual(['ICA Maxi'])
+    await waitFor(() => expect(step()).toBe(2))
+    expect(screen.getByText('Du har sorterat dina 2 köp')).toBeInTheDocument()
+    // What was chosen, to change here too.
+    await press('Ändra')
     expect(await screen.findByRole('button', { name: 'ICA Maxi: Dela. Ändra' })).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: 'Webhallen: Delas inte. Ändra' })).toBeInTheDocument()
-    await userEvent.click(within(sorting()).getAllByRole('button', { name: 'Klar' })[0])
-    expect(await screen.findByRole('heading', { name: 'Dina köp är sorterade' })).toBeInTheDocument()
   })
 
-  it('choices from before that were never saved are filled in, and approved with one press', async () => {
-    localStorage.setItem('hemma-month-end-choices', JSON.stringify({ user: ME, choices: { r1: 'split' } }))
-    await renderSorting()
-    await waitFor(() => expect(filled()).toEqual(['ICA Maxi']))
-    expect(await chosen('ICA Maxi')).toBe('Dela')
-    expect(toChoose()).toEqual(['Webhallen'])
-    expect(Store.addItems).not.toHaveBeenCalled()
-    await press('Stämmer')
-    await waitFor(() => expect(Bank.markInbox).toHaveBeenCalledWith(['r1'], 'imported'))
-  })
-
-  it('what another user chose on this device is not used', async () => {
-    localStorage.setItem('hemma-month-end-choices', JSON.stringify({ user: 'someone-else', choices: { r1: 'split' } }))
-    await renderSorting()
-    await waitFor(() => expect(toChoose()).toHaveLength(2))
-    expect(filled()).toEqual([])
-  })
-
-  it('what is filled in is saved with one press, and one undo takes it all back, as it was filled in', async () => {
-    localStorage.setItem('hemma-month-end-choices', JSON.stringify({ user: ME, choices: { r1: 'split', r2: 'split' } }))
-    await renderSorting()
-    await waitFor(() => expect(filled()).toHaveLength(2))
-    await sortAs('Webhallen', 'Delas inte')
-    expect(Bank.markInbox).not.toHaveBeenCalled()
-    await press('Stämmer, alla 2')
-    expect(await screen.findByRole('heading', { name: 'Inget kvar att sortera' })).toBeInTheDocument()
-    await waitFor(() => expect(vi.mocked(Bank.markInbox).mock.calls).toEqual([[['r1'], 'imported'], [['r2'], 'dismissed']]))
-    expect(Store.addItems).toHaveBeenCalledTimes(1)
-    await takeBack()
-    await waitFor(() => expect(filled()).toHaveLength(2))
-    expect(await chosen('Webhallen')).toBe('Delas inte')
-    expect(cloud).toEqual([])
-  })
-
-  it('answers are taken back one at a time, the latest first, and the last one also after the screen is closed', async () => {
+  it('answers are taken back one at a time, the latest first', async () => {
     inbox = [...inbox, inboxRow('r3', 'Coop', 80)]
     await renderSorting()
-    const button = within(sorting()).getByRole('button', { name: 'Ångra' })
-    expect(button).toBeDisabled()
+    expect(undoButton()).toBeDisabled()
     await sortAs('ICA Maxi', 'Dela')
     await sortAs('Webhallen', 'Dela')
     await sortAs('Coop', 'Dela')
     await waitFor(() => expect(cloud).toHaveLength(3))
     await takeBack()
-    await waitFor(() => expect(toChoose()).toEqual(['Coop']))
+    await waitFor(() => expect(unknown()).toEqual(['Coop']))
     await takeBack()
-    await waitFor(() => expect(toChoose()).toEqual(expect.arrayContaining(['Coop', 'Webhallen'])))
+    await waitFor(() => expect(unknown()).toEqual(expect.arrayContaining(['Coop', 'Webhallen'])))
     expect(cloud.map((row) => row.description)).toEqual(['ICA Maxi'])
 
-    await press('Stäng och fortsätt senare')
-    expect(await screen.findByText('ICA Maxi: Dela', { selector: '.undo-toast *' })).toBeInTheDocument()
-    await press('Ångra')
+    await takeBack()
     await waitFor(() => expect(cloud).toEqual([]))
-    expect(await screen.findByRole('button', { name: /^3 ?nya köp att gå igenom/ })).toBeInTheDocument()
+    await waitFor(() => expect(waiting()).toBe(3))
+    expect(undoButton()).toBeDisabled()
   })
 
   it('one answered while an earlier one is still being saved is saved after it', async () => {
@@ -254,38 +218,52 @@ describe('sorting', () => {
     await waitFor(() => expect(cloud).toHaveLength(2))
   })
 
-  it('a label changed among those already sorted is saved, and "Ångra" at the top is no longer about it', async () => {
+  it('the last answer is told, and its undo opens the sorting again', async () => {
+    inbox = [inboxRow('r1', 'ICA Maxi', 249)]
+    await renderSorting()
+    await sortAs('ICA Maxi', 'Dela')
+    expect(await screen.findByText('ICA Maxi: Dela', { selector: '.undo-toast *' })).toBeInTheDocument()
+    await waitFor(() => expect(step()).toBe(2))
+    await press('Ångra')
+    await waitFor(() => expect(step()).toBe(1))
+    expect(cloud).toEqual([])
+    await waitFor(() => expect(fresh()).toEqual(['ICA Maxi']))
+  })
+
+  it('one that was changed afterwards can’t be taken back as it was sorted', async () => {
+    inbox = [inboxRow('r1', 'ICA Maxi', 249)]
     await renderSorting()
     await sortAs('ICA Maxi', 'Dela')
     await waitFor(() => expect(Bank.markInbox).toHaveBeenCalledWith(['r1'], 'imported'))
-    await press(/^1 ?Delas$/)
+    await press('Ändra')
     await press('ICA Maxi: Dela. Ändra')
     vi.mocked(Store.updateItem).mockImplementation(async (id, patch) => { cloud = cloud.map((row) => (row.id === id ? { ...row, ...patch } : row)); return cloud.find((row) => row.id === id)! })
     await userEvent.click(within(await screen.findByRole('group', { name: /^Vem betalar för ICA Maxi/ })).getByRole('button', { name: 'Person B betalar allt' }))
     await waitFor(() => expect(cloud[0]).toMatchObject({ split: false, amount: 249 }))
-    expect(document.querySelector('.ma-screen-bar .btn-quiet')).toBeDisabled()
+    // This takes back the change, and the purchase stays sorted.
+    await press('Ångra')
+    await waitFor(() => expect(cloud[0]).toMatchObject({ split: true, amount: 124.5 }))
+    expect(Store.removeItems).not.toHaveBeenCalled()
   })
 
-  it('"Ett i taget" shows one, takes the next when it is answered, and the choice of view is remembered', async () => {
-    const first = renderMonthEnd('sort')
-    await press(WAITING)
-    const screenNow = within(sorting())
-    expect(screenNow.getByRole('radio', { name: 'Ett i taget' })).toBeChecked()
-    expect(await screenNow.findByRole('group', { name: /ICA Maxi/ })).toBeInTheDocument()
-    await userEvent.click(screenNow.getByRole('button', { name: /^Dela lika/ }))
+  it('shows one at a time, takes the next when it is answered, and remembers the choice of view', async () => {
+    const first = renderMonthEnd()
+    expect(await screen.findByRole('button', { name: 'Visa som lista' })).toBeInTheDocument()
+    expect(await screen.findByRole('group', { name: /^Vem betalar för ICA Maxi/ })).toBeInTheDocument()
+    await press(/^Dela lika/)
     await waitFor(() => expect(cloud.map((row) => row.description)).toEqual(['ICA Maxi']))
-    expect(await screenNow.findByRole('group', { name: /Webhallen/ })).toBeInTheDocument()
+    expect(await screen.findByRole('group', { name: /Webhallen/ })).toBeInTheDocument()
     await userEvent.keyboard('{ArrowLeft}')
     await waitFor(() => expect(Bank.markInbox).toHaveBeenCalledWith(['r2'], 'dismissed'))
-    expect(await screen.findByRole('heading', { name: 'Inget kvar att sortera' })).toBeInTheDocument()
+    await waitFor(() => expect(step()).toBe(2))
     first.unmount()
 
     inbox = [inboxRow('r5', 'Coop', 80)]
     const second = await renderSorting() // changes to the list
     second.unmount()
-    renderMonthEnd('sort')
-    await press(/^1 ?nytt köp att gå igenom/)
-    expect(within(sorting()).getByRole('radio', { name: 'Lista' })).toBeChecked()
+    renderMonthEnd()
+    expect(await screen.findByRole('button', { name: 'Ett i taget' })).toBeInTheDocument()
+    expect(fresh()).toEqual(['Coop'])
   })
 
   it('a purchase that is pressed twice is saved once', async () => {
@@ -305,11 +283,10 @@ describe('sorting', () => {
     vi.mocked(Store.addItems).mockRejectedValue(new TypeError('Failed to fetch'))
     await renderSorting()
     await sortAs('ICA Maxi', 'Dela')
-    // Told on the screen where the user is looking.
-    expect(await within(sorting()).findByText(/Ingen anslutning/)).toBeInTheDocument()
-    await waitFor(() => expect(toChoose()).toContain('ICA Maxi'))
-    expect(inBin('Delas')).toBe(0)
-    expect(within(sorting()).getByRole('button', { name: 'Ångra' })).toBeDisabled()
+    expect(await screen.findByText(/Ingen anslutning/)).toBeInTheDocument()
+    await waitFor(() => expect(unknown()).toContain('ICA Maxi'))
+    expect(amount()).toBeNull()
+    expect(undoButton()).toBeDisabled()
     expect(Bank.markInbox).not.toHaveBeenCalled()
     vi.mocked(Store.addItems).mockResolvedValue([])
     await sortAs('ICA Maxi', 'Dela')
@@ -320,7 +297,7 @@ describe('sorting', () => {
     vi.mocked(Bank.markInbox).mockRejectedValue(new Bank.BankFeedClientError('db_error'))
     await renderSorting()
     await sortAs('ICA Maxi', 'Delas inte')
-    expect(await within(sorting()).findByText('Köpet kunde inte lämnas utanför. Försök igen.')).toBeInTheDocument()
+    expect(await screen.findByText('Köpet kunde inte lämnas utanför. Försök igen.')).toBeInTheDocument()
     await waitFor(() => expect(fresh()).toContain('ICA Maxi'))
   })
 
@@ -336,7 +313,7 @@ describe('sorting', () => {
     await renderSorting()
     await waitFor(() => expect(Bank.markInbox).toHaveBeenCalledWith(['r1'], 'imported'))
     expect(fresh()).toEqual(['Webhallen'])
-    expect(group('Redan med?')).toEqual([])
+    expect(pairs()).toEqual([])
     expect(Store.addItems).toHaveBeenCalledTimes(1)
   })
 
@@ -349,7 +326,7 @@ describe('sorting', () => {
     localStorage.clear()
 
     await renderSorting()
-    await waitFor(() => expect(group('Redan med?')).toEqual(['ICA Maxi']))
+    await waitFor(() => expect(pairs()).toEqual(['ICA Maxi']))
     expect(fresh()).toEqual(['Webhallen'])
   })
 
@@ -361,9 +338,9 @@ describe('sorting', () => {
     vi.mocked(Store.listItemsDetailed).mockImplementation(async () => ({ ...cloudResult(cloud), source: 'cache', degraded: true }))
     await renderSorting()
     await sortAs('ICA Maxi', 'Dela')
-    expect(await within(sorting()).findByText(/Ingen anslutning/)).toBeInTheDocument()
+    expect(await screen.findByText(/Ingen anslutning/)).toBeInTheDocument()
     await waitFor(() => expect(fresh()).toEqual(['Webhallen']))
-    expect(group('Redan med?')).toEqual([])
+    expect(pairs()).toEqual([])
     expect(Bank.markInbox).not.toHaveBeenCalled()
   })
 
@@ -398,39 +375,38 @@ describe('sorting', () => {
       await renderSorting()
       await press(/^Samma köp/)
       await waitFor(() => expect(Bank.markInbox).toHaveBeenCalledWith(['r1'], 'dismissed'))
-      await waitFor(() => expect(screen.queryByRole('heading', { name: /^Redan med/ })).toBeNull())
-      expect(await screen.findByRole('heading', { name: 'Inget kvar att sortera' })).toBeInTheDocument()
+      await waitFor(() => expect(status()).toBe('Dina köp är sorterade.'))
       expect(Store.addItems).not.toHaveBeenCalled()
       expect(cloud).toHaveLength(1)
-      // Said by mistake: it can be asked about again.
-      expect(screen.getByRole('heading', { name: /^Fanns redan/ })).toBeInTheDocument()
-      await press('Fråga igen om ICA Maxi')
-      await waitFor(() => expect(group('Redan med?')).toEqual(['ICA Maxi']))
-      expect(Bank.restoreInbox).toHaveBeenCalledWith(['r1'])
-      expect(within(sorting()).getByRole('button', { name: 'Ångra' })).toBeDisabled()
     })
 
-    it('says that nothing new is left also when there is something to talk about', async () => {
+    it('what is only to talk about is said, and does not keep the sorting open', async () => {
       cloud = [twin('x1'), item('x2', { description: 'Present', enter_amount: 560, date_purchased: '2026-11-20', fronted_by: 'a', pending: true })]
       await renderSorting()
-      await screen.findByRole('heading', { name: /^Redan med/ })
-      expect(screen.queryByText('Alla nya köp är sorterade')).toBeNull()
       await press(/^Samma köp/)
-      expect(await screen.findByRole('heading', { name: 'Inget kvar att sortera' })).toBeInTheDocument()
-      expect(within(sorting()).getByText('Bara 1 kvar att prata om. Det kan vänta.')).toBeInTheDocument()
-      await userEvent.click(within(sorting()).getAllByRole('button', { name: 'Klar' })[0])
-      expect(await screen.findByRole('heading', { name: 'Alla nya köp är sorterade' })).toBeInTheDocument()
-      expect(screen.getByText('Bara 1 kvar att prata om. Det kan vänta.')).toBeInTheDocument()
+      await waitFor(() => expect(status()).toBe('Dina köp är sorterade. Ni har 1 att prata om.'))
+      expect(step()).toBe(2)
+      expect(toTalkAbout()).toEqual(['Present'])
     })
 
-    it('only that pair goes: what is filled in for the others is not saved with it', async () => {
+    it('the arrow keys sort the next one right after it, without a press in between', async () => {
+      cloud = [twin('x1')]
+      inbox = [inboxRow('r1', 'ICA Maxi', 249), inboxRow('r3', 'Webhallen', 80, { date_purchased: '2026-11-20' })]
+      renderMonthEnd()
+      await press(/^Samma köp/)
+      await screen.findByRole('group', { name: /^Vem betalar för Webhallen/ })
+      expect(document.activeElement).toHaveClass('ma-queue')
+      await userEvent.keyboard('{ArrowRight}')
+      await waitFor(() => expect(cloud.map((row) => row.description)).toEqual(['Webhallen', 'ICA Maxi']))
+    })
+
+    it('only that pair goes: the others are not saved with it', async () => {
       cloud = [twin('x1')]
       inbox = [inboxRow('r1', 'ICA Maxi', 249), inboxRow('r3', 'Webhallen', 80)]
-      localStorage.setItem('hemma-month-end-choices', JSON.stringify({ user: ME, choices: { r3: 'split' } }))
       await renderSorting()
       await press(/^Samma köp/)
-      await waitFor(() => expect(group('Redan med?')).toEqual([]))
-      expect(filled()).toEqual(['Webhallen'])
+      await waitFor(() => expect(pairs()).toEqual([]))
+      expect(fresh()).toEqual(['Webhallen'])
       expect(vi.mocked(Bank.markInbox).mock.calls.flatMap(([ids]) => ids)).toEqual(['r1'])
       expect(Store.addItems).not.toHaveBeenCalled()
     })
@@ -441,7 +417,7 @@ describe('sorting', () => {
       await press(/^Samma köp/)
       await waitFor(() => expect(Bank.markInbox).toHaveBeenCalled())
       await takeBack()
-      await waitFor(() => expect(group('Redan med?')).toEqual(['ICA Maxi']))
+      await waitFor(() => expect(pairs()).toEqual(['ICA Maxi']))
       expect(Bank.restoreInbox).toHaveBeenCalledWith(['r1'])
       expect(Store.removeItems).not.toHaveBeenCalled()
       expect(JSON.stringify(localStorage)).not.toContain('exclude')
@@ -452,10 +428,10 @@ describe('sorting', () => {
       vi.mocked(Bank.markInbox).mockRejectedValue(new Bank.BankFeedClientError('db_error'))
       await renderSorting()
       await press(/^Samma köp/)
-      expect(await within(sorting()).findByText('Köpet kunde inte lämnas utanför. Försök igen.')).toBeInTheDocument()
-      await waitFor(() => expect(group('Redan med?')).toEqual(['ICA Maxi']))
+      expect(await screen.findByText('Köpet kunde inte lämnas utanför. Försök igen.')).toBeInTheDocument()
+      await waitFor(() => expect(pairs()).toEqual(['ICA Maxi']))
       expect(screen.queryByText('Räknas en gång. Det från banken tas inte med.')).toBeNull()
-      await waitFor(() => expect(screen.queryByRole('heading', { name: 'Inget kvar att sortera' })).toBeNull())
+      expect(step()).toBe(1)
     })
 
     it('"Två olika köp" makes it a new one to choose for, also after a reload', async () => {
@@ -463,7 +439,7 @@ describe('sorting', () => {
       const first = await renderSorting()
       await press(/^Två olika köp/)
       await waitFor(() => expect(fresh()).toEqual(['ICA Maxi']))
-      expect(group('Redan med?')).toEqual([])
+      expect(pairs()).toEqual([])
       first.unmount()
       await renderSorting()
       await waitFor(() => expect(fresh()).toEqual(['ICA Maxi']))
@@ -475,11 +451,10 @@ describe('sorting', () => {
       cloud = [twin('x1'), item('x3', { description: 'ICA Maxi', enter_amount: 90, date_purchased: '2026-10-10', fronted_by: 'a' })]
       await renderSorting()
       await press(/^Två olika köp/)
-      await waitFor(() => expect(toChoose()).toEqual(['ICA Maxi']))
-      expect(filled()).toEqual([])
-      expect(await chosen('ICA Maxi')).toBeNull()
+      await waitFor(() => expect(unknown()).toEqual(['ICA Maxi']))
+      expect(known()).toEqual([])
       await takeBack()
-      await waitFor(() => expect(group('Redan med?')).toEqual(['ICA Maxi']))
+      await waitFor(() => expect(pairs()).toEqual(['ICA Maxi']))
       expect(Bank.markInbox).not.toHaveBeenCalled()
     })
 
@@ -498,16 +473,6 @@ describe('sorting', () => {
       await waitFor(() => expect(vi.mocked(Bank.markInbox).mock.calls.flatMap(([ids, state]) => (state === 'dismissed' ? ids : [])).sort()).toEqual(['r1', 'r3']))
       expect(Store.addItems).not.toHaveBeenCalled()
     })
-
-    it('a choice made before the purchase was saved elsewhere doesn’t save it twice: it is asked about first', async () => {
-      localStorage.setItem('hemma-month-end-choices', JSON.stringify({ user: ME, choices: { r1: 'split' } }))
-      cloud = [twin('x1')]
-      await renderSorting()
-      await waitFor(() => expect(group('Redan med?')).toEqual(['ICA Maxi']))
-      expect(filled()).toEqual([])
-      expect(screen.queryByRole('button', { name: /^Stämmer/ })).toBeNull()
-      expect(Store.addItems).not.toHaveBeenCalled()
-    })
   })
 
   it('two equal purchases on one day are two purchases', async () => {
@@ -515,10 +480,9 @@ describe('sorting', () => {
     await renderSorting()
     await sortAs('Kaffebaren', 'Dela')
     await waitFor(() => expect(Bank.markInbox).toHaveBeenCalledTimes(2))
-    expect(group('Redan med?')).toEqual([])
-    // The shop has a last time now, but the other one stays where it was seen.
-    expect(toChoose()).toEqual(['Kaffebaren'])
-    expect(filled()).toEqual([])
+    expect(pairs()).toEqual([])
+    // The other one is still to be decided, now with a last time.
+    expect(known()).toEqual(['Kaffebaren'])
     await sortAs('Kaffebaren', 'Dela')
     await waitFor(() => expect(cloud).toHaveLength(2))
   })
@@ -533,26 +497,25 @@ describe('a bank link that ends', () => {
     vi.mocked(Bank.listBankAccounts).mockResolvedValue([bankAccount('acc1', 'Kort 1', 'a'), bankAccount('acc2', 'Kort 2', 'b', bank)])
     vi.mocked(Bank.syncBanks).mockResolvedValue([{ id: 'acc1', inserted: 0, pending: 0, skipped: 0 }, { id: 'acc2', inserted: 0, pending: 0, skipped: 0, error: 'consent_expired' }])
     vi.mocked(Bank.startLink).mockResolvedValue('https://bank.example/auth')
-    renderMonthEnd('sort')
+    renderMonthEnd()
     await press('Kolla banken')
     expect(await screen.findByText('Kopplingen till Kort 2 har gått ut')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: WAITING })).toBeInTheDocument()
+    expect(screen.getByText(TWO)).toBeInTheDocument()
     await press('Förnya kopplingen till Kort 2')
     await waitFor(() => expect(redirectTo).toHaveBeenCalledWith('https://bank.example/auth'))
     expect(Bank.startLink).toHaveBeenCalledWith({ aspsp_name: 'Fiktiv Bank', country: 'SE', fronted_by: 'b' })
   })
 
-  it('is told on the first view too, where a sum without the purchases would look complete', async () => {
+  it('is told above the month, where a sum without the purchases would look complete', async () => {
     oneCard({ ...bank, consent_valid_until: inDays(-1) })
     renderMonthEnd()
-    expect(await screen.findByText(/Kopplingen till Kort 1 har gått ut\./)).toBeInTheDocument()
-    await press('Visa')
+    expect(await screen.findByText(/Kopplingen till Kort 1 har gått ut/)).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: RENEW })).toBeInTheDocument()
   })
 
   it('is told 10 days ahead, but not 20, and not for the partner’s card', async () => {
     oneCard({ ...bank, consent_valid_until: inDays(10) })
-    const first = renderMonthEnd('sort')
+    const first = renderMonthEnd()
     expect(await screen.findByText(/^Bankkopplingen till Kort 1 går ut \d{1,2} [a-zé]+ \d{4}$/)).toBeInTheDocument()
     first.unmount()
 
@@ -560,7 +523,7 @@ describe('a bank link that ends', () => {
       bankAccount('acc1', 'Kort 1', 'a', { consent_valid_until: inDays(20) }),
       bankAccount('acc2', 'Partnerns kort', 'b', { user_id: 'someone-else', consent_valid_until: inDays(3) }),
     ])
-    renderMonthEnd('sort')
+    renderMonthEnd()
     await screen.findByRole('button', { name: 'Kolla banken' })
     expect(screen.queryByText(/Bankkopplingen till/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Förnya/ })).not.toBeInTheDocument()
@@ -572,7 +535,7 @@ describe('a bank link that ends', () => {
   ] as const)('a renewal that fails (%s) is told, and can be pressed again', async (code, text) => {
     oneCard({ ...bank, consent_valid_until: inDays(10) })
     vi.mocked(Bank.startLink).mockRejectedValue(new Bank.BankFeedClientError(code))
-    renderMonthEnd('sort')
+    renderMonthEnd()
     await press(RENEW)
     expect(await screen.findByText(text)).toBeInTheDocument()
     expect(redirectTo).not.toHaveBeenCalled()
@@ -583,7 +546,7 @@ describe('a bank link that ends', () => {
     oneCard({ consent_valid_until: inDays(2) }, 'b')
     vi.mocked(Bank.listBanks).mockResolvedValue([{ name: 'Fiktiv Bank', country: 'SE', max_validity_days: 180 }])
     vi.mocked(Bank.startLink).mockRejectedValue(new Bank.BankFeedClientError('rate_limited'))
-    renderMonthEnd('sort')
+    renderMonthEnd()
     await press(RENEW)
     await userEvent.click(await screen.findByRole('button', { name: 'Fiktiv Bank' }))
     await press('Fortsätt till BankID')

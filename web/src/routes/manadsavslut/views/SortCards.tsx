@@ -10,9 +10,11 @@ import type { SortCard } from './useTriage'
 /** How far a card is dragged before letting go counts. */
 const FAR_ENOUGH = 90
 const WAYS = { split: [1.15, 0, 14], exclude: [-1.15, 0, -14], full: [0, -1.3, 0], pending: [0, 1.1, 0] } as const
+const ARROWS = { split: '→', exclude: '←', full: '↑', pending: '↓' } as const
 const KEYS: Record<string, Treatment> = { ArrowRight: 'split', ArrowLeft: 'exclude', ArrowUp: 'full', ArrowDown: 'pending' }
 
-/** The purchases as a pile of cards: swiped, pressed or sorted with the arrow keys. */
+/** The purchases as a pile of cards: swiped, pressed or sorted with the arrow keys. What
+ *  was chosen last time in the same shop is the big button; nothing is chosen for you. */
 export default function SortCards({ cards, labelOf, ask, onChoose }: {
   cards: readonly SortCard[]
   labelOf: (how: Treatment, payer: Person, amount: number) => string
@@ -20,6 +22,7 @@ export default function SortCards({ cards, labelOf, ask, onChoose }: {
   onChoose: (card: SortCard, how: Treatment) => void
 }) {
   const t = useMessages(vm).sort
+  const group = useRef<HTMLDivElement>(null)
   const pile = useRef<HTMLDivElement>(null)
   const drag = useRef<{ id: number; from: number; at: number } | null>(null)
   const top = cards[0]
@@ -55,10 +58,12 @@ export default function SortCards({ cards, labelOf, ask, onChoose }: {
   const latest = useRef(choose)
   useEffect(() => { latest.current = choose })
   useEffect(() => {
+    // Up and down scroll the page, unless the focus is here.
     const onKey = (event: KeyboardEvent) => {
-      const how = KEYS[event.key]
-      if (!how || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || isModalOpen(pile.current?.closest('dialog'))) return
-      if ((event.target as Element).closest?.('input, select, textarea, [role="radiogroup"], [role="menu"]')) return
+      const how = KEYS[event.key], at = event.target as Element
+      const around = at === document.body || at === group.current?.closest('.ma-queue')
+      const here = !!group.current?.contains(at) || (around && !event.key.endsWith('Up') && !event.key.endsWith('Down'))
+      if (!how || !here || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || isModalOpen()) return
       event.preventDefault()
       latest.current(how)
     }
@@ -88,7 +93,7 @@ export default function SortCards({ cards, labelOf, ask, onChoose }: {
 
   if (!top) return null
   return (
-    <div className="ma-cards">
+    <div className="ma-cards" ref={group}>
       <div className="ma-pile" ref={pile}>
         {cards.slice(0, 3).map((card, i) => (
           <article key={card.id} className="ma-card" data-top={i === 0 ? '' : undefined} style={{ '--depth': i, zIndex: 3 - i } as CSSProperties} inert={i > 0}
@@ -101,10 +106,11 @@ export default function SortCards({ cards, labelOf, ask, onChoose }: {
         ))}
       </div>
       <div className="ma-card-buttons" role="group" aria-label={ask(top.name, top.amount)}>
-        <button type="button" className="btn-quiet" onClick={() => choose('exclude')}>{t.own}<kbd aria-hidden="true">←</kbd></button>
-        <button type="button" className="btn-quiet" onClick={() => choose('full')}>{labelOf('full', top.payer, top.amount)}<kbd aria-hidden="true">↑</kbd></button>
-        <button type="button" className="btn-quiet" onClick={() => choose('pending')}>{t.later}<kbd aria-hidden="true">↓</kbd></button>
-        <button type="button" className="btn-go" onClick={() => choose('split')}>{t.splitLong}<kbd aria-hidden="true">→</kbd></button>
+        {(['exclude', 'full', 'pending', 'split'] as const).map((how) => (
+          <button key={how} type="button" data-how={how} className={how === (top.last ?? 'split') ? 'btn-go' : 'btn-quiet'} onClick={() => choose(how)}>
+            <span>{how === 'split' ? t.splitLong : labelOf(how, top.payer, top.amount)}{how === top.last && <small>{t.lastTime}</small>}</span><kbd aria-hidden="true">{ARROWS[how]}</kbd>
+          </button>
+        ))}
       </div>
       <p className="ma-swipe">{t.swipe}</p>
     </div>

@@ -17,7 +17,7 @@ vi.mock('../lib/bank-feed-store', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/bank-feed-store')>()
   return {
     ...actual,
-    listBankAccounts: vi.fn(), currentUserId: vi.fn(), syncBanks: vi.fn(), listNewInbox: vi.fn(), requireBankAccess: vi.fn(), restoreInbox: vi.fn(),
+    partnerLeft: vi.fn(async () => ({})), listBankAccounts: vi.fn(), currentUserId: vi.fn(), syncBanks: vi.fn(), listNewInbox: vi.fn(), requireBankAccess: vi.fn(), restoreInbox: vi.fn(),
     markInbox: vi.fn(), redecideInbox: vi.fn(), listDecidedInbox: vi.fn(), updateBankAccount: vi.fn(), listBanks: vi.fn(), startLink: vi.fn(), disconnectBank: vi.fn(),
   }
 })
@@ -109,7 +109,7 @@ describe('the labels', () => {
   it('an undecided one leads to where it is decided', async () => {
     await open()
     await press('Välj för Coop')
-    expect(within(await screen.findByRole('dialog', { name: 'Gå igenom nya köp' })).getByRole('group', { name: /Coop/ })).toBeInTheDocument()
+    expect(within(await screen.findByRole('group', { name: 'Köp att sortera' })).getByRole('group', { name: /Coop/ })).toBeInTheDocument()
   })
 
   it('change who pays, with undo', async () => {
@@ -197,6 +197,7 @@ describe('a label that could not be changed', () => {
 describe('what it was for', () => {
   it('says the kinds and their amounts, and shows and opens the purchases of one', async () => {
     renderMonthEnd()
+    await press('Visa Kolla')
     const groceries = await screen.findByRole('button', { name: /^Matvaror/ })
     expect(groceries).toHaveTextContent('Hemköp')
     expect(groceries).toHaveTextContent('120 kr')

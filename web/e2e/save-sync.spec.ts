@@ -155,6 +155,7 @@ async function mockBackend(page: Page): Promise<Backend> {
     mortgages,
     mortgage_rate_periods: periods,
     monthend_items: monthendItems,
+    monthend_payments: [],
     scenarios,
     attic_plans: atticPlans,
     cv_documents: cvDocuments,
@@ -367,6 +368,28 @@ async function mockBackend(page: Page): Promise<Backend> {
         status: 'applied',
         revisions: Object.fromEntries(body.p_ids.map((id) => [`${body.p_resource}:${id}`, null])),
       }
+      receipts.set(body.p_operation_id, response)
+      return route.fulfill({ json: response })
+    }
+    // How many purchases the other person has left to sort: none.
+    if (path === '/rest/v1/rpc/bank_left_to_sort') return route.fulfill({ json: {} })
+    // Settling: the payment and its items in one step, mirroring sync_settle_items.
+    if (path === '/rest/v1/rpc/sync_settle_items' && req.method() === 'POST') {
+      const body = req.postDataJSON() as { p_operation_id: string; p_payment: { id: string; item_ids: string[] }; p_expected_revisions: Record<string, number | null> }
+      const prior = receipts.get(body.p_operation_id)
+      if (prior) return route.fulfill({ json: prior })
+      const rows = monthendItems.filter((row) => body.p_payment.item_ids.includes(String(row.id)))
+      const current = Object.fromEntries(rows.map((row) => [`monthend_items:${String(row.id)}`, Number(row.revision)]))
+      if (rows.some((row) => row.paid) || Object.entries(current).some(([key, revision]) => body.p_expected_revisions[key] !== revision)) {
+        return route.fulfill({ json: { status: 'conflict', revisions: current } })
+      }
+      resources.monthend_payments.push({ created_at: new Date().toISOString(), ...body.p_payment, revision: 1 })
+      const revisions: Record<string, number> = { [`monthend_payments:${body.p_payment.id}`]: 1 }
+      for (const row of rows) {
+        Object.assign(row, { paid: true, payment_id: body.p_payment.id, revision: Number(row.revision) + 1 })
+        revisions[`monthend_items:${String(row.id)}`] = Number(row.revision)
+      }
+      const response = { status: 'applied', revisions }
       receipts.set(body.p_operation_id, response)
       return route.fulfill({ json: response })
     }
@@ -1905,13 +1928,12 @@ function seedBank(backend: Backend) {
   })
 }
 
+/** The sum of the month. Its digits roll, so the exact value is read from the card. */
+const theSum = (page: Page) => page.locator('.ma-sum')
 /** An undecided purchase, by its name. */
-const toSort = (page: Page, name: string) => page.locator('.ma-screen .ma-stage:not([inert]) [data-row]').filter({ hasText: name })
-/** Opens the screen where the purchases from the bank are gone through, as a list. */
-async function openSorting(page: Page) {
-  await page.getByRole('button', { name: /att gå igenom/ }).click()
-  await page.getByRole('radio', { name: 'Lista' }).click()
-}
+const toSort = (page: Page, name: string) => page.locator('.ma-queue .ma-stage:not([inert]) li [data-row]').filter({ hasText: name })
+/** Shows the purchases from the bank as a list. */
+const openSorting = (page: Page) => page.getByRole('button', { name: 'Visa som lista' }).click()
 
 test('bank feed: opening asks the bank by itself, and what is sorted is there after a reload', async ({ page }) => {
   const errors = trackPageErrors(page)
@@ -1930,12 +1952,11 @@ test('bank feed: opening asks the bank by itself, and what is sorted is there af
     { id: 'cccccccc-0000-4000-8000-000000000003', date_purchased: '2026-11-22', description: 'Retur Testkläder', charge: -120.5, created_at: '2026-12-01T10:00:02Z' },
   )
   await page.goto('/#/manadsavslut')
-  // Not counted before they are sorted: only the saved one is.
-  await page.getByRole('button', { name: 'Gör upp november' }).click()
-  await expect(page.locator('dialog[open] .sum-row', { hasText: 'Köp som stängs' })).toContainText('1')
-  await expect(page.locator('dialog[open] .sum-row', { hasText: 'Inte sorterade' })).toContainText('3')
-  await page.getByRole('button', { name: 'Avbryt' }).click()
-  await page.getByRole('link', { name: /^Att sortera.*3 köp att sortera/ }).click()
+  // Not counted before they are sorted: only the saved one is, and the page says so.
+  await expect(page.getByRole('heading', { name: 'November', level: 1 })).toBeVisible()
+  await expect(theSum(page)).toHaveAttribute('data-sum', '124.5')
+  await expect(page.locator('.ma-sum-state')).toHaveText('Inte slutlig än')
+  await expect(page.getByText('Du har 3 köp att sortera.')).toBeVisible()
 
   await openSorting(page)
   await toSort(page, 'Testbageriet').getByRole('button', { name: 'Dela', exact: true }).click()
@@ -1943,13 +1964,16 @@ test('bank feed: opening asks the bank by itself, and what is sorted is there af
   // Each answer is saved at once: after a reload in the middle only the rest is left.
   await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['new', 'imported', 'new'])
   await page.reload()
-  await page.getByRole('button', { name: /^2\s?nya köp att gå igenom/ }).click()
-  await expect(page.getByRole('radio', { name: 'Lista' })).toBeChecked()
+  await expect(page.getByText('Du har 2 köp att sortera.')).toBeVisible()
+  // Still shown as a list.
+  await expect(page.getByRole('button', { name: 'Ett i taget' })).toBeVisible()
   await toSort(page, 'ICA Testbutik').getByRole('button', { name: /^Samma köp/ }).click()
   await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['dismissed', 'imported', 'new'])
-  await expect(page.getByRole('heading', { name: /^Redan med/ })).toHaveCount(0)
+  await expect(toSort(page, 'ICA Testbutik')).toHaveCount(0)
   await toSort(page, 'Retur Testkläder').getByRole('button', { name: 'Dela', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Inget kvar att sortera' })).toBeVisible()
+  // The next step opens, with the sum of what is there now: 124,50 + 591,70 - 60,25.
+  await expect(page.getByText('Dina köp är sorterade.')).toBeVisible()
+  await expect(theSum(page)).toHaveAttribute('data-sum', '655.95')
   await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['dismissed', 'imported', 'imported'])
 
   await page.goto('/#/manadsavslut?view=purchases')
@@ -1970,7 +1994,7 @@ test('bank feed: opening asks the bank by itself, and what is sorted is there af
 
   // The bank has just been asked, so a reload doesn't ask again. The button does.
   expect(backend.bank.syncCalls).toBe(1)
-  await page.getByRole('link', { name: /^Att sortera/ }).click()
+  await page.getByRole('link', { name: /^Månaden/ }).click()
   await page.getByRole('button', { name: 'Kolla banken' }).click()
   await expect(page.getByText('Inga nya transaktioner')).toBeVisible()
   expect(backend.bank.syncCalls).toBe(2)
@@ -1982,7 +2006,7 @@ test('bank feed: undo makes a sorted purchase undecided again, also after a relo
   const backend = await mockBackend(page)
   seedBank(backend)
   backend.bank.feed.push({ id: 'cccccccc-0000-4000-8000-000000000002', date_purchased: '2026-11-21', description: 'Testbageriet', charge: 1183.4, created_at: '2026-12-01T10:00:01Z' })
-  await page.goto('/#/manadsavslut?view=sort')
+  await page.goto('/#/manadsavslut')
   await openSorting(page)
   await toSort(page, 'Testbageriet').getByRole('button', { name: 'Dela', exact: true }).click()
   await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['imported'])
@@ -1991,8 +2015,30 @@ test('bank feed: undo makes a sorted purchase undecided again, also after a relo
   await expect.poll(() => [backend.bank.inbox.map((r) => r.state), backend.monthendItems.length]).toEqual([['new'], 0])
 
   await page.reload()
-  await openSorting(page)
   await expect(toSort(page, 'Testbageriet')).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('month page: settled with one press, and still settled after a reload', async ({ page }) => {
+  const errors = trackPageErrors(page)
+  const backend = await mockBackend(page)
+  const purchase = (n: number, description: string, enter_amount: number, fronted_by: 'a' | 'b') => ({
+    id: `dddddddd-0000-4000-8000-00000000000${n}`, created_at: '2026-11-25T10:00:00Z', revision: 1,
+    date_purchased: '2026-11-20', description, enter_amount, split: true, amount: enter_amount / 2,
+    fronted_by, owed_by: fronted_by === 'a' ? 'b' as const : 'a' as const, paid: false, pending: false, payment_id: null, note: '',
+    personal_items: [], personal_a: 0, personal_b: 0,
+  })
+  backend.monthendItems.push(purchase(1, 'Testbutik', 812, 'a'), purchase(2, 'Testbuss', 264, 'b'))
+  await page.goto('/#/manadsavslut')
+  await expect(theSum(page)).toHaveAttribute('data-sum', '274')
+  await page.getByRole('button', { name: 'Summan stämmer' }).click()
+  await page.getByRole('button', { name: 'Gör upp november' }).click()
+  await expect(page.getByRole('heading', { name: 'November är uppgjord' })).toBeVisible()
+
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'November är uppgjord' })).toBeVisible()
+  await page.getByRole('button', { name: 'Visa eller öppna igen' }).click()
+  await expect(page.locator('dialog[open]')).toContainText('274')
   expect(errors).toEqual([])
 })
 
@@ -2002,9 +2048,7 @@ test('bank feed: an expired consent shows a renewal notice on the account', asyn
   seedBank(backend)
   backend.bank.syncError = 'consent_expired'
   await page.goto('/#/manadsavslut')
-  // On the first view as well: the sum there can lack purchases.
-  await expect(page.getByText('Kopplingen till Testbanken kort har gått ut.')).toBeVisible()
-  await page.getByRole('button', { name: 'Visa' }).click()
+  // Above the month: the sum there can lack purchases.
   const notice = page.getByRole('alert').filter({ hasText: 'Kopplingen till Testbanken kort har gått ut' })
   await expect(notice.getByRole('button', { name: 'Förnya kopplingen till Testbanken kort' })).toBeVisible()
   expect(errors).toEqual([])
@@ -2017,7 +2061,7 @@ test('bank feed: with an authenticator app, the page says that a code is needed,
   seedBank(backend)
   backend.bank.secondFactorCode = '246802'
   backend.bank.feed.push({ id: 'cccccccc-0000-4000-8000-000000000002', date_purchased: '2026-11-21', description: 'Testbageriet', charge: 1183.4, created_at: '2026-12-01T10:00:01Z' })
-  await page.goto('/#/manadsavslut?view=sort')
+  await page.goto('/#/manadsavslut')
   await page.getByRole('button', { name: 'Skriv koden' }).click()
 
   const question = page.getByRole('dialog', { name: 'Bekräfta med din autentiseringsapp' })
@@ -2036,7 +2080,8 @@ test('bank feed: with an authenticator app, the page says that a code is needed,
   // The mocked session starts over without a code on a reload, like a new sign-in.
   await page.reload()
   await expect(page.getByRole('button', { name: 'Skriv koden' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Dina köp är sorterade' })).toHaveCount(0)
+  await expect(page.getByText('Skriv koden för att se dina nya köp.')).toBeVisible()
+  await expect(page.getByText('Dina köp är sorterade.')).toHaveCount(0)
   await expect(question).toBeHidden()
   expect(errors).toEqual([])
 })

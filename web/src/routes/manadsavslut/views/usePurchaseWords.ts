@@ -26,11 +26,13 @@ export function usePurchaseWords(nameOf: (p: Person) => string) {
     choose: v.sort.choose, split: v.sort.split, full: (amount < 0 ? v.sort.fullRefund : v.sort.full)(nameOf(otherPerson(payer))),
     exclude: v.sort.own, pending: v.sort.later, settled: v.purchases.settled,
   })[label]
+  const dayOf = (date: string) => new Date(date + 'T12:00:00').toLocaleDateString(lang === 'en' ? 'en-GB' : 'sv-SE', { day: 'numeric', month: 'short' }).replace('.', '')
   return {
     labelOf,
     optionsFor: (payer: Person, amount: number) => (['split', 'full', 'exclude', 'pending'] as Treatment[]).map((how) => ({ how, label: labelOf(how, payer, amount) })),
     ask: (name: string, amount: number) => (amount < 0 ? v.sort.whoRefund : v.sort.who)(name),
     name: (description: string) => (!description.trim() || description === NO_DESCRIPTION ? t.noDescription : description.trim()),
-    day: (date: string) => (date ? new Date(date + 'T12:00:00').toLocaleDateString(lang === 'en' ? 'en-GB' : 'sv-SE', { day: 'numeric', month: 'short' }).replace('.', '') : t.noDate),
+    day: (date: string) => (date ? dayOf(date) : t.noDate),
+    dayOf,
   }
 }
