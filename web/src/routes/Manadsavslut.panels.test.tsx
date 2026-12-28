@@ -55,6 +55,35 @@ describe('settling', () => {
     expect(screen.getByRole('button', { name: /november 2026.*70 kr.*Person B betalade Person A/i })).toBeInTheDocument()
   })
 
+  it('one month alone: the sum, the reasons and the panel are of it, and the other month is left to settle', async () => {
+    // October: A paid 600, split, so B owes 300 more.
+    items = [...items, item('i4', { description: 'Fiktiv soffa', enter_amount: 600, fronted_by: 'a', date_purchased: '2026-10-05' })]
+    vi.mocked(Store.settle).mockImplementation(async (draft) => {
+      const payment = { ...draft, id: 'p1', created_at: '2026-12-01T00:00:00Z' } as Payment
+      payments = [payment]
+      items = items.map((row) => (draft.item_ids.includes(row.id) ? { ...row, paid: true, payment_id: 'p1' } : row))
+      return payment
+    })
+    renderMonthEnd()
+    const amount = () => document.querySelector('.balance-amount')
+    await waitFor(() => expect(amount()).toHaveTextContent('370 kr'))
+    const month = screen.getByLabelText<HTMLSelectElement>('Månad')
+    expect([...month.options].map((option) => option.textContent)).toEqual(['Alla månader', 'November 2026 (2)', 'Oktober 2026 (1)'])
+
+    await userEvent.selectOptions(month, '2026-10')
+    await waitFor(() => expect(amount()).toHaveTextContent('300 kr'))
+    expect(screen.getByText(/^2 köp i andra månader\./)).toBeInTheDocument()
+    expect(screen.queryByText(/Fiktiv mat/)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Gör upp oktober' }))
+    expect(panel()!.querySelector('.settle-amount')).toHaveTextContent('300 kr')
+    await userEvent.click(inPanel().getByRole('button', { name: 'Bekräfta uppgörelsen' }))
+    await waitFor(() => expect(Store.settle).toHaveBeenCalledWith(expect.objectContaining({ amount: 300, item_ids: ['i4'], period_label: 'Oktober 2026' })))
+    // November is still open, and shown again.
+    await waitFor(() => expect(amount()).toHaveTextContent(/^70 kr/), { timeout: 4000 })
+    expect(await settleButton()).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Helt jämnt' })).not.toBeInTheDocument()
+  })
+
   it('undo opens the month again', async () => {
     renderMonthEnd()
     await userEvent.click(await settleButton())

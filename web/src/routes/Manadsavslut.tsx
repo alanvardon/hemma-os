@@ -20,7 +20,7 @@ import { useFigureAway, useToolView } from '../components/useToolView'
 import { subscribeBankNotice, takeBankNotice } from '../lib/bank-callback'
 import { formatConsentDate } from '../lib/bank-consent'
 import { todayISO } from '../lib/date'
-import { netBalance, type Item, type Payment, type Person, type Treatment } from '../lib/manadsavslut'
+import { netBalance, settleScope, type Item, type Payment, type Person, type Treatment } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
 import { isCalm, rippleOn } from '../lib/page-motion'
 import { PersistenceError } from '../lib/persistence-error'
@@ -118,7 +118,8 @@ export default function Manadsavslut() {
   const [guide, setGuide] = useState(false)
   const [paymentDlg, setPaymentDlg] = useState<{ open: boolean; id: string | null }>({ open: false, id: null })
   const [bankDlg, setBankDlg] = useState<{ open: boolean; renewFor: Person | null }>({ open: false, renewFor: null })
-  const [filter, setFilter] = useState<PurchaseFilter>({ kind: 'all', payer: 'both' })
+  const [filter, setFilter] = useState<PurchaseFilter>({ kind: 'all', payer: 'both', month: 'all' })
+  const [settleMonth, setSettleMonth] = useState('all')
   const closeSide = () => { setGuide(false); setPaymentDlg((now) => ({ ...now, open: false })) }
   const openItem = (id: string | null) => { closeSide(); setItemDlg({ open: true, id }) }
   const openGuide = () => { closeSide(); setGuide(true) }
@@ -214,6 +215,8 @@ export default function Manadsavslut() {
 
   // ── Render ──
   const balance = netBalance(openNow)
+  // As the big figure on the first view, which can be of one month.
+  const monthBalance = netBalance(settleScope(openNow, settleMonth).items)
   const tabs: ToolBarTab[] = !hasSomething ? [] : [
     { id: 'settle', label: v.tabs.settle, icon: Scale, to: addressOf('settle') },
     { id: 'sort', label: v.tabs.sort, icon: Inbox, to: addressOf('sort'), count: unsorted, note: unsorted ? v.waiting(unsorted) : undefined },
@@ -252,7 +255,7 @@ export default function Manadsavslut() {
   return (
     <div ref={root} className={'ma-root tool-page panel-room' + (active ? ' vt-page' : '')}>
       <ToolBar path="/manadsavslut" title={t.toolName} tabs={tabs} current={view} add={add} more={more} saveVisible={saved}
-        figure={view === 'settle' && figureAway && balance.amount > 0 ? fmtMoney(Math.round(balance.amount)) : null} />
+        figure={view === 'settle' && figureAway && monthBalance.amount > 0 ? fmtMoney(Math.round(monthBalance.amount)) : null} />
 
       <main className="views" ref={main} tabIndex={-1} aria-label={hasSomething ? v.tabs[view] : undefined}>
         <ReadState read={read} loading={loading} hasItems={items.length > 0} onRetry={() => void monthEnd.refresh()} />
@@ -271,7 +274,7 @@ export default function Manadsavslut() {
           </section>
         ) : (<>
           {view === 'settle' && (
-            <SettleView items={closing?.items ?? sorting.itemsNow} closing={closing?.state ?? null} figure={setFigure} payments={payments} itemsOf={itemsOf}
+            <SettleView items={closing?.items ?? sorting.itemsNow} chosenMonth={settleMonth} onMonth={setSettleMonth} closing={closing?.state ?? null} figure={setFigure} payments={payments} itemsOf={itemsOf}
               historyUnknown={historyUnknown} historyRead={!!read} waiting={waiting} checking={feed.checking} bankNeeds={bankNeeds} known={feed.known} settledCount={settledCount} busy={sorting.saving}
               explain={explain} nameOf={nameOf} onSettle={() => { closeSide(); setSettleDlg(true) }} onSort={goSort} onBank={() => showView('sort')}
               onOpen={openItem} onOpenPayment={openPayment} onGuide={openGuide} />
@@ -297,7 +300,7 @@ export default function Manadsavslut() {
       <SortScreen triage={triage} balance={balance} talk={sorting.talk.length} nameOf={nameOf} actions={purchaseActions} toasts={toastHost === 'sort' && toasts} />
       <ItemDialog open={itemDlg.open} id={itemDlg.id} items={items} settings={settings} defaultClass={settings.default_split ? 'split' : 'full'} displayNames={names} selfSlot={selfSlot}
         onSave={saveItem} onDelete={(item) => void deleteItem(item)} onClose={() => setItemDlg((now) => ({ ...now, open: false }))} toasts={toastHost === 'item' && toasts} />
-      <SettleDialog open={settleDlg} openItems={open} waiting={waiting} settings={settings} displayNames={names} selfSlot={selfSlot} onConfirm={settle} onClose={() => setSettleDlg(false)} toasts={toastHost === 'settle' && toasts} />
+      <SettleDialog startMonth={settleMonth} open={settleDlg} openItems={open} waiting={waiting} settings={settings} displayNames={names} selfSlot={selfSlot} onConfirm={settle} onClose={() => setSettleDlg(false)} toasts={toastHost === 'settle' && toasts} />
       <PaymentPanel open={paymentDlg.open} payment={payments.find((one) => one.id === paymentDlg.id) ?? null} items={items.filter((item) => item.payment_id === paymentDlg.id)} nameOf={duName}
         onReopen={(id) => void reopen(id)} onClose={() => setPaymentDlg((now) => ({ ...now, open: false }))} toasts={toastHost === 'payment' && toasts} />
       <GuidePanel open={guide} onClose={() => setGuide(false)} className="ma-dialog" title={v.guide.title} steps={[

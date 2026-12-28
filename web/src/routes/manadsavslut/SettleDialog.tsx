@@ -14,13 +14,15 @@ import { m } from './messages'
 import { vm } from './views/messages'
 
 interface SettleDlgProps {
+  /** The month to begin with, or 'all' for the newest. */
+  startMonth: string
   open: boolean; openItems: Item[]; waiting: { bank: number; talk: number }; settings: MonthEndSettings
   displayNames?: { a: string; b: string }; selfSlot?: 'a' | 'b' | null
   onConfirm: (draft: Omit<Payment, 'id' | 'created_at'>) => Promise<boolean>; onClose: () => void
   /** The page's messages, while this panel covers them. */
   toasts?: ReactNode
 }
-export default function SettleDialog({ open, openItems, waiting, settings, displayNames, selfSlot, onConfirm, onClose, toasts }: SettleDlgProps) {
+export default function SettleDialog({ startMonth, open, openItems, waiting, settings, displayNames, selfSlot, onConfirm, onClose, toasts }: SettleDlgProps) {
   const { lang } = useLang()
   const t = useMessages(m)
   const v = useMessages(vm).settle
@@ -34,7 +36,7 @@ export default function SettleDialog({ open, openItems, waiting, settings, displ
   const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
   useEffect(() => {
-    if (open) { const m = months[0] ?? '__all__'; setMonth(m); setNote(''); setPeriod(m === '__all__' ? defaultPeriodLabel(lang) : monthText(m)) }
+    if (open) { const m = months.includes(startMonth) ? startMonth : months[0] ?? '__all__'; setMonth(m); setNote(''); setPeriod(m === '__all__' ? defaultPeriodLabel(lang) : monthText(m)) }
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const scope = month === '__all__' ? openItems : itemsForMonth(openItems, month)

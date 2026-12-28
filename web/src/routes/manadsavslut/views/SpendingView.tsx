@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react'
 import GroceryTrendChart from '../../../components/charts/GroceryTrendChart'
 import { useLang, useMessages } from '../../../components/LanguageProvider'
 import Segmented from '../../../components/Segmented'
-import { fillMonthGaps, grocerySpendByMonth, monthKey, monthLabel, spendByCategory, type Item } from '../../../lib/manadsavslut'
+import { stockholmTodayISO } from '../../../lib/date'
+import { fillMonthGaps, grocerySpendByMonth, itemsInPeriod, monthLabel, spendByCategory, type Item, type SpendPeriod } from '../../../lib/manadsavslut'
 import { m } from '../messages'
 import { fmtMoney, M } from '../shared'
 import { Lead } from '../../../components/Explain'
@@ -13,17 +14,10 @@ export default function SpendingView({ items, explain, onGuide }: { items: Item[
   const t = useMessages(m)
   const v = useMessages(vm)
   const { lang } = useLang()
-  const [period, setPeriod] = useState<'month' | '3m' | 'all'>('all')
+  const [period, setPeriod] = useState<SpendPeriod>('all')
   const [marked, setMarked] = useState<string | null>(null)
-  const inPeriod = useMemo(() => {
-    if (period === 'all') return items
-    const now = new Date()
-    const months = new Set(Array.from({ length: period === '3m' ? 3 : 1 }, (_, back) => {
-      const first = new Date(now.getFullYear(), now.getMonth() - back, 1)
-      return `${first.getFullYear()}-${String(first.getMonth() + 1).padStart(2, '0')}`
-    }))
-    return items.filter((item) => months.has(monthKey(item.date_purchased)))
-  }, [items, period])
+  const today = stockholmTodayISO()
+  const inPeriod = useMemo(() => itemsInPeriod(items, period, today), [items, period, today])
   const cats = useMemo(() => spendByCategory(inPeriod), [inPeriod])
   const total = cats.reduce((sum, cat) => sum + cat.total, 0)
   // More refunds than purchases has no width.
@@ -40,7 +34,7 @@ export default function SpendingView({ items, explain, onGuide }: { items: Item[
         <div className="view-head">
           <div><h2 className="view-soft">{v.spending.total}</h2><p className="big">{M(total)}</p></div>
           <Segmented value={period} onChange={setPeriod} ariaLabel={t.insights.periodAria}
-            options={[{ v: 'month', label: t.insights.thisMonth }, { v: '3m', label: t.insights.threeMonths }, { v: 'all', label: t.insights.all }]} />
+            options={[{ v: 'month', label: t.insights.thisMonth }, { v: '3m', label: t.insights.threeMonths }, { v: 'year', label: t.insights.thisYear }, { v: 'all', label: t.insights.all }]} />
         </div>
         {!inPeriod.length ? <p className="view-soft">{items.length ? t.insights.noneInPeriod : t.insights.noneYet}</p> : (
           <div className="view-share" aria-hidden="true" data-marked={marked ? '' : undefined}>
