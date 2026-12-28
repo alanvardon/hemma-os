@@ -372,11 +372,12 @@ dialog.ma-dialog:where(:not(.side-panel)) {
   .ma-compare[data-same] [data-which="bank"] { transform: translateX(26px) rotate(-1.2deg) scale(0.96); opacity: 0.5; }
   .ma-compare[data-same] [data-which="saved"] { z-index: 1; box-shadow: inset 0 0 0 2px var(--accent-light); }
   .ma-compare[data-same] .ma-compare-sign { background: var(--accent); box-shadow: none; color: var(--on-accent); }
+  /* Another purchase: the new one lifts off. */
+  [inert] > .ma-compare:not([data-same]) [data-which="bank"] { transform: translateY(-14px) scale(0.98); opacity: 0; }
   .ma-compare-hint { display: flex; align-items: flex-start; gap: 8px; margin: 14px 2px 0; font-size: 14px; line-height: 1.45; color: var(--ink-mid); }
   .ma-compare-hint svg { flex: none; margin-top: 2px; color: var(--accent); }
   .ma-compare-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
   .ma-compare-pick .ma-choice { min-height: 58px; background: var(--paper-card); box-shadow: inset 0 0 0 1px var(--rule); color: var(--ink); font-size: 15px; }
-  .ma-compare-pick .ma-choice[aria-pressed="true"] { background: var(--accent); box-shadow: none; color: var(--on-accent); }
   .ma-compare-pick small { display: block; margin-top: 2px; font-size: 13px; font-weight: 400; opacity: 0.8; }
 
   /* What the choices add up to: always in sight while there is something to add. */
