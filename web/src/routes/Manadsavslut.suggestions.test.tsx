@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultSettings, makeItem, type Item } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
 import * as Bank from '../lib/bank-feed-store'
-import { bankAccount, chosen, cloudResult, importFile, inboxRow, ME, press, ready, renderMonthEnd, toChoose, reviewRows } from '../test/monthEnd'
+import { bankAccount, chosen, cloudResult, filled, importFile, inboxRow, ME, press, renderMonthEnd, renderSorting, reviewRows, toChoose } from '../test/monthEnd'
 
 vi.mock('../lib/manadsavslut-store')
 vi.mock('@number-flow/react', () => import('../test/numberFlow'))
@@ -55,14 +55,14 @@ afterEach(() => { vi.useRealTimers() })
 
 describe('purchases from the bank', () => {
   it('have what was chosen last time filled in, not saved, and take all of it with one press', async () => {
-    renderMonthEnd('sort')
-    await waitFor(() => expect(ready()).toEqual(expect.arrayContaining(['Spotify X7Y8', 'STEAM PURCHASE 55'])))
+    await renderSorting()
+    await waitFor(() => expect(filled()).toEqual(expect.arrayContaining(['Spotify X7Y8', 'STEAM PURCHASE 55'])))
     expect(await chosen('Spotify X7Y8')).toBe('Person B betalar allt')
     expect(await chosen('STEAM PURCHASE 55')).toBe('Delas inte')
     expect(toChoose()).toEqual(['Coop'])
     expect(Store.addItems).not.toHaveBeenCalled()
 
-    await press('Lägg till 2')
+    await press('Stämmer, alla 2')
     await waitFor(() => expect(Bank.markInbox).toHaveBeenCalledWith(['n2'], 'dismissed'))
     expect(Bank.markInbox).toHaveBeenCalledWith(['n1'], 'imported')
     expect(vi.mocked(Store.addItems).mock.calls.map(([drafts]) => drafts.map((d) => [d.description, d.split, d.fronted_by, d.owed_by]))).toEqual([
@@ -74,8 +74,8 @@ describe('purchases from the bank', () => {
 
   it('still suggest from saved items when the skipped ones can’t be read', async () => {
     vi.mocked(Bank.listDecidedInbox).mockRejectedValue(new Error('offline'))
-    renderMonthEnd('sort')
-    await waitFor(() => expect(ready()).toEqual(['Spotify X7Y8']))
+    await renderSorting()
+    await waitFor(() => expect(filled()).toEqual(['Spotify X7Y8']))
     expect(toChoose()).toContain('STEAM PURCHASE 55')
   })
 })

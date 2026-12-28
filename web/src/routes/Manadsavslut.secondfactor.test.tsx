@@ -11,7 +11,7 @@ import { defaultSettings, type Item } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
 import { PersistenceError } from '../lib/persistence-error'
 import type { createSupabaseMock } from '../lib/testSupabaseMock'
-import { cloudResult, fresh, hoursAgo, importFile, inDays, press, renderMonthEnd, review, sortAndAdd, toast } from '../test/monthEnd'
+import { cloudResult, fresh, hoursAgo, importFile, inDays, openSorting, press, renderMonthEnd, review, sortAs, toast, waiting } from '../test/monthEnd'
 import { redirectTo } from './manadsavslut/redirect'
 
 const state = vi.hoisted(() => ({
@@ -88,7 +88,7 @@ describe('purchases that need a code', () => {
     reload()
     expect(await screen.findByText('Skriv koden från din app för att se nya köp')).toBeInTheDocument()
     noQuestion()
-    expect(fresh()).toEqual([])
+    expect(waiting()).toBe(0)
     expect(screen.queryByRole('heading', { name: 'Allt är sorterat' })).not.toBeInTheDocument()
 
     await showThem()
@@ -96,7 +96,7 @@ describe('purchases that need a code', () => {
     expect(dialog).toHaveTextContent('Öppna appen och skriv koden som visas för Hemma OS.')
     expect(within(dialog).getByLabelText('Kod (6 siffror)')).toHaveFocus()
     await enterCode('123456')
-    await waitFor(() => expect(fresh()).toEqual(['Coop', 'ICA Maxi']))
+    await waitFor(() => expect(waiting()).toBe(2))
     noQuestion()
     expect(toast()).toBe('')
   })
@@ -114,7 +114,7 @@ describe('purchases that need a code', () => {
     await showThem()
     await enterCode('123456')
     await waitFor(() => expect(state.done).toEqual(['sync']))
-    expect(fresh()).toEqual(['Coop', 'ICA Maxi'])
+    expect(waiting()).toBe(2)
   })
 
   it('says that a wrong code is wrong, stays open, and takes the next one', async () => {
@@ -127,10 +127,10 @@ describe('purchases that need a code', () => {
     expect(field).toHaveValue('')
     expect(field).toHaveFocus()
     expect(field).toHaveAccessibleDescription(/Koden stämmer inte/)
-    expect(fresh()).toEqual([])
+    expect(waiting()).toBe(0)
 
     await enterCode('123456')
-    await waitFor(() => expect(fresh()).toHaveLength(2))
+    await waitFor(() => expect(waiting()).toBe(2))
   })
 
   it('stops without an error when the user cancels, and asks again next time', async () => {
@@ -139,7 +139,7 @@ describe('purchases that need a code', () => {
     await cancel()
     await waitFor(noQuestion)
     expect(toast()).toBe('')
-    expect(fresh()).toEqual([])
+    expect(waiting()).toBe(0)
     const button = screen.getByRole('button', { name: 'Skriv koden' })
     await waitFor(() => expect(button).toHaveFocus())
 
@@ -152,7 +152,7 @@ describe('purchases that need a code', () => {
     reload()
     await showThem()
     await enterCode('123456{Enter}')
-    await waitFor(() => expect(fresh()).toHaveLength(2))
+    await waitFor(() => expect(waiting()).toBe(2))
     expect(verify).toHaveBeenCalledTimes(1)
     verify.mockRestore()
   })
@@ -174,7 +174,7 @@ describe('purchases that need a code', () => {
   ] as const)('does not ask when %s', async (_what, factors, aal) => {
     Object.assign(state.mock.control, { factors: [...factors], aal })
     reload()
-    await waitFor(() => expect(fresh()).toHaveLength(2))
+    await waitFor(() => expect(waiting()).toBe(2))
     await press('Kolla banken')
     await waitFor(() => expect(state.done).toEqual(['sync']))
     noQuestion()
@@ -186,7 +186,7 @@ describe('"Kolla banken" when a code is needed', () => {
   async function open() {
     state.mock.control.aal = 'aal2'
     const page = reload()
-    await waitFor(() => expect(fresh()).toHaveLength(2))
+    await waitFor(() => expect(waiting()).toBe(2))
     state.mock.control.aal = 'aal1'
     return page
   }
@@ -221,7 +221,8 @@ describe('"Kolla banken" when a code is needed', () => {
 
   it('sorting asks before anything is saved, and cancelling saves nothing and keeps the purchase', async () => {
     await open()
-    await sortAndAdd('ICA Maxi', 'Dela')
+    await openSorting()
+    await sortAs('ICA Maxi', 'Dela')
     await question()
     expect(Store.addItems).not.toHaveBeenCalled()
     await cancel()
@@ -234,11 +235,12 @@ describe('"Kolla banken" when a code is needed', () => {
 
   it('sorting saves the item once and marks its row after the right code', async () => {
     await open()
-    await sortAndAdd('ICA Maxi', 'Dela')
+    await openSorting()
+    await sortAs('ICA Maxi', 'Dela')
     await enterCode('123456')
     await waitFor(() => expect(inboxStates()).toEqual(['imported', 'new']))
     expect(Store.addItems).toHaveBeenCalledTimes(1)
-    expect(await screen.findByText('ICA Maxi: Dela')).toBeInTheDocument()
+    expect(fresh()).toEqual(['Coop'])
   })
 
   // As before plan 170: not being able to check is no reason to refuse.
@@ -252,9 +254,10 @@ describe('"Kolla banken" when a code is needed', () => {
     ['with a factor', [APP]],
   ])('sorting saves the item when the check gets no answer, and says that the row is not marked: %s', async (_who, factors) => {
     await open()
+    await openSorting()
     state.mock.control.factors = [...factors]
     noAnswerFromAuth()
-    await sortAndAdd('ICA Maxi', 'Dela')
+    await sortAs('ICA Maxi', 'Dela')
     expect(await screen.findByText('Sparat, men banklistan kunde inte uppdateras')).toBeInTheDocument()
     noQuestion()
     expect(Store.addItems).toHaveBeenCalledTimes(1)
@@ -264,12 +267,13 @@ describe('"Kolla banken" when a code is needed', () => {
 
   it('sorting keeps the item on the device without a connection, and leaves the row', async () => {
     await open()
+    await openSorting()
     noAnswerFromAuth()
     vi.mocked(Store.addItems).mockImplementation(async (drafts) => {
       vi.mocked(Store.listItemsDetailed).mockResolvedValue({ ...cloudResult(drafts.map((d, i) => ({ ...d, id: 'q' + i, created_at: '' }) as Item)), source: 'cache', degraded: true })
       throw new PersistenceError('offline', { queued: true })
     })
-    await sortAndAdd('ICA Maxi', 'Dela')
+    await sortAs('ICA Maxi', 'Dela')
     await waitFor(() => expect(Store.addItems).toHaveBeenCalledTimes(1))
     noQuestion()
     await waitFor(() => expect(fresh()).toEqual(['Coop']))

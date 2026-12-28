@@ -19,7 +19,7 @@ const FEW = 3
 
 /** Who owes whom, why, what is still to sort, and the months that are settled. */
 export default function SettleView({
-  items, closing, figure, payments, itemsOf, historyUnknown, historyRead, waiting, checking, bankNeeds, known, settledCount, busy, explain, nameOf, onSettle, onSort, onOpen, onOpenPayment, onGuide,
+  items, closing, figure, payments, itemsOf, historyUnknown, historyRead, waiting, checking, bankNeeds, known, settledCount, busy, explain, nameOf, onSettle, onSort, onBank, onOpen, onOpenPayment, onGuide,
 }: {
   /** What the figures are made of: with a settlement on its way out, as it was before. */
   items: readonly Item[]
@@ -44,6 +44,8 @@ export default function SettleView({
   nameOf: (p: Person) => string
   onSettle: () => void
   onSort: () => void
+  /** To the bank's box. */
+  onBank: () => void
   onOpen: (itemId: string) => void
   onOpenPayment: (id: string) => void
   onGuide: () => void
@@ -122,7 +124,7 @@ export default function SettleView({
           </div>
         )}
         {bankNeeds && (
-          <p className="ma-missing"><Icon icon={TriangleAlert} size={16} /><span>{bankNeeds} <button type="button" className="link-btn" onClick={onSort}>{s.show}</button></span></p>
+          <p className="ma-missing"><Icon icon={TriangleAlert} size={16} /><span>{bankNeeds} <button type="button" className="link-btn" onClick={onBank}>{s.show}</button></span></p>
         )}
         <p className={'ma-checking' + (checking ? ' is-on' : '')} role="status">{checking && <><span className="ma-dots" aria-hidden="true"><i /><i /><i /></span>{s.checking}</>}</p>
       </section>

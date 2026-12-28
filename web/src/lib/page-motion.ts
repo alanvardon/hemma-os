@@ -21,8 +21,8 @@ function piece(className: string, style: Partial<CSSStyleDeclaration>): HTMLElem
   Object.assign(element.style, style)
   return element
 }
-/** Inside the page, so that its colours and rules apply. */
-const stage = () => document.querySelector('.tool-page') ?? document.body
+/** Inside the page, so that its colours and rules apply, or a dialog that covers it. */
+const stage = () => document.querySelector('dialog.is-stage[open]') ?? document.querySelector('.tool-page') ?? document.body
 
 /** An amount, or without `text` a dot, flies in an arc. Resolves when it lands. */
 export function fly(from: Box | null, to: Box | null, { text = '', color = 'var(--accent)', delay = 0, lift = 90, ms = 720 } = {}): Promise<void> {

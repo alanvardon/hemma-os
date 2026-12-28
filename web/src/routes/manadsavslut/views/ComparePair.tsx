@@ -6,8 +6,7 @@ import { stockholmTodayISO } from '../../../lib/date'
 import type { Person } from '../../../lib/manadsavslut'
 import { fmtMoney } from '../shared'
 import { vm } from './messages'
-import type { PurchaseActions } from './PurchaseRows'
-import type { PairCard } from './SortView'
+import type { PairCard } from './useTriage'
 import { usePurchaseWords } from './usePurchaseWords'
 
 /**
@@ -15,13 +14,13 @@ import { usePurchaseWords } from './usePurchaseWords'
  * about each. The user says whether they are the same: nothing is filled in. Either
  * answer takes the pair away at once.
  */
-export default function ComparePair({ card, same, likely, nameOf, actions, onSame, onSecond }: {
+export default function ComparePair({ card, same, likely, nameOf, onOpen, onSame, onSecond }: {
   card: PairCard
   /** Just said to be the same: on its way out. */
   same: boolean
   likely: 'second' | 'same' | null
   nameOf: (p: Person) => string
-  actions: PurchaseActions
+  onOpen: (itemId: string) => void
   onSame: () => void
   onSecond: () => void
 }) {
@@ -30,7 +29,6 @@ export default function ComparePair({ card, same, likely, nameOf, actions, onSam
   const words = usePurchaseWords(nameOf)
   const { match } = card.pair
   const label = match.paid ? 'settled' : match.pending ? 'pending' : match.split ? 'split' : 'full'
-  const open = match.paid ? match.payment_id && (() => actions.onOpenPayment(match.payment_id!)) : () => actions.onOpen(match.id)
   const added = Number.isNaN(Date.parse(match.created_at)) ? null : stockholmTodayISO(new Date(match.created_at))
 
   const side = (which: 'bank' | 'saved', title: string, name: string, date: string, payer: Person, amount: number, facts: ReactNode) => (
@@ -53,7 +51,7 @@ export default function ComparePair({ card, same, likely, nameOf, actions, onSam
           {label !== 'pending' && label !== 'settled' && <p>{(match.amount < 0 ? v.purchases.gets : v.purchases.owes)(nameOf(match.owed_by), fmtMoney(Math.abs(match.amount)))}</p>}
           {added && <p>{s.addedOn(words.day(added))}</p>}
           {match.note && <p>“{match.note}”</p>}
-          {open && <button type="button" className="link-btn" aria-haspopup="dialog" onClick={open}>{s.openSaved}</button>}
+          {!match.paid && <button type="button" className="link-btn" aria-haspopup="dialog" onClick={() => onOpen(match.id)}>{s.openSaved}</button>}
         </>)}
       </div>
       {(same || likely) && <p className="ma-compare-hint" data-hint={same ? 'done' : likely}><Icon icon={same ? Check : Lightbulb} size={16} />{same ? s.countsOnce : likely === 'second' ? s.hintSecond : s.hintSame}</p>}

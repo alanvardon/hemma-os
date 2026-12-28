@@ -84,7 +84,7 @@ describe('the labels', () => {
   it('an undecided one leads to where it is decided', async () => {
     await open()
     await press('Välj för Coop')
-    expect(await screen.findByRole('heading', { name: /^Du behöver välja/ })).toBeInTheDocument()
+    expect(within(await screen.findByRole('dialog', { name: 'Gå igenom nya köp' })).getByRole('group', { name: /Coop/ })).toBeInTheDocument()
   })
 
   it('change who pays, with undo', async () => {

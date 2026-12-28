@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { expect } from 'vitest'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { LanguageProvider } from '../components/LanguageProvider'
 import { ConfirmProvider } from '../components/useConfirm'
@@ -43,28 +44,46 @@ export const toast = () => document.querySelector('.bk-toast')!.textContent
 // ── To sort ──
 /** The undecided purchases under one heading, those on their way out not included. */
 export function group(heading: string): string[] {
-  const at = [...document.querySelectorAll<HTMLElement>('.ma-group')].find((one) => one.querySelector('h2')?.textContent?.startsWith(heading))
+  const at = [...document.querySelectorAll<HTMLElement>('.ma-group')].find((one) => !one.closest('[inert]') && one.querySelector('h2')?.textContent?.startsWith(heading))
   return [...(at?.querySelectorAll('li:not([inert]) [data-row]') ?? [])].map((row) => row.querySelector('b')?.textContent ?? '')
 }
-export const toChoose = () => group('Du behöver välja')
-export const ready = () => group('Klara att lägga till')
-/** All from the bank that are not added yet. */
-export const fresh = () => [...toChoose(), ...ready()]
+export const toChoose = () => group('Vem betalar?')
+export const filled = () => group('Som förra gången')
+/** All from the bank that are to be decided and are not like a saved one. */
+export const fresh = () => [...toChoose(), ...filled()]
+export const sorting = () => document.querySelector<HTMLDialogElement>('dialog.ma-screen')!
+/** How many the page says there are to go through. */
+export const waiting = () => Number(document.querySelector('.ma-call .ma-todo-count')?.textContent ?? 0)
+/** Opens the screen where the purchases are gone through, as a list. */
+export async function openSorting() {
+  await press(/^\d+ ?ny(tt|a) köp att gå igenom/)
+  const list = within(sorting()).queryByRole('radio', { name: 'Lista' })
+  if (list) await userEvent.click(list)
+  // What was shown before is on its way out, and can't be pressed.
+  await waitFor(() => expect(sorting().querySelector('.ma-stage[inert]')).toBeNull())
+}
+export async function renderSorting() {
+  const page = renderMonthEnd('sort')
+  await openSorting()
+  return page
+}
+/** Undoes the latest answer. */
+export const takeBack = async () => {
+  const button = within(sorting()).getByRole('button', { name: 'Ångra' })
+  await waitFor(() => expect(button).toBeEnabled())
+  await userEvent.click(button)
+}
+/** How many went to one of the counts at the bottom. */
+export const inBin = (name: string) => Number(within(sorting()).getByRole('button', { name: new RegExp(`^\\d+ ?${name}$`) }).querySelector('b')!.textContent)
 export const purchase = async (name: string) => waitFor(() => {
-  const row = [...document.querySelectorAll<HTMLElement>('li:not([inert]) [data-row]')].find((one) => one.querySelector('b')?.textContent === name)
+  const row = [...document.querySelectorAll<HTMLElement>('li:not([inert]) .ma-sort-row[data-row]')].find((one) => !one.closest('[inert]') && one.querySelector('b')?.textContent === name)
   if (!row) throw new Error(`${name} is not there to sort`)
   return row
 })
 /** Presses one of the choices of a purchase. */
 export const sortAs = async (name: string, how: string | RegExp) => userEvent.click(within(await purchase(name)).getByRole('button', { name: how }))
-/** What is chosen for a purchase that is not added yet. */
+/** What is filled in for a purchase. */
 export const chosen = async (name: string) => within(await purchase(name)).queryByRole('button', { pressed: true })?.textContent ?? null
-/** Saves all that is chosen. */
-export const addChosen = () => press(/^Lägg till \d+$/)
-export async function sortAndAdd(name: string, how: string | RegExp) {
-  await sortAs(name, how)
-  await addChosen()
-}
 
 // ── A file ──
 export const review = () => document.querySelector<HTMLTableElement>('table.triage-table')

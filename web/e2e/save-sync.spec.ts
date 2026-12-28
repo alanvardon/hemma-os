@@ -1868,7 +1868,12 @@ function seedBank(backend: Backend) {
 }
 
 /** An undecided purchase, by its name. */
-const toSort = (page: Page, name: string) => page.locator('[data-row]').filter({ hasText: name })
+const toSort = (page: Page, name: string) => page.locator('.ma-screen .ma-stage:not([inert]) [data-row]').filter({ hasText: name })
+/** Opens the screen where the purchases from the bank are gone through, as a list. */
+async function openSorting(page: Page) {
+  await page.getByRole('button', { name: /att gå igenom/ }).click()
+  await page.getByRole('radio', { name: 'Lista' }).click()
+}
 
 test('bank feed: opening asks the bank by itself, and what is sorted is there after a reload', async ({ page }) => {
   const errors = trackPageErrors(page)
@@ -1894,19 +1899,19 @@ test('bank feed: opening asks the bank by itself, and what is sorted is there af
   await page.getByRole('button', { name: 'Avbryt' }).click()
   await page.getByRole('link', { name: /^Att sortera.*3 köp att sortera/ }).click()
 
+  await openSorting(page)
   await toSort(page, 'Testbageriet').getByRole('button', { name: 'Dela', exact: true }).click()
   await expect(toSort(page, 'Retur Testkläder')).toContainText('återbetalning')
-  await toSort(page, 'Retur Testkläder').getByRole('button', { name: 'Dela', exact: true }).click()
-  // Chosen, but nothing is saved yet. The choices are there after a reload.
+  // Each answer is saved at once: after a reload in the middle only the rest is left.
+  await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['new', 'imported', 'new'])
   await page.reload()
-  await expect(page.getByRole('group', { name: 'Dina val' })).toContainText('2 delas · 1 kvar att välja')
-  expect(backend.bank.inbox.map((r) => r.state)).toEqual(['new', 'new', 'new'])
+  await page.getByRole('button', { name: /^2\s?nya köp att gå igenom/ }).click()
+  await expect(page.getByRole('radio', { name: 'Lista' })).toBeChecked()
   await toSort(page, 'ICA Testbutik').getByRole('button', { name: /^Samma köp/ }).click()
-  // That is saved at once, and the pair is gone. The others wait for "Lägg till".
-  await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['dismissed', 'new', 'new'])
+  await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['dismissed', 'imported', 'new'])
   await expect(page.getByRole('heading', { name: /^Redan med/ })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Lägg till 2' }).click()
-  await expect(page.getByRole('heading', { name: 'Allt är sorterat' })).toBeVisible()
+  await toSort(page, 'Retur Testkläder').getByRole('button', { name: 'Dela', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Inget kvar att sortera' })).toBeVisible()
   await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['dismissed', 'imported', 'imported'])
 
   await page.goto('/#/manadsavslut?view=purchases')
@@ -1940,14 +1945,15 @@ test('bank feed: undo makes a sorted purchase undecided again, also after a relo
   seedBank(backend)
   backend.bank.feed.push({ id: 'cccccccc-0000-4000-8000-000000000002', date_purchased: '2026-11-21', description: 'Testbageriet', charge: 1183.4, created_at: '2026-12-01T10:00:01Z' })
   await page.goto('/#/manadsavslut?view=sort')
+  await openSorting(page)
   await toSort(page, 'Testbageriet').getByRole('button', { name: 'Dela', exact: true }).click()
-  await page.getByRole('button', { name: 'Lägg till 1' }).click()
   await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['imported'])
   await page.getByRole('button', { name: 'Ångra' }).click()
   await expect(toSort(page, 'Testbageriet')).toBeVisible()
   await expect.poll(() => [backend.bank.inbox.map((r) => r.state), backend.monthendItems.length]).toEqual([['new'], 0])
 
   await page.reload()
+  await openSorting(page)
   await expect(toSort(page, 'Testbageriet')).toBeVisible()
   expect(errors).toEqual([])
 })
@@ -1983,8 +1989,8 @@ test('bank feed: with an authenticator app, the page says that a code is needed,
   await question.getByLabel('Kod (6 siffror)').fill('246802')
 
   // The check that was waiting for the code is made at once.
+  await openSorting(page)
   await toSort(page, 'Testbageriet').getByRole('button', { name: 'Dela', exact: true }).click()
-  await page.getByRole('button', { name: 'Lägg till 1' }).click()
   await expect(question).toBeHidden()
   await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['imported'])
   expect(backend.bank.syncCalls).toBe(1)
