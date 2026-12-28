@@ -957,9 +957,10 @@ test('Bostadskalkyl: typing a seven-digit price sends one save', async ({ page }
 // ── Plan 109c — bank change / Ångra bankbyte / history (acceptance criteria) ──
 
 // ── The calculators keep one set of saved values each, in tool_state ──
-for (const [tool, label, saved, edited] of [
-  ['konsultkalkyl', 'Timpris', { rate: 1_250, hoursPerWeek: 37.5 }, { rate: 1_300 }],
-  ['lonevaxling', 'Din lön före skatt', { grossSalaryMonthly: 72_500, sacrificeMonthly: 4_500 }, { grossSalaryMonthly: 73_000 }],
+for (const [tool, path, label, saved, edited] of [
+  ['konsultkalkyl', 'konsultkalkyl', 'Timpris', { rate: 1_250, hoursPerWeek: 37.5 }, { rate: 1_300 }],
+  ['lonevaxling', 'lonevaxling', 'Din lön före skatt', { grossSalaryMonthly: 72_500, sacrificeMonthly: 4_500 }, { grossSalaryMonthly: 73_000 }],
+  ['studentloan', 'student-loan', 'Kvar på lånet', { balance_gbp: 30_500, opportunity_rate_pct: 4.5 }, { balance_gbp: 29_000 }],
 ] as const) {
   test(`${tool}: a slow read shows no fields, which then have the saved values, and an edit survives a reload`, async ({ page }) => {
     const errors = trackPageErrors(page)
@@ -978,7 +979,7 @@ for (const [tool, label, saved, edited] of [
     })
     const [before, after] = [Object.values(saved)[0], Object.values(edited)[0]].map((n) => new RegExp(`^${n.toLocaleString('sv-SE').replace(/\s/g, '\\s')}$`))
 
-    await page.goto(`/#/${tool}`)
+    await page.goto(`/#/${path}`)
     const field = page.getByRole('textbox', { name: label, exact: true })
     await expect(page.locator('main').getByRole('status')).toBeVisible()
     await expect(page.locator('main input')).toHaveCount(0)
@@ -992,6 +993,10 @@ for (const [tool, label, saved, edited] of [
     await expect(field).toHaveValue(after)
 
     // The kommun is saved with its tax, and is still chosen after a reload.
+    if (tool === 'studentloan') {
+      expect(errors).toEqual([])
+      return
+    }
     const openRates = () => page.getByRole('button', { name: /Så räknar vi/ }).click()
     const kommun = page.getByRole('combobox', { name: 'Din kommun' })
     await openRates()

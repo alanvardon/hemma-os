@@ -1,10 +1,16 @@
 import { useMemo, useState } from 'react'
+import CoinPiles, { type CoinPile } from '../../components/CoinPiles'
 import { useMessages } from '../../components/LanguageProvider'
 import type { KonsultResult } from '../../lib/konsult'
-import { deal, hundred, NO_COINS, PILES, type Counts, type Dealt } from '../../lib/konsult-view'
+import { deal, hundred, NO_COINS, PILES, type Counts, type Dealt, type Pile } from '../../lib/konsult-view'
 import { m } from '../Konsultkalkyl.messages'
-import CoinPiles from './CoinPiles'
+import { COLOR } from './shared'
 
+/** What is kept and what is missing are never there at once, and share a place. */
+const PLACES: CoinPile<Pile>[] = [
+  { key: 'pocket', column: 0, color: COLOR.pocket }, { key: 'pension', column: 1, color: COLOR.pension }, { key: 'tax', column: 2, color: COLOR.tax },
+  { key: 'costs', column: 3, color: COLOR.costs }, { key: 'kept', column: 4, color: COLOR.kept }, { key: 'missing', column: 4, color: COLOR.missing, hollow: true },
+]
 const same = (one: Counts, other: Counts) => PILES.every((pile) => one[pile] === other[pile])
 
 /** Where every 100 kr goes: a coin for each krona, in piles. When something changes, the
@@ -20,7 +26,7 @@ export default function HundredCoins({ result }: { result: KonsultResult }) {
   return (
     <div className="kk-hundred">
       <h3>{t.title} <small>{t.sub}</small></h3>
-      <CoinPiles coins={now.coins} />
+      <CoinPiles coins={now.coins} piles={PLACES} className="kk-coins" />
       <ul className="kk-piles">
         {piles.map((pile) => <li key={pile} data-pile={pile} className={pile === 'missing' ? 'is-warn' : undefined}><b>{now.counts[pile]}{'\u00a0'}kr</b><small>{t.piles[pile]}</small></li>)}
       </ul>

@@ -2,6 +2,7 @@
    of every 100 kr, the line of salaries with the best one, and the steps from invoice
    to pocket. Pure, and only for showing: every amount comes from `computeContracting`. */
 
+import { dealCoins, noCoins, type Coins } from './coins'
 import { layOut, type Step } from './drawn-figures'
 import { computeContracting, type KonsultInputs, type KonsultResult } from './konsult'
 import type { SwedishFigures } from './yearly-figures'
@@ -69,22 +70,9 @@ export function hundred(r: KonsultResult): Counts | null {
   return { ...counts, missing }
 }
 
-export type Dealt = Record<Pile, readonly number[]>
-export const NO_COINS: Dealt = { pocket: [], pension: [], tax: [], costs: [], kept: [], missing: [] }
-
-/** The same coins in new piles: those on top of a pile that shrinks move to one that
- *  grows, and the others stay where they are. */
-export function deal(before: Dealt, counts: Counts): Dealt {
-  const spare = PILES.flatMap((pile) => before[pile].slice(counts[pile]))
-  let next = Math.max(-1, ...PILES.flatMap((pile) => before[pile])) + 1
-  const after: Record<Pile, readonly number[]> = { ...NO_COINS }
-  for (const pile of PILES) {
-    const coins = before[pile].slice(0, counts[pile])
-    while (coins.length < counts[pile]) coins.push(spare.shift() ?? next++)
-    after[pile] = coins
-  }
-  return after
-}
+export type Dealt = Coins<Pile>
+export const NO_COINS: Dealt = noCoins(PILES)
+export const deal = (before: Dealt, counts: Counts): Dealt => dealCoins(PILES, before, counts)
 
 // ── Salary or dividend ──
 

@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
-import { ParentSize } from '@visx/responsive'
 import { simulateStrategy, type BalancePoint, type StudentLoanInputs, type StudentLoanResult } from '../../lib/studentloan'
 import { useChartTheme } from './useChartTheme'
+import ChartParentSize from './ChartParentSize'
 import LineAreaChart, { type SeriesDef } from './LineAreaChart'
 import { useMessages } from '../LanguageProvider'
 import { m } from '../messages'
@@ -24,72 +24,69 @@ function sampleAtYears(series: BalancePoint[], years: number[]): (number | null)
 }
 
 /** Balance-over-time (£) for the three strategies, write-off year marked.
- *  Ride-it-out reuses the engine's own series; pay-now / pay-at-optimal are
+ *  Ride-it-out reuses the engine's own series; pay-now and a later year are
  *  derived by re-running the pure `simulateStrategy` export with a lump month
  *  — no duplicate math, same contract the engine already exposes. */
 export default function StudentLoanChart({
   inputs,
   result,
-  compact,
+  later,
 }: {
   inputs: StudentLoanInputs
   result: StudentLoanResult
-  compact?: boolean
+  /** Paid off in one go a number of months from now. */
+  later: { month: number; label: string } | null
 }) {
   const theme = useChartTheme()
 
-  const { years, rideValues, nowValues, optimalValues } = useMemo(() => {
+  const month = later?.month
+  const { years, rideValues, laterValues } = useMemo(() => {
     const start = inputs.current_year
     const end = Math.max(start, result.writeoff_year)
     const yrs = Array.from({ length: end - start + 1 }, (_, i) => start + i)
 
-    const nowSeries = simulateStrategy(inputs, 0, true).series
-    const optimalSeries =
-      result.optimal_month_index != null ? simulateStrategy(inputs, result.optimal_month_index, true).series : null
+    const laterSeries = month === undefined ? null : simulateStrategy(inputs, month, true).series
 
     return {
       years: yrs,
       rideValues: sampleAtYears(result.balance_series, yrs),
-      nowValues: sampleAtYears(nowSeries, yrs),
-      optimalValues: optimalSeries ? sampleAtYears(optimalSeries, yrs) : null,
+      laterValues: laterSeries ? sampleAtYears(laterSeries, yrs) : null,
     }
-  }, [inputs, result])
+  }, [inputs, result, month])
 
   const t = useMessages(m).charts
   const series: SeriesDef[] = [
     { key: 'ride', label: t.studentRide, color: theme.accent, values: rideValues, area: true, strokeWidth: 2.5 },
-    { key: 'now', label: t.studentNow, color: theme.warn, values: nowValues, dashed: true, strokeWidth: 2 },
   ]
-  if (optimalValues) {
+  if (later && laterValues) {
     series.push({
-      key: 'optimal',
-      label: t.studentOptimal,
-      color: theme.accentLight,
-      values: optimalValues,
+      key: 'later',
+      label: later.label,
+      color: theme.warn,
+      values: laterValues,
       dashed: true,
       strokeWidth: 2,
     })
   }
 
   return (
-    <ParentSize>
+    <ChartParentSize>
       {({ width, height }) => (
         <LineAreaChart
           width={width}
           height={height}
-          compact={compact}
           theme={theme}
           idPrefix="studentloan"
           xValues={years}
           series={series}
           marker={{ x: result.writeoff_year }}
           formatXAxis={(x) => String(x)}
-          formatYAxis={(y) => '£' + Math.round(y / 1000) + 'k'}
+          formatYAxis={(y) => (y ? '£' + Math.round(y / 1000) + 'k' : '£0')}
           formatXTooltip={t.year}
-          formatYTooltip={(y) => '£' + Math.round(y).toLocaleString('en-GB')}
+          formatYTooltip={(y) => '£' + Math.round(y).toLocaleString('sv-SE')}
           ariaLabel={t.studentAria}
         />
       )}
-    </ParentSize>
+    </ChartParentSize>
   )
 }

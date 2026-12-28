@@ -187,10 +187,8 @@ for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['comput
   const top = (page: Page, selector: string) =>
     page.locator(selector).evaluate((el) => Math.round(el.getBoundingClientRect().top))
 
-  // Husplanen fills the window and has a bar of its own. On a computer Studielån
-  // does too: its columns scroll under a bar that never moves.
-  const fixed = ['/husplanen', ...(name === 'computer' ? ['/student-loan'] : [])]
-  for (const tool of TOOLS.filter((t) => !fixed.includes(t.path))) {
+  // Husplanen fills the window and has a bar of its own.
+  for (const tool of TOOLS.filter((t) => t.path !== '/husplanen')) {
     test(`${tool.path} keeps its top bar in view when scrolled`, async ({ page }) => {
       await mockBackend(page)
       await page.goto(`/#${tool.path}`)

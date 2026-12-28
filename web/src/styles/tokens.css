@@ -66,8 +66,8 @@
      −2rem is breathing room. Identical to `100svh - 2rem` wherever the two
      viewports agree (desktop, installed PWA), so nothing changes there.
 
-     Fixed-position overlays that are NOT in the top layer (.modal-backdrop,
-     .chart-overlay*) don't need this — they set their own `height: 100svh`. */
+     A fixed-position overlay that is NOT in the top layer (.modal-backdrop)
+     doesn't need this — it sets its own `height: 100svh`. */
   --dialog-max-h: calc(200svh - 100lvh - 2rem);
   --font-display: 'Instrument Serif', 'DM Serif Display', Georgia, serif;
   --font-ui: 'Inter', 'DM Sans', system-ui, sans-serif;
