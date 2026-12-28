@@ -17,6 +17,8 @@ export interface LonevaxlingInputs {
   upliftPct: number
   withdrawalTaxPct: number
   municipalTaxPct: number
+  /** SCB's code. The rate above is then the kommun's, looked up again every year; without one it was written. */
+  kommun?: string
 }
 
 export interface LonevaxlingFlags {

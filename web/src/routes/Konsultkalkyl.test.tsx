@@ -8,6 +8,7 @@ import Konsultkalkyl from './Konsultkalkyl'
 import { konsultMessages } from './Konsultkalkyl.messages'
 import { LanguageProvider } from '../components/LanguageProvider'
 import { computeContracting, defaultInputs, type KonsultInputs } from '../lib/konsult'
+import { kommunTax } from '../lib/municipal-tax'
 import * as Store from '../lib/konsult-store'
 import { swedishFigures } from '../lib/yearly-figures'
 
@@ -109,4 +110,19 @@ it('reset shows the example values and saves them once', async () => {
   expect(text(t.rate)).toBe('1 000')
   expect(text(t.hoursPerWeek)).toBe('40')
   expect(vi.mocked(Store.save).mock.calls).toEqual([[defaultInputs(figures)]])
+})
+
+it('takes the tax of a kommun, and lets go of it when another is written', async () => {
+  vi.mocked(Store.load).mockResolvedValue(saved)
+  open()
+  await screen.findByDisplayValue(/^1\s250$/)
+  await openRates()
+  await userEvent.type(screen.getByRole('combobox', { name: 'Din kommun' }), 'göteb{Enter}')
+  const next = { ...saved, municipalTaxPct: kommunTax('1480', 2026)!.ratePct, kommun: '1480' }
+  expect(Store.save).toHaveBeenLastCalledWith(next)
+  expect(Number(monthlyNet())).toBeCloseTo(computeContracting(next, figures).totalNetIncome / 12, 6)
+  await userEvent.clear(field(t.municipalTax))
+  await userEvent.type(field(t.municipalTax), '31,25')
+  expect(vi.mocked(Store.save).mock.lastCall![0]).toStrictEqual(saved)
+  expect(screen.getByRole('combobox')).toHaveValue('')
 })

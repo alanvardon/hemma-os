@@ -196,6 +196,44 @@ it('has no best amount when every swap lowers the state pension, or none pays of
   expect(screen.queryByRole('button', { name: /^Välj det bästa/ })).toBeNull()
 })
 
+it('takes the tax of a kommun, saves which, and an undo brings the written rate back', async () => {
+  view()
+  await screen.findByDisplayValue(/^72\s500$/)
+  expect(screen.getByText(/välj din kommun/)).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: new RegExp(t.rates.line) }))
+  await user.type(await screen.findByRole('combobox', { name: 'Din kommun' }), 'stockh{Enter}')
+  expect(field(t.rates.municipal)).toHaveValue('30,55')
+  const chosen = { ...saved, municipalTaxPct: 30.55, kommun: '0180' }
+  await waitFor(() => expect(Store.save).toHaveBeenLastCalledWith(chosen))
+  expect(screen.getByText(/Stockholm 30,55\s%/)).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Ångra' }))
+  expect(field(t.rates.municipal)).toHaveValue('31,5')
+  await waitFor(() => expect(vi.mocked(Store.save).mock.lastCall![0]).toStrictEqual(saved))
+})
+
+it('lets go of the kommun when another rate is written, or the page is reset', async () => {
+  const chosen = { ...saved, municipalTaxPct: 30.55, kommun: '0180' }
+  vi.mocked(Store.load).mockResolvedValue(chosen)
+  view()
+  await screen.findByDisplayValue(/^72\s500$/)
+  await user.click(screen.getByRole('button', { name: new RegExp(t.rates.line) }))
+  await screen.findByRole('dialog', { name: t.rates.title })
+  await write(t.rates.municipal, '33')
+  expect(screen.getByRole('combobox')).toHaveValue('')
+  await waitFor(() => expect(vi.mocked(Store.save).mock.lastCall![0]).toStrictEqual({ ...saved, municipalTaxPct: 33 }))
+  await choose(t.menu.reset)
+  await waitFor(() => expect(vi.mocked(Store.save).mock.lastCall![0]).toStrictEqual(defaultInputs()))
+})
+
+it('offers the tax of the kommun as the tax later', async () => {
+  vi.mocked(Store.load).mockResolvedValue({ ...saved, municipalTaxPct: 30.55, kommun: '0180' })
+  view()
+  await user.click(await screen.findByRole('button', { name: /^Använd 30,55\s% som i Stockholm$/ }))
+  expect(text(t.calc.later)).toBe('30,55')
+  expect(screen.getByText('Samma som i Stockholm nu.')).toBeInTheDocument()
+  await waitFor(() => expect(Store.save).toHaveBeenLastCalledWith({ ...saved, municipalTaxPct: 30.55, kommun: '0180', withdrawalTaxPct: 30.55 }))
+})
+
 it('resets to the example, and an undo brings every value back', async () => {
   view()
   await screen.findByDisplayValue(/^72\s500$/)

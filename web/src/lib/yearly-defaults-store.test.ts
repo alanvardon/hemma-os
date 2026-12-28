@@ -71,6 +71,24 @@ describe('inputs saved in 2026, opened in 2027', () => {
   })
 })
 
+describe('a saved kommun', () => {
+  const chosen = { municipalTaxPct: 30.55, kommun: '0180' } // Stockholm, 2026
+  it.each([
+    ['konsultkalkyl', konsult2026, konsultStore.load],
+    ['lonevaxling', lonevaxling2026, lonevaxlingStore.load],
+  ])('%s: has the tax of the new year when it is opened, and nothing is written by itself', async (tool, saved, load) => {
+    inCloud(tool, { ...saved, ...chosen })
+    expect(await load()).toEqual({ ...saved, kommun: '0180', municipalTaxPct: 30.5 })
+    vi.setSystemTime(new Date('2026-12-31T23:30:00+01:00'))
+    expect(await load()).toEqual({ ...saved, ...chosen })
+    expect(holder.current.tables.tool_state).toEqual([{ tool, data: { ...saved, ...chosen }, revision: 1 }])
+  })
+  it.each(['0000', 180, null])('keeps the saved tax when the kommun is not one, %o', async (kommun) => {
+    inCloud('lonevaxling', { ...lonevaxling2026, kommun })
+    expect(await lonevaxlingStore.load()).toStrictEqual(lonevaxling2026)
+  })
+})
+
 describe('a saved row without the field', () => {
   const without = (data: object, ...keys: string[]) =>
     Object.fromEntries(Object.entries(data).filter(([key]) => !keys.includes(key)))

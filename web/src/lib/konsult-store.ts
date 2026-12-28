@@ -7,7 +7,8 @@
    is untouched. */
 
 import { stockholmYear } from './date'
-import { defaultInputs, type KonsultInputs } from './konsult'
+import { defaultInputs, type KonsultInputs, type KonsultNumber } from './konsult'
+import { choiceFor } from './municipal-tax'
 import { createToolStateStore } from './tool-store'
 import { swedishFigures } from './yearly-figures'
 
@@ -20,13 +21,14 @@ function _merge(saved: unknown): KonsultInputs | null {
   if (!saved || typeof saved !== 'object') return null
   const s = saved as Record<string, unknown>
   const d = defaultInputs(swedishFigures(stockholmYear()).figures)
-  for (const k of Object.keys(d) as (keyof KonsultInputs)[]) {
+  for (const k of Object.keys(d) as KonsultNumber[]) {
     const v = s[k]
     if (v === undefined) continue // absent legacy field → current default
     if (typeof v !== 'number' || !Number.isFinite(v)) return null
     d[k] = v
   }
-  return d
+  // The kommun's tax of this year, also when another year's was saved.
+  return { ...d, ...choiceFor(stockholmYear(), { municipalTaxPct: d.municipalTaxPct, kommun: s.kommun }) }
 }
 
 const store = createToolStateStore<KonsultInputs>({

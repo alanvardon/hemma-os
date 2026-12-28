@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useSaveFlash } from '../../components/useSaveFlash'
 import { defaultInputs, type LonevaxlingInputs } from '../../lib/lonevaxling'
 import * as store from '../../lib/lonevaxling-store'
+import { tidyKommun } from '../../lib/municipal-tax'
 import { reportPersistenceError } from '../../lib/persistence-error'
 import { failedReads } from '../../lib/read-status'
 
@@ -46,7 +47,7 @@ export function useSacrifice() {
   }, [saveNow])
 
   const edit = useCallback((change: Partial<LonevaxlingInputs>) => {
-    const next = { ...now.current, ...change }
+    const next = tidyKommun({ ...now.current, ...change })
     now.current = next
     unsaved.current = next
     setInputs(next)

@@ -346,10 +346,9 @@ dialog.side-panel {
   box-shadow: var(--shadow-lg);
 }
 dialog.side-panel::backdrop { background: transparent; }
-dialog.side-panel[open], dialog.side-panel > form {
-  display: flex;
-  flex-direction: column;
-}
+/* The direction holds also while it closes: `open` is gone then, but it is still seen. */
+dialog.side-panel, dialog.side-panel > form { flex-direction: column; }
+dialog.side-panel[open], dialog.side-panel > form { display: flex; }
 dialog.side-panel > form { flex: 1; min-height: 0; }
 
 .panel-head {
