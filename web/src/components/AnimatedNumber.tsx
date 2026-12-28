@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import NumberFlow from '@number-flow/react'
 import { isVtActive, subscribeVtSettled } from '../lib/viewTransition'
 
 // Animated figure components. NumberFlow rolls the digits whenever `value`
-// changes (typing an input, dragging the stress slider, loading a scenario).
+// changes (typing an input, loading a scenario), but not while it changes quickly.
 // It honours prefers-reduced-motion automatically (respectMotionPreference
 // defaults to true), so no manual gating is needed here.
 
@@ -25,6 +25,24 @@ function useVtSettled(): boolean {
     return subscribeVtSettled(() => setSettled(true))
   }, [settled])
   return settled
+}
+
+const QUICK_MS = 150
+/** True while the value changes faster than it can be read, as when a slider is
+ *  dragged. The digits then change without rolling: each roll measures the page, which
+ *  with many figures left room for nothing else, and none of them could be read. */
+function useQuick(value: number): boolean {
+  const [quick, setQuick] = useState(false)
+  const changed = useRef<number | null>(null)
+  useEffect(() => {
+    const now = performance.now(), before = changed.current
+    changed.current = now
+    if (before === null) return
+    if (now - before < QUICK_MS) setQuick(true)
+    const rest = setTimeout(() => setQuick(false), QUICK_MS)
+    return () => clearTimeout(rest)
+  }, [value])
+  return quick
 }
 
 // Opt-in mount roll-in: start at 0, animate to `value` once settled (see
@@ -73,6 +91,7 @@ interface MoneyProps {
  */
 export function Money({ value, signed, prefix, suffix, currencySuffix, maxDecimals = 0, className, rollIn }: MoneyProps) {
   const settled = useVtSettled()
+  const quick = useQuick(value)
   const display = useRollIn(value, rollIn, settled)
   const signFmt = signed ? { signDisplay: 'exceptZero' as const } : {}
   if (currencySuffix != null) {
@@ -84,7 +103,7 @@ export function Money({ value, signed, prefix, suffix, currencySuffix, maxDecima
         prefix={prefix}
         suffix={(suffix ?? '') + ' ' + currencySuffix}
         className={className}
-        animated={settled}
+        animated={settled && !quick}
       />
     )
   }
@@ -96,7 +115,7 @@ export function Money({ value, signed, prefix, suffix, currencySuffix, maxDecima
       prefix={prefix}
       suffix={suffix}
       className={className}
-      animated={settled}
+      animated={settled && !quick}
     />
   )
 }
@@ -124,6 +143,7 @@ interface PercentProps {
  */
 export function Percent({ value, decimals = 1, space, signed, locale = 'en-US', className, rollIn }: PercentProps) {
   const settled = useVtSettled()
+  const quick = useQuick(value)
   const display = useRollIn(value, rollIn, settled)
   return (
     <NumberFlow
@@ -136,7 +156,7 @@ export function Percent({ value, decimals = 1, space, signed, locale = 'en-US', 
       }}
       suffix={(space ? ' ' : '') + '%'}
       className={className}
-      animated={settled}
+      animated={settled && !quick}
     />
   )
 }
@@ -161,6 +181,7 @@ interface NumProps {
  */
 export function Num({ value, decimals = 0, suffix, prefix, locale = 'sv-SE', className, rollIn }: NumProps) {
   const settled = useVtSettled()
+  const quick = useQuick(value)
   const display = useRollIn(value, rollIn, settled)
   return (
     <NumberFlow
@@ -170,7 +191,7 @@ export function Num({ value, decimals = 0, suffix, prefix, locale = 'sv-SE', cla
       prefix={prefix}
       suffix={suffix}
       className={className}
-      animated={settled}
+      animated={settled && !quick}
     />
   )
 }
@@ -190,6 +211,7 @@ interface MoneyCompactProps {
  */
 export function MoneyCompact({ value, signed = false, rollIn }: MoneyCompactProps) {
   const settled = useVtSettled()
+  const quick = useQuick(value)
   const display = useRollIn(value, rollIn, settled)
   const abs = Math.abs(value)
   let divisor: number, suffix: string
@@ -206,7 +228,7 @@ export function MoneyCompact({ value, signed = false, rollIn }: MoneyCompactProp
         ...(signed ? { signDisplay: 'exceptZero' as const } : {}),
       }}
       suffix={suffix}
-      animated={settled}
+      animated={settled && !quick}
     />
   )
 }

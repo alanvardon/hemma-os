@@ -94,13 +94,35 @@
   .bo-result > .segmented { margin-bottom: 18px; }
   .bo-result > .big { margin: 4px 0 8px; }
   .bo-result h3.view-soft { margin: 0; font: 400 15px/1.5 var(--font-ui); }
-  .bo-house { display: block; width: 100%; max-width: 420px; overflow: visible; }
-  .bo-line { fill: none; stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: d 0.5s var(--ease-out); }
-  .bo-line.is-thin { stroke-width: 1.6; opacity: 0.55; }
-  .bo-lent { fill: var(--accent-faint); }
-  .bo-owned { fill: var(--accent); transition: transform 0.8s var(--ease-out); }
-  .bo-chimney { fill: var(--ink); }
-  .bo-smoke circle { fill: var(--ink-faint); opacity: 0; transform-box: fill-box; transform-origin: center; animation-duration: inherit; }
+  .bo-house { display: block; width: 100%; max-width: 440px; overflow: visible; }
+  /* The bank's part is a drawing. */
+  .bo-drawing polygon { fill: var(--accent-faint); stroke: var(--accent-light); stroke-width: 1.3; stroke-linejoin: round; stroke-dasharray: 4 3.5; }
+  /* Yours is built. The long side is in the shade. */
+  .bo-face rect { fill: var(--accent); }
+  .bo-face line { stroke: #000; stroke-opacity: 0.3; stroke-width: 0.9; }
+  .bo-face.is-long rect { fill: color-mix(in oklab, var(--accent), #000 17%); }
+  .bo-roof { fill: color-mix(in oklab, var(--accent), #000 48%); }
+  .bo-tiles { stroke: #fff; stroke-opacity: 0.13; stroke-width: 1; }
+  .bo-trim { fill: none; stroke: var(--paper-card); stroke-width: 2.6; }
+  .bo-trim.is-roof { stroke-width: 4; stroke-linejoin: round; stroke-linecap: round; }
+  [data-theme="dark"] & .bo-trim { stroke: var(--ink); }
+  .bo-window rect, .bo-door rect { fill: var(--paper); fill-opacity: 0.6; stroke: var(--accent-light); stroke-width: 1.1; stroke-dasharray: 3 2.5; transition: fill 0.5s, fill-opacity 0.5s, stroke 0.5s; }
+  .bo-window path { stroke: var(--accent-light); stroke-width: 0.8; opacity: 0.45; transition: stroke 0.5s, opacity 0.5s; }
+  .bo-window.is-lit rect { fill: oklch(89% 0.115 88); fill-opacity: 1; stroke: #fff; stroke-width: 2; stroke-dasharray: none; }
+  .bo-window.is-lit path { stroke: #fff; stroke-width: 1.4; opacity: 1; }
+  .bo-door circle { fill: var(--accent-light); }
+  .bo-door.is-lit rect { fill: var(--copper); fill-opacity: 1; stroke: #fff; stroke-width: 2; stroke-dasharray: none; }
+  .bo-door.is-lit circle { fill: #fff; }
+  .bo-chimney { fill: var(--ink-mid); }
+  .bo-smoke g { transition: opacity 0.7s; }
+  .bo-smoke circle { fill: color-mix(in oklab, var(--ink-soft), var(--paper) 45%); opacity: 0; transform-box: fill-box; transform-origin: center; }
+  .bo-ground { fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; }
+  .bo-hill { fill: var(--accent); opacity: 0.07; }
+  .bo-pine path { fill: color-mix(in oklab, var(--accent-light), var(--paper) 38%); }
+  .bo-pine .bo-trunk { stroke: var(--ink-faint); stroke-width: 3; }
+  .bo-sun { fill: var(--copper); opacity: 0.32; }
+  [data-theme="dark"] & .bo-sun { fill: var(--ink); opacity: 0.42; }
+  .bo-cloud { fill: var(--rule); opacity: 0.75; }
   .bo-parts { margin-top: 34px; }
   .bo-parts > .bo-bar { height: 46px; }
   .bo-parts > .bo-bar i:first-child { border-radius: 12px 3px 3px 12px; }
@@ -293,11 +315,25 @@
     .bo-street path:nth-child(2) { animation-delay: 0.35s; }
     .bo-street path:nth-child(3) { animation-delay: 0.6s; }
     .bo-street path:nth-child(4) { animation-delay: 0.85s; }
-    .bo-owned { animation: bo-fill 1.3s var(--ease-out) 0.2s backwards; }
-    .bo-wave { animation: bo-wave 3.2s linear infinite; }
-    .bo-smoke circle { animation-name: bo-smoke; animation-timing-function: ease-out; animation-iteration-count: infinite; }
-    .bo-smoke circle:nth-child(2) { animation-delay: 1.1s; }
-    .bo-smoke circle:nth-child(3) { animation-delay: 2.2s; }
+    .bo-ground { stroke-dasharray: 1; animation: done-draw 0.9s cubic-bezier(0.5, 0, 0.2, 1) backwards; }
+    .bo-drawing { animation: view-late 0.6s 0.2s backwards; }
+    .bo-plank { animation: bo-plank 0.42s cubic-bezier(0.2, 1.35, 0.4, 1) backwards; }
+    .bo-plank.is-back { --from: 34px; }
+    .bo-hole, .bo-window, .bo-door { transform-box: fill-box; transform-origin: center; }
+    .bo-hole { animation: bo-pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) 0.25s backwards; }
+    .bo-chimney { animation: bo-land 0.55s cubic-bezier(0.3, 1.5, 0.5, 1) 0.45s backwards; }
+    .bo-smoke { animation: view-late 0.6s 1s backwards; }
+    .bo-house.is-waiting * { animation-play-state: paused; }
+    .bo-window.is-lit, .bo-door.is-lit { animation: bo-lit 0.5s cubic-bezier(0.3, 1.6, 0.5, 1); }
+    .bo-pine { transform-origin: 27px 182px; animation: bo-sway 5.5s ease-in-out infinite alternate; }
+    .bo-pine.is-late { transform-origin: 338px 182px; animation-duration: 4.4s; animation-delay: -2s; }
+    .bo-cloud { animation: bo-drift 17s ease-in-out infinite alternate; }
+    .bo-sun { animation: bo-sunrise 1.5s var(--ease-out) backwards; }
+    .bo-smoke circle { animation: bo-smoke 5s ease-out infinite backwards; }
+    .bo-smoke g:nth-child(2) circle { animation-delay: 2s; }
+    .bo-smoke g:nth-child(3) circle { animation-delay: 4s; }
+    .bo-smoke g:nth-child(4) circle { animation-delay: 1s; }
+    .bo-smoke g:nth-child(5) circle { animation-delay: 3s; }
     .bo-drawn { stroke-dasharray: 1; animation: done-draw 1.2s cubic-bezier(0.5, 0, 0.2, 1) 0.15s backwards; }
     .bo-area { animation: view-late 0.8s 0.8s backwards; }
     .bo-curve :is(.bo-point, .bo-drop, .bo-point-text) { animation: view-late 0.4s 1.05s backwards; }
@@ -312,12 +348,17 @@
     .bo-panel .form-grid > :nth-child(n + 4) { animation-delay: 0.12s; }
     .is-asked .bo-amount { animation: bo-asked 1.1s ease-out; }
     .bo-answer > p { --rise: 10px; animation: motion-rise 0.45s var(--ease-out); }
-    :is(html[data-vt-dir], [data-reveal="wait"]) :is(.bo-card, .bo-bar, .bo-owned, .bo-drawn, .bo-area, .bo-point, .bo-drop, .bo-point-text, .bo-step-track i, .bo-street path) { animation-play-state: paused; }
+    :is(html[data-vt-dir], [data-reveal="wait"]) :is(.bo-card, .bo-bar, .bo-ground, .bo-drawing, .bo-sun, .bo-drawn, .bo-area, .bo-point, .bo-drop, .bo-point-text, .bo-step-track i, .bo-street path) { animation-play-state: paused; }
   }
 }
-@keyframes bo-fill { from { transform: translateY(176px); } }
-@keyframes bo-wave { to { transform: translateX(80px); } }
-@keyframes bo-smoke { from { opacity: 0; transform: none; } 20% { opacity: 0.7; } to { opacity: 0; transform: translate(26px, -46px) scale(2.1); } }
+@keyframes bo-plank { from { opacity: 0; transform: translateX(var(--from, -34px)); } }
+@keyframes bo-pop { from { opacity: 0; transform: scale(0); } }
+@keyframes bo-land { from { opacity: 0; transform: translateY(-30px); } }
+@keyframes bo-lit { 45% { transform: scale(1.22); } }
+@keyframes bo-sway { from { transform: rotate(-1.3deg); } to { transform: rotate(1.6deg); } }
+@keyframes bo-drift { to { transform: translateX(34px); } }
+@keyframes bo-sunrise { from { opacity: 0; transform: translateY(46px); } }
+@keyframes bo-smoke { from { opacity: 0; transform: none; } 14% { opacity: 0.75; } 55% { transform: translate(9px, -26px) scale(1.7); } to { opacity: 0; transform: translate(30px, -48px) scale(2.5); } }
 @keyframes bo-breathe { 50% { opacity: 0.45; } }
 @keyframes bo-grow { from { transform: scaleX(0); } }
 @keyframes bo-asked { from { box-shadow: 0 0 0 5px var(--accent-faint); } }
