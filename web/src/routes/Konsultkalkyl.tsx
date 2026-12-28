@@ -1,424 +1,137 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
-import { motion, useReducedMotion } from 'motion/react'
-import { computeContracting, defaultInputs, type KonsultInputs, type KonsultNumber } from '../lib/konsult'
-import * as konsultStore from '../lib/konsult-store'
-import { stockholmYear } from '../lib/date'
-import { kommunRate, kommunTax, ownRate, tidyKommun } from '../lib/municipal-tax'
-import { higherDeductionAge } from '../lib/swedish-tax'
-import { swedishFigures } from '../lib/yearly-figures'
-import { Money, Percent, Num } from '../components/AnimatedNumber'
-import { useTheme } from '../App'
-import { useToolPageActive } from '../lib/toolTransition'
-import { parseFormatted } from '../lib/format'
-import Collapse from '../components/Collapse'
-import HydratedTextInput from '../components/HydratedTextInput'
-import KommunPicker from '../components/KommunPicker'
-import { ChevronDown, RotateCcw } from 'lucide-react'
-import Icon from '../components/Icon'
-import PageHeader from '../components/PageHeader'
-import YearlyFiguresNotice from '../components/YearlyFiguresNotice'
-import ThemeToggle from '../components/ThemeToggle'
-import { useSaveFlash } from '../components/useSaveFlash'
-import { reportPersistenceError } from '../lib/persistence-error'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Building2, ChartSpline, CircleHelp, Clock, Lightbulb, ListOrdered, Percent, RotateCcw, SlidersHorizontal, Undo2 } from 'lucide-react'
+import type { MenuEntry } from '../components/ActionMenu'
+import { GuidePanel } from '../components/Explain'
+import { m as explainM } from '../components/Explain.messages'
 import { useMessages } from '../components/LanguageProvider'
-import { konsultMessages } from './Konsultkalkyl.messages'
+import ReadFailed from '../components/ReadFailed'
+import { SHEET_QUERY } from '../components/sheetQuery'
+import ToolBar, { type ToolBarTab } from '../components/ToolBar'
+import UndoToast from '../components/UndoToast'
+import { useDisplayMenu } from '../components/useDisplayMenu'
+import { useExplanations } from '../components/useExplanations'
+import { useNoticeHeight } from '../components/useNoticeHeight'
+import { useToast } from '../components/useToast'
+import { useToolInputs } from '../components/useToolInputs'
+import { useFigureAway, useToolView } from '../components/useToolView'
+import { useUndo } from '../components/useUndo'
+import YearlyFiguresNotice from '../components/YearlyFiguresNotice'
+import { stockholmYear } from '../lib/date'
+import { computeContracting, defaultInputs, type KonsultInputs } from '../lib/konsult'
+import * as store from '../lib/konsult-store'
+import { bestSalary, type PocketKey } from '../lib/konsult-view'
+import { kommunRate } from '../lib/municipal-tax'
+import { boxOf, burst, rippleOn } from '../lib/page-motion'
+import { shortcutLabel } from '../lib/shortcut'
+import { useToolPageActive } from '../lib/toolTransition'
+import { useMedia } from '../lib/useMedia'
+import { swedishFigures } from '../lib/yearly-figures'
+import CalcView from './konsultkalkyl/CalcView'
+import PayView from './konsultkalkyl/PayView'
+import RatesPanel from './konsultkalkyl/RatesPanel'
+import { kr } from './konsultkalkyl/shared'
+import StepPanel from './konsultkalkyl/StepPanel'
+import StepsView, { type Per } from './konsultkalkyl/StepsView'
+import { m } from './Konsultkalkyl.messages'
 
-// NOTE: uses U+00A0 no-break space (not lib/format's plain space) so amounts
-// don't wrap mid-number; no Math.round — every call site pre-rounds.
-function formatWithSpaces(n: number): string {
-  return n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
-}
-function curStr(n: number): string {
-  return formatWithSpaces(Math.round(n))
-}
-function numStr(n: number): string {
-  return (Math.round(n * 100) / 100).toString().replace('.', ',')
-}
-// Output figures roll their digits via NumberFlow; these helpers return the
-// animated element so every {money(x)} / {pct0(x)} call site is unchanged.
-function money(n: number, rollIn?: boolean) {
-  return <Money value={n} rollIn={rollIn} />
-}
-function pct0(x: number) {
-  return <Percent value={x} decimals={0} space />
-}
+const VIEWS = ['calc', 'pay', 'steps'] as const
+const TAB_ICONS = { calc: SlidersHorizontal, pay: ChartSpline, steps: ListOrdered }
+const RIPPLES = '.btn-go, .btn-quiet, .tool-bar-tab'
 
-type FieldKind = 'cur' | 'num'
-
+/** What contracting through a company of one's own leaves in the pocket. */
 export default function Konsultkalkyl() {
-  const { theme } = useTheme()
-  const t = useMessages(konsultMessages)
+  const t = useMessages(m)
+  const x = useMessages(explainM)
   const active = useToolPageActive('/konsultkalkyl')
+  useLayoutEffect(() => { document.documentElement.classList.remove('calc-layout') }, [])
+  useNoticeHeight()
+  useEffect(() => { document.title = t.docTitle }, [t])
+  const sheet = useMedia(SHEET_QUERY)
+  const displayMenu = useDisplayMenu()
+  const [explain, toggleExplain] = useExplanations()
+  const { toast, showToast } = useToast()
+  const undo = useUndo({ failedMessage: t.undoFailed, onUndone: () => showToast(t.undone) })
+
   const [thisYear] = useState(() => stockholmYear())
   // `year` is the year whose amounts are used: an earlier one when `thisYear` is not in the file.
   const [{ figures, year }] = useState(() => swedishFigures(thisYear))
-  const [inputs, setInputs] = useState<KonsultInputs>(() => defaultInputs(figures))
-  const [hydrated, setHydrated] = useState(false)
-
-  // Load persisted inputs once on mount (async now — localStorage today, cloud
-  // after the swap). Until then every control is locked: an edit saves the whole
-  // set, and would replace the saved values with the example ones.
-  useEffect(() => {
-    let alive = true
-    void konsultStore.load().then(
-      (saved) => {
-        if (!alive) return
-        if (saved) setInputs(saved)
-        setHydrated(true)
-      },
-      () => { if (alive) setHydrated(true) },
-    )
-    return () => { alive = false }
-  }, [])
-  const { saveVisible, flashSaved } = useSaveFlash()
-  const [ratesOpen, setRatesOpen] = useState(false)
-  const reduceMotion = useReducedMotion()
-
-  useLayoutEffect(() => {
-    document.documentElement.classList.add('calc-layout')
-    return () => document.documentElement.classList.remove('calc-layout')
-  }, [])
-
-  useEffect(() => {
-    const meta = document.querySelector('meta[name="theme-color"]')
-    if (meta) {
-      const paper = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim()
-      meta.setAttribute('content', paper)
-    }
-    document.title = t.documentTitle
-  }, [theme, t])
-
+  const { inputs, status, edit, saved } = useToolInputs({ store, tool: 'konsultkalkyl', example: () => defaultInputs(figures) })
   const result = useMemo(() => computeContracting(inputs, figures), [inputs, figures])
+  const ready = status === 'example' || status === 'own'
 
-  function change(values: Partial<KonsultInputs>) {
-    const next = tidyKommun({ ...inputs, ...values })
-    setInputs(next)
-    void konsultStore.save(next).then(flashSaved).catch(reportPersistenceError)
-  }
-  function handleChange(key: KonsultNumber, value: string) {
-    const number = parseFormatted(value)
-    // A written tax is no longer the kommun's, unless it is the same.
-    change(key !== 'municipalTaxPct' ? { [key]: number } : number === inputs.municipalTaxPct ? {} : ownRate(number))
-  }
+  // The best salary is the same whatever the salary is now, and is not looked for again
+  // while the salary is dragged.
+  const [others, setOthers] = useState<KonsultInputs>(() => ({ ...inputs, grossSalaryMonthly: 0 }))
+  if ((Object.keys({ ...others, ...inputs }) as (keyof KonsultInputs)[]).some((key) => key !== 'grossSalaryMonthly' && inputs[key] !== others[key])) setOthers({ ...inputs, grossSalaryMonthly: 0 })
+  const best = useMemo(() => bestSalary(others, figures), [others, figures])
 
-  function handleReset() {
-    const d = defaultInputs(figures)
-    setInputs(d)
-    void konsultStore.save(d).then(flashSaved).catch(reportPersistenceError)
-  }
+  const main = useRef<HTMLElement>(null)
+  const [panel, setPanel] = useState<'rates' | 'guide' | null>(null)
+  const [step, setStep] = useState<PocketKey | null>(null)
+  const [per, setPer] = useState<Per>('month')
+  const { view, addressOf } = useToolView(VIEWS, main, () => { setPanel(null); setStep(null) })
+  const [setFigure, figureAway] = useFigureAway()
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => (root.current ? rippleOn(root.current, RIPPLES) : undefined), [])
+  const openPanel = (next: 'rates' | 'guide') => { setStep(null); setPanel(next) }
+  const openStep = (next: PocketKey) => { setPanel(null); setStep(next) }
 
-  function field(
-    id: string,
-    label: string,
-    key: KonsultNumber,
-    kind: FieldKind,
-    unit: string,
-    wide = false,
-  ) {
-    return (
-      <div className={`field${wide ? ' field-wide' : ''}`} key={id}>
-        <label htmlFor={id}>{label}</label>
-        <div className="input-wrap">
-          <HydratedTextInput
-            id={id}
-            display={hydrated ? (kind === 'cur' ? curStr(inputs[key]) : numStr(inputs[key])) : ''}
-            disabled={!hydrated}
-            placeholder={hydrated ? undefined : t.loading}
-            onChange={(value) => handleChange(key, value)}
-          />
-          <span className="unit">{unit}</span>
-        </div>
-      </div>
-    )
+  // Counts the times that a button, and not a hand on a slider, set the values.
+  const [jump, setJump] = useState(0)
+  /** An undo may never write over a later change, so that change ends it. */
+  const change = (next: Partial<KonsultInputs>) => { undo.clear(); edit(next) }
+  const replace = (next: Partial<KonsultInputs>, message: string) => {
+    const before = inputs
+    const set = (values: Partial<KonsultInputs>) => { setJump((n) => n + 1); edit(values) }
+    set(next)
+    undo.offer(message, async () => { set({ kommun: undefined, ...before }) })
+  }
+  const take = (grossSalaryMonthly: number) => {
+    replace({ grossSalaryMonthly }, t.used(kr(grossSalaryMonthly)))
+    // When the handle has glided to it.
+    setTimeout(() => burst(boxOf(main.current?.querySelector('.drag-point, .kk-piles [data-pile="pocket"]')), 22), 700)
   }
 
-  const net = result.totalNetIncome > 0 ? result.totalNetIncome : 1
-  const salShare = Math.max(0, Math.min(100, (result.netSalary / net) * 100))
+  const tabs: ToolBarTab[] = !ready ? [] : VIEWS.map((id) => ({ id, label: t.tabs[id], icon: TAB_ICONS[id], to: addressOf(id) }))
+  const more: MenuEntry[] = [
+    { id: 'undo', label: t.menu.undo, hint: undo.canUndo ? undo.message : undefined, icon: Undo2, shortcut: shortcutLabel('Z'), disabled: !undo.canUndo, onSelect: () => void undo.undo() },
+    'separator',
+    { id: 'guide', label: x.more, icon: CircleHelp, onSelect: () => openPanel('guide') },
+    { id: 'help', label: explain ? x.hide : x.show, icon: Lightbulb, onSelect: toggleExplain },
+    ...(ready ? [
+      { id: 'rates', label: t.menu.rates, icon: Percent, onSelect: () => openPanel('rates') },
+      { id: 'reset', label: t.menu.reset, icon: RotateCcw, onSelect: () => replace({ kommun: undefined, ...defaultInputs(figures) }, t.reseted) },
+    ] : []),
+    'separator',
+    ...displayMenu,
+  ]
+  const away = kr(result.totalNetIncome / (view === 'steps' && per === 'year' ? 1 : 12))
 
+  // A panel that covers the page shows the messages itself.
+  const toasts = (<>
+    <div className={'bk-toast' + (toast.show ? ' show' : '')} role="status" aria-live="polite">{toast.msg}</div>
+    <UndoToast open={undo.open} message={undo.message} onUndo={() => void undo.undo()} onHold={undo.hold} />
+  </>)
+  const covered = sheet && (panel === 'rates' ? 'rates' : step ? 'step' : null)
+  const shared = { inputs, result, best, jump, explain, figure: setFigure, onEdit: change, onUse: take, onRates: () => openPanel('rates'), onGuide: () => openPanel('guide') }
   return (
-    <div className={'kk-root' + (active ? ' vt-page' : '')}>
-      <PageHeader
-        backTo="/konsultkalkyl"
-        title={t.title}
-        tagline={t.tagline(year)}
-        saveVisible={saveVisible}
-        actions={<>
-          <ThemeToggle />
-          <button className="btn btn-ghost icon-sm" aria-label={t.reset} onClick={handleReset} disabled={!hydrated}>
-            <span className="show-sm"><Icon icon={RotateCcw} size={18} /></span>
-            <span className="hide-sm">{t.reset}</span>
-          </button>
-        </>}
-      />
-
-      <div className="konsult-layout">
-
-        {/* ── INPUTS (left rail) ─────────────────────── */}
-        <div className="inputs-col">
-
-          {hydrated && (
-            <YearlyFiguresNotice tool="contracting" year={thisYear} dividendAllowance={inputs.dividendAllowance} onUpdate={(dividendAllowance) => change({ dividendAllowance })} />
-          )}
-
-          <div className="section">
-            <div className="section-label">
-              <span className="section-num">1</span>
-              <span className="section-title">{t.s1Title}</span>
-            </div>
-            <div className="field-grid">
-              {field('in-rate', t.rate, 'rate',          'cur', t.unitHourRate)}
-              {field('in-hours', t.hoursPerWeek, 'hoursPerWeek', 'num', t.unitHour)}
-              {field('in-weeks', t.weeksPerYear, 'weeksPerYear', 'num', t.unitWeek)}
-              {field('in-holidays', t.holiday, 'holidayWeeks', 'num', t.unitWeek)}
-              {field('in-sick', t.sick, 'sickWeeks', 'num', t.unitWeek)}
-            </div>
-            <div className="mini-readout">
-              <div className="mini-stat">
-                <span className="mini-stat-label">{t.billableHours}</span>
-                <span className="mini-stat-val">{hydrated ? <Num value={result.billableHours} suffix={' h'} /> : '—'}</span>
-              </div>
-              <div className="mini-stat">
-                <span className="mini-stat-label">{t.revenuePerYear}</span>
-                <span className="mini-stat-val">{hydrated ? money(result.revenue) : '—'}</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="section">
-            <div className="section-label">
-              <span className="section-num">2</span>
-              <span className="section-title">{t.s2Title}</span>
-            </div>
-            <p className="section-note">
-              {t.salaryNoteA}<strong>{t.salaryNoteStrong}</strong>{t.salaryNoteB}
-            </p>
-            <div className="field-grid">
-              {field('in-gross', t.grossMonthly, 'grossSalaryMonthly', 'cur', 'kr')}
-              {field('in-lonevaxling', t.lonevaxlingMonthly, 'lonevaxlingMonthly', 'cur', 'kr')}
-            </div>
-          </div>
-
-          <div className="section">
-            <div className="section-label">
-              <span className="section-num">3</span>
-              <span className="section-title">{t.s3Title}</span>
-            </div>
-            <p className="section-note">
-              {t.costsNote}
-            </p>
-            <div className="field-grid">
-              {field('in-other', t.otherMonthly, 'otherCostMonthly', 'cur', 'kr', true)}
-            </div>
-          </div>
-
-          <div className={'section section-rates' + (ratesOpen ? ' is-open' : '')}>
-            <button type="button" className="section-label section-label-summary rates-toggle" aria-expanded={ratesOpen} onClick={() => setRatesOpen(v => !v)}>
-              <span className="section-num">4</span>
-              <span className="section-title">{t.s4Title(year)}</span>
-              <motion.span
-                className="summary-caret"
-                aria-hidden="true"
-                animate={{ rotate: ratesOpen ? 180 : 0 }}
-                transition={{ duration: reduceMotion ? 0 : 0.2 }}
-              ><Icon icon={ChevronDown} size={16} /></motion.span>
-            </button>
-            <Collapse open={ratesOpen}>
-              <p className="section-note">
-                {t.ratesNoteA(year)}<strong>{t.ratesNoteStrong}</strong>{t.ratesNoteB}
-              </p>
-              {hydrated && <KommunPicker kommun={inputs.kommun} ratePct={inputs.municipalTaxPct} year={thisYear} onPick={(kommun) => change(kommunRate(kommun))} />}
-              <div className="field-grid">
-                {field('in-employerFee', t.employerFee, 'employerFeePct',       'num', '%')}
-                {field('in-sarskild', t.sarskild, 'sarskildLoneskattPct', 'num', '%')}
-                {field('in-corpTax', t.corpTax, 'corporateTaxPct',      'num', '%')}
-                {field('in-municipalTax', t.municipalTax, 'municipalTaxPct',      'num', '%')}
-                {field('in-dividendAllowance', t.dividendAllowance, 'dividendAllowance',    'cur', 'kr')}
-                {field('in-dividendTax', t.dividendTax, 'dividendTaxPct',       'num', '%')}
-              </div>
-            </Collapse>
-          </div>
-
-        </div>
-
-        {/* ── LEDGER (right) ────────────────────────── */}
-        <div className="ledger-col">
-          {!hydrated ? (
-            <div className="hero-card" style={{ minHeight: 340 }} role="status">{t.loadingSaved}</div>
-          ) : <>
-          <div className="hero-card">
-            <div className="hero-label">{t.heroLabel}</div>
-            <div className="hero-big">{money(result.totalNetIncome / 12, true)}</div>
-            <div className="hero-sub">{t.perMonthDot}<span>{money(result.totalNetIncome)}</span>{t.perYear}</div>
-            <div className="hero-split" role="img" aria-label={t.splitAria}>
-              <span className="hero-seg hero-salary" style={{ width: `${salShare.toFixed(1)}%` }} />
-              <span className="hero-seg hero-dividend" style={{ width: `${(100 - salShare).toFixed(1)}%` }} />
-            </div>
-            <div className="hero-legend">
-              <span className="hero-key">
-                <span className="hero-dot hero-salary" />
-                {t.legendSalary} <em>{money(result.netSalary / 12)}</em>
-              </span>
-              <span className="hero-key">
-                <span className="hero-dot hero-dividend" />
-                {t.legendDividend} <em>{money(result.netDividend / 12)}</em>
-              </span>
-            </div>
-            <div className="hero-stats">
-              <div className="hero-stat">
-                <span className="hero-stat-val">{pct0(result.takeHomeRate * 100)}</span>
-                <span className="hero-stat-label">{t.statTakeHomeA}<br />{t.statTakeHomeB}</span>
-              </div>
-              <div className="hero-stat">
-                <span className="hero-stat-val">{money(result.retainedProfit / 12)}</span>
-                <span className="hero-stat-label">{t.statRetainedA}<br />{t.statRetainedB}</span>
-              </div>
-              <div className="hero-stat">
-                <span className="hero-stat-val">{pct0(result.effectiveTaxRate * 100)}</span>
-                <span className="hero-stat-label">{t.statTaxA}<br />{t.statTaxB}</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="ledger">
-            <div className="ledger-head">
-              <span className="ledger-head-item">{t.headItem}</span>
-              <span className="ledger-head-num">{t.headMonth}</span>
-              <span className="ledger-head-num">{t.headYear}</span>
-            </div>
-
-            <div className="ledger-group">{t.gIncome}</div>
-            <div className="lr lr-strong">
-              <span className="lr-label">{t.revenue}</span>
-              <span className="lr-num">{money(result.revenue / 12)}</span>
-              <span className="lr-num">{money(result.revenue)}</span>
-            </div>
-
-            <div className="ledger-group">{t.gSalary}</div>
-            <div className="lr">
-              <span className="lr-label">{t.grossSalary}</span>
-              <span className="lr-num">{money(result.grossSalary / 12)}</span>
-              <span className="lr-num">{money(result.grossSalary)}</span>
-            </div>
-            <div className="lr lr-minus">
-              <span className="lr-label">{t.lonevaxling}</span>
-              <span className="lr-num">{money(result.lonevaxling / 12)}</span>
-              <span className="lr-num">{money(result.lonevaxling)}</span>
-            </div>
-            <div className="lr lr-sub">
-              <span className="lr-label">{t.cashSalary}</span>
-              <span className="lr-num">{money(result.cashSalary / 12)}</span>
-              <span className="lr-num">{money(result.cashSalary)}</span>
-            </div>
-
-            <div className="ledger-group">{t.gCompany}</div>
-            <div className="lr">
-              <span className="lr-label">{t.employerFee} <span className="lr-en">{numStr(inputs.employerFeePct)}&nbsp;%</span></span>
-              <span className="lr-num">{money(result.employerFee / 12)}</span>
-              <span className="lr-num">{money(result.employerFee)}</span>
-            </div>
-            <div className="lr">
-              <span className="lr-label">{t.sarskild} <span className="lr-en">{numStr(inputs.sarskildLoneskattPct)}&nbsp;%</span></span>
-              <span className="lr-num">{money(result.sarskildLoneskatt / 12)}</span>
-              <span className="lr-num">{money(result.sarskildLoneskatt)}</span>
-            </div>
-            <div className="lr">
-              <span className="lr-label">{t.otherCosts}</span>
-              <span className="lr-num">{money(result.otherCost / 12)}</span>
-              <span className="lr-num">{money(result.otherCost)}</span>
-            </div>
-            <div className="lr lr-sub">
-              <span className="lr-label">{t.totalSalaryCost}</span>
-              <span className="lr-num">{money(result.totalSalaryCost / 12)}</span>
-              <span className="lr-num">{money(result.totalSalaryCost)}</span>
-            </div>
-
-            <div className="ledger-group">{t.gResult}</div>
-            <div className="lr lr-strong">
-              <span className="lr-label">{t.profitBeforeTax}</span>
-              <span className="lr-num">{money(result.profitBeforeTax / 12)}</span>
-              <span className="lr-num">{money(result.profitBeforeTax)}</span>
-            </div>
-            <div className="lr">
-              <span className="lr-label">{t.corpTax} <span className="lr-en">{numStr(inputs.corporateTaxPct)}&nbsp;%</span></span>
-              <span className="lr-num">{money(result.corporateTax / 12)}</span>
-              <span className="lr-num">{money(result.corporateTax)}</span>
-            </div>
-            <div className="lr lr-sub">
-              <span className="lr-label">{t.profitAfterTax}</span>
-              <span className="lr-num">{money(result.profitAfterTax / 12)}</span>
-              <span className="lr-num">{money(result.profitAfterTax)}</span>
-            </div>
-
-            <div className="ledger-group">{t.gDividend}</div>
-            <div className="lr">
-              <span className="lr-label">{t.dividendWithin}</span>
-              <span className="lr-num">{money(result.dividend / 12)}</span>
-              <span className="lr-num">{money(result.dividend)}</span>
-            </div>
-            <div className="lr">
-              <span className="lr-label">{t.taxOnDividend} <span className="lr-en">{numStr(inputs.dividendTaxPct)}&nbsp;%</span></span>
-              <span className="lr-num">{money(result.dividendTax / 12)}</span>
-              <span className="lr-num">{money(result.dividendTax)}</span>
-            </div>
-            <div className="lr lr-sub lr-good">
-              <span className="lr-label">{t.netDividend}</span>
-              <span className="lr-num">{money(result.netDividend / 12)}</span>
-              <span className="lr-num">{money(result.netDividend)}</span>
-            </div>
-            <div className="lr lr-muted">
-              <span className="lr-label">{t.retained}</span>
-              <span className="lr-num">{money(result.retainedProfit / 12)}</span>
-              <span className="lr-num">{money(result.retainedProfit)}</span>
-            </div>
-
-            <div className="ledger-group">{t.gToYou}</div>
-            <div className="lr">
-              <span className="lr-label">{t.municipalTax} <span className="lr-en">{kommunTax(inputs.kommun, thisYear)?.name} {numStr(inputs.municipalTaxPct)}&nbsp;%</span></span>
-              <span className="lr-num">{money(result.municipalTax / 12)}</span>
-              <span className="lr-num">{money(result.municipalTax)}</span>
-            </div>
-            <div className="lr">
-              <span className="lr-label">{t.stateTax} <span className="lr-en">{t.stateTaxGloss(formatWithSpaces(figures.skiktgrans))}</span></span>
-              <span className="lr-num">{money(result.stateTax / 12)}</span>
-              <span className="lr-num">{money(result.stateTax)}</span>
-            </div>
-            <div className="lr lr-plus">
-              <span className="lr-label">{t.workTaxCredit}</span>
-              <span className="lr-num">{money(result.workTaxCredit / 12)}</span>
-              <span className="lr-num">{money(result.workTaxCredit)}</span>
-            </div>
-            <div className="lr lr-sub lr-good">
-              <span className="lr-label">{t.netSalary}</span>
-              <span className="lr-num">{money(result.netSalary / 12)}</span>
-              <span className="lr-num">{money(result.netSalary)}</span>
-            </div>
-
-            <div className="lr lr-total">
-              <span className="lr-label">{t.totalNetIncome} <span className="lr-en">{t.totalNetIncomeGloss}</span></span>
-              <span className="lr-num">{money(result.totalNetIncome / 12)}</span>
-              <span className="lr-num">{money(result.totalNetIncome)}</span>
-            </div>
-          </div>
-
-          <p className="ledger-foot">
-            {t.foot(year, higherDeductionAge(year))}
-          </p>
-          </>}
-        </div>
-      </div>
-
-      <div className="mobile-bar">
-        <div className="mobile-bar-inner">
-          <div className="mobile-stat">
-            <span className="mobile-stat-label">{hydrated ? t.mobileNet : t.loadingSaved}</span>
-            <span className="mobile-stat-val">{hydrated ? money(result.totalNetIncome / 12) : '—'}</span>
-          </div>
-          <div className="mobile-stat">
-            <span className="mobile-stat-label">{t.mobileShare}</span>
-            <span className="mobile-stat-val">{hydrated ? pct0(result.takeHomeRate * 100) : '—'}</span>
-          </div>
-        </div>
-      </div>
+    <div ref={root} className={'kk-root tool-page panel-room' + (active ? ' vt-page' : '')}>
+      <ToolBar path="/konsultkalkyl" title={t.toolName} tabs={tabs} current={view} more={more} saveVisible={saved} figure={ready && figureAway ? away : null} />
+      <main className="views" ref={main} tabIndex={-1} aria-label={ready ? t.tabs[view] : undefined}>
+        {status === 'loading' && <p className="view-reading" role="status">{t.reading}</p>}
+        {status === 'failed' && <section><ReadFailed className="view-empty" text={t.readFailed} /></section>}
+        {ready && <YearlyFiguresNotice tool="contracting" year={thisYear} dividendAllowance={inputs.dividendAllowance} onUpdate={(dividendAllowance) => change({ dividendAllowance })} />}
+        {ready && view === 'calc' && <CalcView {...shared} year={year} taxYear={thisYear} example={status === 'example'} />}
+        {ready && view === 'pay' && <PayView {...shared} others={others} figures={figures} />}
+        {ready && view === 'steps' && <StepsView result={result} per={per} onPer={setPer} open={step} explain={explain} figure={setFigure} onOpen={openStep} onGuide={shared.onGuide} />}
+      </main>
+      {ready && <RatesPanel open={panel === 'rates'} inputs={inputs} year={year} taxYear={thisYear} onEdit={change} onKommun={(kommun) => replace(kommunRate(kommun), t.usedKommun(kommun.name))} onClose={() => setPanel(null)} toasts={covered === 'rates' && toasts} />}
+      {ready && <StepPanel step={step} inputs={inputs} result={result} figures={figures} taxYear={thisYear} per={per} onStep={setStep} onClose={() => setStep(null)} toasts={covered === 'step' && toasts} />}
+      <GuidePanel open={panel === 'guide'} onClose={() => setPanel(null)} title={t.guide.title} steps={[
+        [Clock, t.guide.time, t.guide.timeText], [Building2, t.guide.company, t.guide.companyText],
+        [ChartSpline, t.guide.mix, t.guide.mixText], [ListOrdered, t.guide.steps, t.guide.stepsText],
+      ]} />
+      {!covered && toasts}
     </div>
   )
 }

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Check, ChevronRight, Info, Percent, TriangleAlert } from 'lucide-react'
 import AmountSlider from '../../components/AmountSlider'
+import BestButton from '../../components/BestButton'
 import { Num } from '../../components/AnimatedNumber'
 import DragCurve from '../../components/DragCurve'
 import { Lead, Why } from '../../components/Explain'
@@ -15,7 +16,6 @@ import { kommunTax } from '../../lib/municipal-tax'
 import { higherDeductionAge } from '../../lib/swedish-tax'
 import type { SwedishFigures } from '../../lib/yearly-figures'
 import { m } from '../Lonevaxling.messages'
-import BestButton from './BestButton'
 import PurseAndJar from './PurseAndJar'
 import { kr, M, pct } from './shared'
 import { notesFor } from './warnings'
@@ -66,7 +66,7 @@ export default function CalcView({ inputs, result: r, figures, year, taxYear, ex
     () => bestSacrifice({ grossSalaryMonthly, upliftPct, withdrawalTaxPct, municipalTaxPct, sacrificeMonthly: 0 }, figures),
     [grossSalaryMonthly, upliftPct, withdrawalTaxPct, municipalTaxPct, figures])
   const kommun = kommunTax(inputs.kommun, taxYear)
-  const takeBest = best && <BestButton amount={best.amount} chosen={swap === best.amount} onUse={onUse} />
+  const takeBest = best && <BestButton choose={messages.best.choose(kr(best.amount))} chosenText={messages.best.chosen} chosen={swap === best.amount} onUse={() => onUse(best.amount)} />
   const grossAt = useGlide(gross, jump), swapAt = useGlide(swap, jump), laterAt = useGlide(withdrawalTaxPct, jump)
   return (
     <>
@@ -103,7 +103,7 @@ export default function CalcView({ inputs, result: r, figures, year, taxYear, ex
               <p className={!r.eligible || tooMuch ? 'is-warn' : undefined}>
                 {swap > gross ? t.swapAll(kr(gross)) : !r.eligible ? t.swapNoRoom : tooMuch ? t.swapOver(kr(most)) : t.swapRoom(kr(most))}
               </p>
-              <div className="lv-best-row">
+              <div className="best-row">
                 {takeBest}
                 <p>{best ? messages.best.gives(kr(best.gain)) : r.eligible && most > 0 ? messages.best.noGain : messages.best.noRoom}</p>
               </div>

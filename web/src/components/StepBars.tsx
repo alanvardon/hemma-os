@@ -12,7 +12,12 @@ export interface StepBar<Key extends string = string> extends Step<Key> {
 }
 
 /** From one amount to another: each bar begins where the one above ended. */
-export default function StepBars({ steps, label }: { steps: readonly StepBar[]; label?: string }) {
+export default function StepBars({ steps, label, current }: {
+  steps: readonly StepBar[]
+  label?: string
+  /** The step that is being looked at. */
+  current?: string | null
+}) {
   const { low, high } = stepSpan(steps)
   const at = (amount: number) => (amount - low) / (high - low) * 100
   return (
@@ -24,11 +29,12 @@ export default function StepBars({ steps, label }: { steps: readonly StepBar[]; 
           <span className="step-bar-track" aria-hidden="true">
             <i data-back={(!total && amount < 0) || undefined} style={{ left: `${at(from)}%`, width: `${Math.max(0.5, at(to) - at(from))}%`, background: color }} />
           </span>
-          <b><Money value={amount} /></b>
+          {/* Never "−0 kr". */}
+          <b><Money value={Math.abs(amount) < 0.5 ? 0 : amount} /></b>
         </>)
         return (
           <li key={key} className={total && 'is-total'} style={{ '--n': n } as CSSProperties}>
-            {onOpen ? <button type="button" className="step-bar" onClick={onOpen}>{row}</button> : <div className="step-bar">{row}</div>}
+            {onOpen ? <button type="button" className="step-bar" aria-current={key === current || undefined} onClick={onOpen}>{row}</button> : <div className="step-bar">{row}</div>}
           </li>
         )
       })}
