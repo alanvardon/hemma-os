@@ -1,338 +1,290 @@
 // @vitest-environment jsdom
-// Plan 172, Stage 4 — Löner's transfer confirmation (display state, D8).
-// Per AGENTS.md ("Writes, failures, and cache/cloud disagreement"): a failed
-// confirm/undo must be SEEN (a toast) and the previous status must stay; a
-// confirm that races an edit (40001) reloads and says so; and confirm/undo
-// never change a kronor figure on the page.
-import { render, screen, waitFor, within } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
-import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { buildSubmission, defaultState } from '../lib/hushallsbudget'
-import type { SalarySubmission } from '../lib/hushallsbudget'
-import type { SalaryTransferConfirmation } from '../lib/loner'
-import * as budgetStore from '../lib/hushallsbudget-store'
-import * as salaryStore from '../lib/salary-store'
-import * as draftsStore from '../lib/salary-drafts-store'
-import * as emailStore from '../lib/salary-email-store'
-import * as settingsStore from '../lib/salary-reminder-settings-store'
-import * as transferStore from '../lib/salary-transfer-store'
+// Plan 172 — Löner's transfer confirmation (only shown, D8). Per AGENTS.md
+// ("Writes, failures, and cache/cloud disagreement"): a failed confirm or undo
+// is SEEN and what was shown stays; one that races a change (40001) reads again
+// and says so; and confirming never changes a sum on the page.
+import { screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { usePersonIdentity } from '../components/usePersonIdentity'
-import type { PersonIdentityView } from '../components/usePersonIdentity'
-import Loner from './Loner'
-import { currentMonth } from './loner-labels'
-import { m as lonerMessages } from './Loner.messages'
+import * as salaryStore from '../lib/salary-store'
+import * as transferStore from '../lib/salary-transfer-store'
+import { monthsToChoose } from '../lib/salary-year'
+import { installNativeDialog } from '../test/nativeDialog'
+import { answerWithNothing, asMap, baseRow, identityView, month, page, panel, press, renderSalaries, requested, THIS_MONTH, toast, user } from '../test/salaries'
 
 vi.mock('../lib/hushallsbudget-store')
 vi.mock('../lib/salary-store')
-vi.mock('../lib/salary-drafts-store', async (importActual) => {
-  const actual = await importActual<typeof import('../lib/salary-drafts-store')>()
-  return { ...actual, listDrafts: vi.fn(), saveHalf: vi.fn() }
-})
+// Keep the real typed errors (the page matches them with instanceof); mock the I/O.
+vi.mock('../lib/salary-drafts-store', async (importActual) => ({
+  ...await importActual<typeof import('../lib/salary-drafts-store')>(), listDrafts: vi.fn(), saveHalf: vi.fn(),
+}))
+vi.mock('../lib/salary-transfer-store', async (importActual) => ({
+  ...await importActual<typeof import('../lib/salary-transfer-store')>(), list: vi.fn(), confirm: vi.fn(), undo: vi.fn(), resendEmail: vi.fn(),
+}))
 vi.mock('../lib/salary-reminder-settings-store')
 vi.mock('../lib/salary-email-store')
-vi.mock('../lib/salary-transfer-store', async (importActual) => {
-  const actual = await importActual<typeof import('../lib/salary-transfer-store')>()
-  return { ...actual, list: vi.fn(), confirm: vi.fn(), undo: vi.fn(), resendEmail: vi.fn() }
-})
 vi.mock('../components/usePersonIdentity')
-const confirmDialog = vi.hoisted(() => vi.fn())
-vi.mock('../components/useConfirm', () => ({ useConfirm: () => confirmDialog }))
+vi.mock('@number-flow/react', () => import('../test/numberFlow'))
 
-const THIS_MONTH = currentMonth()
+let restoreDialog: () => void
+beforeEach(() => { restoreDialog = installNativeDialog(); answerWithNothing() })
+afterEach(() => restoreDialog())
+
 const CONFIRMED_AT = '2026-11-27T09:00:00.000Z'
-
-function person(slot: 'a' | 'b', name: string, assigned: string | null) {
-  return { id: `p-${slot}`, slot, display_name: name, assigned_email: assigned }
-}
-function identityView(mine: 'a' | 'b'): PersonIdentityView {
-  const PA = person('a', 'Alex', 'alex@example.com')
-  const PB = person('b', 'Sam', 'sam@example.com')
-  const me = mine === 'a' ? PA : PB
-  return {
-    status: 'ready',
-    identity: { householdId: 'h1', myPersonId: me.id, myProfileName: null, people: [PA, PB] },
-    configured: true, people: [PA, PB], myPerson: me,
-    personFor: () => null, isMe: () => false, myToolSlot: () => null, refresh: async () => {},
-  }
-}
-
-// A 39 700, B 31 200 → Alex pays Sam 4 250; each takes home 35 450.
-function row(overrides: Partial<SalarySubmission> = {}): SalarySubmission {
-  return {
-    ...buildSubmission({
-      month: THIS_MONTH,
-      incomesA: [{ label: 'Lön', amount: 38450 }, { label: 'Barnbidrag', amount: 1250 }],
-      incomesB: [{ label: 'Lön', amount: 31200 }],
-      personAName: 'Alex', personBName: 'Sam',
-    }),
-    id: 'sub-1', created_at: '2026-09-01T10:00:00.000Z', updated_at: '2026-09-01T10:00:00.000Z',
-    ...overrides,
-  }
-}
-
-const requested: SalaryTransferConfirmation = {
-  submission_id: 'sub-1', requested_at: '2026-11-25T08:00:00Z', confirmed_at: null,
-  confirmed_from: null, confirmed_amount: null, confirmed_via: null,
-}
-const confirmedAs = (amount: number): SalaryTransferConfirmation => ({
-  ...requested, confirmed_at: CONFIRMED_AT, confirmed_from: 'a', confirmed_amount: amount, confirmed_via: 'app',
-})
-const withConfirmation = (c: SalaryTransferConfirmation) => new Map([[c.submission_id, c]])
-
-function renderRoute() {
-  const router = createMemoryRouter([
-    { path: '/loner', element: <Loner /> },
-    { path: '/', element: <div>Home</div> },
-  ], { initialEntries: ['/loner'] })
-  return render(<RouterProvider router={router} />)
-}
-
-// Every "<number> kr" on the page, in order — the kronor figures D8 says never move.
-const kronor = () => (document.body.textContent ?? '').match(/\d[\d\s ]*\skr/g) ?? []
-const card = () => document.querySelector('.ln-card') as HTMLElement
+const confirmedAs = (amount: number, via: 'app' | 'email' = 'app') => (
+  { ...requested, confirmed_at: CONFIRMED_AT, confirmed_from: 'a' as const, confirmed_amount: amount, confirmed_via: via })
+const MARK = 'Markera som överförd', UNDO = 'Ångra bekräftelse', RESEND = 'Skicka bekräftelsemejlet igen', WAITS = 'Väntar på överföring'
+const DONE = 'Överfört · bekräftat 27 nov i appen'
+/** Every "<number> kr" on the page, in order: the figures that never move (D8). */
+const kronor = () => (document.body.textContent ?? '').match(/\d[\d\s]*\skr/g) ?? []
+const button = async (name: string | RegExp) => within(await month()).queryByRole('button', { name })
+const readAgain = (...rows: Parameters<typeof asMap>) => vi.mocked(transferStore.list).mockResolvedValue(asMap(...rows) as never)
 
 beforeEach(() => {
-  vi.clearAllMocks()
-  confirmDialog.mockResolvedValue(true)
-  vi.mocked(budgetStore.loadBudget).mockResolvedValue({ ...defaultState(), people: ['Alex', 'Sam'] })
-  vi.mocked(salaryStore.list).mockResolvedValue([row()])
-  vi.mocked(salaryStore.exportJSON).mockResolvedValue('{}')
-  vi.mocked(usePersonIdentity).mockReturnValue(identityView('a'))
-  vi.mocked(draftsStore.listDrafts).mockResolvedValue([])
-  vi.mocked(settingsStore.loadSalaryReminderSettings).mockResolvedValue({
-    settings: { enabled: true, send_day: 25, notify_partner: true, email_results: true }, unknown: false,
-  })
-  vi.mocked(emailStore.listResultsEmailStatus).mockResolvedValue(new Map())
-  vi.mocked(transferStore.list).mockResolvedValue(withConfirmation(requested))
+  vi.mocked(salaryStore.list).mockResolvedValue([baseRow()])
+  readAgain(requested)
 })
 
-describe('Status on the month card', () => {
-  it('awaiting: shows the status and the payer button', async () => {
-    renderRoute()
-    expect(await within(card()).findByText('Väntar på överföring')).toBeInTheDocument()
-    expect(within(card()).getByRole('button', { name: 'Markera som överförd' })).toBeInTheDocument()
+describe('What the month says', () => {
+  it('waits: says so, and the one who pays can mark it', async () => {
+    renderSalaries()
+    expect(await within(await month()).findByText(WAITS)).toBeInTheDocument()
+    expect(await button(MARK)).toBeEnabled()
   })
 
-  it('the payee sees the status but no payer button', async () => {
+  it('the one who gets it sees that it waits, but can’t mark it', async () => {
     vi.mocked(usePersonIdentity).mockReturnValue(identityView('b'))
-    renderRoute()
-    expect(await within(card()).findByText('Väntar på överföring')).toBeInTheDocument()
-    expect(within(card()).queryByRole('button', { name: 'Markera som överförd' })).not.toBeInTheDocument()
+    renderSalaries()
+    expect(await within(await month()).findByText(WAITS)).toBeInTheDocument()
+    expect(await button(MARK)).not.toBeInTheDocument()
   })
 
-  it('confirmed: "✓ Överfört · bekräftat 27 nov"', async () => {
-    vi.mocked(transferStore.list).mockResolvedValue(withConfirmation(confirmedAs(4250)))
-    renderRoute()
-    expect(await within(card()).findByText('✓ Överfört · bekräftat 27 nov')).toBeInTheDocument()
-    expect(within(card()).queryByRole('button', { name: /överförd|belopp/i })).not.toBeInTheDocument()
+  it('made: when, and where it was confirmed', async () => {
+    readAgain(confirmedAs(4250))
+    const { unmount } = renderSalaries()
+    expect(await within(await month()).findByText(DONE)).toBeInTheDocument()
+    expect(await button(/överförd|belopp/i)).not.toBeInTheDocument()
+    unmount()
+    readAgain(confirmedAs(4250, 'email'))
+    renderSalaries()
+    expect(await screen.findByText('Överfört · bekräftat 27 nov via mejl')).toBeInTheDocument()
   })
 
-  it('stale: both figures and the "confirm new amount" button', async () => {
-    vi.mocked(transferStore.list).mockResolvedValue(withConfirmation(confirmedAs(4000)))
-    renderRoute()
-    expect(await within(card()).findByText(/Bekräftat 4\s000\skr — beloppet är nu 4\s250\skr/)).toBeInTheDocument()
-    expect(within(card()).getByRole('button', { name: 'Bekräfta nytt belopp' })).toBeInTheDocument()
+  it('changed since: both figures, and a button to confirm the new one', async () => {
+    readAgain(confirmedAs(4000))
+    renderSalaries()
+    expect(await within(await month()).findByText(/^Bekräftat 4\s000\skr — beloppet är nu 4\s250\skr$/)).toBeInTheDocument()
+    expect(await button('Bekräfta nytt belopp')).toBeInTheDocument()
   })
 
-  it('untracked (no row): only a quiet payer button, no status text', async () => {
-    vi.mocked(transferStore.list).mockResolvedValue(new Map())
-    renderRoute()
-    expect(await within(card()).findByRole('button', { name: 'Markera som överförd' })).toBeInTheDocument()
-    expect(within(card()).queryByText('Väntar på överföring')).not.toBeInTheDocument()
+  it('from before this could be said: only a quiet button for the one who pays', async () => {
+    readAgain()
+    const { unmount } = renderSalaries()
+    expect(await screen.findByRole('button', { name: MARK })).toHaveClass('btn-quiet')
+    expect(page().queryByText(WAITS)).not.toBeInTheDocument()
+    unmount()
+    vi.mocked(usePersonIdentity).mockReturnValue(identityView('b'))
+    renderSalaries()
+    await month()
+    expect(await button(MARK)).not.toBeInTheDocument()
   })
 
-  it('none needed (an even month): nothing at all', async () => {
-    vi.mocked(salaryStore.list).mockResolvedValue([row({ transfer_amount: 0.2 })])
-    renderRoute()
-    await within(card()).findByText(/Jämnt — ingen överföring/)
-    expect(within(card()).queryByRole('button', { name: /överförd/ })).not.toBeInTheDocument()
-    expect(within(card()).queryByText(/överföring$/)).not.toBeInTheDocument()
-  })
-
-  it('if the confirmations fail to load, NO status or chip is shown (never a misleading "Väntar…")', async () => {
-    vi.mocked(transferStore.list).mockRejectedValue(new Error('offline'))
-    renderRoute()
-    await within(card()).findByText(/Alex betalar Sam/)
+  it('an even month: nothing at all', async () => {
+    vi.mocked(salaryStore.list).mockResolvedValue([baseRow({ transfer_amount: 0.2 })])
+    renderSalaries()
+    expect(await month()).toHaveTextContent('Jämnt')
     await waitFor(() => expect(transferStore.list).toHaveBeenCalled())
-    expect(screen.queryByText('Väntar på överföring')).not.toBeInTheDocument()
-    expect(screen.queryByText('väntar')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Markera som överförd' })).not.toBeInTheDocument()
-    expect(screen.queryByText(/väntar på bekräftad överföring/)).not.toBeInTheDocument()
+    expect(await button(/överförd/)).not.toBeInTheDocument()
+    expect(page().queryByText(WAITS)).not.toBeInTheDocument()
+  })
+
+  it('claims nothing when the confirmations can’t be read', async () => {
+    vi.mocked(transferStore.list).mockRejectedValue(new Error('offline'))
+    renderSalaries()
+    expect(await month()).toHaveTextContent('Alex betalar Sam')
+    await waitFor(() => expect(transferStore.list).toHaveBeenCalled())
+    expect(page().queryByText(/väntar/i)).not.toBeInTheDocument()
+    expect(await button(MARK)).not.toBeInTheDocument()
   })
 })
 
 describe('Confirming', () => {
-  it('sends the figure the user saw, then shows the server state — and changes no kronor figure (D8)', async () => {
+  it('sends the figure that was seen, shows what the server says, and changes no sum (D8)', async () => {
     vi.mocked(transferStore.confirm).mockResolvedValue({ status: 'confirmed', confirmed_at: CONFIRMED_AT })
-    renderRoute()
-    const button = await within(card()).findByRole('button', { name: 'Markera som överförd' })
+    renderSalaries()
+    await screen.findByRole('button', { name: MARK })
     const before = kronor()
     expect(before.length).toBeGreaterThan(0)
-    vi.mocked(transferStore.list).mockResolvedValue(withConfirmation(confirmedAs(4250)))
-    await userEvent.setup().click(button)
+    readAgain(confirmedAs(4250))
+    await press(MARK)
     expect(transferStore.confirm).toHaveBeenCalledWith('sub-1', 'a', 4250)
-    expect(await within(card()).findByText('✓ Överfört · bekräftat 27 nov')).toBeInTheDocument()
+    expect(await screen.findByText(DONE)).toBeInTheDocument()
     expect(kronor()).toEqual(before)
   })
 
-  it('a failed confirm shows a toast and the status stays "Väntar på överföring"', async () => {
+  it('can be undone right away from the message', async () => {
+    vi.mocked(transferStore.confirm).mockResolvedValue({ status: 'confirmed', confirmed_at: CONFIRMED_AT })
+    vi.mocked(transferStore.undo).mockResolvedValue('undone')
+    renderSalaries()
+    await screen.findByRole('button', { name: MARK })
+    readAgain(confirmedAs(4250))
+    await press(MARK)
+    expect(await screen.findByText('Markerad som överförd')).toBeInTheDocument()
+    readAgain(requested)
+    await press('Ångra')
+    expect(transferStore.undo).toHaveBeenCalledWith('sub-1')
+    expect(await screen.findByText(WAITS)).toBeInTheDocument()
+  })
+
+  it('says so when that undo fails, and the month stays confirmed', async () => {
+    vi.mocked(transferStore.confirm).mockResolvedValue({ status: 'confirmed', confirmed_at: CONFIRMED_AT })
+    vi.mocked(transferStore.undo).mockRejectedValue(new Error('network'))
+    renderSalaries()
+    await screen.findByRole('button', { name: MARK })
+    readAgain(confirmedAs(4250))
+    await press(MARK)
+    await screen.findByText('Markerad som överförd')
+    await press('Ångra')
+    expect(await screen.findByText('Kunde inte ångra — försök igen.')).toBeInTheDocument()
+    expect(screen.getByText(DONE)).toBeInTheDocument()
+  })
+
+  it('a failure says so, and the month still waits', async () => {
     vi.mocked(transferStore.confirm).mockRejectedValue(new Error('network'))
-    renderRoute()
-    await userEvent.setup().click(await within(card()).findByRole('button', { name: 'Markera som överförd' }))
-    expect(await screen.findByText('Kunde inte bekräfta — försök igen.')).toBeInTheDocument()
-    expect(within(card()).getByText('Väntar på överföring')).toBeInTheDocument()
-    expect(within(card()).queryByText(/✓ Överfört/)).not.toBeInTheDocument()
-    // The button is usable again for a retry.
-    expect(within(card()).getByRole('button', { name: 'Markera som överförd' })).toBeEnabled()
+    renderSalaries()
+    await press(MARK)
+    await waitFor(() => expect(toast()).toBe('Kunde inte bekräfta — försök igen.'))
+    expect(screen.getByText(WAITS)).toBeInTheDocument()
+    expect(screen.queryByText(/^Överfört/)).not.toBeInTheDocument()
+    expect(await button(MARK)).toBeEnabled()
   })
 
-  it('40001 (the figure changed): reloads the months and confirmations, then says so', async () => {
+  it('40001 (the figure changed): reads the months and confirmations again, and says so', async () => {
     vi.mocked(transferStore.confirm).mockRejectedValue(new transferStore.SalaryTransferError('changed', '40001'))
-    renderRoute()
-    const button = await within(card()).findByRole('button', { name: 'Markera som överförd' })
-    const salaryReads = vi.mocked(salaryStore.list).mock.calls.length
-    const confirmationReads = vi.mocked(transferStore.list).mock.calls.length
-    vi.mocked(salaryStore.list).mockResolvedValue([row({ transfer_amount: 4500 })])
-    await userEvent.setup().click(button)
-    expect(await screen.findByText('Beloppet har ändrats — kontrollera och bekräfta igen.')).toBeInTheDocument()
-    expect(vi.mocked(salaryStore.list).mock.calls.length).toBeGreaterThan(salaryReads)
-    expect(vi.mocked(transferStore.list).mock.calls.length).toBeGreaterThan(confirmationReads)
-    expect(await within(card()).findByText('Alex betalar Sam 4 500 kr', { exact: false })).toBeInTheDocument()
+    renderSalaries()
+    await screen.findByRole('button', { name: MARK })
+    const reads = () => [salaryStore.list, transferStore.list].map((read) => vi.mocked(read).mock.calls.length)
+    const before = reads()
+    vi.mocked(salaryStore.list).mockResolvedValue([baseRow({ transfer_amount: 4500 })])
+    await press(MARK)
+    await waitFor(() => expect(toast()).toBe('Beloppet har ändrats — kontrollera och bekräfta igen.'))
+    reads().forEach((count, i) => expect(count).toBeGreaterThan(before[i]))
+    expect(await month()).toHaveTextContent(/4\s500\skr/)
   })
 
-  it('42501 (not the payer) says only the payer can confirm', async () => {
+  it('42501 (not the one who pays) says who can', async () => {
     vi.mocked(transferStore.confirm).mockRejectedValue(new transferStore.SalaryTransferError('nope', '42501'))
-    renderRoute()
-    await userEvent.setup().click(await within(card()).findByRole('button', { name: 'Markera som överförd' }))
-    expect(await screen.findByText('Bara den som betalar kan bekräfta överföringen.')).toBeInTheDocument()
+    renderSalaries()
+    await press(MARK)
+    await waitFor(() => expect(toast()).toBe('Bara den som betalar kan bekräfta överföringen.'))
   })
 })
 
-describe('Detail view, undo and resend', () => {
-  async function openDetail() {
-    const toggle = await screen.findByRole('button', { name: /Alex betalar Sam/, expanded: false })
-    await userEvent.setup().click(toggle)
-  }
-  const detail = () => document.querySelector('.history-item.open .history-detail') as HTMLElement
-
-  it('confirmed: shows the date and channel, and undo goes through the confirm dialog', async () => {
-    vi.mocked(transferStore.list).mockResolvedValue(withConfirmation(confirmedAs(4250)))
+describe('Taking it back, and emails', () => {
+  it('asks first, and then changes no sum', async () => {
+    readAgain(confirmedAs(4250))
     vi.mocked(transferStore.undo).mockResolvedValue('undone')
-    renderRoute()
-    await openDetail()
-    const d = within(detail())
-    expect(d.getByText('Överföring bekräftad')).toBeInTheDocument()
-    expect(d.getByText('27 nov · i appen')).toBeInTheDocument()
+    renderSalaries()
+    await screen.findByText(DONE)
     const before = kronor()
-    vi.mocked(transferStore.list).mockResolvedValue(withConfirmation(requested))
-    await userEvent.setup().click(d.getByRole('button', { name: 'Ångra bekräftelse' }))
-    expect(confirmDialog).toHaveBeenCalledWith(expect.objectContaining({
-      title: 'Ångra bekräftelsen?', message: 'Månaden visas som ej överförd igen.',
-    }))
+    await press(UNDO)
+    expect(panel().getByText('Månaden visas som ej överförd igen.')).toBeInTheDocument()
+    expect(transferStore.undo).not.toHaveBeenCalled()
+    readAgain(requested)
+    await user().click(panel().getByRole('button', { name: UNDO }))
     expect(transferStore.undo).toHaveBeenCalledWith('sub-1')
-    expect(await within(card()).findByText('Väntar på överföring')).toBeInTheDocument()
+    expect(await screen.findByText(WAITS)).toBeInTheDocument()
     expect(kronor()).toEqual(before)
   })
 
-  it('cancelling the dialog does nothing', async () => {
-    confirmDialog.mockResolvedValue(false)
-    vi.mocked(transferStore.list).mockResolvedValue(withConfirmation(confirmedAs(4250)))
-    renderRoute()
-    await openDetail()
-    await userEvent.setup().click(within(detail()).getByRole('button', { name: 'Ångra bekräftelse' }))
-    await waitFor(() => expect(confirmDialog).toHaveBeenCalled())
+  it('does nothing when the question is answered with no', async () => {
+    readAgain(confirmedAs(4250))
+    renderSalaries()
+    await press(UNDO)
+    await user().click(panel().getByRole('button', { name: 'Avbryt' }))
     expect(transferStore.undo).not.toHaveBeenCalled()
   })
 
-  it('a failed undo shows a toast and the month stays confirmed', async () => {
-    vi.mocked(transferStore.list).mockResolvedValue(withConfirmation(confirmedAs(4250)))
+  it('a failure says so, and the month stays confirmed', async () => {
+    readAgain(confirmedAs(4250))
     vi.mocked(transferStore.undo).mockRejectedValue(new Error('network'))
-    renderRoute()
-    await openDetail()
-    await userEvent.setup().click(within(detail()).getByRole('button', { name: 'Ångra bekräftelse' }))
-    expect(await screen.findByText('Kunde inte ångra — försök igen.')).toBeInTheDocument()
-    expect(within(card()).getByText('✓ Överfört · bekräftat 27 nov')).toBeInTheDocument()
+    renderSalaries()
+    await press(UNDO)
+    await user().click(panel().getByRole('button', { name: UNDO }))
+    await waitFor(() => expect(toast()).toBe('Kunde inte ångra — försök igen.'))
+    expect(screen.getByText(DONE)).toBeInTheDocument()
   })
 
-  it('the payee gets no undo, but can remind the payer by name while awaiting (S15)', async () => {
+  it('the one who gets it can’t take it back, but can remind the one who pays (S15)', async () => {
     vi.mocked(usePersonIdentity).mockReturnValue(identityView('b'))
     vi.mocked(transferStore.resendEmail).mockResolvedValue('queued')
-    renderRoute()
-    await openDetail()
-    expect(within(detail()).queryByRole('button', { name: 'Ångra bekräftelse' })).not.toBeInTheDocument()
-    expect(within(detail()).queryByRole('button', { name: 'Skicka bekräftelsemejlet igen' })).not.toBeInTheDocument()
-    await userEvent.setup().click(within(detail()).getByRole('button', { name: 'Påminn Alex om överföringen' }))
+    readAgain(confirmedAs(4250))
+    const { unmount } = renderSalaries()
+    await screen.findByText(DONE)
+    expect(await button(UNDO)).not.toBeInTheDocument()
+    unmount()
+    readAgain(requested)
+    renderSalaries()
+    await press('Påminn Alex om överföringen')
+    expect(await button(RESEND)).not.toBeInTheDocument()
     expect(transferStore.resendEmail).toHaveBeenCalledWith('sub-1')
-    expect(await screen.findByText('Alex får en påminnelse via mejl inom några minuter.')).toBeInTheDocument()
+    await waitFor(() => expect(toast()).toBe('Alex får en påminnelse via mejl inom några minuter.'))
   })
 
-  it('the payer keeps the "resend the confirmation email" label and toast', async () => {
-    vi.mocked(transferStore.resendEmail).mockResolvedValue('queued')
-    renderRoute()
-    await openDetail()
-    expect(within(detail()).queryByRole('button', { name: /Påminn/ })).not.toBeInTheDocument()
-    await userEvent.setup().click(within(detail()).getByRole('button', { name: 'Skicka bekräftelsemejlet igen' }))
+  it('the one who pays gets their own email again, and is told when that fails', async () => {
+    vi.mocked(transferStore.resendEmail).mockResolvedValueOnce('queued').mockRejectedValueOnce(new Error('network'))
+    renderSalaries()
+    await press(RESEND)
+    expect(await button(/Påminn/)).not.toBeInTheDocument()
     expect(transferStore.resendEmail).toHaveBeenCalledWith('sub-1')
-    expect(await screen.findByText('Bekräftelsemejlet skickas till den som betalar inom några minuter.')).toBeInTheDocument()
+    await waitFor(() => expect(toast()).toBe('Bekräftelsemejlet skickas till den som betalar inom några minuter.'))
+    await press(RESEND)
+    await waitFor(() => expect(toast()).toBe('Kunde inte skicka — försök igen.'))
   })
+})
 
-  it('the payee reminder copy exists in English too', () => {
-    expect(lonerMessages.en.confirm.remindPayer('Alex')).toBe('Remind Alex about the transfer')
-    expect(lonerMessages.en.confirm.remindQueued('Alex')).toBe('Alex will get an email reminder within a few minutes.')
-  })
+describe('An earlier month', () => {
+  const earlier = monthsToChoose(THIS_MONTH).filter((one) => one < THIS_MONTH)[0]
+  beforeEach(() => { vi.mocked(salaryStore.list).mockResolvedValue([baseRow({ month: earlier })]) })
 
-  it('awaiting: the payer can mark the month as transferred from its detail view (past months have no card)', async () => {
+  it('is listed while its transfer waits, and can be marked from the year', async () => {
     vi.mocked(transferStore.confirm).mockResolvedValue({ status: 'confirmed', confirmed_at: CONFIRMED_AT })
-    renderRoute()
-    await openDetail()
-    await userEvent.setup().click(within(detail()).getByRole('button', { name: 'Markera som överförd' }))
+    renderSalaries()
+    expect(await screen.findByRole('heading', { name: 'Väntar från tidigare månader' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Året.*1 tidigare månad väntar/ })).toBeInTheDocument()
+    await press(/Alex betalar Sam 4\s250\skr/)
+    expect(within(await month(earlier)).getByText(WAITS)).toBeInTheDocument()
+    readAgain(confirmedAs(4250))
+    await user().click(within(await month(earlier)).getByRole('button', { name: MARK }))
     expect(transferStore.confirm).toHaveBeenCalledWith('sub-1', 'a', 4250)
+    expect(await screen.findByText(DONE)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /väntar/ })).not.toBeInTheDocument()
   })
 
-  it('untracked: the payer gets a quiet mark button in the detail view, the payee none', async () => {
-    vi.mocked(transferStore.list).mockResolvedValue(new Map())
-    renderRoute()
-    await openDetail()
-    expect(within(detail()).getByRole('button', { name: 'Markera som överförd' })).toBeInTheDocument()
+  it('is listed when the figure was changed after it was confirmed', async () => {
+    readAgain(confirmedAs(4000))
+    renderSalaries()
+    expect(await screen.findByRole('button', { name: /Alex betalar Sam.*Bekräfta nytt belopp/ })).toBeInTheDocument()
   })
 
-  it('the payee gets no mark button in the detail view', async () => {
-    vi.mocked(usePersonIdentity).mockReturnValue(identityView('b'))
-    renderRoute()
-    await openDetail()
-    expect(within(detail()).queryByRole('button', { name: 'Markera som överförd' })).not.toBeInTheDocument()
+  it('is not listed when it is from before this could be said', async () => {
+    readAgain()
+    renderSalaries()
+    await month()
+    await waitFor(() => expect(transferStore.list).toHaveBeenCalled())
+    expect(screen.queryByText('Väntar från tidigare månader')).not.toBeInTheDocument()
   })
 
-  it('a failed resend shows a toast', async () => {
-    vi.mocked(transferStore.resendEmail).mockRejectedValue(new Error('network'))
-    renderRoute()
-    await openDetail()
-    await userEvent.setup().click(within(detail()).getByRole('button', { name: 'Skicka bekräftelsemejlet igen' }))
-    expect(await screen.findByText('Kunde inte skicka — försök igen.')).toBeInTheDocument()
-  })
-})
-
-describe('History marker and the count line (D8)', () => {
-  it('awaiting months get a "väntar" marker and the count line; a confirmed one gets ✓ and no line', async () => {
-    renderRoute()
-    expect(await screen.findByText('väntar')).toBeInTheDocument()
-    expect(screen.getByText('1 månad väntar på bekräftad överföring')).toBeInTheDocument()
-  })
-
-  it('confirmed: "✓ överfört" marker and no count line', async () => {
-    vi.mocked(transferStore.list).mockResolvedValue(withConfirmation(confirmedAs(4250)))
-    renderRoute()
-    expect(await screen.findByText('✓ överfört')).toBeInTheDocument()
-    expect(screen.queryByText(/väntar på bekräftad överföring/)).not.toBeInTheDocument()
-  })
-})
-
-describe('Setting', () => {
-  it('one toggle covers the results email and its confirm button', async () => {
-    renderRoute()
-    expect(await screen.findByRole('checkbox', { name: /mejla resultatet när månaden är klar/i })).toBeInTheDocument()
-    expect(screen.getByText(/Den som ska betala får också en knapp för att bekräfta överföringen/)).toBeInTheDocument()
-    expect(screen.queryByRole('checkbox', { name: /bekräftad överföring/i })).not.toBeInTheDocument()
+  it('is not listed once it is made, or when that isn’t known', async () => {
+    readAgain(confirmedAs(4250))
+    const { unmount } = renderSalaries()
+    await month()
+    await waitFor(() => expect(transferStore.list).toHaveBeenCalled())
+    expect(screen.queryByText('Väntar från tidigare månader')).not.toBeInTheDocument()
+    unmount()
+    vi.mocked(transferStore.list).mockRejectedValue(new Error('offline'))
+    renderSalaries()
+    await month()
+    expect(screen.queryByText('Väntar från tidigare månader')).not.toBeInTheDocument()
   })
 })

@@ -13,7 +13,6 @@ import * as draftsStore from '../lib/salary-drafts-store'
 import { usePersonIdentity } from '../components/usePersonIdentity'
 import type { PersonIdentityView } from '../components/usePersonIdentity'
 import { LanguageProvider } from '../components/LanguageProvider'
-import { SalaryItemColumn } from './hushallsbudget-salary'
 import Hushallsbudget from './Hushallsbudget'
 
 vi.mock('../lib/hushallsbudget-store')
@@ -94,17 +93,6 @@ describe('Hushållsbudget — English', () => {
       expect(saved.categories[0].name).toBe('Boende')
       expect(saved.costs.find((row) => row.id === 'r4')!.label).toBe('El / Electricity')
     }
-  })
-
-  it('translates the shared salary column when no copy is passed', () => {
-    const props = { name: 'Alex', total: 0, items: [], onItemChange: vi.fn(), onRemoveItem: vi.fn(), onAddItem: vi.fn() }
-    const { unmount } = render(<LanguageProvider initial="en"><SalaryItemColumn {...props} emailTag /></LanguageProvider>)
-    expect(screen.getByText('Submitted via email')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '+ Add income' })).toBeInTheDocument()
-    unmount()
-    render(<LanguageProvider initial="sv"><SalaryItemColumn {...props} emailTag /></LanguageProvider>)
-    expect(screen.getByText('Inskickad via e-post')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '+ Lägg till inkomst' })).toBeInTheDocument()
   })
 })
 

@@ -14,7 +14,7 @@ export default function SlidingMark({ className, at }: {
 
   const place = useCallback((slide: boolean) => {
     const el = mark.current
-    const chosen = el?.parentElement?.querySelector<HTMLElement>(':scope > :is([aria-current="page"], [aria-checked="true"])')
+    const chosen = el?.parentElement?.querySelector<HTMLElement>(':scope > :is([aria-current="page"], [aria-checked="true"], [aria-pressed="true"])')
     if (!el) return
     el.hidden = !chosen
     if (!chosen) return

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { buildSubmission, type IncomeItem, type SalarySubmission } from './hushallsbudget'
 import {
-  buildMonthViews, countAwaitingTransfers, parseTransferConfirmation, replaceHalf, transferStatus,
+  buildMonthViews, parseTransferConfirmation, replaceHalf, transferStatus,
   type SalaryTransferConfirmation,
 } from './loner'
 import type { SalaryDraft } from './salary-drafts-store'
@@ -353,19 +353,5 @@ describe('parseTransferConfirmation', () => {
       { ...CONF, confirmed_via: 'sms' },
       { ...CONF, confirmed_via: null },
     ]) expect(parseTransferConfirmation(bad)).toBeNull()
-  })
-})
-
-describe('countAwaitingTransfers (D8 count line)', () => {
-  it('counts awaiting and stale months only', () => {
-    expect(countAwaitingTransfers([
-      { kind: 'awaiting' },
-      { kind: 'stale', confirmedAmount: 4250, at: '2026-11-27T09:15:00+00:00' },
-      { kind: 'confirmed', at: '2026-10-27T09:15:00+00:00', via: 'email' },
-      { kind: 'none_needed' },
-      { kind: 'untracked' },
-      { kind: 'awaiting' },
-    ])).toBe(3)
-    expect(countAwaitingTransfers([])).toBe(0)
   })
 })

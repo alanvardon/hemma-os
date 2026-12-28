@@ -246,13 +246,3 @@ export function parseTransferConfirmation(raw: unknown): SalaryTransferConfirmat
     confirmed_from: r.confirmed_from, confirmed_amount: amount, confirmed_via: r.confirmed_via,
   }
 }
-
-/** D8's count line ("N månader väntar på bekräftad överföring"): months whose
-    current transfer still needs the payer's confirmation — 'awaiting', plus
-    'stale' (the confirmed figure no longer matches, so the current one is
-    unconfirmed). A count, never a kronor sum. */
-export function countAwaitingTransfers(statuses: Iterable<TransferStatus>): number {
-  let n = 0
-  for (const s of statuses) if (s.kind === 'awaiting' || s.kind === 'stale') n++
-  return n
-}

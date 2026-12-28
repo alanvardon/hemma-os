@@ -7,9 +7,9 @@
 //
 // Opening the page only calls `context` (read-only). Only the explicit button
 // sends `confirm`, and "confirmed" is never shown before the server says so.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useLang, useMessages } from '../components/LanguageProvider'
-import LanguageToggle from '../components/LanguageToggle'
+import SalaryMailCard, { SalaryMailPage } from './SalaryMailCard'
 import { money } from '../lib/format'
 import { m as submitMessages, monthLabel } from './SalarySubmitPage.messages'
 import { m } from './TransferConfirmPage.messages'
@@ -125,84 +125,48 @@ export default function TransferConfirmPage({ token }: { token: string | null })
     }
   }
 
-  const page = (children: React.ReactNode) => (
-    <div className="salary-submit-page">
-      <div className="salary-submit-lang"><LanguageToggle /></div>
-      {children}
-    </div>
-  )
-  const card = (title: string, body: React.ReactNode) => (
-    <div className="modal hb-root salary-submit-card">
-      <div className="modal-head"><span className="modal-title">{title}</span></div>
-      <div className="modal-body">{body}</div>
-    </div>
+  const page = (title: string, body: ReactNode, more: { done?: boolean; loading?: boolean; foot?: ReactNode } = {}) => (
+    <SalaryMailPage><SalaryMailCard title={title} {...more}>{body}</SalaryMailCard></SalaryMailPage>
   )
 
-  if (phase === 'loading') {
-    return page(
-      <div className="modal hb-root salary-submit-card" aria-hidden="true">
-        <div className="modal-head"><span className="modal-title">{t.title}</span></div>
-        <div className="modal-body">
-          <div className="salary-submit-skeleton">
-            <div className="salary-submit-skeleton-row" style={{ width: '60%' }} />
-            <div className="salary-submit-skeleton-row" />
-          </div>
-        </div>
-      </div>,
-    )
-  }
-
+  if (phase === 'loading') return page(t.title, null, { loading: true })
   if (phase === 'invalid_link') {
-    return page(card(s.invalidTitle,
+    return page(s.invalidTitle,
       <p className="salary-submit-status" role="status" aria-live="polite">
         {t.invalidMessage} <a href={APP_ROOT_HREF}>{s.goToApp}</a>
-      </p>))
+      </p>)
   }
-
   if (phase === 'context_error' || !ctx) {
-    return page(card(t.title,
-      <>
-        <p className="salary-submit-status" role="alert">{s.loadError}</p>
-        <button type="button" className="btn btn-primary" onClick={() => void loadContext()}>{s.retry}</button>
-      </>))
+    return page(t.title, <p className="salary-submit-status" role="alert">{s.loadError}</p>,
+      { foot: <button type="button" className="btn-go is-tall" onClick={() => void loadContext()}>{s.retry}</button> })
   }
 
   const month = monthLabel(ctx.month, lang)
-
   if (phase === 'confirmed') {
     const when = confirmedAt && !Number.isNaN(Date.parse(confirmedAt))
       ? new Date(confirmedAt).toLocaleDateString(lang === 'en' ? 'en-GB' : 'sv-SE', { day: 'numeric', month: 'long', year: 'numeric' })
       : null
-    return page(card(t.confirmedTitle,
+    return page(t.confirmedTitle,
       <p className="salary-submit-status" role="status" aria-live="polite">
         {t.confirmed}{when ? ' ' + t.confirmedOn(when) : ''}
-      </p>))
+      </p>, { done: true })
   }
-
   if (phase === 'changed') {
-    return page(card(t.changedTitle,
+    return page(t.changedTitle,
       <p className="salary-submit-status" role="status" aria-live="polite">
         {t.changed(month)} <a href={LONER_HREF} onClick={openLonerWithReload}>{t.openLoner}</a>
-      </p>))
+      </p>)
   }
 
-  return page(
-    <div className="modal hb-root salary-submit-card">
-      <div className="modal-head"><span className="modal-title">{t.title}</span></div>
-      <div className="modal-body">
-        <p className="modal-note">{t.awaiting(ctx.payerName, money(ctx.amount), ctx.payeeName, month)}</p>
-        <p className="modal-note">{t.hint}</p>
-        {error && (
-          <div className="salary-submit-error" role="alert">
-            <span>{t.confirmError}</span>
-          </div>
-        )}
-      </div>
-      <div className="modal-foot">
-        <button type="button" className="btn btn-primary" disabled={confirming} aria-busy={confirming} onClick={() => void confirm()}>
-          {confirming ? t.confirming : t.confirm}
-        </button>
-      </div>
-    </div>,
-  )
+  return page(t.title, <>
+    <p className="salary-submit-say">{t.awaiting(ctx.payerName, money(ctx.amount).replace(/ /g, '\u00a0'), ctx.payeeName, month)}</p>
+    <p className="salary-submit-intro">{t.hint}</p>
+    {error && <div className="salary-submit-error" role="alert"><span>{t.confirmError}</span></div>}
+  </>, {
+    foot: (
+      <button type="button" className="btn-go is-tall" disabled={confirming} aria-busy={confirming} onClick={() => void confirm()}>
+        {confirming ? t.confirming : t.confirm}
+      </button>
+    ),
+  })
 }

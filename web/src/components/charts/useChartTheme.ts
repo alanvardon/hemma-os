@@ -49,7 +49,7 @@ function useThemeTick(): number {
 /**
  * Resolve a map of CSS custom properties, re-reading after mount and on every
  * data-theme flip. `scope` is a selector for the element to read them off —
- * for palettes that live on a page-level root like `.bk-root` / `.hb-root`
+ * for palettes that live on a page-level root like `.bk-root`
  * rather than `:root` — falling back to `<html>` if it doesn't match.
  */
 export function useChartTokens<T extends Record<string, string>>(

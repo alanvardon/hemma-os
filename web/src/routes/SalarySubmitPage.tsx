@@ -8,16 +8,11 @@
 // Vite env vars rather than importing the shared client (see the
 // import-boundary test, SalarySubmitPage.test.tsx).
 //
-// It reuses SalaryItemColumn (hushallsbudget-salary.tsx) and the modal's own
-// CSS classnames (modal-head/-body/-foot, field, income-col, sal-row…), which
-// are scoped under `.hb-root` via CSS nesting in hushallsbudget.css (loaded
-// globally by main.tsx regardless of route). This page supplies that scope
-// through `.salary-submit-shell` without taking on `.hb-root`'s own
-// full-viewport split-view layout — see salary-submit.css.
+// How it looks is shared with the other page that an email opens (SalaryMailCard).
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { SalaryItemColumn, type SalaryItem } from './hushallsbudget-salary'
+import { SalaryItemColumn, type SalaryItem } from './SalaryItemColumn'
+import SalaryMailCard, { SalaryMailPage } from './SalaryMailCard'
 import { useLang, useMessages } from '../components/LanguageProvider'
-import LanguageToggle from '../components/LanguageToggle'
 import type { Messages } from '../lib/i18n/lang'
 import { m, monthLabel } from './SalarySubmitPage.messages'
 import { SALARY_LINK, stashLinkToken } from './linkToken'
@@ -77,37 +72,14 @@ async function postSalaryReminder(body: Record<string, unknown>): Promise<{ http
   return { httpStatus: res.status, body: json }
 }
 
-// ── Loading skeleton — the column's shape, no amounts (no "0 kr" flash) ─────
-function Skeleton({ t }: { t: T }) {
+// ── A last, form-less message (invalid link / already logged / finalized) ────
+function StatusCard({ title, message, done, t }: { title: string; message: string; done?: boolean; t: T }) {
   return (
-    <div className="modal hb-root salary-submit-card" aria-hidden="true">
-      <div className="modal-head">
-        <span className="modal-title">{t.submitTitle}</span>
-      </div>
-      <div className="modal-body">
-        <div className="salary-submit-skeleton">
-          <div className="salary-submit-skeleton-row" style={{ width: '60%' }} />
-          <div className="salary-submit-skeleton-row" />
-          <div className="salary-submit-skeleton-row" />
-        </div>
-      </div>
-    </div>
-  )
-}
-
-// ── A terminal, form-less message (invalid link / already logged / finalized) ─
-function StatusCard({ title, message, t }: { title: string; message: string; t: T }) {
-  return (
-    <div className="modal hb-root salary-submit-card">
-      <div className="modal-head">
-        <span className="modal-title">{title}</span>
-      </div>
-      <div className="modal-body">
-        <p className="salary-submit-status" role="status" aria-live="polite">
-          {message} <a href={APP_ROOT_HREF}>{t.goToApp}</a>
-        </p>
-      </div>
-    </div>
+    <SalaryMailCard title={title} done={done}>
+      <p className="salary-submit-status" role="status" aria-live="polite">
+        {message} <a href={APP_ROOT_HREF}>{t.goToApp}</a>
+      </p>
+    </SalaryMailCard>
   )
 }
 
@@ -221,92 +193,38 @@ export default function SalarySubmitPage({ token }: { token: string | null }) {
     }
   }
 
-  const page = (children: React.ReactNode) => (
-    <div className="salary-submit-page">
-      <div className="salary-submit-lang"><LanguageToggle /></div>
-      {children}
-    </div>
-  )
-
-  if (phase === 'loading') {
-    return page(<Skeleton t={t} />)
-  }
-
-  if (phase === 'invalid_link') {
-    return page(<StatusCard t={t} title={t.invalidTitle} message={t.invalidMessage} />)
-  }
-
+  if (phase === 'loading') return <SalaryMailPage><SalaryMailCard title={t.submitTitle} loading /></SalaryMailPage>
+  if (phase === 'invalid_link') return <SalaryMailPage><StatusCard t={t} title={t.invalidTitle} message={t.invalidMessage} /></SalaryMailPage>
   if (phase === 'context_error') {
-    return page(
-      <div className="modal hb-root salary-submit-card">
-        <div className="modal-head">
-          <span className="modal-title">{t.submitTitle}</span>
-        </div>
-        <div className="modal-body">
+    return (
+      <SalaryMailPage>
+        <SalaryMailCard title={t.submitTitle} foot={<button type="button" className="btn-go is-tall" onClick={() => void loadContext()}>{t.retry}</button>}>
           <p className="salary-submit-status" role="alert">{t.loadError}</p>
-          <button type="button" className="btn btn-primary" onClick={() => void loadContext()}>{t.retry}</button>
-        </div>
-      </div>,
+        </SalaryMailCard>
+      </SalaryMailPage>
     )
   }
+  if (phase === 'already_logged') return <SalaryMailPage><StatusCard t={t} done title={t.alreadyLoggedTitle} message={t.alreadyLogged(monthLabel(month, lang))} /></SalaryMailPage>
+  if (phase === 'finalized') return <SalaryMailPage><StatusCard t={t} done title={t.finalizedTitle} message={t.finalized(monthLabel(month, lang))} /></SalaryMailPage>
 
-  if (phase === 'already_logged') {
-    return page(<StatusCard t={t} title={t.alreadyLoggedTitle} message={t.alreadyLogged(monthLabel(month, lang))} />)
-  }
-
-  if (phase === 'finalized') {
-    return page(<StatusCard t={t} title={t.finalizedTitle} message={t.finalized(monthLabel(month, lang))} />)
-  }
-
-  return page(
-      <div className="modal hb-root salary-submit-card">
-        <div className="modal-head">
-          <div>
-            <span className="modal-title">{t.submitTitle}</span>
-            <p className="modal-subtitle">{displayName} · {monthLabel(month, lang)}</p>
+  return (
+    <SalaryMailPage>
+      <SalaryMailCard title={t.submitTitle} subtitle={`${displayName} · ${monthLabel(month, lang)}`}
+        foot={<button type="button" className="btn-go is-tall" disabled={saving} onClick={() => void submit()}>{saving ? t.saving : t.confirm}</button>}>
+        <p className="salary-submit-intro">{t.intro}</p>
+        <SalaryItemColumn total={total} items={items} firstAmountRef={firstAmountRef} onItemChange={patchItem} onRemoveItem={removeItem} onAddItem={addItem} copy={t.column} />
+        <label className="salary-submit-note">
+          <span>{t.note} <small>{t.optional}</small></span>
+          <input type="text" value={note} placeholder={t.notePlaceholder} autoComplete="off" onChange={(e) => setNote(e.target.value)} />
+        </label>
+        {formNote && <p className="salary-submit-saved" role="status" aria-live="polite">{formNote === 'submitted' ? t.submitted : t.zeroTotal}</p>}
+        {saveError && (
+          <div className="salary-submit-error" role="alert">
+            <span>{saveError}</span>
+            <button type="button" className="btn-quiet" onClick={() => void submit()} disabled={saving}>{t.retry}</button>
           </div>
-        </div>
-        <div className="modal-body">
-          <p className="modal-note">{t.intro}</p>
-          <SalaryItemColumn
-            name={displayName}
-            total={total}
-            items={items}
-            firstAmountRef={firstAmountRef}
-            onItemChange={patchItem}
-            onRemoveItem={removeItem}
-            onAddItem={addItem}
-            copy={t.column}
-          />
-          <div className="field">
-            <label htmlFor="salaryNote">{t.note} <span className="field-optional">{t.optional}</span></label>
-            <input
-              type="text" id="salaryNote" value={note} placeholder={t.notePlaceholder} autoComplete="off"
-              onChange={(e) => setNote(e.target.value)}
-            />
-          </div>
-          {formNote === 'submitted' && (
-            <p className="salary-submit-status" role="status" aria-live="polite">
-              {t.submitted}
-            </p>
-          )}
-          {formNote === 'zero_total' && (
-            <p className="salary-submit-status" role="status" aria-live="polite">
-              {t.zeroTotal}
-            </p>
-          )}
-          {saveError && (
-            <div className="salary-submit-error" role="alert">
-              <span>{saveError}</span>
-              <button type="button" className="btn btn-ghost" onClick={() => void submit()} disabled={saving}>{t.retry}</button>
-            </div>
-          )}
-        </div>
-        <div className="modal-foot">
-          <button type="button" className="btn btn-primary" disabled={saving} onClick={() => void submit()}>
-            {saving ? t.saving : t.confirm}
-          </button>
-        </div>
-      </div>,
+        )}
+      </SalaryMailCard>
+    </SalaryMailPage>
   )
 }

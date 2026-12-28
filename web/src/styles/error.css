@@ -136,15 +136,3 @@ html.has-offline-banner .page-header { top: var(--offline-banner-h, 0); }
 .read-failed { text-align: center; }
 .read-failed p { margin: 0 0 0.9rem; }
 .read-failed .btn { min-height: 44px; }
-
-/* ── Hushållsbudget save/delete failure toast (Layer 3) ───────────────────
-   Copied from .bk-toast (tool-views.css) so every route reports write
-   failures the same way. */
-.hb-toast {
-  position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 12px);
-  background: var(--ink); color: var(--paper);
-  font-size: 13.5px; font-weight: 550;
-  padding: 10px 18px; border-radius: 999px; box-shadow: var(--shadow-md);
-  opacity: 0; pointer-events: none; transition: opacity 0.22s, transform 0.22s; z-index: 100;
-}
-.hb-toast.show { opacity: 1; transform: translate(-50%, 0); }
