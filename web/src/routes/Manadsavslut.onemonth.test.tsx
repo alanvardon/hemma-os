@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as Bank from '../lib/bank-feed-store'
 import { defaultSettings, makeItem, type Item, type Payment } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
-import { amount, bankAccount, cloudResult, inboxRow, ME, press, renderMonthEnd, renderSorting, sortAs, status, step, takeBack, toTalkAbout } from '../test/monthEnd'
+import { amount, bankAccount, cloudResult, inboxRow, ME, openStep, openSteps, press, renderMonthEnd, renderSorting, sortAs, status, step, takeBack, toTalkAbout } from '../test/monthEnd'
 
 vi.mock('../lib/manadsavslut-store')
 vi.mock('@number-flow/react', () => import('../test/numberFlow'))
@@ -24,9 +24,8 @@ vi.mock('../lib/bank-feed-store', async (importOriginal) => {
 const settings = defaultSettings()
 const item = (id: string, date_purchased: string, enter_amount: number, fronted_by: 'a' | 'b'): Item => ({ ...makeItem({ description: 'Fiktiv ' + id, date_purchased, enter_amount, fronted_by }), id, created_at: '' }) as Item
 const label = () => document.querySelector('.balance-label')
-/** What the page says about the sum. */
-const state = () => document.querySelector('.ma-sum-state')?.textContent ?? null
-const people = () => [...document.querySelectorAll('.ma-people li')].map((one) => one.querySelector('small')!.textContent)
+/** The button that settles is green only when nothing more is to be waited for. */
+const isGreen = () => document.querySelector('.balance-settle')?.classList.contains('btn-go')
 /** The other person's card, asked for its purchases then. */
 const theirs = (last_sync_at: string | null) => bankAccount('acc2', 'Partnerns kort', 'b', { user_id: 'someone-else', last_sync_at })
 const mine = (extra = {}) => bankAccount('acc1', 'Kort 1', 'a', { last_sync_at: '2026-12-28T08:00:00Z', ...extra })
@@ -51,19 +50,19 @@ beforeEach(() => {
 })
 afterEach(() => { vi.useRealTimers() })
 
-it('opens on last month, and says which month the sum is for', async () => {
+it('opens on last month, and says who owes whom', async () => {
   renderMonthEnd()
   await waitFor(() => expect(amount()).toHaveTextContent(/^274 kr/))
   expect(screen.getByRole('heading', { level: 1, name: 'November' })).toBeInTheDocument()
-  expect(label()).toHaveTextContent('Person B är skyldig Person A för november')
+  expect(label()).toHaveTextContent('Person B är skyldig Person A')
 })
 
 it('both are done: the sum is final, and the page goes straight to settling', async () => {
   renderMonthEnd()
-  await waitFor(() => expect(state()).toBe('Slutlig summa'))
-  expect(people()).toEqual(['Allt sorterat', 'Allt sorterat'])
-  expect(status()).toBe('Ni har båda sorterat allt. Dags att göra upp.')
+  await waitFor(() => expect(status()).toBe('Ni har båda sorterat allt.'))
   expect(step()).toBe(3)
+  await waitFor(() => expect(openSteps()).toEqual([3]))
+  expect(isGreen()).toBe(true)
   await press('Gör upp november')
   await waitFor(() => expect(Store.settle).toHaveBeenCalledWith(expect.objectContaining({ amount: 274, item_ids: ['mat', 'buss'], period_label: 'November 2026' })))
 })
@@ -71,12 +70,11 @@ it('both are done: the sum is final, and the page goes straight to settling', as
 it('the other one has some left: how many is said, the sum is not final, and it can be settled anyway', async () => {
   vi.mocked(Bank.partnerLeft).mockResolvedValue({ '2026-11': 3 })
   renderMonthEnd()
-  await waitFor(() => expect(status()).toBe('Du är klar. Den andra har 3 kvar.'))
-  expect(state()).toBe('Inte slutlig än')
-  expect(people()).toEqual(['Allt sorterat', '3 kvar att sortera'])
+  await waitFor(() => expect(status()).toBe('Den andra har 3 kvar att sortera, så summan kan ändras.'))
   expect(step()).toBe(2)
-  expect(screen.getByText('Den andra har 3 köp kvar att sortera.')).toBeInTheDocument()
-  await press('Gör upp utan att vänta')
+  expect(await screen.findByText('3 till när den andra har sorterat dem.')).toBeInTheDocument()
+  await openStep('Gör upp')
+  expect(isGreen()).toBe(false)
   expect(screen.getByText('3 köp är inte klara och väntar till nästa gång.')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Gör upp november' })).toBeEnabled()
 })
@@ -92,29 +90,26 @@ it('the page opens on a month with something of one’s own, not on one that wai
 })
 
 it.each([
-  ['their bank was not asked since the month ended', [mine(), theirs('2026-11-20T10:00:00Z')], {}, 'Banken kollad 20 nov', 'Inte slutlig än'],
-  ['their bank was never asked', [mine(), theirs(null)], {}, 'Banken inte kollad än', 'Inte slutlig än'],
-  ['they have no bank', [mine()], {}, 'Ingen bank kopplad', null],
-  ['the app is not told', [mine(), theirs(DECEMBER)], null, 'Syns inte just nu', null],
-] as const)('nothing left does not mean done when %s', async (_why, accounts, counts, said, sum) => {
+  ['their bank was not asked since the month ended', [mine(), theirs('2026-11-20T10:00:00Z')], {}, 'Den andras bank kollades senast 20 nov, så mer kan komma.', false],
+  ['their bank was never asked', [mine(), theirs(null)], {}, 'Den andras bank har inte kollats än, så mer kan komma.', false],
+  ['they have no bank', [mine()], {}, 'Den andra har ingen bank kopplad, så stäm av att allt är med.', true],
+  ['the app is not told', [mine(), theirs(DECEMBER)], null, 'Appen ser inte just nu om den andra har sorterat allt.', false],
+] as const)('nothing left does not mean done when %s', async (_why, accounts, counts, said, green) => {
   vi.mocked(Bank.listBankAccounts).mockResolvedValue([...accounts])
   vi.mocked(Bank.partnerLeft).mockResolvedValue(counts)
   renderMonthEnd()
-  await waitFor(() => expect(people()).toEqual(['Allt sorterat', said]))
-  expect(state()).toBe(sum)
-  expect(status()).toBe('Dina köp är sorterade.')
-  // The user is to look at the sum first.
+  await waitFor(() => expect(status()).toBe(said))
+  // The user is to look at what is shared first.
   expect(step()).toBe(2)
-  await press('Summan stämmer')
+  await openStep('Gör upp')
+  expect(isGreen()).toBe(green)
   expect(screen.getByRole('button', { name: 'Gör upp november' })).toBeEnabled()
 })
 
 it('a count that can’t be read is said to be unknown, never "done"', async () => {
   vi.mocked(Bank.partnerLeft).mockRejectedValue(new Bank.BankFeedClientError('db_error'))
   renderMonthEnd()
-  await waitFor(() => expect(people()).toEqual(['Allt sorterat', 'Syns inte just nu']))
-  expect(screen.getByText('Appen ser inte just nu om den andra har sorterat allt.')).toBeInTheDocument()
-  expect(state()).toBeNull()
+  await waitFor(() => expect(status()).toBe('Appen ser inte just nu om den andra har sorterat allt.'))
 })
 
 it('what is not sorted in the month comes first, is sorted there, and goes to the sum beside it', async () => {
@@ -122,15 +117,13 @@ it('what is not sorted in the month comes first, is sorted there, and goes to th
     inboxRow('r1', 'Fiktiv bio', 100, { date_purchased: '2026-11-15' }), inboxRow('r2', 'Fiktiv sko', 500, { date_purchased: '2026-12-15' }),
   ])
   await renderSorting()
-  expect(status()).toBe('Du har 1 köp att sortera.')
-  expect(state()).toBe('Inte slutlig än')
-  expect(people()).toEqual(['1 kvar att sortera', 'Allt sorterat'])
+  expect(status()).toBe('Hittills')
   expect(step()).toBe(1)
-  await sortAs('Fiktiv bio', 'Dela')
+  await sortAs('Fiktiv bio', 'Dela lika')
   // 274 + 50, and not with December's.
   await waitFor(() => expect(amount()).toHaveTextContent(/^324 kr/))
   await waitFor(() => expect(step()).toBe(3))
-  expect(state()).toBe('Slutlig summa')
+  expect(status()).toBe('Ni har båda sorterat allt.')
   expect(screen.getByRole('heading', { level: 1, name: 'November' })).toBeInTheDocument()
   await takeBack()
   await waitFor(() => expect(step()).toBe(1))
@@ -140,15 +133,15 @@ it('this month is only so far, also when all that has come is sorted', async () 
   vi.mocked(Bank.listBankAccounts).mockResolvedValue([mine(), theirs('2026-12-28T07:00:00Z')])
   renderMonthEnd()
   await press(/^December 2026: Pågår/)
-  await waitFor(() => expect(state()).toBe('Hittills'))
-  expect(screen.getByText(/^Månaden är inte slut än\./)).toBeInTheDocument()
+  await waitFor(() => expect(status()).toBe('December är inte slut än, så summan kan ändras.'))
+  await openStep('Gör upp')
+  expect(isGreen()).toBe(false)
 })
 
-it('what is to be talked about keeps the sum open, and is decided in the second step', async () => {
+it('what is to be decided together keeps the sum open, and is decided in the second step', async () => {
   vi.mocked(Store.listItemsDetailed).mockResolvedValue(cloudResult([item('mat', '2026-11-29', 812, 'a'), { ...item('lampa', '2026-11-20', 400, 'a'), pending: true }]))
   renderMonthEnd()
-  await waitFor(() => expect(status()).toBe('Dina köp är sorterade. Ni har 1 att prata om.'))
-  expect(state()).toBe('Inte slutlig än')
+  await waitFor(() => expect(status()).toBe('Ni har 1 köp att bestämma tillsammans.'))
   expect(step()).toBe(2)
   expect(toTalkAbout()).toEqual(['Fiktiv lampa'])
   expect(amount()).toHaveTextContent(/^406 kr/)
@@ -157,7 +150,7 @@ it('what is to be talked about keeps the sum open, and is decided in the second 
 it('asks again when the page is looked at again: the count first, then the purchases', async () => {
   vi.mocked(Bank.partnerLeft).mockResolvedValue({ '2026-11': 1 })
   renderMonthEnd()
-  await waitFor(() => expect(people()[1]).toBe('1 kvar att sortera'))
+  await waitFor(() => expect(status()).toBe('Den andra har 1 kvar att sortera, så summan kan ändras.'))
   // They sort their last one, 100 kr that is split, on their own phone.
   const now = [item('mat', '2026-11-29', 812, 'a'), item('buss', '2026-11-30', 264, 'b'), item('fika', '2026-11-30', 100, 'b')]
   vi.mocked(Bank.partnerLeft).mockResolvedValue({})
@@ -169,23 +162,23 @@ it('asks again when the page is looked at again: the count first, then the purch
   expect(Bank.partnerLeft).toHaveBeenCalledTimes(1)
   vi.setSystemTime(new Date('2026-12-28T10:01:00+01:00'))
   act(() => { window.dispatchEvent(new Event('focus')) })
-  await waitFor(() => expect(people()[1]).toBe('Allt sorterat'))
+  await waitFor(() => expect(status()).toBe('Ni har båda sorterat allt.'))
   await waitFor(() => expect(amount()).toHaveTextContent(/^224 kr/))
   expect(vi.mocked(Bank.partnerLeft).mock.invocationCallOrder[1]).toBeLessThan(vi.mocked(Store.listItemsDetailed).mock.invocationCallOrder[reads])
 })
 
-const title = () => document.querySelector('.ma-month-title h1')?.textContent
+const title = () => document.querySelector('.ma-month-page h1')?.textContent
 const choose = (name: string) => userEvent.click(screen.getByRole('radio', { name }))
 
 it('"everything open" remembers the month it was chosen from, also after a look at another view', async () => {
   renderMonthEnd()
   await press(/^December 2026/)
-  await press('Summan stämmer')
+  await openStep('Gör upp')
   await choose('Allt som är öppet')
   await waitFor(() => expect(amount()).toHaveTextContent(/^726 kr/))
   await userEvent.click(screen.getByRole('link', { name: /^Köp/ }))
   await userEvent.click(screen.getByRole('link', { name: /^Månaden/ }))
-  if (!screen.queryByRole('radio', { name: 'Allt som är öppet' })) await press('Visa Gör upp')
+  await openStep('Gör upp')
   await choose('Bara december')
   await waitFor(() => expect(title()).toBe('December'))
   expect(screen.getByRole('button', { name: 'Gör upp december' })).toBeInTheDocument()
@@ -210,7 +203,7 @@ describe('going on after a month is settled', () => {
     })
   })
   const settle = async (month: string) => {
-    if (!screen.queryByRole('button', { name: `Gör upp ${month}` })) await press(/^(Gör upp utan att vänta|Summan stämmer)$/)
+    await openStep('Gör upp')
     await press(`Gör upp ${month}`)
     await screen.findByRole('heading', { name: new RegExp(`^${month} är uppgjord$`, 'i') }, { timeout: 4000 })
   }

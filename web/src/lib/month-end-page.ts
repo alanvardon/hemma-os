@@ -87,14 +87,18 @@ export function sumState({ settled, mine, talk, partner, over }: {
 }
 
 export type StepNumber = 1 | 2 | 3
-/** Sort, check, settle. `chosen` is a step the user opened. */
-export function stepNow({ chosen, settled, left, talk, partner, checked }: {
-  chosen: StepNumber | null; settled: boolean; left: number; talk: number; partner: Progress
-  /** The user has said that the sum is right. */
-  checked: boolean
-}): StepNumber {
-  if (chosen) return chosen
+/** What there is to do: sort one's own, look at what is shared, settle. That step opens
+ *  by itself; the others are opened by the user. */
+export function stepNow({ settled, left, talk, partner }: { settled: boolean; left: number; talk: number; partner: Progress }): StepNumber {
   if (settled) return 3
   if (left) return 1
-  return checked || (!talk && partner.kind === 'done') ? 3 : 2
+  return !talk && partner.kind === 'done' ? 3 : 2
+}
+
+/** The day a purchase that is added to a month starts on: today, or in another month the
+ *  day in it that is closest to today. */
+export function dayIn(month: string, todayISO: string): string {
+  const now = monthKey(todayISO)
+  if (!/^\d{4}-\d{2}$/.test(month) || month === now) return todayISO
+  return month > now ? month + '-01' : `${month}-${new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate()}`
 }

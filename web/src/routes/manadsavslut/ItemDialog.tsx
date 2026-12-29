@@ -18,6 +18,8 @@ import { vm } from './views/messages'
 
 interface ItemDlgProps {
   open: boolean; id: string | null; items: Item[]; settings: MonthEndSettings; defaultClass: Treatment
+  /** What a new purchase starts with. */
+  start?: { date?: string; fronted: Person }
   displayNames?: { a: string; b: string }; selfSlot?: 'a' | 'b' | null
   /** False when nothing was saved: the panel stays open. */
   onSave: (rec: Omit<Item, 'id' | 'created_at'>) => Promise<boolean>
@@ -25,7 +27,7 @@ interface ItemDlgProps {
   /** The page's messages, while this panel covers them. */
   toasts?: ReactNode
 }
-export default function ItemDialog({ open, id, items, settings, defaultClass, displayNames, selfSlot, onSave, onDelete, onClose, toasts }: ItemDlgProps) {
+export default function ItemDialog({ open, id, items, settings, defaultClass, start, displayNames, selfSlot, onSave, onDelete, onClose, toasts }: ItemDlgProps) {
   const t = useMessages(m)
   const v = useMessages(vm)
   const self = useMessages(sharedM).householdPeople.self
@@ -36,8 +38,8 @@ export default function ItemDialog({ open, id, items, settings, defaultClass, di
   const [offsetDlg, setOffsetDlg] = useState(false)
   useEffect(() => {
     if (open) setForm({
-      date: rec?.date_purchased || todayISO(), desc: rec?.description || '', amount: rec?.enter_amount != null ? String(rec.enter_amount) : '',
-      note: rec?.note || '', fronted: rec ? rec.fronted_by : 'a', split: rec ? (rec.pending ? 'pending' : rec.split ? 'split' : 'full') : (defaultClass === 'full' ? 'full' : 'split'),
+      date: rec?.date_purchased || start?.date || todayISO(), desc: rec?.description || '', amount: rec?.enter_amount != null ? String(rec.enter_amount) : '',
+      note: rec?.note || '', fronted: rec ? rec.fronted_by : start?.fronted ?? 'a', split: rec ? (rec.pending ? 'pending' : rec.split ? 'split' : 'full') : (defaultClass === 'full' ? 'full' : 'split'),
     })
   }, [open, id]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (open) { setPersonalItems(rec?.personal_items ?? []); setOffsetDlg(false) } }, [open, id]) // eslint-disable-line react-hooks/exhaustive-deps

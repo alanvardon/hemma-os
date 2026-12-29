@@ -10,7 +10,7 @@ import { defaultSettings, type Item, type Payment } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
 import { usePersonIdentity } from '../components/usePersonIdentity'
 import type { PersonIdentityView } from '../components/usePersonIdentity'
-import { renderMonthEnd } from '../test/monthEnd'
+import { renderMonthEnd, openStep, paidBy, press } from '../test/monthEnd'
 
 vi.mock('../lib/manadsavslut-store')
 vi.mock('@number-flow/react', () => import('../test/numberFlow'))
@@ -59,20 +59,23 @@ describe('Månadsavslut language', () => {
 
   it('reads as English with the debtor first: Sam owes Alex 120', async () => {
     renderMonthEnd('month', 'en')
-    expect(await screen.findByText(/^Sam owes you for July$/, { selector: '.balance-label' })).toBeInTheDocument()
+    expect(await screen.findByText(/^Sam owes you$/, { selector: '.balance-label' })).toBeInTheDocument()
     expect(document.querySelector('.balance-amount')).toHaveTextContent('120 kr')
-    expect(screen.getByText('Sam owes for what Alex paid')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Settled months' })).toBeInTheDocument()
+    await openStep('Shared')
+    expect(paidBy('a')).toMatchObject({ title: 'You paid', total: 'Sam owes 120 kr', rows: [['Fiktiv mat', '120 kr']] })
     // The settled transfer runs debtor → creditor as well.
-    expect(screen.getByRole('button', { name: /Juni 2026.*Sam paid Alex/ })).toBeInTheDocument()
+    await press('Settled months')
+    expect(await screen.findByRole('button', { name: /Juni 2026.*Sam paid Alex/ })).toBeInTheDocument()
     expect(document.title).toBe('Month-end settlement — Hemma·OS')
   })
 
   it('reads as Swedish with the same direction: Sam är skyldig Alex', async () => {
     renderMonthEnd('month', 'sv')
-    expect(await screen.findByText(/^Sam är skyldig dig för juli$/, { selector: '.balance-label' })).toBeInTheDocument()
-    expect(screen.getByText('Sam är skyldig för det Alex har betalat')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Juni 2026.*Sam betalade Alex/ })).toBeInTheDocument()
+    expect(await screen.findByText(/^Sam är skyldig dig$/, { selector: '.balance-label' })).toBeInTheDocument()
+    await openStep('Gemensamt')
+    expect(paidBy('a')).toMatchObject({ title: 'Du betalade', total: 'Sam är skyldig 120 kr' })
+    await press('Uppgjorda månader')
+    expect(await screen.findByRole('button', { name: /Juni 2026.*Sam betalade Alex/ })).toBeInTheDocument()
     expect(document.title).toBe('Månadsavslut — Hemma·OS')
   })
 
@@ -80,6 +83,8 @@ describe('Månadsavslut language', () => {
     for (const [lang, others] of [['en', SWEDISH], ['sv', ENGLISH]] as const) {
       const { unmount } = renderMonthEnd(view, lang)
       await screen.findByRole('link', { name: lang === 'en' ? /^Month/ : /^Månaden/ })
+      // Everything there is to read on the page.
+      if (view === 'month') { for (const name of lang === 'en' ? ['Sort', 'Shared', 'Settle'] as const : ['Sortera', 'Gemensamt', 'Gör upp'] as const) await openStep(name) }
       expect(words().length).toBeGreaterThan(200)
       for (const word of others) expect(words()).not.toContain(word)
       unmount()
@@ -111,14 +116,12 @@ describe('Månadsavslut language', () => {
     expect(dialog.getByText('Sam blir skyldig 50 kr (hälften av 100 kr)', { selector: '.form-hint' })).toBeInTheDocument()
   })
 
-  it('the last step states the transfer debtor → creditor in both languages', async () => {
-    for (const [lang, right, text, button] of [
-      ['en', 'The sum is right', /^Sam sends to Alex for July/, 'Settle July'], ['sv', 'Summan stämmer', /^Sam skickar till Alex för juli/, 'Gör upp juli'],
-    ] as const) {
+  it('the last step settles what the sum beside it says, in both languages', async () => {
+    for (const [lang, name, text, button] of [['en', 'Settle', 'Sam owes you', 'Settle July'], ['sv', 'Gör upp', 'Sam är skyldig dig', 'Gör upp juli']] as const) {
       const { unmount } = renderMonthEnd('month', lang)
-      await userEvent.click(await screen.findByRole('button', { name: right }))
-      expect(screen.getByText(text)).toBeInTheDocument()
-      expect(document.querySelector('.settle-amount')).toHaveTextContent('120 kr')
+      await openStep(name)
+      expect(screen.getByText(text, { selector: '.balance-label' })).toBeInTheDocument()
+      expect(document.querySelector('.balance-amount')).toHaveTextContent('120 kr')
       expect(screen.getByRole('button', { name: button })).toBeEnabled()
       unmount()
     }

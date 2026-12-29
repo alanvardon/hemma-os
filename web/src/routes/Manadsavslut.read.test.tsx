@@ -214,7 +214,7 @@ describe('Månadsavslut item date write boundaries', () => {
 })
 
 describe('Månadsavslut settlement history when it cannot be read (plan 204)', () => {
-  const NONE = /Inga uppgörelser än/
+  const MONTHS = 'Uppgjorda månader'
   const FAILED = 'Kunde inte hämta tidigare avslut.'
   const payment = {
     id: 'pay-1', created_at: '2026-06-30T10:00:00.000Z', period_label: 'Juni', from_person: 'b' as const, to_person: 'a' as const,
@@ -230,7 +230,7 @@ describe('Månadsavslut settlement history when it cannot be read (plan 204)', (
     vi.mocked(Store.listPayments).mockImplementation(answer('failed'))
     renderMonthEnd()
     expect(await screen.findByText(FAILED)).toBeInTheDocument()
-    expect(screen.queryByText(NONE)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: MONTHS })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Försök igen' }))
     expect(reloadApp).toHaveBeenCalledTimes(1)
 
@@ -240,18 +240,19 @@ describe('Månadsavslut settlement history when it cannot be read (plan 204)', (
     expect(screen.queryByText(FAILED)).not.toBeInTheDocument()
   })
 
-  it('shows the normal empty history after a good, empty read', async () => {
+  it('says nothing about settled months after a good read without any', async () => {
     vi.mocked(Store.listItemsDetailed).mockResolvedValue(cloudResult([item('open')]))
     vi.mocked(Store.listPayments).mockImplementation(answer('cloud'))
     renderMonthEnd()
     await screen.findByText(/är skyldig/, { selector: '.balance-label' })
-    expect(screen.getByText(NONE)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: MONTHS })).not.toBeInTheDocument()
     expect(screen.queryByText(FAILED)).not.toBeInTheDocument()
   })
 
   it('shows the saved settlements after a failed read', async () => {
     vi.mocked(Store.listPayments).mockImplementation(answer('failed', [payment]))
     renderMonthEnd()
+    fireEvent.click(await screen.findByRole('button', { name: MONTHS }))
     expect(await screen.findByText(/Juni/)).toBeInTheDocument()
     expect(screen.queryByText(FAILED)).not.toBeInTheDocument()
   })

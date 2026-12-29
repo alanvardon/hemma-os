@@ -98,7 +98,7 @@ export default function SortCards({ cards, labelOf, ask, onChoose }: {
         {cards.slice(0, 3).map((card, i) => (
           <article key={card.id} className="ma-card" data-top={i === 0 ? '' : undefined} style={{ '--depth': i, zIndex: 3 - i } as CSSProperties} inert={i > 0}
             {...(i === 0 && { onPointerDown: onDown, onPointerMove: onMove, onPointerUp: (e: PointerEvent<HTMLElement>) => onUp(e), onPointerCancel: (e: PointerEvent<HTMLElement>) => onUp(e, true) })}>
-            <small>{card.when} · {card.cardName}</small>
+            <small>{[card.when, card.cardName, card.amount < 0 && t.refund].filter(Boolean).join(' · ')}</small>
             <b>{card.name}</b>
             <span className="ma-card-amount" data-amount="">{fmtMoney(card.amount)}</span>
             <i className="is-yes" aria-hidden="true">{t.split}</i><i className="is-no" aria-hidden="true">{t.own}</i>
@@ -106,13 +106,12 @@ export default function SortCards({ cards, labelOf, ask, onChoose }: {
         ))}
       </div>
       <div className="ma-card-buttons" role="group" aria-label={ask(top.name, top.amount)}>
-        {(['exclude', 'full', 'pending', 'split'] as const).map((how) => (
+        {(['split', 'exclude', 'full', 'pending'] as const).map((how) => (
           <button key={how} type="button" data-how={how} className={how === (top.last ?? 'split') ? 'btn-go' : 'btn-quiet'} onClick={() => choose(how)}>
             <span>{how === 'split' ? t.splitLong : labelOf(how, top.payer, top.amount)}{how === top.last && <small>{t.lastTime}</small>}</span><kbd aria-hidden="true">{ARROWS[how]}</kbd>
           </button>
         ))}
       </div>
-      <p className="ma-swipe">{t.swipe}</p>
     </div>
   )
 }

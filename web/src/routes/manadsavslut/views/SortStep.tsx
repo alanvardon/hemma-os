@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
-import { Undo2 } from 'lucide-react'
+import { GalleryVerticalEnd, List, Undo2 } from 'lucide-react'
 import { AnimatePresence, motion, usePresence, useReducedMotion } from 'motion/react'
 import AnimatedRows from '../../../components/AnimatedRows'
+import Collapse from '../../../components/Collapse'
 import Icon from '../../../components/Icon'
 import { useMessages } from '../../../components/LanguageProvider'
 import type { Person, Treatment } from '../../../lib/manadsavslut'
@@ -33,6 +34,8 @@ export default function SortStep({ triage, feed, undo, nameOf, onOpen }: {
   const box = useRef<HTMLDivElement>(null)
   /** Said to be the same as a saved one: how they look on their way out. */
   const [merged, setMerged] = useState<ReadonlySet<string>>(new Set())
+  /** The one in the list whose choices are shown: the first that has any, until another is pressed. '' is none. */
+  const [opened, setOpened] = useState<string | null>(null)
   const find = (selector: string) => box.current?.querySelector(selector)
 
   // New ones come out of the bank.
@@ -80,6 +83,9 @@ export default function SortStep({ triage, feed, undo, nameOf, onOpen }: {
   function pick(card: SortCard, how: Treatment) {
     send([card], () => how)
     moveFocus(card.id)
+    // The next one opens, so that every purchase is one press.
+    const at = queue.indexOf(card)
+    setOpened((queue.slice(at + 1).find((one) => !isPair(one)) ?? queue.find((one) => one !== card && !isPair(one)))?.id ?? null)
     void triage.pick(card, how)
   }
   function pickKnown() {
@@ -108,44 +114,49 @@ export default function SortStep({ triage, feed, undo, nameOf, onOpen }: {
     <ComparePair card={card} same={merged.has(card.id)} likely={card.likely} nameOf={nameOf} onOpen={onOpen} onSame={() => isThere([card])}
       onSecond={() => { moveFocus(card.id); triage.isTwo(card) }} />
   )
+  const openId = opened !== null && (opened === '' || queue.some((card) => card.id === opened)) ? opened : queue.find((card) => !isPair(card))?.id
   const list = (
     <div className="ma-queue-list">
       {(allKnown || allSame) && <div className="ma-queue-all">{allKnown}{allSame}</div>}
-      <AnimatedRows rows={queue} className="lines" hold={pairs.length ? HOLD : undefined}>{(card) => (isPair(card) ? pairOf(card) : (
-        <div className="ma-sort-row" data-row={card.id} data-last={card.last ?? undefined}>
-          <span className="line-text">
-            <b>{card.name}</b>
-            <small>{card.when} · {card.cardName}{card.amount < 0 && ' · ' + s.refund}{card.last && ' · ' + s.lastWas(words.labelOf(card.last, card.payer, card.amount))}</small>
-          </span>
-          <span className="ma-sort-amount" data-amount="">{fmtMoney(card.amount)}</span>
-          <TreatmentPick label={words.ask(card.name, card.amount)} value={null} last={card.last} options={words.optionsFor(card.payer, card.amount)} onPick={(how) => pick(card, how)} />
+      <AnimatedRows rows={queue} className="ma-rows" hold={pairs.length ? HOLD : undefined}>{(card) => (isPair(card) ? pairOf(card) : (
+        <div className="ma-row" data-row={card.id} data-last={card.last ?? undefined}>
+          <button type="button" className="ma-row-line" aria-expanded={openId === card.id} onClick={() => setOpened(openId === card.id ? '' : card.id)}>
+            <span className="line-text">
+              <b>{card.name}</b>
+              <small>{[card.when, card.cardName, card.amount < 0 && s.refund, card.last && s.lastWas(words.labelOf(card.last, card.payer, card.amount))].filter(Boolean).join(' · ')}</small>
+            </span>
+            <span className="ma-row-amount" data-amount="">{fmtMoney(card.amount)}</span>
+          </button>
+          <Collapse open={openId === card.id} animateFirst={false} className="ma-row-fold">
+            <TreatmentPick label={words.ask(card.name, card.amount)} value={null} last={card.last} main={card.last ?? 'split'} options={words.choicesFor(card.payer, card.amount)} onPick={(how) => pick(card, how)} />
+          </Collapse>
         </div>
       ))}</AnimatedRows>
     </div>
   )
+  const other = mode === 'list' ? s.cards : s.list
   // The pile ends where one comes that has another question.
   const until = queue.findIndex(isPair)
   const one = isPair(first) ? (
     <div className="ma-one" data-row={first.id}>
-      <h3>{s.sameQuestion}</h3><p className="view-soft">{s.sameQuestionText}</p>
+      <h3>{s.sameQuestion}</h3>
       {pairOf(first)}
       {allSame}
     </div>
   ) : (
     <div className="ma-one">
-      <h3>{s.whoPays}</h3><p className="view-soft">{first.last ? s.knownShop : s.newShop}</p>
       <SortCards cards={until < 0 ? queue : queue.slice(0, until)} labelOf={words.labelOf} ask={words.ask} onChoose={pick} />
       {first.last && allKnown}
     </div>
   )
 
   return (
-    <div className="ma-box ma-queue" ref={box} tabIndex={-1} role="group" aria-label={s.screen}>
+    <div className="ma-queue" ref={box} tabIndex={-1} role="group" aria-label={s.screen}>
       <div className="ma-queue-bar">
         <span className="ma-progress" aria-hidden="true"><i style={{ transform: `scaleX(${done / (left + done)})` }} /></span>
         <p role="status" className="ma-left">{s.left(left)}</p>
         <button type="button" className="icon-button" disabled={!undo.canUndo} aria-label={v.menu.undo} title={v.menu.undo} onClick={() => void undo.undo()}><Icon icon={Undo2} size={19} /></button>
-        <button type="button" className="btn-quiet" onClick={() => triage.changeMode(mode === 'list' ? 'one' : 'list')}>{mode === 'list' ? s.cards : s.list}</button>
+        <button type="button" className="icon-button" aria-label={other} title={other} onClick={() => triage.changeMode(mode === 'list' ? 'one' : 'list')}><Icon icon={mode === 'list' ? GalleryVerticalEnd : List} size={19} /></button>
       </div>
       <AnimatePresence mode="wait" initial={false}>
         <Stage key={stage} hold={stage === first.id}>{mode === 'list' ? list : one}</Stage>

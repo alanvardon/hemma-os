@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { closedMonths, monthTabs, nextMonth, openingMonth, progressOf, readLeftCounts, settledMonths, stepNow, sumState, type Progress } from './month-end-page'
+import { closedMonths, dayIn, monthTabs, nextMonth, openingMonth, progressOf, readLeftCounts, settledMonths, stepNow, sumState, type Progress } from './month-end-page'
 
 const TODAY = '2026-12-28'
 const item = (date_purchased: string, paid: boolean) => ({ date_purchased, paid })
@@ -92,15 +92,23 @@ describe('what is said about the sum, and the next step', () => {
     expect(sum({ over: false })).toBe('soFar')
     expect(sum({ settled: true, partner: left })).toBe('settled')
   })
-  const step = (over: Partial<Parameters<typeof stepNow>[0]>) => stepNow({ chosen: null, settled: false, left: 0, talk: 0, partner: done, checked: false, ...over })
-  it('sorts first, checks when something is not certain, and then settles', () => {
+  const step = (over: Partial<Parameters<typeof stepNow>[0]>) => stepNow({ settled: false, left: 0, talk: 0, partner: done, ...over })
+  it('sorts first, shows what is shared when something is not certain, and then settles', () => {
     expect(step({ left: 2 })).toBe(1)
-    expect(step({ left: 2, chosen: 3 })).toBe(3)
+    expect(step({ left: 2, talk: 1, partner: unknown })).toBe(1)
     expect(step({})).toBe(3)
-    for (const one of [{ partner: left }, { partner: unknown }, { partner: byHand }, { partner: stale }, { talk: 1 }]) {
-      expect(step(one)).toBe(2)
-      expect(step({ ...one, checked: true })).toBe(3)
-    }
+    for (const one of [{ partner: left }, { partner: unknown }, { partner: byHand }, { partner: stale }, { talk: 1 }]) expect(step(one)).toBe(2)
     expect(step({ settled: true, partner: left })).toBe(3)
+  })
+})
+
+describe('dayIn: the day an added purchase starts on', () => {
+  it('is today in this month, and otherwise the day in the month that is closest to today', () => {
+    expect(dayIn('2026-12', TODAY)).toBe(TODAY)
+    expect(dayIn('2026-11', TODAY)).toBe('2026-11-30')
+    expect(dayIn('2028-02', '2028-03-01')).toBe('2028-02-29')
+    expect(dayIn('2027-01', TODAY)).toBe('2027-01-01')
+    expect(dayIn('all', TODAY)).toBe(TODAY)
+    expect(dayIn('', TODAY)).toBe(TODAY)
   })
 })

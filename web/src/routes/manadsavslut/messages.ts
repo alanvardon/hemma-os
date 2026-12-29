@@ -180,7 +180,6 @@ export const m = defineMessages({
       },
     },
     history: {
-      none: 'Inga uppgörelser än. När du gör upp en månads gemensamma utgifter arkiveras den här.',
       readFailed: 'Kunde inte hämta tidigare avslut.',
       even: 'Jämnt — ingen överföring',
       personal: 'personligt: ',
@@ -474,7 +473,6 @@ export const m = defineMessages({
       },
     },
     history: {
-      none: 'No settlements yet. Once you settle a month’s shared spending, it’s archived here.',
       readFailed: 'Could not fetch the history.',
       even: 'Even — no transfer',
       personal: 'personal: ',

@@ -149,7 +149,7 @@ describe('purchases from the bank', () => {
     const first = await renderSorting()
     await waitFor(() => expect(fresh()).toHaveLength(2))
     offlineAfter(0)
-    await sortAs('Köp 1', 'Dela')
+    await sortAs('Köp 1', 'Dela lika')
     expect(await screen.findByText(OFFLINE.sv)).toBeInTheDocument()
     await waitFor(() => expect(fresh()).toEqual(['Köp 2']))
     expect(pairs()).toEqual([])
@@ -183,13 +183,13 @@ describe('purchases from the bank', () => {
     renderMonthEnd()
     await waitFor(() => expect(states().filter((state) => state === 'new')).toEqual([]))
     expect(cloudItems()).toHaveLength(151)
-    await waitFor(() => expect(status()).toBe('Dina köp är sorterade.'))
+    await waitFor(() => expect(status()).toBe('Appen ser inte just nu om den andra har sorterat allt.'))
   }, 20_000)
 
   it('undo takes the item out of the cloud and makes the row undecided again', async () => {
     cloud.current.tables.bank_inbox = [inboxRow(1), inboxRow(2)]
     await renderSorting()
-    await sortAs('Köp 1', 'Dela')
+    await sortAs('Köp 1', 'Dela lika')
     await waitFor(() => expect(states()).toEqual(['imported', 'new']))
     await takeBack()
     await waitFor(() => expect(fresh()).toHaveLength(2))
