@@ -157,3 +157,11 @@
 /* One stripe and one gap, measured along the bar: 17px at an angle of 115 degrees. */
 @keyframes bu-moves { to { transform: translateX(18.76px); } }
 @keyframes bu-shine { 30%, to { transform: translateX(100%); } }
+
+/* The money moving over the streams (RiverCurrent): it never takes the pointer. */
+.bu-root .bu-current { position: absolute; top: 0; left: 0; pointer-events: none; }
+.bu-root .bu-share { font-style: normal; color: var(--ink-soft); }
+@media (prefers-reduced-motion: no-preference) {
+  .bu-root .bu-current { animation: motion-rise 0.9s var(--ease-out) 1.1s backwards; }
+  :is(html[data-vt-dir], [data-reveal="wait"]) .bu-root .bu-current { animation-play-state: paused; }
+}

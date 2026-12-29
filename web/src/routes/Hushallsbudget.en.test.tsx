@@ -51,7 +51,7 @@ describe('Hushållsbudget — English', () => {
     expect(document.title).toBe('Household budget — Hemma·OS')
     const tabs = within(screen.getAllByRole('navigation')[0])
     for (const name of ['Overview', 'Income', 'Costs', 'Savings']) expect(tabs.getByText(name)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /^Housing: 16.600.kr\. Show and change$/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Housing: 16.600.kr · 21.%\. Show and change$/ })).toBeInTheDocument()
     expect(screen.getByRole('rowheader', { name: 'Left to spend' })).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/Översikt|Kvar|Sparande|Boende/)
   })

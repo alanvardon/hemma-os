@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { budgetStreams, layoutFlow, type Stream } from './budget-flow'
+import { budgetStreams, layoutFlow, shareOf, type Stream } from './budget-flow'
 import { applyMortgageSync, computeBudget, defaultState, type Row } from './hushallsbudget'
 
 const total = (streams: readonly Stream[]) => streams.reduce((sum, one) => sum + one.amount, 0)
@@ -66,5 +66,21 @@ describe('layoutFlow', () => {
     expect(outs[1].slot).toBe(0)
     expect(layoutFlow([], [], size)).toMatchObject({ height: 100, ins: [], outs: [] })
     expect(layoutFlow([{ id: 'a', amount: -5 }], [{ id: 'x', amount: 10 }], size).ins[0].thick).toBe(0)
+  })
+})
+
+describe('shareOf', () => {
+  it('writes a cost as a whole percent of income', () => {
+    expect(shareOf(78_000)(16_600)).toBe('21\u00a0%')
+  })
+  it('keeps one decimal below ten percent', () => {
+    expect(shareOf(78_000)(3_700)).toBe('4,7\u00a0%')
+  })
+  it('can go above 100 % when the costs are more than the income', () => {
+    expect(shareOf(10_000)(12_000)).toBe('120\u00a0%')
+  })
+  it('says nothing when there is no income', () => {
+    expect(shareOf(0)(500)).toBeNull()
+    expect(shareOf(Number.NaN)(500)).toBeNull()
   })
 })
