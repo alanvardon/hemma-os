@@ -7,11 +7,12 @@ import FigureChange from '../../components/FigureChange'
 import Icon from '../../components/Icon'
 import { useMessages } from '../../components/LanguageProvider'
 import Segmented from '../../components/Segmented'
+import { usePointedPile } from '../../components/usePointedPile'
 import { stressAt } from '../../lib/calc'
-import { monthParts } from '../../lib/home-purchase'
+import { monthParts, type MonthPart } from '../../lib/home-purchase'
 import { m } from '../Bostadskalkyl.messages'
 import Deposit from './Deposit'
-import House from './House'
+import House, { type HousePart } from './House'
 import NowCompare from './NowCompare'
 import OverTime, { type Lump } from './OverTime'
 import { bankName, Key, kr, M, MonthBar, PART_COLOR, pct, type OpenFigures, type Shown } from './shared'
@@ -47,6 +48,9 @@ export default function MonthView({ shown, costs, lumps, explain, figure, onGuid
   const name = bankName(inputs, bank)
   const parts = monthParts(it)
   const top = Math.max(1, parts.reduce((sum, part) => sum + Math.max(0, part.amount), 0))
+  const pointedPart = usePointedPile<MonthPart>()
+  const pointedHome = usePointedPile<HousePart>()
+  const sayPart = (key: MonthPart, amount: number, share: number) => [messages.parts[key], messages.partOf(kr(amount), pct(share * 100, 0))] as const
   const required = f.requiredAmortRate
   const tooLittle = inputs.amortRate < required
 
@@ -75,14 +79,19 @@ export default function MonthView({ shown, costs, lumps, explain, figure, onGuid
             <p className="big bo-figure" ref={figure}>{M(it.total)}<FigureChange value={it.total} format={kr} /></p>
             <p className="view-soft">{t.after(kr(it.effective))}</p>
           </div>
-          <div className="bo-drawn-home">
-            <House price={inputs.newPrice} own={f.equityShare / 100} drift={inputs.driftkostnad} label={t.house(pct(f.equityShare))} />
-            <Key items={[{ label: t.ownYou, value: pct(f.equityShare), color: 'var(--accent)' }, { label: t.ownBank, value: M(f.loanAmount), color: 'var(--accent-faint)' }]} />
+          <div className="bo-drawn-home" {...pointedHome.names}>
+            <House price={inputs.newPrice} own={f.equityShare / 100} drift={inputs.driftkostnad} label={t.house(pct(f.equityShare))}
+              lit={pointedHome.lit} onAim={pointedHome.coins.onAim} say={(part) => part === 'own'
+                ? [t.ownYou, `${kr(Math.max(0, inputs.newPrice - f.loanAmount))} · ${pct(f.equityShare)}`]
+                : [t.ownBank, `${kr(f.loanAmount)} · ${pct(100 - f.equityShare)}`]} />
+            <Key lit={pointedHome.lit} items={[{ id: 'own', label: t.ownYou, value: pct(f.equityShare), color: 'var(--accent)' }, { id: 'bank', label: t.ownBank, value: M(f.loanAmount), color: 'var(--accent-faint)' }]} />
           </div>
         </div>
         <div className="bo-parts">
-          <MonthBar parts={parts} most={top} />
-          <Key items={parts.map((part) => ({ label: messages.parts[part.key], value: M(part.amount), color: PART_COLOR[part.key] }))} />
+          <div className="bo-parts-drawn" {...pointedPart.names}>
+            <MonthBar parts={parts} most={top} lit={pointedPart.lit} say={sayPart} />
+            <Key lit={pointedPart.lit} items={parts.map((part) => ({ id: part.key, label: messages.parts[part.key], value: M(part.amount), color: PART_COLOR[part.key] }))} />
+          </div>
           <p className="bo-say">
             {t.borrow(kr(f.loanAmount), pct(f.ltv))} {required > 0 ? t.mustPay(pct(required)) : t.mustNot}
             {tooLittle && <> <span className="is-warn">{t.tooLittle(pct(inputs.amortRate))}</span> <button type="button" className="link-btn" onClick={() => setField('amortRate', required)}>{t.useMin(pct(required))}</button></>}

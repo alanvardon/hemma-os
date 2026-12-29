@@ -1,5 +1,5 @@
-import { useRef, type CSSProperties } from 'react'
-import { useSpring } from '../../components/useSpring'
+import type { CSSProperties } from 'react'
+import { useSprung } from '../../components/useSprung'
 import { COLOR } from './shared'
 
 const COINS = 7
@@ -20,8 +20,8 @@ export default function Scale({ run, now, lit = null, tag }: {
   const most = Math.max(run, now), apart = most > 0 && Math.abs(now - run) >= 0.5 ? (now - run) / most : 0
   // Also a small difference can be seen.
   const turn = apart && Math.sign(apart) * (4 + 12 * Math.min(1, Math.abs(apart) * 2))
-  const drawn = useRef<SVGSVGElement>(null)
-  useSpring(turn, (value) => drawn.current?.style.setProperty('--turn', `${value.toFixed(2)}deg`), 0)
+  // Swings once a little past where it goes, then rests.
+  const turned = useSprung(turn, { from: 0, stiffness: 120, damping: 11 })
 
   const pan = (side: Side, x: number, cost: number, color: string) => (
     <g className={'sl-pan sl-hang' + (lit === side ? ' is-on' : '')} data-pile={side} style={{ transformOrigin: `${x}px ${PIVOT}px` }}>
@@ -40,7 +40,7 @@ export default function Scale({ run, now, lit = null, tag }: {
   const under = turn === 0 || (lit === 'run') === (turn > 0)
   const top = under ? 134 : PIVOT - 66
   return (
-    <svg ref={drawn} className={'sl-scale' + (lit ? ' is-lit' : '')} viewBox="0 0 340 178" aria-hidden="true">
+    <svg className={'sl-scale' + (lit ? ' is-lit' : '')} viewBox="0 0 340 178" aria-hidden="true" style={{ '--turn': `${turned.toFixed(2)}deg` } as CSSProperties}>
       <path className="sl-post" d={`M${MIDDLE} ${PIVOT}V168M${MIDDLE - 42} 170H${MIDDLE + 42}`} />
       <g className="sl-beam" style={{ transformOrigin: `${MIDDLE}px ${PIVOT}px` }}>
         <path className="sl-arm" d={`M${MIDDLE - ARM} ${PIVOT}Q${MIDDLE} ${PIVOT - 14} ${MIDDLE + ARM} ${PIVOT}`} />

@@ -20,6 +20,7 @@ export const m = defineMessages({
     beforeTax: 'före skatt på vinsten',
     olderRules: 'Äldre regler',
     parts: { interest: 'Ränta', amort: 'Amortering', drift: 'Drift', fee: T.fastighetsavgift.sv },
+    partOf: (amount: string, share: string) => `${amount} i månaden, ${share} av allt`,
     menu: {
       add: 'Bostad att jämföra',
       addHint: 'Ett namn och ett pris räcker',
@@ -407,6 +408,7 @@ export const m = defineMessages({
     beforeTax: 'before tax on the gain',
     olderRules: 'Older rules',
     parts: { interest: 'Interest', amort: 'Paying off', drift: 'Running costs', fee: 'Property fee' },
+    partOf: (amount: string, share: string) => `${amount} a month, ${share} of it all`,
     menu: {
       add: 'Home to compare',
       addHint: 'A name and a price is enough',
