@@ -5,7 +5,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { activateSyncIdentity, quarantineSyncIdentity, syncCoordinator } from '../lib/sync'
 import type { createSupabaseMock } from '../lib/testSupabaseMock'
-import { fresh, group, hoursAgo, importFile, openSorting, press, renderMonthEnd, renderSorting, review, sortAs, takeBack } from '../test/monthEnd'
+import { fresh, hoursAgo, importFile, openSorting, pairs, press, renderMonthEnd, renderSorting, review, sortAs, status, takeBack } from '../test/monthEnd'
 
 vi.mock('@number-flow/react', () => import('../test/numberFlow'))
 const cloud = vi.hoisted(() => ({ current: undefined as unknown as ReturnType<typeof createSupabaseMock>, marks: 0, failMark: 0 }))
@@ -100,8 +100,8 @@ describe('a backup', () => {
   })
 
   it('on a full device: a save error, and never the browser\'s own text', async () => {
-    renderMonthEnd('settle', 'en')
-    await screen.findByRole('link', { name: 'Settle up' })
+    renderMonthEnd('month', 'en')
+    await screen.findByRole('link', { name: 'Month' })
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('exceeded the quota', 'QuotaExceededError') })
     importBackup(backup)
     expect(await screen.findByText('Couldn’t save the change. Try again.')).toBeInTheDocument()
@@ -110,7 +110,7 @@ describe('a backup', () => {
 
   it('keeps the text for a file that is not a backup', async () => {
     renderMonthEnd()
-    await screen.findByRole('link', { name: 'Gör upp' })
+    await screen.findByRole('link', { name: 'Månaden' })
     importBackup('inte json')
     expect(await screen.findByText('That file isn’t valid JSON.')).toBeInTheDocument()
   })
@@ -152,14 +152,14 @@ describe('purchases from the bank', () => {
     await sortAs('Köp 1', 'Dela')
     expect(await screen.findByText(OFFLINE.sv)).toBeInTheDocument()
     await waitFor(() => expect(fresh()).toEqual(['Köp 2']))
-    expect(group('Redan med?')).toEqual([])
+    expect(pairs()).toEqual([])
     expect(states()).toEqual(['new', 'new'])
     first.unmount()
 
     online()
     await syncCoordinator.replay()
     expect(cloudItems()).toEqual(['Köp 1'])
-    renderMonthEnd('sort')
+    renderMonthEnd()
     await waitFor(() => expect(states()).toEqual(['imported', 'new']))
     await openSorting()
     expect(fresh()).toEqual(['Köp 2'])
@@ -172,7 +172,7 @@ describe('purchases from the bank', () => {
     cloud.current.tables.bank_inbox = Array.from({ length: 150 }, (_, n) => inboxRow(n, { description: 'Fiktivt kafé' }))
     cloud.failMark = 2
     const first = await renderSorting()
-    await press('Stämmer, alla 150')
+    await press('Som förra gången för alla 150 kända butiker')
     expect(await screen.findByText('Sparat, men banklistan kunde inte uppdateras')).toBeInTheDocument()
     expect(cloudItems()).toHaveLength(151)
     expect(states().filter((state) => state === 'imported')).toHaveLength(100)
@@ -180,10 +180,10 @@ describe('purchases from the bank', () => {
     first.unmount()
 
     online()
-    renderMonthEnd('sort')
+    renderMonthEnd()
     await waitFor(() => expect(states().filter((state) => state === 'new')).toEqual([]))
     expect(cloudItems()).toHaveLength(151)
-    expect(await screen.findByRole('heading', { name: 'Allt är sorterat' })).toBeInTheDocument()
+    await waitFor(() => expect(status()).toBe('Dina köp är sorterade.'))
   }, 20_000)
 
   it('undo takes the item out of the cloud and makes the row undecided again', async () => {

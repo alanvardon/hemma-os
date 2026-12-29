@@ -58,10 +58,9 @@ describe('Månadsavslut language', () => {
   const ENGLISH = ['Import a', 'Purchases', 'Spending', 'How it', 'owes', 'Settle', 'paid', 'Split', 'Not counted']
 
   it('reads as English with the debtor first: Sam owes Alex 120', async () => {
-    renderMonthEnd('settle', 'en')
-    expect(await screen.findByText('Sam owes Alex', { selector: '.balance-label' })).toBeInTheDocument()
+    renderMonthEnd('month', 'en')
+    expect(await screen.findByText(/^Sam owes you for July$/, { selector: '.balance-label' })).toBeInTheDocument()
     expect(document.querySelector('.balance-amount')).toHaveTextContent('120 kr')
-    expect(screen.getByRole('button', { name: 'Settle July' })).toBeInTheDocument()
     expect(screen.getByText('Sam owes for what Alex paid')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Settled months' })).toBeInTheDocument()
     // The settled transfer runs debtor → creditor as well.
@@ -70,17 +69,17 @@ describe('Månadsavslut language', () => {
   })
 
   it('reads as Swedish with the same direction: Sam är skyldig Alex', async () => {
-    renderMonthEnd('settle', 'sv')
-    expect(await screen.findByText('Sam är skyldig Alex', { selector: '.balance-label' })).toBeInTheDocument()
+    renderMonthEnd('month', 'sv')
+    expect(await screen.findByText(/^Sam är skyldig dig för juli$/, { selector: '.balance-label' })).toBeInTheDocument()
     expect(screen.getByText('Sam är skyldig för det Alex har betalat')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Juni 2026.*Sam betalade Alex/ })).toBeInTheDocument()
     expect(document.title).toBe('Månadsavslut — Hemma·OS')
   })
 
-  it.each(['settle', 'sort', 'purchases', 'spending'] as const)('has no word of the other language: %s', async (view) => {
+  it.each(['month', 'purchases', 'spending'] as const)('has no word of the other language: %s', async (view) => {
     for (const [lang, others] of [['en', SWEDISH], ['sv', ENGLISH]] as const) {
       const { unmount } = renderMonthEnd(view, lang)
-      await screen.findByRole('link', { name: lang === 'en' ? /^To sort/ : /^Att sortera/ })
+      await screen.findByRole('link', { name: lang === 'en' ? /^Month/ : /^Månaden/ })
       expect(words().length).toBeGreaterThan(200)
       for (const word of others) expect(words()).not.toContain(word)
       unmount()
@@ -88,7 +87,7 @@ describe('Månadsavslut language', () => {
   })
 
   it('opens the item dialog in English and states the debt direction in the hint', async () => {
-    renderMonthEnd('settle', 'en')
+    renderMonthEnd('month', 'en')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Add' }))
     await user.click(await screen.findByRole('menuitem', { name: 'Purchase' }))
@@ -103,7 +102,7 @@ describe('Månadsavslut language', () => {
   })
 
   it('opens the item dialog in Swedish with the same direction', async () => {
-    renderMonthEnd('settle', 'sv')
+    renderMonthEnd('month', 'sv')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Lägg till' }))
     await user.click(await screen.findByRole('menuitem', { name: 'Köp' }))
@@ -112,15 +111,15 @@ describe('Månadsavslut language', () => {
     expect(dialog.getByText('Sam blir skyldig 50 kr (hälften av 100 kr)', { selector: '.form-hint' })).toBeInTheDocument()
   })
 
-  it('settle panel states the transfer debtor → creditor in both languages', async () => {
-    for (const [lang, what, text] of [['en', 'What do you want to settle?', /^Sam sends this to Alex/], ['sv', 'Vad vill ni göra upp?', /^Sam skickar det här till Alex/]] as const) {
-      const { unmount } = renderMonthEnd('settle', lang)
-      await userEvent.click(await screen.findByText(lang === 'en' ? /^Settle/ : /^Gör upp/, { selector: '.balance-settle' }))
-      const dialog = within(openDialog())
-      expect(dialog.getByLabelText(what)).toHaveDisplayValue(lang === 'en' ? /^July 2026/ : /^juli 2026/i)
-      expect(dialog.getByText(text)).toBeInTheDocument()
-      expect(openDialog().querySelector('.ma-send > p')).toHaveTextContent(lang === 'en' ? 'Sam→Alex (you)' : 'Sam→Alex (du)')
-      expect(openDialog().querySelector('.settle-amount')).toHaveTextContent('120 kr')
+  it('the last step states the transfer debtor → creditor in both languages', async () => {
+    for (const [lang, right, text, button] of [
+      ['en', 'The sum is right', /^Sam sends to Alex for July/, 'Settle July'], ['sv', 'Summan stämmer', /^Sam skickar till Alex för juli/, 'Gör upp juli'],
+    ] as const) {
+      const { unmount } = renderMonthEnd('month', lang)
+      await userEvent.click(await screen.findByRole('button', { name: right }))
+      expect(screen.getByText(text)).toBeInTheDocument()
+      expect(document.querySelector('.settle-amount')).toHaveTextContent('120 kr')
+      expect(screen.getByRole('button', { name: button })).toBeEnabled()
       unmount()
     }
   })

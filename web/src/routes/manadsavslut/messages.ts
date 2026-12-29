@@ -227,13 +227,8 @@ export const m = defineMessages({
       none: (money: string) => `Inga personliga poster än — hela ${money} delas 50/50.`,
     },
     settle: {
-      title: 'Gör upp',
-      allOpen: (n: number) => `Alla öppna poster (${n})`,
-      even: 'Jämnt — ingen överföring',
-      noneOpen: 'Inga öppna poster i den här perioden.',
       period: 'Periodetikett',
       periodPlaceholder: 't.ex. Juni 2026',
-      confirm: 'Bekräfta uppgörelsen',
     },
     settings: {
       title: 'Inställningar',
@@ -526,13 +521,8 @@ export const m = defineMessages({
       none: (money: string) => `No personal items yet — the full ${money} splits 50/50.`,
     },
     settle: {
-      title: 'Settle up',
-      allOpen: (n: number) => `All open items (${n})`,
-      even: 'Even — no transfer',
-      noneOpen: 'No open items in this period.',
       period: 'Period label',
       periodPlaceholder: 'e.g. June 2026',
-      confirm: 'Confirm settlement',
     },
     settings: {
       title: 'Settings',

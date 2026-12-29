@@ -2,12 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { createSupabaseMock } from './testSupabaseMock'
 import {
   BANK_ACCOUNT_COLUMNS, BankFeedClientError, completeLink, currentUserId, disconnectBank, listBankAccounts, listBanks, listDecidedInbox, listNewInbox, redecideInbox,
-  markInbox, requireBankAccess, restoreInbox, startLink, syncBanks, updateBankAccount,
+  markInbox, partnerLeft, requireBankAccess, restoreInbox, startLink, syncBanks, updateBankAccount,
 } from './bank-feed-store'
 
 const state = vi.hoisted(() => ({
   mock: undefined as unknown as ReturnType<typeof createSupabaseMock>,
   invoke: undefined as unknown as ReturnType<typeof vi.fn>,
+  rpc: undefined as unknown as ReturnType<typeof vi.fn>,
   selects: [] as [table: string, columns: string | undefined][],
   marked: [] as unknown[][],
   /** Which markInbox request fails, counted from 1. */
@@ -17,6 +18,7 @@ vi.mock('./supabase', async () => {
   const { createSupabaseMock: createMock } = await import('./testSupabaseMock')
   state.mock = createMock()
   state.invoke = vi.fn()
+  state.rpc = vi.fn()
   // The shared mock ignores the column list, so record what each table is asked for,
   // and which ids go in one request.
   const from = (table: string) => {
@@ -30,7 +32,7 @@ vi.mock('./supabase', async () => {
     }
     return builder
   }
-  return { supabase: { ...state.mock.supabase, from, functions: { invoke: state.invoke } } }
+  return { supabase: { ...state.mock.supabase, from, rpc: (name: string) => (state.rpc as unknown as (name: string) => unknown)(name), functions: { invoke: state.invoke } } }
 })
 
 const ME = '91000000-0000-4000-8000-000000000001'
@@ -327,6 +329,25 @@ describe('bank accounts and inbox', () => {
 // The database hides the inbox from a session that still needs a code: no rows on
 // a read, nothing changed by an update, and no error in either case. The mock
 // does the same, so without the check these lists are simply empty.
+describe('partnerLeft', () => {
+  const answer = (result: { data: unknown; error: { message: string } | null }) => state.rpc.mockResolvedValueOnce(result)
+  it('gives the counts by month, asked for without saying whose', async () => {
+    answer({ data: { '2026-11': 3 }, error: null })
+    await expect(partnerLeft()).resolves.toEqual({ '2026-11': 3 })
+    expect(state.rpc).toHaveBeenCalledWith('bank_left_to_sort')
+  })
+  it('null when the database does not tell, or tells something else', async () => {
+    answer({ data: null, error: null })
+    await expect(partnerLeft()).resolves.toBeNull()
+    answer({ data: { november: 'many' }, error: null })
+    await expect(partnerLeft()).resolves.toBeNull()
+  })
+  it('throws when it could not be asked, e.g. before the function is there', async () => {
+    answer({ data: null, error: { message: 'Could not find the function' } })
+    await expect(partnerLeft()).rejects.toMatchObject({ code: 'db_error' })
+  })
+})
+
 describe('the inbox and the second factor (plan 170)', () => {
   const turnedOn = { id: 'app', factor_type: 'totp' as const, status: 'verified' as const }
   const calls = [

@@ -16,7 +16,7 @@ export interface PurchaseActions {
   onOpen: (itemId: string) => void
   onOpenPayment: (paymentId: string) => void
   /** To where an undecided one is decided. */
-  onSort: () => void
+  onSort: (purchase: Purchase) => void
 }
 
 /** Purchases, each with a label that says what it is. The label is pressed to change it. */
@@ -59,7 +59,7 @@ export default function PurchaseRows({ rows, nameOf, actions }: { rows: readonly
               {label === 'settled'
                 ? <span className="ma-label" data-label="settled"><Icon icon={Lock} size={14} />{text}</span>
                 : label === 'choose'
-                  ? <button type="button" className="ma-label" data-label="choose" aria-label={v.purchases.chooseFor(name)} onClick={actions.onSort}>{text}</button>
+                  ? <button type="button" className="ma-label" data-label="choose" aria-label={v.purchases.chooseFor(name)} onClick={() => actions.onSort(purchase)}>{text}</button>
                   : <button type="button" className="ma-label" data-label={label} aria-expanded={open} aria-label={v.purchases.change(name, text)} onClick={() => setChanging(open ? null : id)}>
                       <span key={label}>{text}</span><Icon icon={ChevronDown} size={15} />
                     </button>}

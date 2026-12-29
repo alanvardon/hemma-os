@@ -7,6 +7,7 @@
 // code, so callers can show the user what actually went wrong.
 import { supabase } from './supabase'
 import { fetchAllRows } from './cloud-read'
+import { readLeftCounts } from './month-end-page'
 import { needsCode } from './second-factor'
 import { secondFactorProblem } from './second-factor-error'
 
@@ -213,6 +214,15 @@ export async function listNewInbox(): Promise<InboxRow[]> {
   }
   rows.sort((x, y) => x.date_purchased.localeCompare(y.date_purchased) || x.created.localeCompare(y.created))
   return rows.map(({ created: _created, ...row }) => row)
+}
+
+/** How many purchases the other person in the household has left to sort, by month
+    (YYYY-MM). Only the numbers: the database never tells which they are. Null when
+    it doesn't tell at all, e.g. before this session has entered a code. */
+export async function partnerLeft(): Promise<Readonly<Record<string, number>> | null> {
+  const { data, error } = await supabase.rpc('bank_left_to_sort')
+  if (error) throw dbError(error.message)
+  return readLeftCounts(data)
 }
 
 /** A bank row the caller has decided about. */

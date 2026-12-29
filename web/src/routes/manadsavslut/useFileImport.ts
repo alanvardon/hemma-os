@@ -28,7 +28,7 @@ function scoreHeaderRow(headers: string[]): number {
 }
 
 /** A statement file on its way in: read, reviewed row by row, and saved in one go. */
-export function useFileImport({ monthEnd, history, onAdded }: { monthEnd: MonthEnd; history: TreatmentHistory; onAdded: () => void }) {
+export function useFileImport({ monthEnd, history }: { monthEnd: MonthEnd; history: TreatmentHistory }) {
   const { lang } = useLang()
   const t = useMessages(m)
   const { items, settings, showToast } = monthEnd
@@ -119,7 +119,7 @@ export function useFileImport({ monthEnd, history, onAdded }: { monthEnd: MonthE
     setSaving(true)
     const kept = await monthEnd.write(() => Store.addItems(drafts), { message: t.imp.added(drafts.length), isNew: true })
     setSaving(false)
-    if (kept) { close(); onAdded() }
+    if (kept) close()
   }
 
   return {

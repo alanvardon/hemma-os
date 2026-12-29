@@ -14,7 +14,7 @@ import { m } from './messages'
 import { vm } from './views/messages'
 
 export type ItemDraft = Omit<Item, 'id' | 'created_at'>
-type SettlementDraft = Omit<Payment, 'id' | 'created_at'>
+export type SettlementDraft = Omit<Payment, 'id' | 'created_at'>
 
 /** Queued, but the server said no: it is sent again only if the user asks for it. */
 const isRefused = (error: unknown) => ['conflict', 'validation'].includes(toPersistenceError(error).category)
@@ -32,11 +32,18 @@ export function useMonthEnd() {
   const { toast, showToast } = useToast()
   const { saveVisible: saved, flashSaved } = useSaveFlash()
 
+  const changes = useRef(0)
   const refresh = useCallback(async () => {
     setLoading(true)
     try {
-      const [detailed, pays, sett] = await Promise.all([Store.listItemsDetailed(), Store.listPayments(), Store.getSettings()])
-      setRead(detailed); setItems(detailed.rows); setPayments(pays); setSettings(sett)
+      for (;;) {
+        const before = changes.current
+        const [detailed, pays, sett] = await Promise.all([Store.listItemsDetailed(), Store.listPayments(), Store.getSettings()])
+        // Something was saved here meanwhile, and may not be in what was read.
+        if (before !== changes.current) continue
+        setRead(detailed); setItems(detailed.rows); setPayments(pays); setSettings(sett)
+        return
+      }
     } finally {
       setLoading(false)
     }
@@ -141,10 +148,14 @@ export function useMonthEnd() {
 
   /** Items that were saved a moment ago, before the next read. */
   const addSaved = useCallback((rows: Item[]) => {
+    changes.current++
     const ids = new Set(rows.map((row) => row.id))
     setItems((now) => [...rows, ...now.filter((item) => !ids.has(item.id))])
   }, [])
-  const dropSaved = useCallback((ids: readonly string[]) => setItems((now) => now.filter((item) => !ids.includes(item.id))), [])
+  const dropSaved = useCallback((ids: readonly string[]) => {
+    changes.current++
+    setItems((now) => now.filter((item) => !ids.includes(item.id)))
+  }, [])
 
   return {
     items, payments, settings, read, loading,

@@ -26,12 +26,12 @@ export const bankAccount = (id: string, name: string, fronted_by: 'a' | 'b', ext
 export const inboxRow = (id: string, description: string, charge: number, extra: Partial<InboxRow> = {}): InboxRow =>
   ({ id, account_id: 'acc1', date_purchased: '2026-11-28', description, charge, frontedBy: 'a', accountName: 'Kort', ...extra })
 
-type View = 'settle' | 'sort' | 'purchases' | 'spending'
-export function renderMonthEnd(view: View = 'settle', lang: Lang = 'sv') {
+type View = 'month' | 'purchases' | 'spending'
+export function renderMonthEnd(view: View = 'month', lang: Lang = 'sv') {
   const router = createMemoryRouter([
     { path: '/manadsavslut', element: <Manadsavslut /> },
     { path: '/', element: <div>Home</div> },
-  ], { initialEntries: ['/manadsavslut' + (view === 'settle' ? '' : '?view=' + view)] })
+  ], { initialEntries: ['/manadsavslut' + (view === 'month' ? '' : '?view=' + view)] })
   const page = render(
     <LanguageProvider initial={lang}><ConfirmProvider><SecondFactorProvider><RouterProvider router={router} /></SecondFactorProvider></ConfirmProvider></LanguageProvider>,
   )
@@ -41,40 +41,51 @@ export function renderMonthEnd(view: View = 'settle', lang: Lang = 'sv') {
 export const press = async (name: string | RegExp) => userEvent.click(await screen.findByRole('button', { name }))
 export const toast = () => document.querySelector('.bk-toast')!.textContent
 
+// ── The month page ──
+/** The line under the month: what is to be done. */
+export const status = () => document.querySelector('.ma-month-title p')?.textContent ?? ''
+export const amount = () => document.querySelector('.balance-amount')
+/** Which of the three steps is open. */
+export const step = () => Number(document.querySelector<HTMLElement>('.ma-step[data-state="now"]')?.dataset.step)
+
 // ── To sort ──
-/** The undecided purchases under one heading, those on their way out not included. */
-export function group(heading: string): string[] {
-  const at = [...document.querySelectorAll<HTMLElement>('.ma-group')].find((one) => !one.closest('[inert]') && one.querySelector('h2')?.textContent?.startsWith(heading))
-  return [...(at?.querySelectorAll('li:not([inert]) [data-row]') ?? [])].map((row) => row.querySelector('b')?.textContent ?? '')
-}
-export const toChoose = () => group('Vem betalar?')
-export const filled = () => group('Som förra gången')
+export const queue = () => document.querySelector<HTMLElement>('.ma-queue')
+/** Names in the list, those on their way out not included. */
+const names = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].filter((one) => !one.closest('[inert]')).map((row) => row.querySelector('b')?.textContent ?? '')
 /** All from the bank that are to be decided and are not like a saved one. */
-export const fresh = () => [...toChoose(), ...filled()]
-export const sorting = () => document.querySelector<HTMLDialogElement>('dialog.ma-screen')!
-/** How many the page says there are to go through. */
-export const waiting = () => Number(document.querySelector('.ma-call .ma-todo-count')?.textContent ?? 0)
-/** Opens the screen where the purchases are gone through, as a list. */
+export const fresh = () => names('.ma-queue-list .ma-sort-row')
+/** Those that have a last time, and those that have not. */
+export const known = () => names('.ma-queue-list .ma-sort-row[data-last]')
+export const unknown = () => names('.ma-queue-list .ma-sort-row:not([data-last])')
+/** Those that may be there already. */
+export const pairs = () => names('.ma-queue-list .ma-compare')
+export const toTalkAbout = () => names('.ma-talk .ma-sort-row')
+/** How many the page says there are to sort. */
+export const waiting = () => Number.parseInt(document.querySelector('.ma-queue .ma-left')?.textContent ?? '0')
+/** The purchases to sort, as a list. */
 export async function openSorting() {
-  await press(/^\d+ ?ny(tt|a) köp att gå igenom/)
-  const list = within(sorting()).queryByRole('radio', { name: 'Lista' })
+  await waitFor(() => expect(queue()).not.toBeNull())
+  const list = within(queue()!).queryByRole('button', { name: 'Visa som lista' })
   if (list) await userEvent.click(list)
   // What was shown before is on its way out, and can't be pressed.
-  await waitFor(() => expect(sorting().querySelector('.ma-stage[inert]')).toBeNull())
+  await waitFor(() => { expect(queue()!.querySelector('.ma-queue-list')).not.toBeNull(); expect(queue()!.querySelector('.ma-stage[inert]')).toBeNull() })
 }
 export async function renderSorting() {
-  const page = renderMonthEnd('sort')
+  const page = renderMonthEnd()
   await openSorting()
   return page
 }
+/** The "Undo" beside the purchases, or in the message when none is left. */
+export const undoButton = () => {
+  const button = (queue() ?? document.querySelector('.undo-toast'))?.querySelector<HTMLButtonElement>('button[aria-label="Ångra"], .undo-toast button')
+    ?? screen.getByRole('button', { name: 'Ångra' })
+  return button
+}
 /** Undoes the latest answer. */
 export const takeBack = async () => {
-  const button = within(sorting()).getByRole('button', { name: 'Ångra' })
-  await waitFor(() => expect(button).toBeEnabled())
-  await userEvent.click(button)
+  await waitFor(() => expect(undoButton()).toBeEnabled())
+  await userEvent.click(undoButton())
 }
-/** How many went to one of the counts at the bottom. */
-export const inBin = (name: string) => Number(within(sorting()).getByRole('button', { name: new RegExp(`^\\d+ ?${name}$`) }).querySelector('b')!.textContent)
 export const purchase = async (name: string) => waitFor(() => {
   const row = [...document.querySelectorAll<HTMLElement>('li:not([inert]) .ma-sort-row[data-row]')].find((one) => !one.closest('[inert]') && one.querySelector('b')?.textContent === name)
   if (!row) throw new Error(`${name} is not there to sort`)
@@ -82,8 +93,8 @@ export const purchase = async (name: string) => waitFor(() => {
 })
 /** Presses one of the choices of a purchase. */
 export const sortAs = async (name: string, how: string | RegExp) => userEvent.click(within(await purchase(name)).getByRole('button', { name: how }))
-/** What is filled in for a purchase. */
-export const chosen = async (name: string) => within(await purchase(name)).queryByRole('button', { pressed: true })?.textContent ?? null
+/** What was chosen last time, as it is marked for a purchase. */
+export const lastTime = async (name: string) => (await purchase(name)).querySelector('.ma-choice[data-last]')?.textContent ?? null
 
 // ── A file ──
 export const review = () => document.querySelector<HTMLTableElement>('table.triage-table')

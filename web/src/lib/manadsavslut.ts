@@ -402,23 +402,13 @@ export function defaultTriageMonth(monthKeys: string[], todayISO: string): strin
   return monthKeys.includes(prev) ? prev : 'all'
 }
 
-export function monthsWithOpenItems(items: Item[]): string[] {
-  const set: Record<string, boolean> = {}
-  ;(items || []).forEach(it => { if (it && !it.paid) set[monthKey(it.date_purchased)] = true })
-  return Object.keys(set).sort((a, b) => {
-    if (a === '') return 1; if (b === '') return -1; return b.localeCompare(a)
-  })
+/** The months with something left to do, newest first; '' (no date) last. */
+export function monthsLeft(dates: readonly (string | null | undefined)[]): string[] {
+  return [...new Set(dates.map(monthKey))].sort((a, b) => (a === '' ? 1 : b === '' ? -1 : b.localeCompare(a)))
 }
 
-export function itemsForMonth(items: Item[], mk: string): Item[] {
-  return (items || []).filter(it => it && monthKey(it.date_purchased) === mk)
-}
-
-/** The purchases to settle in the chosen month, or in all. A month with nothing left
-    to settle is not kept: then it is all of them. */
-export function settleScope(open: Item[], chosen: string): { month: string; items: Item[] } {
-  const items = chosen === 'all' ? [] : itemsForMonth(open, chosen)
-  return items.length ? { month: chosen, items } : { month: 'all', items: open }
+export function inScope<T extends { date_purchased: string }>(rows: readonly T[], month: string): T[] {
+  return month === 'all' ? [...rows] : rows.filter((row) => monthKey(row.date_purchased) === month)
 }
 
 export type SpendPeriod = 'month' | '3m' | 'year' | 'all'
