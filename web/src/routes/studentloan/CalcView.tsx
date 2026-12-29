@@ -5,10 +5,11 @@ import FigureChange from '../../components/FigureChange'
 import Icon from '../../components/Icon'
 import { useMessages } from '../../components/LanguageProvider'
 import { useGlide } from '../../components/useGlide'
+import { usePointedPile } from '../../components/usePointedPile'
 import type { StudentLoanInputs } from '../../lib/studentloan'
 import { m } from '../StudentLoan.messages'
 import PayWhen from './PayWhen'
-import Scale from './Scale'
+import Scale, { type Side } from './Scale'
 import { gbp, kr, P, pct, rate, wayText } from './shared'
 import Tips from './Tips'
 import type { ViewProps } from './types'
@@ -27,6 +28,7 @@ export default function CalcView({ inputs, result: r, years, best, at, example, 
   const t = messages.calc
   const fx = inputs.fx_sek_per_gbp
   const balanceAt = useGlide(inputs.balance_gbp, jump), incomeAt = useGlide(inputs.income_sek, jump), earnsAt = useGlide(inputs.opportunity_rate_pct, jump), stressAt = useGlide(inputs.rate_stress, jump)
+  const pointed = usePointedPile<Side>()
   const set = (key: 'balance_gbp' | 'income_sek' | 'opportunity_rate_pct' | 'rate_stress') => (value: number) => onEdit({ [key]: value })
 
   const passed = years.length === 0, nothing = !passed && inputs.balance_gbp <= 0
@@ -57,15 +59,21 @@ export default function CalcView({ inputs, result: r, years, best, at, example, 
                 <p className="sl-gain"><b data-testid="gain">{P(best.gain)}<FigureChange value={best.gain} format={gbp} /></b> {t.gain[best.way === 'run' ? 'run' : 'now']}<small>{t.gainKr(kr(best.gain * fx))}</small></p>
               )}
               <p className="sl-says">{same ? '' : why}</p>
-              <Scale run={last.pv} now={other.pv} />
-              <ul className="sl-sides">
-                {([['run', messages.names.run, paidOff === null ? t.scale.writtenOff(r.writeoff_year) : t.scale.cleared(paidOff), last.pv], ['now', best.way === 'later' ? messages.names.later(other.year) : messages.names.now, t.scale.now, other.pv]] as const).map(([side, name, hint, cost]) => (
-                  <li key={side} data-side={side} className={!same && (best.way === 'run') === (side === 'run') ? 'is-best' : undefined}>
-                    <span>{name}</span><b>{P(cost)}</b><small>{hint}</small>
-                    <em>{!same && (best.way === 'run') === (side === 'run') && <><Icon icon={Check} size={15} />{t.scale.cheapest}</>}</em>
-                  </li>
-                ))}
-              </ul>
+              <div className="sl-weigh" {...pointed.names}>
+                <Scale run={last.pv} now={other.pv} lit={pointed.lit} tag={(side, coin) => {
+                  const [mine, theirs] = side === 'run' ? [last.pv, other.pv] : [other.pv, last.pv]
+                  const apart = Math.round(mine - theirs)
+                  return [gbp(mine), Math.abs(apart) < 1 ? t.scale.even : apart > 0 ? t.scale.more(gbp(apart)) : t.scale.less(gbp(-apart)), t.scale.coin(gbp(Math.round(coin / 10) * 10))]
+                }} />
+                <ul className={'sl-sides' + (pointed.lit ? ' is-lit' : '')}>
+                  {([['run', messages.names.run, paidOff === null ? t.scale.writtenOff(r.writeoff_year) : t.scale.cleared(paidOff), last.pv], ['now', best.way === 'later' ? messages.names.later(other.year) : messages.names.now, t.scale.now, other.pv]] as const).map(([side, name, hint, cost]) => (
+                    <li key={side} data-side={side} data-pile={side} className={[!same && (best.way === 'run') === (side === 'run') && 'is-best', pointed.lit === side && 'is-on'].filter(Boolean).join(' ') || undefined}>
+                      <span>{name}</span><b>{P(cost)}</b><small>{hint}</small>
+                      <em>{!same && (best.way === 'run') === (side === 'run') && <><Icon icon={Check} size={15} />{t.scale.cheapest}</>}</em>
+                    </li>
+                  ))}
+                </ul>
+              </div>
               <p className="view-soft view-small sl-hint">{t.scale.hint}</p>
             </>)}
           </div>

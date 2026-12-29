@@ -195,6 +195,33 @@ it('compares with paying now also when the loan would be paid off by itself', as
   expect(9_000 - r.ride_it_out.pv_gbp).toBeGreaterThan(500)
 })
 
+it('says what is in a pan when it is pointed at, from the scale or the name under it', async () => {
+  const r = computeStudentLoan(small)
+  load(small)
+  view()
+  await ready()
+  const tag = () => document.querySelector('.sl-tag')
+  const lit = () => document.querySelector('.sl-sides li.is-on')?.getAttribute('data-side')
+  const apart = pounds(r.ride_it_out.pv_gbp - 9_000)
+  expect(tag()).toBeNull()
+
+  // The mouse shows it while it is over the pan.
+  fireEvent.pointerOver(document.querySelector('.sl-pan[data-pile="run"] .sl-coin')!, { pointerType: 'mouse' })
+  expect(plain(tag()!.textContent)).toMatch(new RegExp(`^${pounds(r.ride_it_out.pv_gbp)}${t.calc.scale.more(apart)}ett mynt ≈ £[\\d ]+0$`))
+  expect(lit()).toBe('run')
+  expect(document.querySelector('.sl-scale')).toHaveAttribute('aria-hidden', 'true')
+  fireEvent.pointerLeave(document.querySelector('.sl-weigh')!, { pointerType: 'mouse' })
+  expect(tag()).toBeNull()
+
+  // A finger taps the name under it, and taps it again to let it go.
+  const now = document.querySelector('.sl-sides li[data-side="now"]')!
+  fireEvent.pointerUp(now, { pointerType: 'touch' })
+  expect(plain(tag()!.textContent)).toContain(t.calc.scale.less(apart))
+  expect(lit()).toBe('now')
+  fireEvent.pointerUp(now, { pointerType: 'touch' })
+  expect(tag()).toBeNull()
+})
+
 it.each([
   ['nothing is left', { ...saved, balance_gbp: 0 }, t.calc.nothing],
   ['it should have been written off', { ...saved, first_due_year: 2001 }, t.calc.passed],
