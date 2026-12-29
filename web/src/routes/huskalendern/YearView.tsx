@@ -36,6 +36,7 @@ export default function YearView({ ahead, house, chosen, onChoose, open, onOpen,
 
   // One after the other, from the first.
   const [playing, setPlaying] = useState(false)
+  const [near, setNear] = useState<string | null>(null)
   const index = dots.findIndex((dot) => dot.one.id === at?.one.id)
   const following = dots[index + 1]?.one.id
   useEffect(() => {
@@ -45,14 +46,15 @@ export default function YearView({ ahead, house, chosen, onChoose, open, onOpen,
   }, [playing, following, onChoose])
   const stopAnd = <A extends unknown[]>(run: (...args: A) => void) => (...args: A) => { setPlaying(false); run(...args) }
 
-  const list = { house, t, chosen: at?.one.id ?? null, open, onOpen: stopAnd((id: string) => { onOpen(open === id ? null : id); onChoose(id) }), ...actions }
+  const list = { house, t, chosen: at?.one.id ?? null, open, onPoint: setNear, onOpen: stopAnd((id: string) => { onOpen(open === id ? null : id); onChoose(id) }), ...actions }
   const one = at?.one
   return (
     <>
       {explain && <Lead onGuide={onGuide}>{t.lead.year}</Lead>}
       <section className="hk-year">
         <div className="hk-year-ring">
-          <Ring dots={dots} at={at} today={house.today} onChoose={stopAnd((dot) => onChoose(dot.one.id))}>
+          <Ring dots={dots} at={at} today={house.today} onChoose={stopAnd((dot) => onChoose(dot.one.id))}
+            near={near} label={(dot) => ({ title: dot.one.item.title, due: dueText(dot.one, t) })}>
             {one ? (
               <div key={one.id} className="hk-ring-text">
                 <small className={'hk-due is-' + one.status}>{dueText(one, t)}</small>
