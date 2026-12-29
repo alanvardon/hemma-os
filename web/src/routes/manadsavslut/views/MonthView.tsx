@@ -16,7 +16,7 @@ import { fmtMoney } from '../shared'
 import type { BankFeed } from '../useBankFeed'
 import type { SettlementDraft } from '../useMonthEnd'
 import type { Sorting } from '../useSorting'
-import { BankLine, BankNeeds } from './BankBox'
+import { BankButton, BankNeeds, BankProblem } from './BankBox'
 import CheckStep from './CheckStep'
 import { vm } from './messages'
 import PurchaseRows, { type PurchaseActions } from './PurchaseRows'
@@ -171,7 +171,7 @@ export default function MonthView({ month, months, left, before, next, onMonth, 
   /** The one that is settled when they are not settled together: where the user came from. */
   const single = before ?? left.filter((key) => key !== '').at(-1) ?? left[0]
 
-  const stepOf = (n: StepNumber, name: string, isDone: boolean, text: string, body: ReactNode, extra?: ReactNode) => (
+  const stepOf = (n: StepNumber, name: string, isDone: boolean, text: string, body: ReactNode, extra?: ReactNode, below?: ReactNode) => (
     <section className="ma-step" data-step={n} data-state={step === n ? 'now' : isDone ? 'done' : 'later'} tabIndex={-1} aria-label={name}>
       <header>
         <span className="ma-step-dot" aria-hidden="true" key={String(isDone && step !== n)}>{isDone && step !== n ? <Icon icon={Check} size={18} /> : n}</span>
@@ -180,6 +180,7 @@ export default function MonthView({ month, months, left, before, next, onMonth, 
         {step !== n && extra}
       </header>
       <Collapse open={step === n} animateFirst={false}><StepBody>{body}</StepBody></Collapse>
+      {below}
     </section>
   )
   const show = (n: StepNumber) => <button type="button" className="btn-quiet" aria-label={s.showStep(s.steps[n])} onClick={() => go(n)}>{s.show}<Icon icon={ChevronDown} size={16} /></button>
@@ -201,16 +202,20 @@ export default function MonthView({ month, months, left, before, next, onMonth, 
           })}
         </nav>
       )}
-      <div className="ma-month-title"><h1>{title}</h1><p role="status">{status}</p></div>
+      <div className="ma-month-title">
+        <h1>{title}</h1>
+        <BankButton feed={feed} onConnect={onConnect} onFile={onFile} />
+        <p role="status">{status}</p>
+        <BankProblem feed={feed} />
+      </div>
 
       <div className="ma-month-grid">
         <div className="ma-steps">
           {stepOf(1, s.steps[1], !triage.left && me.kind !== 'unknown',
             me.kind === 'unknown' ? '' : triage.left ? (step === 1 ? s.sortText : s.sortWaits(triage.left)) : mine.length ? s.sorted(mine.length) : s.nothingToSort,
             triage.left > 0 && <SortStep triage={triage} feed={feed} undo={undo} nameOf={nameOf} onOpen={actions.onOpen} />,
-            triage.left ? show(1) : mine.length > 0 && !isSettled && <button type="button" className="btn-quiet" aria-expanded={changing} onClick={() => setChanging(!changing)}>{changing ? s.close : s.change}<Icon icon={ChevronDown} size={16} /></button>)}
-          <Collapse open={changing && step !== 1} className="ma-changing"><div className="ma-box"><PurchaseRows rows={mine} nameOf={nameOf} actions={actions} /></div></Collapse>
-          <div className="ma-bank-row"><BankLine feed={feed} onConnect={onConnect} onFile={onFile} /></div>
+            triage.left ? show(1) : mine.length > 0 && !isSettled && <button type="button" className="btn-quiet" aria-expanded={changing} onClick={() => setChanging(!changing)}>{changing ? s.close : s.change}<Icon icon={ChevronDown} size={16} /></button>,
+            <Collapse open={changing && step !== 1} className="ma-changing"><div className="ma-box"><PurchaseRows rows={mine} nameOf={nameOf} actions={actions} /></div></Collapse>)}
           {stepOf(2, s.steps[2], step === 3 && partner.kind === 'done' && !talk.length && !triage.left,
             isSettled ? s.checkedText : partner.kind === 'left' ? s.theyLeft(partnerName, partner.n) : partner.kind === 'done' && !triage.left && step === 3 ? s.allIn : s.checkText,
             <CheckStep open={open} talk={talk} left={triage.left} partner={partner} partnerName={partnerName} nameOf={nameOf} onOpen={actions.onOpen}

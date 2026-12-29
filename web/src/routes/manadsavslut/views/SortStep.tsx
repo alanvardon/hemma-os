@@ -41,7 +41,7 @@ export default function SortStep({ triage, feed, undo, nameOf, onOpen }: {
   useEffect(() => {
     if (!arrived || greeted.current === arrived) return
     greeted.current = arrived
-    const from = boxOf(document.querySelector('.ma-bank-line svg')), to = boxOf(find('.ma-left'))
+    const from = boxOf(document.querySelector('.ma-bank-check svg')), to = boxOf(find('.ma-left'))
     arrived.ids.slice(0, 7).forEach((_, i) => void fly(from, to, { color: 'var(--accent-light)', delay: i * 80, lift: 50 }))
   }, [arrived])
 

@@ -101,6 +101,17 @@ describe('checking the bank on opening', () => {
     expect(screen.getByRole('button', { name: 'Försök igen' })).toBeEnabled()
   })
 
+  it('the page says nothing about the bank when all is well, but does when purchases could not be read', async () => {
+    renderMonthEnd()
+    expect(await screen.findByRole('button', { name: 'Kolla banken' })).toBeInTheDocument()
+    expect(screen.queryByText(/Senast kollat/)).not.toBeInTheDocument()
+    expect(document.querySelector('.ma-bank-problem')).toBeNull()
+
+    vi.mocked(Bank.syncBanks).mockResolvedValue([{ id: 'acc1', inserted: 0, pending: 0, skipped: 2 }])
+    await press('Kolla banken')
+    await waitFor(() => expect(document.querySelector('.ma-bank-problem')).toHaveTextContent('Inget nytt · 2 transaktioner kunde inte läsas'))
+  })
+
   it('a card of the partner is theirs to check: the user is offered to connect their own', async () => {
     vi.mocked(Bank.listBankAccounts).mockResolvedValue([bankAccount('acc1', 'Partnerns kort', 'a', { user_id: 'someone-else', last_sync_at: null })])
     cloud = [item('x1', { description: 'Bio Rio', enter_amount: 300, date_purchased: '2026-11-01' })]

@@ -262,12 +262,13 @@ dialog.ma-dialog:where(:not(.side-panel)) {
   .ma-month-tab small { font-size: 13px; color: var(--ink-soft); }
   .ma-month-tab[data-hot] small { color: var(--warn); }
   .ma-month-tab[aria-current] { background: var(--accent-faint); box-shadow: inset 0 0 0 2px var(--accent); }
-  .ma-month-title { margin-bottom: 26px; }
-  .ma-month-title h1 { margin: 0; font: 400 clamp(44px, 7vw, 64px)/1.08 var(--font-display); letter-spacing: -0.01em; }
+  .ma-month-title { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; margin-bottom: 26px; }
+  .ma-month-title > p { flex: 1 1 100%; }
+  .ma-month-title h1 { flex: 1 1 0; min-width: min-content; margin: 0; font: 400 clamp(44px, 7vw, 64px)/1.08 var(--font-display); letter-spacing: -0.01em; }
   .ma-month-title p { margin: 6px 0 0; font-size: 17px; color: var(--ink-mid); }
   .ma-month-grid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 36px; align-items: start; }
   .ma-step { position: relative; padding: 0 0 26px 54px; outline: none; scroll-margin-top: 90px; }
-  .ma-step:not([data-step="3"])::before, .ma-bank-row::before, .ma-changing::before { content: ""; position: absolute; left: 17px; top: 0; bottom: 0; width: 2px; background: var(--rule); }
+  .ma-step:not([data-step="3"])::before { content: ""; position: absolute; left: 17px; top: 0; bottom: 0; width: 2px; background: var(--rule); }
   .ma-step:not([data-step="3"])::before { top: 38px; }
   .ma-step > header { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 14px; min-height: 36px; }
   .ma-step > header h2 { margin: 0; font: 400 28px/1.2 var(--font-display); }
@@ -284,12 +285,7 @@ dialog.ma-dialog:where(:not(.side-panel)) {
   .ma-step[data-state="done"] .ma-step-dot { background: var(--accent-faint); box-shadow: none; color: var(--accent); }
   .ma-step:focus-visible h2 { outline: 2px solid var(--accent-light); outline-offset: 4px; border-radius: 4px; }
   .ma-step-body:not(:empty) { padding: 12px 0 2px; }
-  .ma-bank-row, .ma-changing { position: relative; padding-left: 54px; }
-  .ma-bank-row { margin-top: -26px; padding-bottom: 22px; }
-  /* The space is on what is inside, so that it unfolds with it and stays clear of the button. */
-  .ma-changing { margin-top: -26px; }
-  .ma-changing > .ma-box { margin: 14px 0 6px; }
-  .ma-changing + .ma-bank-row { margin-top: 0; }
+  .ma-changing > .ma-box { margin-top: 14px; }
   .ma-box { padding: 20px 22px; border-radius: 18px; background: var(--paper-card); box-shadow: inset 0 0 0 1px var(--rule); outline: none; }
   .ma-box h3 { margin: 0; font: 400 24px/1.2 var(--font-display); }
   .ma-box .view-soft { margin: 0; }
@@ -299,13 +295,9 @@ dialog.ma-dialog:where(:not(.side-panel)) {
   .ma-note b { font-weight: 600; }
   .ma-note[data-tone="good"] { background: var(--accent-faint); }
   .ma-note[data-tone="good"] svg { color: var(--accent); }
-  .ma-bank-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; min-height: 36px; margin: 12px 0 0; font-size: 14px; color: var(--ink-soft); }
-  .ma-bank-line > svg { flex: none; }
-  .ma-bank-line > span { min-width: 0; }
-  .ma-bank-line > .btn-quiet, .ma-bank-ways { flex: none; margin-left: auto; }
-  .ma-bank-line:has(> .btn-quiet) { flex-wrap: nowrap; }
   .ma-bank-ways { display: flex; flex-wrap: wrap; gap: 8px; }
-  .ma-bank-line .ma-bank-error { color: var(--warn); }
+  .ma-month-title .ma-bank-problem { display: flex; gap: 8px; margin-top: 8px; font-size: 14.5px; line-height: 1.45; color: var(--warn); }
+  .ma-bank-problem svg { flex: none; margin-top: 2px; }
   .ma-history { margin-top: 44px; }
 
   /* The sum */
@@ -365,8 +357,6 @@ dialog.ma-dialog:where(:not(.side-panel)) {
   .ma-kind-items span { min-width: 0; overflow-wrap: anywhere; }
   .ma-kind-items small { color: var(--ink-soft); font-size: 13px; white-space: nowrap; }
   .ma-kind-items b { font-weight: 550; white-space: nowrap; }
-  .ma-dots { display: inline-flex; gap: 5px; }
-  .ma-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent-light); }
   .history-list { margin-bottom: 18px; }
 
   /* The bank */
@@ -549,12 +539,12 @@ dialog.ma-dialog:where(:not(.side-panel)) {
     .ma-month-tab { min-width: 0; padding: 8px 14px; }
     .ma-month-title { margin-bottom: 18px; }
     .ma-month-title p { font-size: 15.5px; }
+    .ma-month-title .ma-bank-ways { order: 1; flex: 1 1 100%; margin-top: 12px; }
     .ma-step { padding: 0 0 22px; }
-    .ma-step::before, .ma-bank-row::before, .ma-changing::before { display: none; }
+    .ma-step::before { display: none; }
     .ma-step > header { flex-wrap: nowrap; gap: 10px; }
     .ma-step > header p { flex: 1; font-size: 13.5px; line-height: 1.35; }
     .ma-step-dot { position: static; flex: none; width: 32px; height: 32px; }
-    .ma-bank-row, .ma-changing { margin-top: -22px; padding-left: 0; }
     .ma-box { padding: 14px; }
     .ma-box-go .btn-go { flex: 1 1 100%; }
     .ma-box-go > .btn-quiet { margin-inline: auto; }
@@ -589,6 +579,9 @@ dialog.ma-dialog:where(:not(.side-panel)) {
     .ma-first > div > button { width: 100%; }
   }
   @media (max-width: 360px) {
+    .ma-month-title { column-gap: 10px; }
+    .ma-month-title h1 { font-size: min(36px, 10vw); }
+    .ma-month-title .btn-quiet { padding-inline: 11px; }
     /* The step's text goes under its name: there is no room for it beside the button. */
     .ma-step > header { flex-wrap: wrap; }
     .ma-step > header p { order: 1; flex: 1 1 100%; }
@@ -606,21 +599,18 @@ dialog.ma-dialog:where(:not(.side-panel)) {
 @media (prefers-reduced-motion: no-preference) {
   .ma-root {
     .ma-kind-track i { animation: ma-grow 0.75s var(--ease-out) backwards; }
-    .ma-bank-line.is-busy > svg { animation: ma-bob 0.6s ease-in-out infinite alternate; }
+    .ma-bank-check[aria-busy="true"] svg { animation: ma-turn 0.9s linear infinite; }
     .ma-step-dot { animation: ma-dot 0.5s var(--ease-out); }
     .ma-sum-state, .ma-talk h3 em { animation: motion-pop 0.45s var(--ease-out); }
     .ma-ring path { animation: ma-tick 0.45s 0.25s var(--ease-out) backwards; }
     .ma-cancel i { animation: ma-grow 0.75s var(--ease-out) backwards; transform-origin: left; }
     .ma-compare-sign svg { animation: motion-pop 0.4s var(--ease-out); }
     .ma-label > span { animation: motion-pop 0.4s var(--ease-out); }
-    .ma-dots i { animation: ma-bob 0.7s ease-in-out infinite alternate; }
-    .ma-dots i:nth-child(2) { animation-delay: 0.16s; }
-    .ma-dots i:nth-child(3) { animation-delay: 0.32s; }
     .ma-cats .line:hover > .ma-cat { transform: scale(1.35) rotate(12deg); }
     [data-reveal="wait"] .ma-kind-track i { animation-play-state: paused; }
   }
 }
 @keyframes ma-grow { from { transform: scaleX(0); } }
-@keyframes ma-bob { to { transform: translateY(-4px); } }
+@keyframes ma-turn { to { transform: rotate(360deg); } }
 @keyframes ma-dot { from { transform: scale(0.6); } 60% { transform: scale(1.15); } }
 @keyframes ma-tick { from { stroke-dashoffset: 1; } }

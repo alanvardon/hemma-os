@@ -1,4 +1,4 @@
-import { Landmark, Lock, RefreshCw, TriangleAlert } from 'lucide-react'
+import { Lock, RefreshCw, TriangleAlert } from 'lucide-react'
 import Icon from '../../../components/Icon'
 import { useLang, useMessages } from '../../../components/LanguageProvider'
 import { formatConsentDate } from '../../../lib/bank-consent'
@@ -55,39 +55,36 @@ export function BankNeeds({ feed, onRenew }: { feed: BankFeed; onRenew: (account
   )
 }
 
-/** One line about the user's bank: when it was asked, and asking it now. Without one:
- *  how purchases can come in by themselves. */
-export function BankLine({ feed, onConnect, onFile }: { feed: BankFeed; onConnect: () => void; onFile: () => void }) {
-  const t = useMessages(m)
+/** Asking the user's bank now, beside the month. Without one: how purchases can come in. */
+export function BankButton({ feed, onConnect, onFile }: { feed: BankFeed; onConnect: () => void; onFile: () => void }) {
   const v = useMessages(vm).bank
   const { lang } = useLang()
-  const { own, checking, arrived, needs: { ended, failed } } = feed
-  if (!feed.loaded || feed.code || (own.length && ended.length === own.length)) return null
+  const { own, checking, failure, needs: { failed } } = feed
+  if (!canAsk(feed)) return null
   if (!own.length) return (
-    <p className="ma-bank-line">
-      <Icon icon={Landmark} size={17} />
-      <span>{v.none}</span>
-      <span className="ma-bank-ways">
-        <button type="button" className="btn-quiet" onClick={onConnect}>{v.connect}</button>
-        <button type="button" className="btn-quiet" onClick={onFile}>{v.file}</button>
-      </span>
-    </p>
+    <span className="ma-bank-ways">
+      <button type="button" className="btn-quiet" onClick={onConnect}>{v.connect}</button>
+      <button type="button" className="btn-quiet" onClick={onFile}>{v.file}</button>
+    </span>
   )
   const last = lastChecked(own.map((account) => account.last_sync_at), lang, v.today)
-  const problem = feed.failure ?? (failed.length ? failed[0].error === 'bank_unavailable' ? t.imp.bankUnavailable : t.imp.fetchFailed(failed[0].account.display_name) : null)
   return (
-    <p className={'ma-bank-line' + (checking ? ' is-busy' : '')} role="status">
-      <Icon icon={Landmark} size={17} />
-      {checking ? <span>{v.asking} <span className="ma-dots" aria-hidden="true"><i /><i /><i /></span></span> : (
-        <span className={problem ? 'ma-bank-error' : undefined}>
-          {problem ?? <>
-            {last ? v.last(last) : v.never}
-            {arrived && ' · ' + (arrived.ids.length ? v.got(arrived.ids.length) : v.nothing)}
-            {arrived && arrived.unreadable > 0 && t.imp.skippedNote(arrived.unreadable)}
-          </>}
-        </span>
-      )}
-      <button type="button" className="btn-quiet" disabled={checking} aria-busy={checking} onClick={() => void feed.check()}><Icon icon={RefreshCw} size={16} />{problem ? v.retry : v.check}</button>
-    </p>
+    <button type="button" className="btn-quiet ma-bank-check" disabled={checking} aria-busy={checking} title={last ? v.last(last) : v.never} onClick={() => void feed.check()}>
+      <Icon icon={RefreshCw} size={16} />{checking ? v.asking : failure || failed.length ? v.retry : v.check}
+    </button>
   )
 }
+
+/** Only when something is wrong: the bank could not be asked, or not all of it could be read. */
+export function BankProblem({ feed }: { feed: BankFeed }) {
+  const t = useMessages(m)
+  const v = useMessages(vm).bank
+  const { checking, arrived, failure, needs: { failed } } = feed
+  if (checking || !canAsk(feed) || !feed.own.length) return null
+  const text = failure ?? (failed.length ? failed[0].error === 'bank_unavailable' ? t.imp.bankUnavailable : t.imp.fetchFailed(failed[0].account.display_name)
+    : arrived?.unreadable ? (arrived.ids.length ? v.got(arrived.ids.length) : v.nothing) + t.imp.skippedNote(arrived.unreadable) : null)
+  return text && <p className="ma-bank-problem" role="status"><Icon icon={TriangleAlert} size={16} /><span className="ma-bank-error">{text}</span></p>
+}
+
+/** With a code missing or every link ended, BankNeeds says what to do instead. */
+const canAsk = ({ loaded, code, own, needs: { ended } }: BankFeed) => loaded && !code && !(own.length > 0 && ended.length === own.length)
