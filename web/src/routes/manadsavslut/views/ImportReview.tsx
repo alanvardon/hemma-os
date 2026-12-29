@@ -63,7 +63,7 @@ export default function ImportReview({ file, duName }: { file: FileImport; duNam
       {head}
       <div className="import-filebar">
         <span className="file-pill">{t.imp.filePill(cfg.file.name, parsed.rows.length, sourceText(parsed))}</span>
-        <button type="button" className="link-btn" onClick={file.forget}>{t.imp.chooseOther}</button>
+        <button type="button" className="btn-quiet" onClick={file.forget}>{t.imp.chooseOther}</button>
       </div>
       <div className="config-grid">
         {parsed.sheets.length > 1 && (

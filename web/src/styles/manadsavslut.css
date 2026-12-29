@@ -272,6 +272,13 @@ dialog.ma-dialog:where(:not(.side-panel)) {
   .ma-step > header { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 14px; min-height: 36px; }
   .ma-step > header h2 { margin: 0; font: 400 28px/1.2 var(--font-display); }
   .ma-step > header p { flex: 1 1 180px; margin: 0; font-size: 14.5px; }
+  .ma-step > header .btn-quiet { flex: none; margin-block: -2px; }
+  /* Everything that can be pressed here looks like it; the green one is still what to do next. */
+  .ma-month-page .btn-quiet { display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: var(--paper-card); box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--accent) 38%, var(--rule)); color: var(--accent); font-weight: 600; }
+  .ma-month-page .btn-quiet svg { flex: none; transition: transform 0.25s var(--ease-out); }
+  .ma-month-page .btn-quiet[aria-expanded="true"] svg { transform: rotate(180deg); }
+  .ma-month-page .btn-quiet:disabled { opacity: 0.55; cursor: default; }
+  @media (hover: hover) { .ma-month-page .btn-quiet:not(:disabled):hover { background: var(--accent-faint); } }
   .ma-step-dot { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--paper); box-shadow: inset 0 0 0 1.5px var(--rule); color: var(--ink-soft); font-weight: 650; }
   .ma-step[data-state="now"] .ma-step-dot { background: var(--accent); box-shadow: none; color: var(--on-accent); }
   .ma-step[data-state="done"] .ma-step-dot { background: var(--accent-faint); box-shadow: none; color: var(--accent); }
@@ -290,10 +297,12 @@ dialog.ma-dialog:where(:not(.side-panel)) {
   .ma-note b { font-weight: 600; }
   .ma-note[data-tone="good"] { background: var(--accent-faint); }
   .ma-note[data-tone="good"] svg { color: var(--accent); }
-  .ma-bank-line { display: flex; align-items: center; flex-wrap: wrap; gap: 0 10px; min-height: 36px; margin: 10px 0 0; font-size: 14px; color: var(--ink-soft); }
+  .ma-bank-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; min-height: 36px; margin: 12px 0 0; font-size: 14px; color: var(--ink-soft); }
   .ma-bank-line > svg { flex: none; }
   .ma-bank-line > span { min-width: 0; }
-  .ma-bank-line .link-btn { min-height: 36px; font-size: inherit; }
+  .ma-bank-line > .btn-quiet, .ma-bank-ways { flex: none; margin-left: auto; }
+  .ma-bank-line:has(> .btn-quiet) { flex-wrap: nowrap; }
+  .ma-bank-ways { display: flex; flex-wrap: wrap; gap: 8px; }
   .ma-bank-line .ma-bank-error { color: var(--warn); }
   .ma-history { margin-top: 44px; }
 
@@ -404,7 +413,7 @@ dialog.ma-dialog:where(:not(.side-panel)) {
   .ma-side-facts { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--rule); font-size: 14px; line-height: 1.5; color: var(--ink-mid); }
   .ma-side-facts p { margin: 0; overflow-wrap: anywhere; }
   .ma-side-facts strong { font-weight: 600; color: var(--ink); }
-  .ma-side-facts .link-btn { min-height: 32px; }
+  .ma-side-facts .btn-quiet { min-height: 36px; margin-top: 8px; padding: 4px 12px; font-size: 14px; }
   .ma-compare-sign { z-index: 2; align-self: center; justify-self: center; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--paper-card); box-shadow: 0 0 0 1px var(--rule); color: var(--ink-mid); transition: background-color 0.3s, color 0.3s; }
   /* The same purchase: the new one slides in behind the one that stays. */
   .ma-compare[data-same] [data-which="bank"] { transform: translateX(26px) rotate(-1.2deg) scale(0.96); opacity: 0.5; }
@@ -546,7 +555,7 @@ dialog.ma-dialog:where(:not(.side-panel)) {
     .ma-bank-row, .ma-changing { padding-left: 0; }
     .ma-box { padding: 14px; }
     .ma-box-go .btn-go { flex: 1 1 100%; }
-    .ma-box-go > :is(.btn-quiet, .link-btn) { margin-inline: auto; }
+    .ma-box-go > .btn-quiet { margin-inline: auto; }
     .ma-queue-bar { gap: 8px; }
     .ma-pile { height: 152px; margin-bottom: 34px; }
     .ma-card { padding: 16px 18px; }
@@ -576,6 +585,13 @@ dialog.ma-dialog:where(:not(.side-panel)) {
     .views > section > .segmented { width: 100%; }
     .views > section > .segmented .seg { flex: 1 1 auto; padding-inline: 8px; text-align: center; }
     .ma-first > div > button { width: 100%; }
+  }
+  @media (max-width: 360px) {
+    /* The step's text goes under its name: there is no room for it beside the button. */
+    .ma-step > header { flex-wrap: wrap; }
+    .ma-step > header p { order: 1; flex: 1 1 100%; }
+    .ma-step > header p:empty { display: none; }
+    .ma-step > header .btn-quiet { margin-left: auto; }
   }
   @media (max-width: 359.98px) {
     .ma-bank .view-round { display: none; }

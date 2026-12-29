@@ -74,7 +74,7 @@ export default function SettleStep({ open, month, when, several, waits, over, cl
         {(waits > 0 || !over) && <p className="ma-note"><Icon icon={Hourglass} size={18} /><span>{waits > 0 ? v.waits(waits) : v.notOver}</span></p>}
         <div className="ma-box-go">
           <button type="button" className="btn-go is-tall balance-settle" disabled={busy || saving || !!closing} aria-busy={saving} onClick={() => void submit()}>{owes ? v.button(when) : v.close(when)}</button>
-          <button type="button" className="link-btn" aria-expanded={more} onClick={() => setMore(!more)}>{v.addNote}</button>
+          <button type="button" className="btn-quiet is-tall" aria-expanded={more} onClick={() => setMore(!more)}>{v.addNote}</button>
         </div>
         <Collapse open={more}>
           <div className="form-grid ma-send-more">

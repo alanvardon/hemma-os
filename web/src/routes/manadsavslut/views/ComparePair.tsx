@@ -51,7 +51,7 @@ export default function ComparePair({ card, same, likely, nameOf, onOpen, onSame
           {label !== 'pending' && label !== 'settled' && <p>{(match.amount < 0 ? v.purchases.gets : v.purchases.owes)(nameOf(match.owed_by), fmtMoney(Math.abs(match.amount)))}</p>}
           {added && <p>{s.addedOn(words.day(added))}</p>}
           {match.note && <p>“{match.note}”</p>}
-          {!match.paid && <button type="button" className="link-btn" aria-haspopup="dialog" onClick={() => onOpen(match.id)}>{s.openSaved}</button>}
+          {!match.paid && <button type="button" className="btn-quiet" aria-haspopup="dialog" onClick={() => onOpen(match.id)}>{s.openSaved}</button>}
         </>)}
       </div>
       {(same || likely) && <p className="ma-compare-hint" data-hint={same ? 'done' : likely}><Icon icon={same ? Check : Lightbulb} size={16} />{same ? s.countsOnce : likely === 'second' ? s.hintSecond : s.hintSame}</p>}
