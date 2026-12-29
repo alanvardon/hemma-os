@@ -8,7 +8,7 @@ import Icon from '../../components/Icon'
 import { useLang, useMessages } from '../../components/LanguageProvider'
 import ReadFailed from '../../components/ReadFailed'
 import { derive, isBeforeTax, ltvLimits, outdatedRules, type Constants, type Figures, type Inputs } from '../../lib/calc'
-import { cheapest, homesOf, monthParts, type Home } from '../../lib/home-purchase'
+import { cheapest, homesOf, monthParts, type Home, type MonthPart } from '../../lib/home-purchase'
 import { filterScenarios, sortScenarios, SORT_KEYS, type SortKey } from '../../lib/scenarioList'
 import type { Scenario } from '../../lib/storage'
 import { m } from '../Bostadskalkyl.messages'
@@ -159,6 +159,7 @@ function Facts({ name, chip, note, inputs, constants, figures: f, savings, most,
   const tone = f.ltv > limits.max ? 'bad' : f.ltv > limits.high ? 'warn' : 'good'
   const about = { good: t.ltvGood(limits.high), warn: t.ltvWarn(limits.high, limits.max), bad: t.ltvBad(limits.max) }[tone]
   const left = f.cashBalance + savings
+  const [part, setPart] = useState<MonthPart | null>(null)
   return (
     <article className="bo-card">
       <div className="bo-card-head">
@@ -168,7 +169,12 @@ function Facts({ name, chip, note, inputs, constants, figures: f, savings, most,
         <p className="bo-cost"><b>{M(f.totalMonthly)}</b> <small>{t.perMonth}</small></p>
         {menu}
       </div>
-      <MonthBar parts={monthParts(f.bankA)} most={most} />
+      {/* The mouse shows what each part is; a click, or a tap, opens the home as the rest of the card does. */}
+      <MonthBar parts={monthParts(f.bankA)} most={most} lit={part} events={{
+        onPointerOver: (event) => { if (event.pointerType === 'mouse') setPart(((event.target as Element).closest('[data-pile]')?.getAttribute('data-pile') ?? null) as MonthPart | null) },
+        onPointerLeave: () => setPart(null),
+        onClick: onOpen,
+      }} say={(key, amount, share) => [messages.parts[key], messages.partOf(kr(amount), pct(share * 100, 0))]} />
       <ul className="bo-facts">
         <li>{kr(inputs.newPrice)}</li>
         <li data-tone={tone} title={about}>{t.ltv(pct(f.ltv))}{tone === 'bad' && ', ' + t.over(limits.max)}</li>

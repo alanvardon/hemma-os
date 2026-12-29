@@ -1,15 +1,26 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type PointerEvent } from 'react'
 import { useSprung } from '../../components/useSprung'
 
 const WIDTH = 360, BASE = 182, PLANK = 6
 const share = (value: number) => Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0
 const points = (...list: number[][]) => list.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')
 
+export type HousePart = 'own' | 'bank'
+
 /** The home, seen from its corner. The part you own is built, plank by plank from the
  *  ground, with light in the windows; the bank's part is still a drawing. A dearer home
  *  is larger, with more windows, and the chimney smokes more the more it costs to run.
- *  Said in words by `label`. */
-export default function House({ price, own, drift, label }: { price: number; own: number; drift: number; label: string }) {
+ *  Said in words by `label`. The part pointed at (`lit`, told with `onAim`) stands out and
+ *  says what it is with the two lines of `say`. */
+export default function House({ price, own, drift, label, lit = null, onAim, say }: {
+  price: number
+  own: number
+  drift: number
+  label: string
+  lit?: HousePart | null
+  onAim?: (part: HousePart | null) => void
+  say?: (part: HousePart) => readonly [string, string]
+}) {
   const id = useId()
   const link = (part: string) => `url(#${CSS.escape?.(id + part) ?? id + part})`
   // On a phone it is further down: it is built when it is seen.
@@ -44,8 +55,35 @@ export default function House({ price, own, drift, label }: { price: number; own
   const door = { x: left + front * 0.53, y: BASE - wall * 0.62, w: front * 0.25, h: wall * 0.62 }
   const chimney = peak + side * 0.62, top = ridge - 13
 
+  // Which part is under the pointer: what is built, or the drawing above it.
+  const partAt = (event: PointerEvent<SVGSVGElement>): HousePart | null => {
+    const matrix = event.currentTarget.getScreenCTM?.()
+    if (!matrix) return null
+    const { x, y } = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse())
+    if (x < left - 6 || x > right + 6 || y < ridge - 6 || y > BASE + 2) return null
+    return y >= level && built > 0.005 ? 'own' : built < 0.995 ? 'bank' : 'own'
+  }
+  const pointing = onAim && {
+    onPointerOver: (event: PointerEvent) => event.stopPropagation(),
+    onPointerMove: (event: PointerEvent<SVGSVGElement>) => { if (event.pointerType === 'mouse') { const part = partAt(event); if (part !== lit) onAim(part) } },
+    onPointerLeave: (event: PointerEvent) => { if (event.pointerType === 'mouse') onAim(null) },
+    onPointerUp: (event: PointerEvent<SVGSVGElement>) => {
+      if (event.pointerType === 'mouse') return
+      event.stopPropagation()
+      const part = partAt(event)
+      onAim(part === lit ? null : part)
+    },
+  }
+  const words = lit && say ? say(lit) : null
+  // In the middle of its part, or beside it when the part is too thin to hold it.
+  const room = 52
+  const tag = {
+    x: (left + right) / 2,
+    y: lit === 'own' ? (BASE - level >= room ? (level + BASE) / 2 : level - 27) : (level - ridge >= room ? (ridge + level) / 2 : level + 27),
+  }
+
   return (
-    <svg ref={svg} className={seen ? 'bo-house' : 'bo-house is-waiting'} viewBox={`0 0 ${WIDTH} 200`} role="img" aria-label={label}>
+    <svg ref={svg} className={['bo-house', !seen && 'is-waiting', lit && `is-${lit}`].filter(Boolean).join(' ')} viewBox={`0 0 ${WIDTH} 200`} role="img" aria-label={label} {...pointing}>
       <defs>
         <clipPath id={id + 'gable'}><polygon points={gable} /></clipPath>
         <clipPath id={id + 'long'}><polygon points={long} /></clipPath>
@@ -73,7 +111,7 @@ export default function House({ price, own, drift, label }: { price: number; own
         <polygon points={gable} /><polygon points={long} /><polygon points={slope} />
       </g>
 
-      <g clipPath={link('built')}>
+      <g className="bo-built" clipPath={link('built')}>
         <polygon className="bo-roof" points={slope} />
         {[0.25, 0.5, 0.75].map((n) => (
           <line key={n} className="bo-tiles" x1={peak + (corner + 4 - peak) * n} x2={peak + side + (right + 5 - peak - side) * n} y1={ridge + (roof + 4) * n} y2={ridge + (roof + 4) * n} />
@@ -107,6 +145,13 @@ export default function House({ price, own, drift, label }: { price: number; own
         </g>
       </g>
       <path className="bo-ground" d={`M8 ${BASE}H352`} pathLength="1" />
+      {words && (
+        <g className="bo-house-tag" key={lit} aria-hidden="true">
+          <rect x={tag.x - 70} y={tag.y - 21} width="140" height="42" rx="9" />
+          <text x={tag.x} y={tag.y - 4} className="is-name">{words[0]}</text>
+          <text x={tag.x} y={tag.y + 12}>{words[1]}</text>
+        </g>
+      )}
     </svg>
   )
 }

@@ -318,6 +318,9 @@ dialog.ma-dialog:where(:not(.side-panel)) {
   .ma-ring circle { stroke: var(--rule); stroke-width: 4; }
   .ma-ring .is-part { stroke: var(--warn-light); stroke-dasharray: 1; transform: rotate(-90deg); transform-origin: center; transition: stroke-dashoffset 0.7s var(--ease-out), stroke 0.3s; }
   .ma-ring path { stroke: var(--accent); stroke-width: 3.5; stroke-dasharray: 1; }
+  .ma-ring .ma-ring-share { fill: var(--ink-mid); stroke: none; font: 600 10.5px/1 var(--font-ui); font-variant-numeric: tabular-nums; text-anchor: middle; dominant-baseline: central; letter-spacing: -0.02em; }
+  .ma-ring .ma-ring-share tspan { font-size: 7.5px; font-weight: 500; }
+  .ma-ring-share { transform-box: fill-box; transform-origin: center; }
   [data-progress="done"] .is-part { stroke: var(--accent); }
 
   /* Settling */
@@ -603,6 +606,8 @@ dialog.ma-dialog:where(:not(.side-panel)) {
     .ma-step-dot { animation: ma-dot 0.5s var(--ease-out); }
     .ma-sum-state, .ma-talk h3 em { animation: motion-pop 0.45s var(--ease-out); }
     .ma-ring path { animation: ma-tick 0.45s 0.25s var(--ease-out) backwards; }
+    .ma-ring .is-part { animation: ma-tick 0.9s 0.15s var(--ease-out) backwards; }
+    .ma-ring-share { animation: motion-pop 0.4s 0.6s var(--ease-out) backwards; }
     .ma-cancel i { animation: ma-grow 0.75s var(--ease-out) backwards; transform-origin: left; }
     .ma-compare-sign svg { animation: motion-pop 0.4s var(--ease-out); }
     .ma-label > span { animation: motion-pop 0.4s var(--ease-out); }

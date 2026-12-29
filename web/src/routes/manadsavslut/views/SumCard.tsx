@@ -8,7 +8,8 @@ import { currencyState, fmtMoney } from '../shared'
 import { vm } from './messages'
 import { usePurchaseWords } from './usePurchaseWords'
 
-/** How far somebody has come: a ring that fills, and the same in words. */
+/** How far somebody has come: a ring that fills from empty when it is first seen, with the
+ *  share in the middle while some is left, and the same in words. */
 function PersonLine({ name, progress, part }: { name: string; progress: Progress; part: number }) {
   const t = useMessages(vm).month.progress
   const { dayOf } = usePurchaseWords(() => '')
@@ -19,6 +20,8 @@ function PersonLine({ name, progress, part }: { name: string; progress: Progress
         <circle cx="20" cy="20" r="16" />
         {progress.kind !== 'unknown' && progress.kind !== 'byHand' && <circle className="is-part" cx="20" cy="20" r="16" pathLength="1" style={{ strokeDashoffset: 1 - part }} />}
         {progress.kind === 'done' && <path d="M13 20.5l5 5 9.5-10.5" pathLength="1" />}
+        {/* How much is sorted, while some is left. */}
+        {progress.kind === 'left' && part > 0 && part < 1 && <text x="20" y="20" className="ma-ring-share">{Math.min(99, Math.round(part * 100))}<tspan>%</tspan></text>}
       </svg>
       <span><b>{name}</b><small>{text}</small></span>
     </li>

@@ -25,7 +25,6 @@
   .sl-coin { stroke: rgb(0 0 0 / 0.26); stroke-width: 1; }
   /* The pans turn back as much as the beam turns, so that they always hang down. The turn
      is set on a spring from the script, frame by frame. */
-  .sl-scale { --turn: 0deg; }
   .sl-beam { transform: rotate(var(--turn)); }
   .sl-hang { transform: rotate(calc(-1 * var(--turn))); }
   /* Pointing at a pan: it says what is in it, and the other one steps back. */

@@ -51,3 +51,16 @@ it('is built from the ground, and ends exactly where it should', async () => {
   // Wall 63,8 and roof 42,2 at this price: half of it, and 1 under the ground line.
   await waitFor(() => expect(Number(level())).toBeCloseTo((54 + 22 * 4 / 9 + 36 + 14 * 4 / 9) / 2 + 1, 6), { timeout: 4_000 })
 })
+
+it('says what the part pointed at is, and lets the other one step back', () => {
+  const say = (part: 'own' | 'bank') => part === 'own' ? ['Ni äger', '1 000 000 kr · 20 %'] as const : ['Banken lånar ut', '4 000 000 kr · 80 %'] as const
+  const { container, rerender } = render(<House price={5e6} own={0.2} drift={0} label="Ni äger 20 % av bostaden" lit={null} onAim={() => {}} say={say} />)
+  expect(container.querySelector('.bo-house-tag')).toBeNull()
+  rerender(<House price={5e6} own={0.2} drift={0} label="Ni äger 20 % av bostaden" lit="bank" onAim={() => {}} say={say} />)
+  expect(container.querySelector('.bo-house')).toHaveClass('is-bank')
+  expect(container.querySelector('.bo-house-tag')!.textContent).toBe('Banken lånar ut4 000 000 kr · 80 %')
+  rerender(<House price={5e6} own={0.2} drift={0} label="Ni äger 20 % av bostaden" lit="own" onAim={() => {}} say={say} />)
+  expect(container.querySelector('.bo-house-tag')!.textContent).toBe('Ni äger1 000 000 kr · 20 %')
+  // Still named as a whole for those who do not see it.
+  expect(screen.getByRole('img', { name: 'Ni äger 20 % av bostaden' })).toBeTruthy()
+})
