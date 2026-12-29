@@ -193,7 +193,11 @@ it('"everything open" remembers the month it was chosen from, also after a look 
 
 describe('going on after a month is settled', () => {
   let items: Item[], payments: Payment[]
+  const matchMedia = window.matchMedia
+  afterEach(() => { window.matchMedia = matchMedia })
   beforeEach(() => {
+    // Without the movement, which takes a second and a half for every month.
+    window.matchMedia = (query) => ({ ...matchMedia(query), matches: query.includes('reduced-motion: reduce') })
     items = [item('sep', '2026-09-10', 200, 'a'), item('okt', '2026-10-10', 300, 'a'), item('nov', '2026-11-10', 400, 'a')]
     payments = []
     vi.mocked(Store.listItemsDetailed).mockImplementation(async () => cloudResult([...items]))
