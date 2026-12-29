@@ -131,13 +131,32 @@ test.
 ## Workflow
 
 - Inspect the current branch and `git status` before editing. Preserve unrelated changes; ask only when the task overlaps them or risks overwriting them.
-- **Always do implementation work in a dedicated git worktree, not the primary checkout.** Multiple plans may be built at the same time, and a shared checkout means one plan's branch switches, edits, and commits collide with another's. Create a worktree off an up-to-date `main` for each plan/task (e.g. `git worktree add ../hemma-os-<slug> -b feat/<plan-number>-<slug> main`), work and commit there, and remove it (`git worktree remove`) once the PR is merged. This keeps concurrent builds isolated.
+- **Always do implementation work in a dedicated git worktree, not the primary checkout.** Multiple plans may be built at the same time, and a shared checkout means one plan's branch switches, edits, and commits collide with another's. Create a worktree off an up-to-date `main` for each plan/task (e.g. `git worktree add .claude/worktrees/<slug> -b feat/<plan-number>-<slug> main`), work and commit there, and remove it (`git worktree remove`) once the PR is merged. This keeps concurrent builds isolated.
 - Continue on the active task branch for follow-ups. For a new task, start a branch from an up-to-date `main`. Never implement directly on `main`, which deploys production. Re-check the branch immediately before each commit — merges move `HEAD`.
 - Use `feat/<plan-number>-<slug>` for planned features and concise `fix/`, `refactor/`, or `docs/` names otherwise.
 - Keep commits small and focused with imperative English messages. One feature or plan per branch and PR; every PR bases off `main` (no stacked PRs).
 - Attribute agent-authored commits to the agent, not the owner: stage with `git add .`, set the author with `--author`, and do not add a `Co-Authored-By` footer. Use the identity for whichever agent is committing, for example:
   - Claude: `git commit --author="Claude <claude@anthropic.com>" -m "…"`
   - ChatGPT / Codex: `git commit --author="ChatGPT <chatgpt@users.noreply.github.com>" -m "…"`
+
+### Command sandbox (Claude Code)
+
+`.claude/settings.json` turns on Claude Code's Bash sandbox: commands can write
+only inside the checkout they run in (plus `$TMPDIR` and npm's download cache),
+and reach only localhost and the npm registry. Commands that cannot work inside
+it are listed in `sandbox.excludedCommands` and run outside it. Those entries
+only match when the command is run **on its own**, so:
+
+- Do not prefix them with `cd … &&`, use `git -C`, or redirect their output.
+  Run `git push`, `git fetch`, `gh pr …`, and `docker exec …` as single commands.
+- Run the e2e suite from the repository or worktree root with
+  `npm --prefix web run test:e2e`. Chromium cannot start inside the sandbox.
+- Create worktrees with a relative path inside the repository
+  (`git worktree add .claude/worktrees/<slug> …`).
+- `web/.env.local` is the one env file that sandboxed commands may read, because
+  Vite silently ignores it when it cannot. Keep only local Supabase values in it.
+
+Lint, unit tests, the build, and the dev server need no special handling.
 
 ### Plan lifecycle
 
