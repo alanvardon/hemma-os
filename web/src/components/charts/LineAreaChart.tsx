@@ -9,6 +9,7 @@ import { curveMonotoneX, curveStepAfter } from '@visx/curve'
 import { localPoint } from '@visx/event'
 import type { ChartTheme } from './useChartTheme'
 import { useTweenedSeries, type TweenFrame } from './useTweenedSeries'
+import { useSideTip } from './useSideTip'
 
 export interface SeriesDef {
   key: string
@@ -101,6 +102,7 @@ export default function LineAreaChart({
     return { yMax: top, values: series.map((s) => s.values) }
   }, [series, yMin, compact])
   const shown = useTweenedSeries(target)
+  const tip = useSideTip()
 
   const xScale = useMemo(
     () => scaleLinear<number>({ domain: [xMin, xMax], range: [0, innerW] }),
@@ -331,7 +333,6 @@ export default function LineAreaChart({
         const x = m.left + xScale(xValues[active.index])
         // Beside the crosshair, on the side with more room, so it never
         // covers the point being read.
-        const flip = x > width / 2
         let topY = innerH
         series.forEach((_, si) => {
           const v = drawn(si, active.index)
@@ -343,7 +344,8 @@ export default function LineAreaChart({
           <div
             className="chart-tooltip chart-tooltip-side"
             aria-hidden="true"
-            style={{ transform: `translate3d(${x + (flip ? -14 : 14)}px, ${top}px, 0) translate(${flip ? '-100%' : '0'}, -50%)` }}
+            ref={tip.ref}
+            style={tip.place(x, top, width)}
           >
             <div className="chart-tooltip-title">
               {formatXTooltip ? formatXTooltip(xValues[active.index]) : xValues[active.index]}
