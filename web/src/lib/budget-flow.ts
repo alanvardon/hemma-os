@@ -60,3 +60,13 @@ export function layoutFlow(ins: readonly (Stream & { here?: number })[], outs: r
   }
   return { height, pool: { y: poolY, height: poolHeight }, ins: centred(left), outs: centred(right) }
 }
+
+/** A cost as a share of all income, e.g. "21 %": with one decimal below 10 %,
+ *  and nothing when there is no income to be a share of. */
+export function shareOf(income: number) {
+  if (!(income > 0)) return () => null
+  return (amount: number) => {
+    const part = amount / income
+    return new Intl.NumberFormat('sv-SE', { style: 'percent', maximumFractionDigits: part < 0.1 ? 1 : 0 }).format(part)
+  }
+}

@@ -1,22 +1,25 @@
-import { useCallback, useMemo } from 'react'
+import { useCallback, useId, useMemo, useState } from 'react'
 import { Group } from '@visx/group'
 import { scaleLinear } from '@visx/scale'
-import { Area, LinePath, Line, Bar } from '@visx/shape'
+import { Area, LinePath, Bar } from '@visx/shape'
 import { AxisBottom, AxisLeft } from '@visx/axis'
 import { GridRows } from '@visx/grid'
 import { curveMonotoneX } from '@visx/curve'
-import { useTooltip } from '@visx/tooltip'
 import { localPoint } from '@visx/event'
 import { ParentSize } from '@visx/responsive'
 import { useChartTokens } from './useChartTheme'
+import { useTweenedSeries, type TweenFrame } from './useTweenedSeries'
+import { useSideTip } from './useSideTip'
 import { useMessages } from '../LanguageProvider'
 import { m as msgs } from '../messages'
+import { pct } from '../../lib/format'
+import { ownedShare } from '../../lib/mortgage'
 
-// Stacked-area equivalent of the old Chart.js "ownership vs bank over time"
-// chart: my equity (bottom) → partner's equity → the bank (top), so the upper
-// edge traces the property value. visx in the same editorial idiom as the
-// Bostadskalkyl charts — real axes, an index crosshair tooltip listing all
-// three bands plus the total, theme-reactive colours read off `.bk-root`.
+// My equity (bottom) → partner's equity → the bank (top), so the upper edge
+// traces the property value. Read like the line charts: the bands glide to new
+// figures, a finger, the mouse or the arrow keys move a crosshair, and a box
+// beside it lists the three bands, what the home is worth and how much of it
+// is yours. Pointing at a name in the legend brings its band forward.
 
 export interface EquityPoint {
   label: string
@@ -25,8 +28,9 @@ export interface EquityPoint {
   bank: number
 }
 
+type BandKey = 'mine' | 'partner' | 'bank'
 interface SeriesMeta {
-  key: 'mine' | 'partner' | 'bank'
+  key: BandKey
   label: string
   color: string
 }
@@ -45,6 +49,7 @@ export default function EquityStackChart({
   formatMoney: (n: number) => string
 }) {
   const theme = useBkChartTheme()
+  const [lit, setLit] = useState<BandKey | null>(null)
   const series: SeriesMeta[] = [
     { key: 'mine', label: mineLabel, color: theme.mine },
     { key: 'partner', label: partnerLabel, color: theme.partner },
@@ -52,9 +57,11 @@ export default function EquityStackChart({
   ]
   return (
     <div className="bk-chart">
-      <div className="bk-chart-legend">
+      {/* Only for the mouse: the same figures are in the box and the readout. */}
+      <div className="bk-chart-legend" onPointerLeave={() => setLit(null)}>
         {series.map((s) => (
-          <span className="bk-chart-key" key={s.key}>
+          <span className={'bk-chart-key' + (lit && lit !== s.key ? ' is-back' : '')} key={s.key}
+            onPointerEnter={(event) => { if (event.pointerType === 'mouse') setLit(s.key) }}>
             <span className="bk-chart-swatch" style={{ background: s.color }} />
             {s.label}
           </span>
@@ -63,7 +70,7 @@ export default function EquityStackChart({
       <div className="bk-chart-canvas">
         <ParentSize>
           {({ width, height }) => (
-            <StackSvg width={width} height={height} data={data} series={series} theme={theme} formatMoney={formatMoney} />
+            <StackSvg width={width} height={height} data={data} series={series} theme={theme} formatMoney={formatMoney} lit={lit} />
           )}
         </ParentSize>
       </div>
@@ -71,11 +78,10 @@ export default function EquityStackChart({
   )
 }
 
-interface CumRow {
-  mine0: number; mine1: number
-  partner0: number; partner1: number
-  bank0: number; bank1: number
-  total: number
+/** Where the reader is: a month, and how it was reached (a pointer gives a height). */
+interface Focus {
+  index: number
+  pointerY: number | null
 }
 
 function StackSvg({
@@ -85,6 +91,7 @@ function StackSvg({
   series,
   theme,
   formatMoney,
+  lit,
 }: {
   width: number
   height: number
@@ -92,6 +99,7 @@ function StackSvg({
   series: SeriesMeta[]
   theme: BkChartTheme
   formatMoney: (n: number) => string
+  lit: BandKey | null
 }) {
   const t = useMessages(msgs).charts
   // The right side has room for half of the last month's name.
@@ -99,91 +107,134 @@ function StackSvg({
   const innerW = Math.max(0, width - m.left - m.right)
   const innerH = Math.max(0, height - m.top - m.bottom)
   const n = data.length
+  const readoutId = useId() + '-readout'
 
-  const cum = useMemo<CumRow[]>(
-    () =>
-      data.map((d) => {
-        const a = Math.max(0, d.mine), b = Math.max(0, d.partner), c = Math.max(0, d.bank)
-        return { mine0: 0, mine1: a, partner0: a, partner1: a + b, bank0: a + b, bank1: a + b + c, total: a + b + c }
-      }),
-    [data],
-  )
-  const yMax = useMemo(() => (cum.reduce((mx, r) => Math.max(mx, r.total), 0) || 1) * 1.06, [cum])
+  // The top edge of each band, stacked; what is drawn glides towards them.
+  const target = useMemo<TweenFrame>(() => {
+    const mine = data.map((d) => Math.max(0, d.mine))
+    const partner = data.map((d, i) => mine[i] + Math.max(0, d.partner))
+    const bank = data.map((d, i) => partner[i] + Math.max(0, d.bank))
+    const raw = (Math.max(0, ...bank) || 1) * 1.06
+    return { yMax: scaleLinear<number>({ domain: [0, raw], nice: true }).domain()[1], values: [mine, partner, bank] }
+  }, [data])
+  const shown = useTweenedSeries(target)
+  const tip = useSideTip()
+  const top = (band: number, i: number) => shown.values[band]?.[i] ?? 0
+  const bottom = (band: number, i: number) => (band === 0 ? 0 : top(band - 1, i))
 
   const xScale = useMemo(
     () => scaleLinear<number>({ domain: [0, Math.max(1, n - 1)], range: [0, innerW] }),
     [n, innerW],
   )
   const yScale = useMemo(
-    () => scaleLinear<number>({ domain: [0, yMax], range: [innerH, 0], nice: true }),
-    [yMax, innerH],
+    () => scaleLinear<number>({ domain: [0, shown.yMax], range: [innerH, 0] }),
+    [shown.yMax, innerH],
   )
 
-  const { tooltipData, tooltipLeft, tooltipTop, tooltipOpen, showTooltip, hideTooltip } = useTooltip<number>()
+  const [focus, setFocus] = useState<Focus | null>(null)
+  const active = focus && focus.index < n ? focus : null
 
-  const handleMove = useCallback(
-    (event: React.MouseEvent | React.TouchEvent) => {
+  const handlePointer = useCallback(
+    (event: React.PointerEvent) => {
       const point = localPoint(event)
-      if (!point) return
-      const idx = Math.max(0, Math.min(n - 1, Math.round(xScale.invert(point.x - m.left))))
-      showTooltip({ tooltipData: idx, tooltipLeft: m.left + xScale(idx), tooltipTop: point.y })
+      if (!point || n === 0) return
+      const index = Math.max(0, Math.min(n - 1, Math.round(xScale.invert(point.x - m.left))))
+      setFocus({ index, pointerY: point.y })
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [xScale, n, showTooltip],
+    [xScale, n, m.left],
+  )
+
+  const handleKey = useCallback(
+    (event: React.KeyboardEvent) => {
+      if (n === 0) return
+      const at = active ? active.index : -1
+      const page = Math.max(1, Math.round(n / 10))
+      const go: Record<string, number> = {
+        ArrowRight: at < 0 ? 0 : at + 1,
+        ArrowLeft: at < 0 ? n - 1 : at - 1,
+        PageUp: at + page,
+        PageDown: at - page,
+        Home: 0,
+        End: n - 1,
+      }
+      if (event.key === 'Escape') {
+        setFocus(null)
+        return
+      }
+      if (!(event.key in go)) return
+      event.preventDefault()
+      setFocus({ index: Math.min(n - 1, Math.max(0, go[event.key])), pointerY: null })
+    },
+    [n, active],
   )
 
   if (width < 10) return null
 
-  // Bottom-to-top bands, keyed to the same colour order as the legend/series.
-  const bands = [
-    { key: 'mine', color: series[0].color, y0: (r: CumRow) => r.mine0, y1: (r: CumRow) => r.mine1 },
-    { key: 'partner', color: series[1].color, y0: (r: CumRow) => r.partner0, y1: (r: CumRow) => r.partner1 },
-    { key: 'bank', color: series[2].color, y0: (r: CumRow) => r.bank0, y1: (r: CumRow) => r.bank1 },
-  ]
-  const labelAt = (i: number) => data[Math.round(i)]?.label ?? ''
+  const rows = (index: number) => {
+    const point = data[index]
+    const share = ownedShare(point)
+    return {
+      label: point.label,
+      bands: series.map((s) => ({ ...s, value: Math.max(0, point[s.key]) })),
+      total: Math.max(0, point.mine) + Math.max(0, point.partner) + Math.max(0, point.bank),
+      share: share == null ? null : pct(share * 100, share < 0.1 ? 1 : 0),
+    }
+  }
+  const fade = (key: BandKey) => (lit && lit !== key ? 0.35 : 1)
 
   return (
-    <div style={{ position: 'relative', width, height }}>
+    <div
+      className="chart-scrub"
+      style={{ position: 'relative', width, height }}
+      tabIndex={0}
+      aria-label={t.equityStackAria}
+      aria-describedby={readoutId}
+      onKeyDown={handleKey}
+      onBlur={() => setFocus((f) => (f?.pointerY == null ? null : f))}
+    >
       <svg width={width} height={height} role="img" aria-label={t.equityStackAria}>
         <Group left={m.left} top={m.top}>
-          <GridRows scale={yScale} width={innerW} height={innerH} stroke={theme.grid} strokeWidth={0.5} numTicks={5} />
+          <GridRows scale={yScale} width={innerW} height={innerH} stroke={theme.grid} strokeWidth={1} strokeOpacity={0.6} numTicks={5} className="chart-crisp" />
 
           <g className="chart-draw">
-          {bands.map((band) => (
-            <Area<CumRow>
-              key={`a-${band.key}`}
-              data={cum}
-              x={(_, i) => xScale(i)}
-              y0={(r) => yScale(band.y0(r))}
-              y1={(r) => yScale(band.y1(r))}
-              curve={curveMonotoneX}
-              fill={band.color}
-              fillOpacity={0.3}
-              stroke="transparent"
-            />
-          ))}
-
-          {bands.map((band) => (
-            <LinePath<CumRow>
-              key={`l-${band.key}`}
-              data={cum}
-              x={(_, i) => xScale(i)}
-              y={(r) => yScale(band.y1(r))}
-              curve={curveMonotoneX}
-              stroke={band.color}
-              strokeWidth={1.6}
-              strokeLinecap="round"
-            />
-          ))}
+            {series.map((s, band) => (
+              <Area<EquityPoint>
+                key={`a-${s.key}`}
+                data={data}
+                x={(_, i) => xScale(i)}
+                y0={(_, i) => yScale(bottom(band, i))}
+                y1={(_, i) => yScale(top(band, i))}
+                curve={curveMonotoneX}
+                fill={s.color}
+                fillOpacity={lit === s.key ? 0.5 : active ? 0.24 : 0.3}
+                opacity={fade(s.key)}
+                stroke="transparent"
+                style={{ transition: 'opacity 0.2s, fill-opacity 0.2s' }}
+              />
+            ))}
+            {series.map((s, band) => (
+              <LinePath<EquityPoint>
+                key={`l-${s.key}`}
+                data={data}
+                x={(_, i) => xScale(i)}
+                y={(_, i) => yScale(top(band, i))}
+                curve={curveMonotoneX}
+                stroke={s.color}
+                strokeWidth={lit === s.key ? 2.4 : 1.6}
+                strokeLinecap="round"
+                opacity={fade(s.key)}
+                style={{ transition: 'opacity 0.2s' }}
+              />
+            ))}
           </g>
 
           <AxisLeft
             scale={yScale}
             numTicks={5}
-            stroke={theme.grid}
-            tickStroke={theme.grid}
+            hideAxisLine
+            hideTicks
             tickFormat={(v) => Math.round(Number(v) / 1000) + 'k'}
-            tickLabelProps={() => ({ fill: theme.tick, fontSize: 11, fontFamily: 'Inter', textAnchor: 'end', dx: -4, dy: 3 })}
+            tickLabelProps={() => ({ fill: theme.tick, fontSize: 11, fontFamily: 'Inter', textAnchor: 'end', dx: -6, dy: 3, style: { fontVariantNumeric: 'tabular-nums' } })}
           />
           <AxisBottom
             scale={xScale}
@@ -191,73 +242,86 @@ function StackSvg({
             numTicks={Math.min(8, n, Math.max(2, Math.floor(innerW / 95)))}
             stroke={theme.grid}
             tickStroke={theme.grid}
-            tickFormat={(v) => labelAt(Number(v))}
+            tickLength={4}
+            axisLineClassName="chart-crisp"
+            tickClassName="chart-crisp"
+            tickFormat={(v) => data[Math.round(Number(v))]?.label ?? ''}
             tickLabelProps={() => ({ fill: theme.tick, fontSize: 11, fontFamily: 'Inter', textAnchor: 'middle', dy: 4 })}
           />
 
-          {tooltipOpen && tooltipData != null && (
-            <>
-              <Line
-                from={{ x: xScale(tooltipData), y: 0 }}
-                to={{ x: xScale(tooltipData), y: innerH }}
-                stroke={theme.inkMid}
-                strokeWidth={1}
-                strokeDasharray="2 3"
-                opacity={0.5}
-                pointerEvents="none"
-              />
-              {bands.map((band) => (
-                <circle
-                  key={`d-${band.key}`}
-                  cx={xScale(tooltipData)}
-                  cy={yScale(band.y1(cum[tooltipData]))}
-                  r={3.5}
-                  fill={band.color}
-                  stroke={theme.paperCard}
-                  strokeWidth={2}
-                  pointerEvents="none"
-                />
+          {/* Crosshair and points, moved as one so they glide from month to month. */}
+          {active && (
+            <g className="chart-focus" style={{ transform: `translateX(${xScale(active.index)}px)` }} pointerEvents="none">
+              <line x1={0} x2={0} y1={0} y2={innerH} stroke={theme.inkMid} strokeWidth={1} opacity={0.55} />
+              {series.map((s, band) => (
+                <circle key={`d-${s.key}`} className="chart-focus-dot" cx={0} cy={yScale(top(band, active.index))} r={4}
+                  fill={s.color} stroke={theme.paperCard} strokeWidth={2} />
               ))}
-            </>
+            </g>
           )}
 
+          {/* pan-y keeps the page scrolling on a phone while a sideways drag reads the chart. */}
           <Bar
             x={0}
             y={0}
             width={innerW}
             height={innerH}
             fill="transparent"
-            onMouseMove={handleMove}
-            onMouseLeave={hideTooltip}
-            onTouchMove={handleMove}
-            onTouchEnd={hideTooltip}
+            style={{ touchAction: 'pan-y', cursor: 'crosshair' }}
+            onPointerDown={handlePointer}
+            onPointerMove={handlePointer}
+            onPointerLeave={(e) => { if (e.pointerType === 'mouse') setFocus(null) }}
+            onPointerCancel={() => setFocus(null)}
           />
         </Group>
       </svg>
 
-      {tooltipOpen && tooltipData != null && (
-        <div
-          className="chart-tooltip"
-          style={{
-            left: Math.min(Math.max(tooltipLeft ?? 0, 8), width - 8),
-            top: Math.max((tooltipTop ?? 0) - 12, 8),
-          }}
-        >
-          <div className="chart-tooltip-title">{data[tooltipData]?.label}</div>
-          {series.map((s) => (
-            <div key={s.key} className="chart-tooltip-row">
-              <span className="chart-tooltip-swatch" style={{ background: s.color }} />
-              <span className="chart-tooltip-label">{s.label}</span>
-              <span className="chart-tooltip-val">{formatMoney(Math.max(0, data[tooltipData][s.key]))}</span>
+      {active && (() => {
+        const x = m.left + xScale(active.index)
+        const y = active.pointerY ?? m.top + yScale(top(2, active.index))
+        const at = Math.min(Math.max(y, 60), Math.max(60, height - 60))
+        const row = rows(active.index)
+        return (
+          <div
+            className="chart-tooltip chart-tooltip-side"
+            aria-hidden="true"
+            ref={tip.ref}
+            style={tip.place(x, at, width)}
+          >
+            <div className="chart-tooltip-title">{row.label}</div>
+            {[...row.bands].reverse().map((s) => (
+              <div key={s.key} className="chart-tooltip-row">
+                <span className="chart-tooltip-swatch" style={{ background: s.color }} />
+                <span className="chart-tooltip-label">{s.label}</span>
+                <span className="chart-tooltip-val">{formatMoney(s.value)}</span>
+              </div>
+            ))}
+            <div className="chart-tooltip-row chart-tooltip-total">
+              <span className="chart-tooltip-swatch" style={{ background: 'transparent' }} />
+              <span className="chart-tooltip-label">{t.equityStackTotal}</span>
+              <span className="chart-tooltip-val">{formatMoney(row.total)}</span>
             </div>
-          ))}
-          <div className="chart-tooltip-row chart-tooltip-total">
-            <span className="chart-tooltip-swatch" style={{ background: 'transparent' }} />
-            <span className="chart-tooltip-label">{t.equityStackTotal}</span>
-            <span className="chart-tooltip-val">{formatMoney(cum[tooltipData].total)}</span>
+            {row.share && (
+              <div className="chart-tooltip-row">
+                <span className="chart-tooltip-swatch" style={{ background: 'transparent' }} />
+                <span className="chart-tooltip-label">{t.equityStackOwned}</span>
+                <span className="chart-tooltip-val">{row.share}</span>
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        )
+      })()}
+
+      {/* What the keyboard reader is on, read out: the same figures as the box. */}
+      <div id={readoutId} className="chart-readout" aria-live="polite">
+        {active
+          ? (() => {
+              const row = rows(active.index)
+              return [row.label, ...row.bands.map((s) => `${s.label} ${formatMoney(s.value)}`),
+                `${t.equityStackTotal} ${formatMoney(row.total)}`, ...(row.share ? [`${t.equityStackOwned} ${row.share}`] : [])].join(', ')
+            })()
+          : ''}
+      </div>
     </div>
   )
 }

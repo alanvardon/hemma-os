@@ -142,3 +142,18 @@
 @media (prefers-reduced-motion: reduce) { .kk-root .kk-bar i { transition: none; } }
 @keyframes kk-turn { from { transform: rotateX(-180deg) scale(0.6); opacity: 0; } }
 @keyframes kk-cut { from { translate: 0 0; } }
+
+/* Of every 100 kr: what each pile comes to in a month. */
+.kk-root {
+  .kk-coins { touch-action: pan-y; }
+  .kk-month { display: block; padding-inline: 3px; font-size: 12px; line-height: 1.35; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+  .kk-piles .is-on .kk-month { color: var(--ink); }
+}
+
+/* Coin piles: the one pointed at, and the others a step back. */
+.kk-root {
+  .kk-piles.is-lit li:not(.is-on) { opacity: 0.45; }
+  @media (prefers-reduced-motion: no-preference) {
+    .kk-piles li { transition: opacity 0.25s var(--ease-out); }
+  }
+}

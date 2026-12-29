@@ -200,6 +200,7 @@ export const m = defineMessages({
       policyRateAria: 'Styrränta över tid: förändringar sedan 2010',
       equityStackAria: 'Eget kapital mot banken över tid',
       equityStackTotal: 'Totalt · värde',
+      equityStackOwned: 'Ni äger',
     },
   },
   en: {
@@ -393,6 +394,7 @@ export const m = defineMessages({
       policyRateAria: `${T.styrranta.en} over time: changes since 2010`,
       equityStackAria: 'Equity vs bank over time',
       equityStackTotal: 'Total · value',
+      equityStackOwned: 'You own',
     },
   },
 })

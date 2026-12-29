@@ -70,6 +70,12 @@ export function hundred(r: KonsultResult): Counts | null {
   return { ...counts, missing }
 }
 
+/** What each pile is in kronor a month: the same split as the coins, without rounding. */
+export const monthly = (r: KonsultResult): Counts => ({
+  pocket: r.totalNetIncome / 12, pension: r.lonevaxling / 12, tax: r.totalTax / 12, costs: r.otherCost / 12,
+  kept: Math.max(0, r.retainedProfit) / 12, missing: Math.max(0, -r.retainedProfit) / 12,
+})
+
 export type Dealt = Coins<Pile>
 export const NO_COINS: Dealt = noCoins(PILES)
 export const deal = (before: Dealt, counts: Counts): Dealt => dealCoins(PILES, before, counts)

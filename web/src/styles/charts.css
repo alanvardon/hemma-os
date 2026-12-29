@@ -64,3 +64,32 @@
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
+
+/* ── Reading a line chart: pointer, touch and keyboard ─────────── */
+.chart-scrub { border-radius: 8px; }
+.chart-scrub:focus { outline: none; }
+.chart-scrub:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+/* One device pixel, never smeared across two. */
+.chart-crisp, .chart-crisp line { shape-rendering: crispEdges; }
+
+/* The readout beside the crosshair, placed with transform only. */
+.chart-tooltip.chart-tooltip-side { left: 0; top: 0; }
+.chart-tooltip-key {
+  width: 12px;
+  height: 0;
+  border-top: 2px solid currentColor;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+.chart-tooltip-key.dashed { border-top-style: dashed; }
+.chart-tooltip-side .chart-tooltip-val { font-weight: 650; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .chart-focus { transition: transform 0.14s var(--ease-out); }
+  .chart-focus-dot { transition: cy 0.14s var(--ease-out); }
+  .chart-tooltip.chart-tooltip-side { transition: transform 0.14s var(--ease-out); }
+  .chart-focus { animation: chart-focus-in 0.18s var(--ease-out); }
+}
+@keyframes chart-focus-in { from { opacity: 0; } }
+
+.chart-readout { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

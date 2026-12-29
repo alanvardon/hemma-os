@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type PointerEvent } from 'react'
 import type { Coins } from '../lib/coins'
 import { isCalm } from '../lib/page-motion'
 import { isVtActive } from '../lib/viewTransition'
@@ -13,6 +13,8 @@ export interface CoinPile<Key extends string> {
   hollow?: boolean
 }
 const HOP_MS = 620, HOP = 46, FALL_MS = 560
+/** How far the other piles step back while one is looked at. */
+const DIM = 0.22
 
 /** Column, place across the pile, and row from the floor: all three also in between. */
 type Place = [column: number, across: number, row: number]
@@ -31,9 +33,10 @@ const token = (color: string, styles: CSSStyleDeclaration) => styles.getProperty
 /**
  * The coins themselves. On one canvas: as a hundred elements they took most of every
  * frame while a slider was dragged. Coins that change pile hop over to it; the others
- * stay. It is only a picture: the amounts are written under it.
+ * stay. It is only a picture: the amounts are written under it. One pile can be `lit`,
+ * and then the others step back; `onAim` says which pile the pointer is over.
  */
-export default function CoinPiles<Key extends string>({ coins, piles, className, wide = 4, rows: least = 12 }: {
+export default function CoinPiles<Key extends string>({ coins, piles, className, wide = 4, rows: least = 12, lit = null, onAim }: {
   coins: Coins<Key>
   /** From left to right. Must stay the same. */
   piles: readonly CoinPile<Key>[]
@@ -41,9 +44,15 @@ export default function CoinPiles<Key extends string>({ coins, piles, className,
   /** Coins beside each other in a pile, and how high there is always room for. */
   wide?: number
   rows?: number
+  lit?: Key | null
+  /** A finger or the mouse is over a pile, or over none. */
+  onAim?: (pile: Key | null) => void
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const show = useRef<(coins: Coins<Key>) => void>(undefined)
+  const light = useRef<(pile: Key | null) => void>(undefined)
+  /** The pile in each column, of those that share one the one with coins. */
+  const owner = useRef<(Key | null)[]>([])
 
   useEffect(() => {
     const element = canvas.current!, pen = element.getContext('2d')
@@ -54,6 +63,8 @@ export default function CoinPiles<Key extends string>({ coins, piles, className,
     let width = 0, height = 0, size = 0, wanted = least, rows = least
     let colors = {} as Record<string, string>
     let frame = 0, seen = calm || typeof IntersectionObserver === 'undefined'
+    let chosen: Key | null = null
+    const shade = new Map<string, number>(piles.map((pile) => [pile.key, 1]))
 
     const draw = (now: number) => {
       frame = 0
@@ -64,6 +75,12 @@ export default function CoinPiles<Key extends string>({ coins, piles, className,
       if (Math.abs(wanted - rows) > 0.01) moving = true
       else rows = wanted
       size = Math.min(height / rows, width / columns / (wide + 0.7))
+      for (const [pile, now] of shade) {
+        const goal = chosen === null || chosen === pile ? 1 : DIM
+        const step = calm ? goal : now + (goal - now) * 0.2
+        shade.set(pile, Math.abs(goal - step) < 0.005 ? goal : step)
+        if (shade.get(pile) !== goal) moving = true
+      }
       pen.clearRect(0, 0, width, height)
       // Those in the air are drawn last, over the others.
       const list = [...all.values()].map((coin) => {
@@ -83,7 +100,8 @@ export default function CoinPiles<Key extends string>({ coins, piles, className,
     const circle = (x: number, y: number, coin: Coin, t: number) => {
       const r = Math.max(1, size / 2 - 0.5)
       const round = (radius: number) => { pen.beginPath(); pen.arc(x, y, radius, 0, Math.PI * 2) }
-      const disc = (pile: string) => {
+      const disc = (pile: string, alpha: number) => {
+        pen.globalAlpha = alpha * (shade.get(pile) ?? 1)
         if (hollow.has(pile)) {
           round(r - 1)
           pen.strokeStyle = colors[pile]
@@ -105,12 +123,9 @@ export default function CoinPiles<Key extends string>({ coins, piles, className,
         pen.stroke()
       }
       // On the way over it takes the colour of the new pile.
-      if (t < 1 && coin.was !== coin.pile) {
-        pen.globalAlpha = 1 - t
-        disc(coin.was)
-        pen.globalAlpha = t
-      }
-      disc(coin.pile)
+      const changing = t < 1 && coin.was !== coin.pile
+      if (changing) disc(coin.was, 1 - t)
+      disc(coin.pile, changing ? t : 1)
       pen.globalAlpha = 1
     }
 
@@ -135,6 +150,10 @@ export default function CoinPiles<Key extends string>({ coins, piles, className,
         })
       }
       for (const id of left) all.delete(id)
+      owner.current = Array.from({ length: columns }, (_, column) => {
+        const here = piles.filter((pile) => pile.column === column)
+        return (here.find((pile) => dealt[pile.key].length > 0) ?? here[0])?.key ?? null
+      })
       wanted = Math.max(least, ...piles.map((pile) => Math.ceil(dealt[pile.key].length / wide)))
       if (first) rows = wanted
       next()
@@ -157,6 +176,7 @@ export default function CoinPiles<Key extends string>({ coins, piles, className,
       cancelAnimationFrame(frame)
       draw(performance.now())
     }
+    light.current = (pile) => { chosen = pile; next() }
     readColors()
     const resized = new ResizeObserver(measure)
     resized.observe(element)
@@ -172,6 +192,20 @@ export default function CoinPiles<Key extends string>({ coins, piles, className,
     return () => { cancelAnimationFrame(frame); resized.disconnect(); theme.disconnect(); watch?.disconnect(); all.clear() }
   }, [piles, wide, least])
   useEffect(() => { show.current?.(coins) }, [coins])
+  useEffect(() => { light.current?.(lit) }, [lit, piles, wide, least])
 
-  return <canvas ref={canvas} className={className} aria-hidden="true" />
+  const aim = (pile: Key | null) => { if (pile !== lit) onAim?.(pile) }
+  const at = (event: PointerEvent<HTMLCanvasElement>) => {
+    const box = event.currentTarget.getBoundingClientRect(), columns = owner.current.length
+    if (!columns || !box.width) return null
+    const column = Math.floor((event.clientX - box.left) / box.width * columns)
+    return owner.current[Math.min(columns - 1, Math.max(0, column))]
+  }
+  return (
+    <canvas ref={canvas} className={className} aria-hidden="true"
+      onPointerMove={onAim && ((event) => { if (event.pointerType === 'mouse') aim(at(event)) })}
+      onPointerLeave={onAim && ((event) => { if (event.pointerType === 'mouse') aim(null) })}
+      // A finger has no hover: a tap shows a pile, and the same tap again lets it go.
+      onPointerUp={onAim && ((event) => { if (event.pointerType !== 'mouse') { const pile = at(event); onAim(pile === lit ? null : pile) } })} />
+  )
 }

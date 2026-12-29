@@ -3,7 +3,7 @@ import { Lead, Why } from '../../components/Explain'
 import FigureChange from '../../components/FigureChange'
 import { useLang, useMessages } from '../../components/LanguageProvider'
 import { PersonLabel } from '../../components/PersonBadge'
-import { budgetStreams, STREAM, type Stream } from '../../lib/budget-flow'
+import { budgetStreams, shareOf, STREAM, type Stream } from '../../lib/budget-flow'
 import type { BudgetResult, BudgetState, PersonResult } from '../../lib/hushallsbudget'
 import { defaultLabel } from '../hushallsbudgetDefaults'
 import { bm } from './messages'
@@ -66,7 +66,7 @@ export default function FlowView({ state, result, nameOf, selfSlot, example, fig
       </section>
       <section>
         {ins.length || outs.length ? (<>
-          <River ins={ins} outs={outs} chosen={chosen} format={kr} label={f.aria} openLabel={f.open} onOpen={onOpen} />
+          <River ins={ins} outs={outs} chosen={chosen} format={kr} share={shareOf(result.totalIncome)} label={f.aria} openLabel={f.open} onOpen={onOpen} />
           <p className="view-soft view-small bu-hint">{f.hint}</p>
         </>) : (
           <div className="view-empty"><p>{f.nothing}</p><button type="button" className="btn-go" onClick={onAddIncome}>{f.addIncome}</button></div>

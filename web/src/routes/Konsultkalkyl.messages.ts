@@ -51,7 +51,7 @@ export const m = defineMessages({
     },
     hundred: {
       title: `Av varje 100${N}kr du fakturerar`,
-      sub: `Varje mynt är 1${N}kr.`,
+      sub: `Varje mynt är 1${N}kr. Under varje hög: vad den blir i månaden.`,
       piles: { pocket: 'I fickan', pension: 'Pension', tax: 'Skatt och avgifter', costs: 'Kostnader', kept: 'Kvar i bolaget', missing: 'Saknas' },
       none: 'Det blir för lite fakturerat för att visa vart pengarna går.',
     },
@@ -190,7 +190,7 @@ export const m = defineMessages({
     },
     hundred: {
       title: `Of every 100${N}kr you invoice`,
-      sub: `Every coin is 1${N}kr.`,
+      sub: `Every coin is 1${N}kr. Under each pile: what it comes to a month.`,
       piles: { pocket: 'Your pocket', pension: 'Pension', tax: 'Tax and fees', costs: 'Costs', kept: 'Kept in the company', missing: 'Missing' },
       none: 'Too little is invoiced to show where the money goes.',
     },

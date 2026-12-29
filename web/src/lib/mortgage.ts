@@ -3097,3 +3097,11 @@ export function settlement(payments: Payment[], contributions: Contribution[], s
   const pct = ownerPercents(s), tA = r2(split.total * (pct.a || 50) / 100), aO = r2(split.a - tA)
   return { a_contributed: split.a, b_contributed: split.b, total: split.total, target_a: tA, a_over: aO, owes: aO > 0.005 ? 'b' as Owner : (aO < -0.005 ? 'a' as Owner : null), amount: r2(Math.abs(aO)) }
 }
+
+/** The part of the home that is not the bank's, 0..1; null when it is worth nothing.
+ *  A negative band (equity under water) counts as nothing. */
+export function ownedShare(point: { mine: number; partner: number; bank: number }): number | null {
+  const mine = Math.max(0, point.mine), partner = Math.max(0, point.partner)
+  const total = mine + partner + Math.max(0, point.bank)
+  return total > 0 ? (mine + partner) / total : null
+}
