@@ -40,15 +40,17 @@ const readMode = (): SortMode => { try { return localStorage.getItem(MODE_KEY) =
  * saved at once and takes the purchase away, so that what is left is what is left to
  * do. The answers can be taken back one by one, the latest first.
  */
-export function useTriage({ sorting, feed, monthEnd, nameOf, month, onDecide }: {
+export function useTriage({ sorting, feed, monthEnd, nameOf, self, month, onDecide }: {
   sorting: Sorting; feed: BankFeed; monthEnd: MonthEnd; nameOf: (p: Person) => string
+  /** Who is signed in, when that is known: on their own purchases it isn't said whose card it was. */
+  self: Person | null
   /** The month of the page, or 'all'. */
   month: string
   /** Something was decided: the page stays on this month, also when nothing is left in it. */
   onDecide: () => void
 }) {
   const s = useMessages(vm).sort
-  const words = usePurchaseWords(nameOf)
+  const words = usePurchaseWords(nameOf, self)
   const { fresh, duplicates, second } = sorting
   const [mode, setMode] = useState<SortMode>(readMode)
   const [steps, setSteps] = useState<readonly Step[]>([])
@@ -56,7 +58,7 @@ export function useTriage({ sorting, feed, monthEnd, nameOf, month, onDecide }: 
 
   // ── What is left ──
   const cardOf = (row: NewRow): SortCard => ({
-    id: row.id, row, name: words.name(row.description), when: words.day(row.date_purchased), cardName: s.card(nameOf(row.frontedBy)),
+    id: row.id, row, name: words.name(row.description), when: words.day(row.date_purchased), cardName: row.frontedBy === self ? '' : words.cardOf(row.frontedBy),
     payer: row.frontedBy, amount: row.charge,
     // One more of the same: that is a question of its own.
     last: second.has(row.id) ? null : row.suggested,

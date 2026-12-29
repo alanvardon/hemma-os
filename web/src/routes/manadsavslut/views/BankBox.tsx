@@ -55,22 +55,28 @@ export function BankNeeds({ feed, onRenew }: { feed: BankFeed; onRenew: (account
   )
 }
 
-/** Asking the user's bank now, beside the month. Without one: how purchases can come in. */
-export function BankButton({ feed, onConnect, onFile }: { feed: BankFeed; onConnect: () => void; onFile: () => void }) {
+/** Without a bank: how purchases can come in. */
+export function BankWays({ feed, onConnect, onFile }: { feed: BankFeed; onConnect: () => void; onFile: () => void }) {
   const v = useMessages(vm).bank
-  const { lang } = useLang()
-  const { own, checking, failure, needs: { failed } } = feed
-  if (!canAsk(feed)) return null
-  if (!own.length) return (
-    <span className="ma-bank-ways">
+  if (!canAsk(feed) || feed.own.length) return null
+  return (
+    <p className="ma-bank-ways">
       <button type="button" className="btn-quiet" onClick={onConnect}>{v.connect}</button>
       <button type="button" className="btn-quiet" onClick={onFile}>{v.file}</button>
-    </span>
+    </p>
   )
+}
+
+/** Asking the user's bank now, beside the months. */
+export function BankButton({ feed }: { feed: BankFeed }) {
+  const v = useMessages(vm).bank
+  const { lang } = useLang()
+  const { own, checking } = feed
+  if (!canAsk(feed) || !own.length) return null
   const last = lastChecked(own.map((account) => account.last_sync_at), lang, v.today)
   return (
-    <button type="button" className="btn-quiet ma-bank-check" disabled={checking} aria-busy={checking} title={last ? v.last(last) : v.never} onClick={() => void feed.check()}>
-      <Icon icon={RefreshCw} size={16} />{checking ? v.asking : failure || failed.length ? v.retry : v.check}
+    <button type="button" className="icon-button ma-bank-check" disabled={checking} aria-busy={checking} aria-label={checking ? v.asking : v.check} title={`${v.check}. ${last ? v.last(last) : v.never}`} onClick={() => void feed.check()}>
+      <Icon icon={RefreshCw} size={19} />
     </button>
   )
 }
@@ -83,7 +89,12 @@ export function BankProblem({ feed }: { feed: BankFeed }) {
   if (checking || !canAsk(feed) || !feed.own.length) return null
   const text = failure ?? (failed.length ? failed[0].error === 'bank_unavailable' ? t.imp.bankUnavailable : t.imp.fetchFailed(failed[0].account.display_name)
     : arrived?.unreadable ? (arrived.ids.length ? v.got(arrived.ids.length) : v.nothing) + t.imp.skippedNote(arrived.unreadable) : null)
-  return text && <p className="ma-bank-problem" role="status"><Icon icon={TriangleAlert} size={16} /><span className="ma-bank-error">{text}</span></p>
+  return text && (
+    <div className="ma-bank-problem">
+      <p role="status"><Icon icon={TriangleAlert} size={16} /><span className="ma-bank-error">{text}</span></p>
+      {(failure || failed.length > 0) && <button type="button" className="btn-quiet" onClick={() => void feed.check()}>{v.retry}</button>}
+    </div>
+  )
 }
 
 /** With a code missing or every link ended, BankNeeds says what to do instead. */

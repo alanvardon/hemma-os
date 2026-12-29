@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultSettings, makeItem, type Item, type Payment } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
 import { PersistenceError } from '../lib/persistence-error'
-import { amount, cloudResult, press, renderMonthEnd, sortAs, status, step, toTalkAbout } from '../test/monthEnd'
+import { amount, cloudResult, press, renderMonthEnd, sortAs, status, step, toTalkAbout, openStep } from '../test/monthEnd'
 import { installNativeDialog } from '../test/nativeDialog'
 
 vi.mock('../lib/manadsavslut-store')
@@ -46,23 +46,22 @@ beforeEach(() => {
 
 const panel = () => document.querySelector<HTMLElement>('dialog.ma-dialog[open]')
 const inPanel = () => { const open = panel(); if (!open) throw new Error('No panel is open'); return within(open) }
-/** The user says that the sum is right, and settles. */
-async function settle(month: string) { await press('Summan stämmer'); await press(`Gör upp ${month}`) }
+async function settle(month: string) { await openStep('Gör upp'); await press(`Gör upp ${month}`) }
 
 describe('settling', () => {
   it('one press closes the month: the transfer is saved, and the month says that it is settled', async () => {
     renderMonthEnd()
     await waitFor(() => expect(step()).toBe(2))
-    await press('Summan stämmer')
-    expect(document.querySelector('.settle-amount')).toHaveTextContent('70 kr')
+    await openStep('Gör upp')
+    expect(amount()).toHaveTextContent(/^70 kr/)
     await press('Gör upp november')
     expect(Store.settle).toHaveBeenCalledTimes(1)
     expect(Store.settle).toHaveBeenCalledWith(expect.objectContaining({ amount: 70, from_person: 'b', to_person: 'a', item_ids: ['i1', 'i2'], period_label: 'November 2026' }))
     expect(await screen.findByRole('heading', { name: 'November är uppgjord' }, { timeout: 4000 })).toBeInTheDocument()
-    expect(document.querySelector('.ma-sum-state')).toHaveTextContent('Uppgjord')
     expect(amount()).toHaveTextContent(/^70 kr/)
-    expect(status()).toBe('Klart. Inget mer att göra här.')
-    expect(screen.getByRole('button', { name: /november 2026.*70 kr.*Person B betalade Person A/i })).toBeInTheDocument()
+    expect(status()).toBe('Uppgjord')
+    await press('Uppgjorda månader')
+    expect(await screen.findByRole('button', { name: /november 2026.*70 kr.*Person B betalade Person A/i })).toBeInTheDocument()
     // And there it can be opened again.
     const restore = installNativeDialog()
     try {
@@ -73,7 +72,7 @@ describe('settling', () => {
 
   it('a settlement can have another name and a note', async () => {
     renderMonthEnd()
-    await press('Summan stämmer')
+    await openStep('Gör upp')
     await press('Namn och anteckning')
     await userEvent.clear(screen.getByLabelText('Periodetikett'))
     await userEvent.type(screen.getByLabelText('Periodetikett'), 'Resan')
@@ -87,10 +86,9 @@ describe('settling', () => {
     items = [...items, item('i4', { description: 'Fiktiv soffa', enter_amount: 600, fronted_by: 'a', date_purchased: '2026-10-05' })]
     renderMonthEnd()
     await waitFor(() => expect(amount()).toHaveTextContent(/^70 kr/))
-    await press('Summan stämmer')
+    await openStep('Gör upp')
     await userEvent.click(screen.getByRole('radio', { name: 'Allt som är öppet' }))
     await waitFor(() => expect(amount()).toHaveTextContent('370 kr'))
-    expect(document.querySelector('.settle-amount')).toHaveTextContent('370 kr')
     expect(screen.getByRole('button', { name: 'Gör upp alla månader' })).toBeInTheDocument()
 
     await press('Oktober 2026: Att göra upp')
@@ -110,7 +108,7 @@ describe('settling', () => {
     await waitFor(() => expect(Store.removePayment).toHaveBeenCalledWith('p1'))
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'November är uppgjord' })).not.toBeInTheDocument(), { timeout: 4000 })
     await waitFor(() => expect(amount()).toHaveTextContent('70 kr'))
-    await waitFor(() => expect(document.querySelector('.ma-sum-state')?.textContent).not.toBe('Uppgjord'), { timeout: 4000 })
+    await waitFor(() => expect(status()).not.toBe('Uppgjord'), { timeout: 4000 })
     expect(items.every((row) => !row.paid)).toBe(true)
   })
 
@@ -121,8 +119,7 @@ describe('settling', () => {
     renderMonthEnd()
     await settle('november')
     expect(screen.getByRole('button', { name: 'Gör upp november' })).toBeDisabled()
-    expect(document.querySelector('.ma-sum-state')?.textContent).not.toBe('Uppgjord')
-    expect(status()).toBe('Dina köp är sorterade.')
+    expect(status()).toBe('Appen ser inte just nu om den andra har sorterat allt.')
     await act(async () => answer())
     expect(await screen.findByRole('heading', { name: 'November är uppgjord' }, { timeout: 4000 })).toBeInTheDocument()
     expect(Store.settle).toHaveBeenCalledTimes(1)
@@ -187,10 +184,10 @@ describe('a purchase', () => {
     renderMonthEnd()
     await waitFor(() => expect(toTalkAbout()).toEqual(['Fiktiv lampa']))
     // Gone at once from the list of those to talk about.
-    await sortAs('Fiktiv lampa', 'Dela')
+    await sortAs('Fiktiv lampa', 'Dela lika')
     await waitFor(() => expect(Store.updateItem).toHaveBeenCalledWith('i3', { split: true, amount: 200, pending: false }))
     await waitFor(() => expect(toTalkAbout()).toEqual([]))
-    expect(await screen.findByText('Fiktiv lampa: Dela')).toBeInTheDocument()
+    expect(await screen.findByText('Fiktiv lampa: Dela lika')).toBeInTheDocument()
     await press('Ångra')
     await waitFor(() => expect(Store.updateItem).toHaveBeenLastCalledWith('i3', { split: true, amount: 200, pending: true }))
     await waitFor(() => expect(toTalkAbout()).toEqual(['Fiktiv lampa']))

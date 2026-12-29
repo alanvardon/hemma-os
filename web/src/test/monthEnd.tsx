@@ -42,24 +42,43 @@ export const press = async (name: string | RegExp) => userEvent.click(await scre
 export const toast = () => document.querySelector('.bk-toast')!.textContent
 
 // ── The month page ──
-/** The line under the month: what is to be done. */
-export const status = () => document.querySelector('.ma-month-title p')?.textContent ?? ''
+/** The sentence under the sum: how certain it is. */
+export const status = () => document.querySelector('.ma-sum-note')?.textContent ?? ''
 export const amount = () => document.querySelector('.balance-amount')
-/** Which of the three steps is open. */
-export const step = () => Number(document.querySelector<HTMLElement>('.ma-step[data-state="now"]')?.dataset.step)
+/** Which of the three it is the turn of: it opens by itself. */
+export const step = () => Number(document.querySelector<HTMLElement>('.ma-step[data-now]')?.dataset.step)
+/** Those that are open. */
+export const openSteps = () => [...document.querySelectorAll<HTMLElement>('.ma-step')].filter((one) => one.querySelector('[aria-expanded="true"].ma-step-title')).map((one) => Number(one.dataset.step))
+/** Opens one of the three steps, unless it is open. */
+export async function openStep(name: 'Sortera' | 'Gemensamt' | 'Gör upp' | 'Sort' | 'Shared' | 'Settle') {
+  const title = await waitFor(() => {
+    const found = [...document.querySelectorAll<HTMLElement>('.ma-step-title')].find((one) => one.querySelector('span')?.textContent === name)
+    if (!found) throw new Error(`No step ${name}`)
+    return found
+  })
+  if (title.getAttribute('aria-expanded') !== 'true') await userEvent.click(title)
+}
+/** What one has paid, as the shared step says it: whose, the total, and each purchase with what is owed. */
+export const paidBy = (payer: 'a' | 'b') => {
+  const part = document.querySelector<HTMLElement>(`.ma-part[data-payer="${payer}"]`)
+  return part && {
+    title: part.querySelector('h3')!.textContent, total: part.querySelector('header p')!.textContent?.replace(/\s/g, ' '), highlighted: part.classList.contains('is-theirs'),
+    rows: [...part.querySelectorAll<HTMLElement>('li:not([inert]) .ma-row')].map((row) => [row.querySelector('b')!.textContent, row.querySelector('.ma-row-amount')!.textContent?.replace(/\s/g, ' ')]),
+  }
+}
 
 // ── To sort ──
 export const queue = () => document.querySelector<HTMLElement>('.ma-queue')
 /** Names in the list, those on their way out not included. */
 const names = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].filter((one) => !one.closest('[inert]')).map((row) => row.querySelector('b')?.textContent ?? '')
 /** All from the bank that are to be decided and are not like a saved one. */
-export const fresh = () => names('.ma-queue-list .ma-sort-row')
+export const fresh = () => names('.ma-queue-list .ma-row')
 /** Those that have a last time, and those that have not. */
-export const known = () => names('.ma-queue-list .ma-sort-row[data-last]')
-export const unknown = () => names('.ma-queue-list .ma-sort-row:not([data-last])')
+export const known = () => names('.ma-queue-list .ma-row[data-last]')
+export const unknown = () => names('.ma-queue-list .ma-row:not([data-last])')
 /** Those that may be there already. */
 export const pairs = () => names('.ma-queue-list .ma-compare')
-export const toTalkAbout = () => names('.ma-talk .ma-sort-row')
+export const toTalkAbout = () => names('.ma-talk .ma-row')
 /** How many the page says there are to sort. */
 export const waiting = () => Number.parseInt(document.querySelector('.ma-queue .ma-left')?.textContent ?? '0')
 /** The purchases to sort, as a list. */
@@ -87,14 +106,20 @@ export const takeBack = async () => {
   await userEvent.click(undoButton())
 }
 export const purchase = async (name: string) => waitFor(() => {
-  const row = [...document.querySelectorAll<HTMLElement>('li:not([inert]) .ma-sort-row[data-row]')].find((one) => !one.closest('[inert]') && one.querySelector('b')?.textContent === name)
+  const row = [...document.querySelectorAll<HTMLElement>('li:not([inert]) .ma-row[data-row]')].find((one) => !one.closest('[inert]') && one.querySelector('b')?.textContent === name)
   if (!row) throw new Error(`${name} is not there to sort`)
   return row
 })
+/** A purchase with its choices shown. */
+export async function opened(name: string) {
+  const row = await purchase(name)
+  if (row.querySelector('[aria-expanded="false"]')) await userEvent.click(row.querySelector('button')!)
+  return row
+}
 /** Presses one of the choices of a purchase. */
-export const sortAs = async (name: string, how: string | RegExp) => userEvent.click(within(await purchase(name)).getByRole('button', { name: how }))
+export const sortAs = async (name: string, how: string | RegExp) => userEvent.click(within(await opened(name)).getByRole('button', { name: how }))
 /** What was chosen last time, as it is marked for a purchase. */
-export const lastTime = async (name: string) => (await purchase(name)).querySelector('.ma-choice[data-last]')?.textContent ?? null
+export const lastTime = async (name: string) => (await opened(name)).querySelector('.ma-choice[data-last]')?.textContent ?? null
 
 // ── A file ──
 export const review = () => document.querySelector<HTMLTableElement>('table.triage-table')

@@ -21,7 +21,7 @@ import { subscribeBankNotice, takeBankNotice } from '../lib/bank-callback'
 import { stockholmTodayISO, todayISO } from '../lib/date'
 import { inScope, monthKey, monthsLeft, netBalance, otherPerson, type Item, type Payment, type Person, type Treatment } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
-import { closedMonths, monthTabs, nextMonth, openingMonth, settledMonths } from '../lib/month-end-page'
+import { closedMonths, dayIn, monthTabs, nextMonth, openingMonth, settledMonths } from '../lib/month-end-page'
 import { isCalm, rippleOn } from '../lib/page-motion'
 import { PersistenceError } from '../lib/persistence-error'
 import { shortcutLabel } from '../lib/shortcut'
@@ -50,7 +50,7 @@ import { useTriage } from './manadsavslut/views/useTriage'
 
 // An address with a view that was here before (settle, sort) shows the first one.
 const VIEWS = ['month', 'purchases', 'spending'] as const
-const RIPPLES = '.btn-go, .btn-quiet, .ma-choice, .ma-kind, .ma-label, .ma-month-tab, .tool-bar-tab, .tool-bar-add, .tool-bar-plus'
+const RIPPLES = '.btn-go, .btn-quiet, .ma-choice, .ma-kind, .ma-label, .tool-bar-tab, .tool-bar-add, .tool-bar-plus'
 
 export default function Manadsavslut() {
   const t = useMessages(m)
@@ -109,7 +109,9 @@ export default function Manadsavslut() {
   const stay = () => { setChosenMonth(month); setJustSettled(null) }
   /** The month "everything open" was chosen from, to go back to. */
   const [before, setBefore] = useState<string | null>(null)
-  const triage = useTriage({ sorting, feed, monthEnd, nameOf, month, onDecide: stay })
+  const triage = useTriage({ sorting, feed, monthEnd, nameOf, self: selfSlot ?? null, month, onDecide: stay })
+  /** Who looks at the page: also told by whose card is connected here. Only for what is shown where. */
+  const viewer = selfSlot ?? (new Set(feed.own.map((account) => account.fronted_by)).size === 1 ? feed.own[0].fronted_by : null)
   const partnerName = selfSlot ? nameOf(otherPerson(selfSlot)) : v.month.theOther
   // With nothing saved here either, we don't know that nothing has been settled.
   const historyUnknown = useReadFailed('monthend_payments') && !payments.length
@@ -118,26 +120,26 @@ export default function Manadsavslut() {
   const hasSomething = items.length > 0 || payments.length > 0 || unsorted > 0 || feed.own.length > 0 || file.open || historyUnknown
 
   // ── Panels ──
-  const [itemDlg, setItemDlg] = useState<{ open: boolean; id: string | null }>({ open: false, id: null })
+  const [itemDlg, setItemDlg] = useState<{ open: boolean; id: string | null; date?: string }>({ open: false, id: null })
   const [settingsDlg, setSettingsDlg] = useState(false)
   const [guide, setGuide] = useState(false)
   const [paymentDlg, setPaymentDlg] = useState<{ open: boolean; id: string | null }>({ open: false, id: null })
   const [bankDlg, setBankDlg] = useState<{ open: boolean; renewFor: Person | null }>({ open: false, renewFor: null })
   const [filter, setFilter] = useState<PurchaseFilter>({ kind: 'all', payer: 'both', month: 'all' })
   const closeSide = () => { setGuide(false); setPaymentDlg((now) => ({ ...now, open: false })) }
-  const openItem = (id: string | null) => {
+  const openItem = (id: string | null, date?: string) => {
     closeSide()
     // What is changed there can't also be taken back as it was sorted.
     const purchase = id && sorting.purchases.find((one) => one.item?.id === id)
     if (purchase) triage.settled(purchase.id)
-    setItemDlg({ open: true, id })
+    setItemDlg({ open: true, id, date })
   }
   const openGuide = () => { closeSide(); setGuide(true) }
   const openPayment = (id: string) => { closeSide(); setPaymentDlg({ open: true, id }) }
   const showMonth = (key: string) => { closeSide(); if (key === 'all' && month !== 'all') setBefore(month); setChosenMonth(key); setJustSettled(null) }
   const purchaseActions = {
     onRelabel: (purchase: Purchase, how: Treatment, message: string) => { stay(); triage.settled(purchase.id); void sorting.relabel(purchase, how, message) },
-    onOpen: openItem, onOpenPayment: openPayment,
+    onOpen: (id: string) => openItem(id), onOpenPayment: openPayment,
     onSort: (purchase: Purchase) => { showMonth(monthKey(purchase.date_purchased)); showView('month') },
   }
   const openBank = (renewFor: Person | null = null) => { closeSide(); setBankDlg({ open: true, renewFor }) }
@@ -162,7 +164,7 @@ export default function Manadsavslut() {
   const dropping = useFileDrop(hasSomething || cloudEmpty, (files) => { if (files[0]) { closeSide(); showView('month'); void file.read(files[0]) } })
 
   // ── Settling ──
-  // The two sides take each other out on screen, from a copy of how it was.
+  // The sum goes to the settled month on screen, from a copy of how it was.
   const [settledCount, setSettledCount] = useState(0)
   const timers = useRef<ReturnType<typeof setTimeout>[]>([])
   useEffect(() => () => timers.current.forEach(clearTimeout), [])
@@ -175,8 +177,8 @@ export default function Manadsavslut() {
     if (kept) { triage.forget(); setJustSettled(month); setBefore(null) }
     if (!kept || calm) { setClosing(null); if (kept) setSettledCount((n) => n + 1); return kept }
     const at = (ms: number, run: () => void) => timers.current.push(setTimeout(run, ms))
-    at(700, () => show(2))
-    at(1500, () => { setClosing(null); setSettledCount((n) => n + 1) })
+    show(2)
+    at(750, () => { setClosing(null); setSettledCount((n) => n + 1) })
     return kept
   }
   async function reopen(id: string) {
@@ -282,8 +284,8 @@ export default function Manadsavslut() {
           {view === 'month' && (file.open ? <section className="ma-sorting"><ImportReview file={file} duName={duName} /></section> : (
             <MonthView month={month} months={monthTabs(closing?.left ?? left, settled, month)} left={closing?.left ?? left} before={before} next={nextMonth(todo, month)} onMonth={showMonth} sorting={sorting} triage={triage} feed={feed} counts={counts}
               items={closing?.items ?? sorting.itemsNow} payments={payments} itemsOf={itemsOf} historyUnknown={historyUnknown} read={!!read} closing={closing?.state ?? null} celebrate={settledCount} justSettled={justSettled === month}
-              self={selfSlot ?? null} partnerName={partnerName} undo={undo} explain={explain} nameOf={nameOf} figure={setFigure} actions={purchaseActions}
-              onSettle={settle} onRenew={(id) => void feed.renew(id, openBank)} onConnect={() => openBank()} onFile={openImport} onGuide={openGuide} />
+              self={selfSlot ?? null} viewer={viewer} partnerName={partnerName} undo={undo} nameOf={nameOf} figure={setFigure} actions={purchaseActions} adding={itemDlg.open} onAdd={() => openItem(null, dayIn(month, stockholmTodayISO()))}
+              onSettle={settle} onRenew={(id) => void feed.renew(id, openBank)} onConnect={() => openBank()} onFile={openImport} />
           ))}
           {view === 'purchases' && (
             <PurchasesView purchases={sorting.purchases} filter={filter} setFilter={setFilter} explain={explain} nameOf={nameOf}
@@ -294,7 +296,7 @@ export default function Manadsavslut() {
       </main>
       {dropping && <div className="drop-veil" aria-hidden="true"><p>{v.drop}</p></div>}
 
-      <ItemDialog open={itemDlg.open} id={itemDlg.id} items={items} settings={settings} defaultClass={settings.default_split ? 'split' : 'full'} displayNames={names} selfSlot={selfSlot}
+      <ItemDialog open={itemDlg.open} id={itemDlg.id} items={items} settings={settings} defaultClass={settings.default_split ? 'split' : 'full'} start={{ date: itemDlg.date, fronted: viewer ?? 'a' }} displayNames={names} selfSlot={selfSlot}
         onSave={saveItem} onDelete={(item) => void deleteItem(item)} onClose={() => setItemDlg((now) => ({ ...now, open: false }))} toasts={toastHost === 'item' && toasts} />
       <PaymentPanel open={paymentDlg.open} payment={payments.find((one) => one.id === paymentDlg.id) ?? null} items={items.filter((item) => item.payment_id === paymentDlg.id)} nameOf={duName}
         onReopen={(id) => void reopen(id)} onClose={() => setPaymentDlg((now) => ({ ...now, open: false }))} toasts={toastHost === 'payment' && toasts} />

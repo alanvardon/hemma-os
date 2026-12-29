@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 // The label of a purchase, pressed to change it afterwards: what is saved and in
-// which order, undo, and that a failure is told and changes nothing. And what the
-// purchases were for, on the first view.
+// which order, undo, and that a failure is told and changes nothing.
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -191,22 +190,6 @@ describe('a label that could not be changed', () => {
     await press('Försök igen')
     await waitFor(() => expect(labels()).toEqual(all))
     expect(screen.queryByText(/^Köp som du inte delar kan inte visas/)).not.toBeInTheDocument()
-  })
-})
-
-describe('what it was for', () => {
-  it('says the kinds and their amounts, and shows and opens the purchases of one', async () => {
-    renderMonthEnd()
-    await press('Visa Kolla')
-    const groceries = await screen.findByRole('button', { name: /^Matvaror/ })
-    expect(groceries).toHaveTextContent('Hemköp')
-    expect(groceries).toHaveTextContent('120 kr')
-    // Settled ones are not in it.
-    expect(screen.queryByText('Vattenfall')).not.toBeInTheDocument()
-    await userEvent.click(groceries)
-    expect(groceries).toHaveAttribute('aria-expanded', 'true')
-    await press(/^Hemköp 20 nov/)
-    expect(within(document.querySelector<HTMLElement>('dialog.ma-dialog[open]')!).getByLabelText('Beskrivning')).toHaveValue('Hemköp')
   })
 })
 

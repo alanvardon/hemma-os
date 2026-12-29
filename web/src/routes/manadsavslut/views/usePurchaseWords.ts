@@ -17,22 +17,27 @@ export function useMonthName() {
   }
 }
 
-/** The words for a purchase: its name, its day, and who pays for it. */
-export function usePurchaseWords(nameOf: (p: Person) => string) {
+/** The words for a purchase: its name, its day, and who pays for it. With `self`, the
+ *  one who is signed in is "you". */
+export function usePurchaseWords(nameOf: (p: Person) => string, self: Person | null = null) {
   const t = useMessages(m)
   const v = useMessages(vm)
   const { lang } = useLang()
+  const fullOf = (other: Person, refund: boolean) => (other === self ? (refund ? v.month.shared.fullYouRefund : v.month.shared.fullYou) : (refund ? v.sort.fullRefund : v.sort.full)(nameOf(other)))
   const labelOf = (label: PurchaseLabel, payer: Person, amount: number) => ({
-    choose: v.sort.choose, split: v.sort.split, full: (amount < 0 ? v.sort.fullRefund : v.sort.full)(nameOf(otherPerson(payer))),
+    choose: v.sort.choose, split: v.sort.split, full: fullOf(otherPerson(payer), amount < 0),
     exclude: v.sort.own, pending: v.sort.later, settled: v.purchases.settled,
   })[label]
   const dayOf = (date: string) => new Date(date + 'T12:00:00').toLocaleDateString(lang === 'en' ? 'en-GB' : 'sv-SE', { day: 'numeric', month: 'short' }).replace('.', '')
   return {
     labelOf,
     optionsFor: (payer: Person, amount: number) => (['split', 'full', 'exclude', 'pending'] as Treatment[]).map((how) => ({ how, label: labelOf(how, payer, amount) })),
+    /** The same as buttons of their own, with room for more words. */
+    choicesFor: (payer: Person, amount: number) => (['split', 'full', 'exclude', 'pending'] as Treatment[]).map((how) => ({ how, label: how === 'split' ? v.sort.splitLong : labelOf(how, payer, amount) })),
     ask: (name: string, amount: number) => (amount < 0 ? v.sort.whoRefund : v.sort.who)(name),
     name: (description: string) => (!description.trim() || description === NO_DESCRIPTION ? t.noDescription : description.trim()),
     day: (date: string) => (date ? dayOf(date) : t.noDate),
     dayOf,
+    cardOf: (payer: Person) => (payer === self ? v.sort.yourCard : v.sort.card(nameOf(payer))),
   }
 }

@@ -2,7 +2,7 @@
 // bank is asked, which rows are new, and what a choice saves. Pure.
 import { consentStatus } from './bank-consent'
 import {
-  categorize, classifyToItemFields, computeOwed, flagDuplicates, itemFingerprint, makeItem, monthKey, suggestTreatment,
+  classifyToItemFields, computeOwed, flagDuplicates, itemFingerprint, makeItem, monthKey, suggestTreatment,
   type Item, type Person, type Treatment, type TreatmentHistory,
 } from './manadsavslut'
 
@@ -183,22 +183,19 @@ export function labelPurchases<T extends SortableRow>(
   ]
 }
 
-export interface OwedGroup { key: string; total: number; items: Item[] }
-/** What the other person owes for what `payer` has paid, by what it was for. The
- *  groups add up to the total; more refunds than purchases makes one negative. */
-export function owedFor(items: readonly Item[], payer: Person): { total: number; groups: OwedGroup[] } {
-  const öre = (sum: number) => Math.round(sum * 100) / 100 || 0
-  const groups = new Map<string, Item[]>()
-  for (const item of items) {
-    if (item.fronted_by !== payer || item.owed_by === payer || !Number.isFinite(item.amount) || item.amount === 0) continue
-    const key = categorize(item.description)
-    groups.set(key, [...(groups.get(key) ?? []), item])
-  }
-  const sum = (rows: readonly Item[]) => öre(rows.reduce((all, item) => all + item.amount, 0))
-  return {
-    total: sum([...groups.values()].flat()),
-    groups: [...groups].map(([key, rows]) => ({ key, total: sum(rows), items: rows.sort((x, y) => y.amount - x.amount) })).sort((x, y) => y.total - x.total),
-  }
+/** The newest day first, and of a day what was saved last. Without a date: last. */
+export function newestFirst<T extends { date_purchased: string; created_at?: string }>(rows: readonly T[]): T[] {
+  // What is being saved right now has no time yet.
+  const at = (row: T) => row.created_at || '9'
+  return [...rows].sort((x, y) => y.date_purchased.localeCompare(x.date_purchased) || at(y).localeCompare(at(x)))
+}
+
+/** What `payer` has paid that is shared, newest first, with what the other person owes
+ *  for each. Refunds are below zero. The two totals' difference is what is sent. */
+export function sharedBy(items: readonly Item[], payer: Person): { total: number; rows: { item: Item; owed: number }[] } {
+  const rows = newestFirst(items.filter((item) => item.fronted_by === payer))
+    .map((item) => ({ item, owed: item.owed_by !== payer && Number.isFinite(item.amount) ? item.amount : 0 }))
+  return { total: Math.round(rows.reduce((sum, row) => sum + row.owed, 0) * 100) / 100 || 0, rows }
 }
 
 /** The newest month and day first; items without a date last, under ''. */

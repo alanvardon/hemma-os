@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildTreatmentHistory, makeItem, netBalance, type Item } from './manadsavslut'
 import {
-  addOrigins, AUTO_CHECK_EVERY_MS, byMonth, decidedItem, bankRowsOf, groupInbox, inboxIdOf, labelPurchases, likelyMatch, owedFor, shouldAutoCheck, sortDraft, withOrigins, type SortableRow,
+  addOrigins, AUTO_CHECK_EVERY_MS, byMonth, decidedItem, bankRowsOf, groupInbox, inboxIdOf, labelPurchases, likelyMatch, newestFirst, sharedBy, shouldAutoCheck, sortDraft, withOrigins, type SortableRow,
 } from './month-end-sort'
 
 const HOUR = 3_600_000
@@ -136,31 +136,46 @@ describe('origins: the cloud does not keep which bank row an item was made from'
   })
 })
 
-describe('owedFor: what the other one owes for what one has paid', () => {
+describe('sharedBy: what one has paid, and what the other one owes for it', () => {
   const items = [
-    item({ description: 'ICA', enter_amount: 1284, fronted_by: 'a' }),
-    item({ description: 'Vattenfall', enter_amount: 1490, fronted_by: 'a' }),
-    item({ description: 'Retur', enter_amount: -100, fronted_by: 'a' }),
+    item({ description: 'ICA', enter_amount: 1284, fronted_by: 'a', date_purchased: '2026-11-10' }),
+    item({ description: 'Vattenfall', enter_amount: 1490, fronted_by: 'a', date_purchased: '2026-11-25' }),
+    item({ description: 'Retur', enter_amount: -100, fronted_by: 'a', date_purchased: '2026-11-12' }),
     item({ description: 'SL', enter_amount: 1020, fronted_by: 'b', split: false }),
   ]
-  it('adds up to the balance, with refunds taken off', () => {
-    const a = owedFor(items, 'a'), b = owedFor(items, 'b')
+  it('the two totals make the balance, with refunds taken off', () => {
+    const a = sharedBy(items, 'a'), b = sharedBy(items, 'b')
     expect([a.total, b.total]).toEqual([1337, 1020])
     expect(netBalance(items)).toEqual({ from: 'b', to: 'a', amount: a.total - b.total })
   })
-  it('says what it was for, the largest first, and the groups add up to the total', () => {
-    const { groups, total } = owedFor(items, 'a')
-    expect(groups.map((g) => [g.key, g.total, g.items.map((i) => i.description)])).toEqual([
-      ['home', 745, ['Vattenfall']], ['groceries', 642, ['ICA']], ['other', -50, ['Retur']],
-    ])
-    expect(groups.reduce((s, g) => s + g.total, 0)).toBeCloseTo(total, 6)
+  it('newest first, each with its share', () => {
+    expect(sharedBy(items, 'a').rows.map((row) => [row.item.description, row.owed])).toEqual([['Vattenfall', 745], ['Retur', -50], ['ICA', 642]])
   })
-  it('can be negative, and leaves out a purchase nobody owes for', () => {
-    expect(owedFor([item({ enter_amount: 10 }), item({ enter_amount: -100 })], 'a').total).toBe(-45)
-    expect(owedFor([item({ enter_amount: 10, fronted_by: 'a', owed_by: 'a' })], 'a')).toEqual({ total: 0, groups: [] })
+  it('follows what is personal: only the rest is halved, and one’s own part is added', () => {
+    // (300 − 100 − 20) / 2 + 20 = 110.
+    const lamp = item({ enter_amount: 300, fronted_by: 'a', personal_items: [{ person: 'a', amount: 100, note: '' }, { person: 'b', amount: 20, note: '' }] })
+    expect(sharedBy([lamp], 'a').total).toBe(110)
+  })
+  it('can be negative, and counts nothing for a purchase nobody owes for or without a sum', () => {
+    expect(sharedBy([item({ enter_amount: 10 }), item({ enter_amount: -100 })], 'a').total).toBe(-45)
+    const own = item({ enter_amount: 10, fronted_by: 'a', owed_by: 'a' })
+    expect(sharedBy([own, item({ enter_amount: 10, amount: NaN })], 'a')).toMatchObject({ total: 0, rows: [{ owed: 0 }, { owed: 0 }] })
+    expect(sharedBy([], 'a')).toEqual({ total: 0, rows: [] })
   })
   it('rounds to öre', () => {
-    expect(owedFor([item({ enter_amount: 0.1, split: false }), item({ enter_amount: 0.2, split: false })], 'a').total).toBe(0.3)
+    expect(sharedBy([item({ enter_amount: 0.1, split: false }), item({ enter_amount: 0.2, split: false })], 'a').total).toBe(0.3)
+  })
+})
+
+describe('newestFirst', () => {
+  it('by day, then what was saved last, what is being saved now before that, and no date last', () => {
+    const rows = [
+      { id: 'none', date_purchased: '', created_at: '2026-12-09' }, { id: 'old', date_purchased: '2026-11-02', created_at: '2026-12-01' },
+      { id: 'early', date_purchased: '2026-11-20', created_at: '2026-11-21' }, { id: 'late', date_purchased: '2026-11-20', created_at: '2026-11-28' },
+      { id: 'now', date_purchased: '2026-11-20', created_at: '' },
+    ]
+    expect(newestFirst(rows).map((row) => row.id)).toEqual(['now', 'late', 'early', 'old', 'none'])
+    expect(rows[0].id).toBe('none')
   })
 })
 

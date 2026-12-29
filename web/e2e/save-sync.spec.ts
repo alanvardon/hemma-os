@@ -1930,9 +1930,14 @@ function seedBank(backend: Backend) {
 
 /** The sum of the month. Its digits roll, so the exact value is read from the card. */
 const theSum = (page: Page) => page.locator('.ma-sum')
-/** An undecided purchase, by its name. */
+/** An undecided purchase, by its name. In the list one shows its choices at a time. */
 const toSort = (page: Page, name: string) => page.locator('.ma-queue .ma-stage:not([inert]) li [data-row]').filter({ hasText: name })
 /** Shows the purchases from the bank as a list. */
+const sortAs = async (page: Page, name: string, how: string) => {
+  const line = toSort(page, name).locator('.ma-row-line')
+  if (await line.getAttribute('aria-expanded') === 'false') await line.click()
+  await toSort(page, name).getByRole('button', { name: how, exact: true }).click()
+}
 const openSorting = (page: Page) => page.getByRole('button', { name: 'Visa som lista' }).click()
 
 test('bank feed: opening asks the bank by itself, and what is sorted is there after a reload', async ({ page }) => {
@@ -1955,24 +1960,24 @@ test('bank feed: opening asks the bank by itself, and what is sorted is there af
   // Not counted before they are sorted: only the saved one is, and the page says so.
   await expect(page.getByRole('heading', { name: 'November', level: 1 })).toBeVisible()
   await expect(theSum(page)).toHaveAttribute('data-sum', '124.5')
-  await expect(page.locator('.ma-sum-state')).toHaveText('Inte slutlig än')
-  await expect(page.getByText('Du har 3 köp att sortera.')).toBeVisible()
+  await expect(page.getByText('Hittills')).toBeVisible()
+  await expect(page.locator('.ma-left')).toHaveText('3 kvar')
 
   await openSorting(page)
-  await toSort(page, 'Testbageriet').getByRole('button', { name: 'Dela', exact: true }).click()
+  await sortAs(page, 'Testbageriet', 'Dela lika')
   await expect(toSort(page, 'Retur Testkläder')).toContainText('återbetalning')
   // Each answer is saved at once: after a reload in the middle only the rest is left.
   await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['new', 'imported', 'new'])
   await page.reload()
-  await expect(page.getByText('Du har 2 köp att sortera.')).toBeVisible()
+  await expect(page.locator('.ma-left')).toHaveText('2 kvar')
   // Still shown as a list.
   await expect(page.getByRole('button', { name: 'Ett i taget' })).toBeVisible()
   await toSort(page, 'ICA Testbutik').getByRole('button', { name: /^Samma köp/ }).click()
   await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['dismissed', 'imported', 'new'])
   await expect(toSort(page, 'ICA Testbutik')).toHaveCount(0)
-  await toSort(page, 'Retur Testkläder').getByRole('button', { name: 'Dela', exact: true }).click()
+  await sortAs(page, 'Retur Testkläder', 'Dela lika')
   // The next step opens, with the sum of what is there now: 124,50 + 591,70 - 60,25.
-  await expect(page.getByText('Dina köp är sorterade.')).toBeVisible()
+  await expect(page.locator('.ma-step[data-now]')).toHaveAttribute('data-step', '2')
   await expect(theSum(page)).toHaveAttribute('data-sum', '655.95')
   await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['dismissed', 'imported', 'imported'])
 
@@ -2008,7 +2013,7 @@ test('bank feed: undo makes a sorted purchase undecided again, also after a relo
   backend.bank.feed.push({ id: 'cccccccc-0000-4000-8000-000000000002', date_purchased: '2026-11-21', description: 'Testbageriet', charge: 1183.4, created_at: '2026-12-01T10:00:01Z' })
   await page.goto('/#/manadsavslut')
   await openSorting(page)
-  await toSort(page, 'Testbageriet').getByRole('button', { name: 'Dela', exact: true }).click()
+  await sortAs(page, 'Testbageriet', 'Dela lika')
   await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['imported'])
   await page.getByRole('button', { name: 'Ångra' }).click()
   await expect(toSort(page, 'Testbageriet')).toBeVisible()
@@ -2031,7 +2036,7 @@ test('month page: settled with one press, and still settled after a reload', asy
   backend.monthendItems.push(purchase(1, 'Testbutik', 812, 'a'), purchase(2, 'Testbuss', 264, 'b'))
   await page.goto('/#/manadsavslut')
   await expect(theSum(page)).toHaveAttribute('data-sum', '274')
-  await page.getByRole('button', { name: 'Summan stämmer' }).click()
+  await page.getByRole('button', { name: 'Gör upp', exact: true }).click()
   await page.getByRole('button', { name: 'Gör upp november' }).click()
   await expect(page.getByRole('heading', { name: 'November är uppgjord' })).toBeVisible()
 
@@ -2072,7 +2077,7 @@ test('bank feed: with an authenticator app, the page says that a code is needed,
 
   // The check that was waiting for the code is made at once.
   await openSorting(page)
-  await toSort(page, 'Testbageriet').getByRole('button', { name: 'Dela', exact: true }).click()
+  await sortAs(page, 'Testbageriet', 'Dela lika')
   await expect(question).toBeHidden()
   await expect.poll(() => backend.bank.inbox.map((r) => r.state)).toEqual(['imported'])
   expect(backend.bank.syncCalls).toBe(1)
@@ -2081,7 +2086,7 @@ test('bank feed: with an authenticator app, the page says that a code is needed,
   await page.reload()
   await expect(page.getByRole('button', { name: 'Skriv koden' })).toBeVisible()
   await expect(page.getByText('Skriv koden för att se dina nya köp.')).toBeVisible()
-  await expect(page.getByText('Dina köp är sorterade.')).toHaveCount(0)
+  await expect(page.getByText('Ni har båda sorterat allt.')).toHaveCount(0)
   await expect(question).toBeHidden()
   expect(errors).toEqual([])
 })
