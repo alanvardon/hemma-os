@@ -90,8 +90,9 @@ describe('what is shared', () => {
     expect([...document.querySelectorAll<HTMLElement>('.ma-part')].map((part) => part.dataset.payer)).toEqual(['b', 'a'])
     expect(document.querySelector('.balance-label')).toHaveTextContent('Du är skyldig Sam')
     expect(amount()).toHaveTextContent(/^125,25 kr/)
-    expect(screen.getByText('3 till när Sam har sorterat dem.')).toBeInTheDocument()
-    expect(status()).toBe('Sam har 3 kvar att sortera, så summan kan ändras.')
+    // How many the other one has left comes after the purchases.
+    expect(await screen.findByText('3 till när Sam har sorterat dem.')).toBeInTheDocument()
+    await waitFor(() => expect(status()).toBe('Sam har 3 kvar att sortera, så summan kan ändras.'))
   })
 
   it('is the other way round for the other one, with the same amounts', async () => {
