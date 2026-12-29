@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { computeContracting, defaultInputs, type KonsultInputs } from './konsult'
-import { bestSalary, deal, highestSalary, hundred, NO_COINS, PILES, pocketAt, pocketSteps, salaryEnd, stepLines, STEPS, yearWeeks } from './konsult-view'
+import { bestSalary, deal, highestSalary, hundred, monthly, NO_COINS, PILES, pocketAt, pocketSteps, salaryEnd, stepLines, STEPS, yearWeeks } from './konsult-view'
 import { swedishFigures } from './yearly-figures'
 
 // Frozen: new or corrected figures in the real file must not change these tests.
@@ -139,5 +139,23 @@ describe('from the invoice to the pocket', () => {
     const keys = new Set(Object.values(stepLines(result())).flat().map((line) => line.key))
     const others: string[] = ['billableWeeks', 'billableHours', 'grundavdrag', 'taxableIncome', 'totalTax', 'takeHomeRate', 'effectiveTaxRate']
     expect([...keys].filter((key) => key !== 'fees').concat(others as never[]).sort()).toEqual(Object.keys(result()).sort())
+  })
+})
+
+describe('monthly', () => {
+  it('splits the month like the coins, and the piles add up to what is invoiced', () => {
+    const r = result()
+    const month = monthly(r)
+    const coins = hundred(r)!
+    expect(month.pocket).toBeCloseTo(r.totalNetIncome / 12)
+    expect(Math.abs(month.tax / (r.revenue / 12) * 100 - coins.tax)).toBeLessThan(1)
+    const sum = month.pocket + month.pension + month.tax + month.costs + month.kept - month.missing
+    expect(sum).toBeCloseTo(r.revenue / 12, 0)
+  })
+  it('shows money that is missing, and nothing kept, when the company pays out more than it earns', () => {
+    const r = result({ grossSalaryMonthly: 200_000 })
+    const month = monthly(r)
+    expect(month.kept).toBe(0)
+    expect(month.missing).toBeGreaterThan(0)
   })
 })
