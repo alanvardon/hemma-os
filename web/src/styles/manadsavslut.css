@@ -272,7 +272,7 @@ dialog.ma-dialog:where(:not(.side-panel)) {
   .ma-step > header { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 14px; min-height: 36px; }
   .ma-step > header h2 { margin: 0; font: 400 28px/1.2 var(--font-display); }
   .ma-step > header p { flex: 1 1 180px; margin: 0; font-size: 14.5px; }
-  .ma-step > header .btn-quiet { flex: none; margin-block: -2px; }
+  .ma-step > header .btn-quiet { z-index: 1; flex: none; margin-block: -2px; }
   /* Everything that can be pressed here looks like it; the green one is still what to do next. */
   .ma-month-page .btn-quiet { display: inline-flex; align-items: center; justify-content: center; gap: 7px; background: var(--paper-card); box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--accent) 38%, var(--rule)); color: var(--accent); font-weight: 600; }
   .ma-month-page .btn-quiet svg { flex: none; transition: transform 0.25s var(--ease-out); }
@@ -286,7 +286,9 @@ dialog.ma-dialog:where(:not(.side-panel)) {
   .ma-step-body:not(:empty) { padding: 12px 0 2px; }
   .ma-bank-row, .ma-changing { position: relative; padding-left: 54px; }
   .ma-bank-row { margin-top: -26px; padding-bottom: 22px; }
-  .ma-changing { margin-top: -26px; padding-bottom: 26px; }
+  /* The space is on what is inside, so that it unfolds with it and stays clear of the button. */
+  .ma-changing { margin-top: -26px; }
+  .ma-changing > .ma-box { margin: 14px 0 6px; }
   .ma-changing + .ma-bank-row { margin-top: 0; }
   .ma-box { padding: 20px 22px; border-radius: 18px; background: var(--paper-card); box-shadow: inset 0 0 0 1px var(--rule); outline: none; }
   .ma-box h3 { margin: 0; font: 400 24px/1.2 var(--font-display); }
@@ -552,7 +554,7 @@ dialog.ma-dialog:where(:not(.side-panel)) {
     .ma-step > header { flex-wrap: nowrap; gap: 10px; }
     .ma-step > header p { flex: 1; font-size: 13.5px; line-height: 1.35; }
     .ma-step-dot { position: static; flex: none; width: 32px; height: 32px; }
-    .ma-bank-row, .ma-changing { padding-left: 0; }
+    .ma-bank-row, .ma-changing { margin-top: -22px; padding-left: 0; }
     .ma-box { padding: 14px; }
     .ma-box-go .btn-go { flex: 1 1 100%; }
     .ma-box-go > .btn-quiet { margin-inline: auto; }
