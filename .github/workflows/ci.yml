@@ -95,6 +95,7 @@ jobs:
           supabase test db --local supabase/tests/database/household_person_identity_test.sql
           supabase test db --local supabase/tests/database/attic_plans_test.sql
           supabase test db --local supabase/tests/database/cv_editor_test.sql
+          supabase test db --local supabase/tests/database/bank_left_to_sort_test.sql
 
       - name: Verify durable-delete concurrency
         run: |
