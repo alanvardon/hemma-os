@@ -30,13 +30,17 @@ const FEW = 3
 
 /** One month from beginning to end: sort your own purchases, check the sum, settle it.
  *  The sum, and how far both have come, stay in sight beside it. */
-export default function MonthView({ month, months, left, onMonth, sorting, triage, feed, counts, items, payments, itemsOf, historyUnknown, read, closing, celebrate, justSettled, self, partnerName, undo, explain, nameOf, figure, actions, onSettle, onRenew, onConnect, onFile, onGuide }: {
+export default function MonthView({ month, months, left, before, next, onMonth, sorting, triage, feed, counts, items, payments, itemsOf, historyUnknown, read, closing, celebrate, justSettled, self, partnerName, undo, explain, nameOf, figure, actions, onSettle, onRenew, onConnect, onFile, onGuide }: {
   /** YYYY-MM, '' (no date) or 'all': everything here is about it. */
   month: string
   /** The months to choose from. */
   months: readonly string[]
   /** Those with something left to do. */
   left: readonly string[]
+  /** The month "everything open" was chosen from. */
+  before: string | null
+  /** The month to go on with when this one is settled. */
+  next: string | undefined
   onMonth: (month: string) => void
   sorting: Sorting
   triage: Triage
@@ -157,15 +161,15 @@ export default function MonthView({ month, months, left, onMonth, sorting, triag
     const rows = items.filter((item) => monthKey(item.date_purchased) === key && !item.paid)
     const waiting = rows.filter((item) => item.pending).length
     if (waiting) return [s.toTalk(waiting), true]
+    if (!rows.length && items.some((item) => item.paid && monthKey(item.date_purchased) === key)) return [s.settled, false]
     if (counts?.[key]) return [s.theyLeft(partnerName, counts[key]), false]
-    if (!rows.length) return [items.some((item) => item.paid && monthKey(item.date_purchased) === key) ? s.settled : s.empty, false]
+    if (!rows.length) return [s.empty, false]
     return [key < now ? s.toSettle : s.goingOn, false]
   }
-  const next = left.filter((key) => key !== month && key !== '').at(-1)
   const nameOfMonth = (key: string) => (key === '' ? t.noDate : monthLabel(key, lang))
   const short = (key: string) => (key === '' ? t.noDate : monthName(key, []))
-  /** The one that is settled first when they are not settled together. */
-  const oldest = left.filter((key) => key !== '').at(-1) ?? left[0]
+  /** The one that is settled when they are not settled together: where the user came from. */
+  const single = before ?? left.filter((key) => key !== '').at(-1) ?? left[0]
 
   const stepOf = (n: StepNumber, name: string, isDone: boolean, text: string, body: ReactNode, extra?: ReactNode) => (
     <section className="ma-step" data-step={n} data-state={step === n ? 'now' : isDone ? 'done' : 'later'} tabIndex={-1} aria-label={name}>
@@ -221,9 +225,9 @@ export default function MonthView({ month, months, left, onMonth, sorting, triag
                 next={next === undefined ? null : { name: monthName(next, []) }} onNext={() => onMonth(next!)} />
             ) : (
               <SettleStep key={month} open={saved} month={month} when={when} over={over} closing={closing} busy={sorting.saving} nameOf={nameOf}
-                several={left.length > 1 ? { name: month === 'all' ? short(oldest) : when, all: month === 'all' } : null}
+                several={left.length > 1 ? { name: month === 'all' ? short(single) : when, all: month === 'all' } : null}
                 waits={waits}
-                onAll={(all) => { const to = all ? 'all' : oldest; onMonth(to); setChosen({ month: to, step: 3 }) }}
+                onAll={(all) => { const to = all ? 'all' : single; onMonth(to); setChosen({ month: to, step: 3 }) }}
                 onSettle={onSettle} />
             ), show(3))}
         </div>

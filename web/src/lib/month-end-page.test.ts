@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { monthTabs, openingMonth, progressOf, readLeftCounts, settledMonths, stepNow, sumState, type Progress } from './month-end-page'
+import { closedMonths, monthTabs, nextMonth, openingMonth, progressOf, readLeftCounts, settledMonths, stepNow, sumState, type Progress } from './month-end-page'
 
 const TODAY = '2026-12-28'
 const item = (date_purchased: string, paid: boolean) => ({ date_purchased, paid })
@@ -19,6 +19,21 @@ describe('which month', () => {
   it('a month with something open is not settled', () => {
     expect(settledMonths([item('2026-10-01', true), item('2026-11-01', true), item('2026-11-09', false), item('2026-12-01', false)])).toEqual(['2026-10'])
     expect(settledMonths([])).toEqual([])
+  })
+  it('is closed when what is left in it only waits, and open again when there is something new to settle', () => {
+    const paid = { ...item('2026-10-01', true), pending: false }
+    expect(closedMonths([paid, { ...item('2026-10-09', false), pending: true }])).toEqual(['2026-10'])
+    expect(closedMonths([paid, { ...item('2026-10-09', false), pending: false }])).toEqual([])
+    // Never settled.
+    expect(closedMonths([{ ...item('2026-10-09', false), pending: true }])).toEqual([])
+  })
+  it('goes on forward, over New Year too, and back only when nothing is later', () => {
+    expect(nextMonth(['2026-12', '2026-10', '2026-09'], '2026-10')).toBe('2026-12')
+    expect(nextMonth(['2027-01', '2026-11'], '2026-12')).toBe('2027-01')
+    expect(nextMonth(['2026-10', '2026-09'], '2026-11')).toBe('2026-09')
+    expect(nextMonth(['2026-12', '2026-10'], 'all')).toBe('2026-10')
+    expect(nextMonth(['2026-11', ''], '2026-11')).toBeUndefined()
+    expect(nextMonth([], '2026-11')).toBeUndefined()
   })
   it('tabs: those left, the one settled last, and the one that is shown, oldest first', () => {
     expect(monthTabs(['2026-12', '2026-11', ''], ['2026-10', '2026-09'], '2026-11')).toEqual(['2026-10', '2026-11', '2026-12', ''])

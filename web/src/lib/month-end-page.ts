@@ -9,6 +9,19 @@ export function settledMonths(items: readonly { date_purchased: string; paid: bo
   return monthsLeft(items.filter((item) => item.paid).map((item) => item.date_purchased)).filter((key) => !open.has(key))
 }
 
+/** Months that have been settled and have nothing new to settle. Something can still wait
+ *  in them (not sorted, or to talk about): that is for the next time they are settled. */
+export function closedMonths(items: readonly { date_purchased: string; paid: boolean; pending: boolean }[]): string[] {
+  const open = new Set(items.filter((item) => !item.paid && !item.pending).map((item) => monthKey(item.date_purchased)))
+  return monthsLeft(items.filter((item) => item.paid).map((item) => item.date_purchased)).filter((key) => !open.has(key))
+}
+
+/** Where to go on after a month: the next later one that is to do, else the earliest. */
+export function nextMonth(todo: readonly string[], month: string): string | undefined {
+  const others = todo.filter((key) => key !== '' && key !== month).sort()
+  return (month === 'all' ? undefined : others.find((key) => key > month)) ?? others[0]
+}
+
 /** The month the page opens on: the newest one before this month with something left to
  *  do, else the newest with something left, else the one that was settled last. */
 export function openingMonth(left: readonly string[], settled: readonly string[], todayISO: string): string {

@@ -2,9 +2,10 @@
 // The month page: one month and one sum, what is to be done first, and how far the other
 // person has come. The app must not say more about them than it knows.
 import { act, screen, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as Bank from '../lib/bank-feed-store'
-import { defaultSettings, makeItem, type Item } from '../lib/manadsavslut'
+import { defaultSettings, makeItem, type Item, type Payment } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
 import { amount, bankAccount, cloudResult, inboxRow, ME, press, renderMonthEnd, renderSorting, sortAs, status, step, takeBack, toTalkAbout } from '../test/monthEnd'
 
@@ -171,4 +172,82 @@ it('asks again when the page is looked at again: the count first, then the purch
   await waitFor(() => expect(people()[1]).toBe('Allt sorterat'))
   await waitFor(() => expect(amount()).toHaveTextContent(/^224 kr/))
   expect(vi.mocked(Bank.partnerLeft).mock.invocationCallOrder[1]).toBeLessThan(vi.mocked(Store.listItemsDetailed).mock.invocationCallOrder[reads])
+})
+
+const title = () => document.querySelector('.ma-month-title h1')?.textContent
+const choose = (name: string) => userEvent.click(screen.getByRole('radio', { name }))
+
+it('"everything open" remembers the month it was chosen from, also after a look at another view', async () => {
+  renderMonthEnd()
+  await press(/^December 2026/)
+  await press('Summan stämmer')
+  await choose('Allt som är öppet')
+  await waitFor(() => expect(amount()).toHaveTextContent(/^726 kr/))
+  await userEvent.click(screen.getByRole('link', { name: /^Köp/ }))
+  await userEvent.click(screen.getByRole('link', { name: /^Månaden/ }))
+  if (!screen.queryByRole('radio', { name: 'Allt som är öppet' })) await press('Visa Gör upp')
+  await choose('Bara december')
+  await waitFor(() => expect(title()).toBe('December'))
+  expect(screen.getByRole('button', { name: 'Gör upp december' })).toBeInTheDocument()
+})
+
+describe('going on after a month is settled', () => {
+  let items: Item[], payments: Payment[]
+  const matchMedia = window.matchMedia
+  afterEach(() => { window.matchMedia = matchMedia })
+  beforeEach(() => {
+    // Without the movement, which takes a second and a half for every month.
+    window.matchMedia = (query) => ({ ...matchMedia(query), matches: query.includes('reduced-motion: reduce') })
+    items = [item('sep', '2026-09-10', 200, 'a'), item('okt', '2026-10-10', 300, 'a'), item('nov', '2026-11-10', 400, 'a')]
+    payments = []
+    vi.mocked(Store.listItemsDetailed).mockImplementation(async () => cloudResult([...items]))
+    vi.mocked(Store.listPayments).mockImplementation(async () => [...payments])
+    vi.mocked(Store.settle).mockImplementation(async (draft) => {
+      const payment = { ...draft, id: 'p' + payments.length, created_at: '2026-12-28T09:00:00Z' } as Payment
+      payments = [payment, ...payments]
+      items = items.map((row) => (draft.item_ids.includes(row.id) ? { ...row, paid: true, payment_id: payment.id } : row))
+      return payment
+    })
+  })
+  const settle = async (month: string) => {
+    if (!screen.queryByRole('button', { name: `Gör upp ${month}` })) await press(/^(Gör upp utan att vänta|Summan stämmer)$/)
+    await press(`Gör upp ${month}`)
+    await screen.findByRole('heading', { name: new RegExp(`^${month} är uppgjord$`, 'i') }, { timeout: 4000 })
+  }
+
+  it('moves forward, and never back to a settled month where the other one has purchases left', async () => {
+    vi.mocked(Bank.partnerLeft).mockResolvedValue({ '2026-09': 2, '2026-10': 1 })
+    renderMonthEnd()
+    await press(/^September 2026/)
+    await settle('september')
+    await press('Fortsätt med oktober')
+    await settle('oktober')
+    await press('Fortsätt med november')
+    await settle('november')
+    // September and October still have some of theirs, but are settled.
+    expect(screen.queryByRole('button', { name: /^Fortsätt med/ })).not.toBeInTheDocument()
+  })
+
+  it('the same when what is left there is only to talk about', async () => {
+    items = [...items, { ...item('lampa', '2026-09-20', 100, 'a'), pending: true }]
+    renderMonthEnd()
+    await press(/^September 2026/)
+    await settle('september')
+    await press('Fortsätt med oktober')
+    await settle('oktober')
+    expect(screen.getByRole('button', { name: /^Fortsätt med/ })).toHaveTextContent('november')
+  })
+
+  it('goes back to an earlier month that is not settled when there is no later one', async () => {
+    renderMonthEnd()
+    await waitFor(() => expect(title()).toBe('November'))
+    await settle('november')
+    expect(screen.getByRole('button', { name: /^Fortsätt med/ })).toHaveTextContent('september')
+  })
+
+  it('the next visit opens on a month that is not settled', async () => {
+    items = [{ ...items[2], paid: true, payment_id: 'p9' }, { ...item('lampa', '2026-11-20', 100, 'a'), pending: true }, items[1]]
+    renderMonthEnd()
+    await waitFor(() => expect(title()).toBe('Oktober'))
+  })
 })

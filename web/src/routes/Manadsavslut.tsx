@@ -21,7 +21,7 @@ import { subscribeBankNotice, takeBankNotice } from '../lib/bank-callback'
 import { stockholmTodayISO, todayISO } from '../lib/date'
 import { inScope, monthKey, monthsLeft, netBalance, otherPerson, type Item, type Payment, type Person, type Treatment } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
-import { monthTabs, openingMonth, settledMonths } from '../lib/month-end-page'
+import { closedMonths, monthTabs, nextMonth, openingMonth, settledMonths } from '../lib/month-end-page'
 import { isCalm, rippleOn } from '../lib/page-motion'
 import { PersistenceError } from '../lib/persistence-error'
 import { shortcutLabel } from '../lib/shortcut'
@@ -95,14 +95,20 @@ export default function Manadsavslut() {
   // nothing is left in it, once something was done there.
   const [chosenMonth, setChosenMonth] = useState<string | null>(null)
   const mine = useMemo(() => monthsLeft([...sorting.itemsNow.filter((item) => !item.paid), ...news].map((one) => one.date_purchased)), [sorting.itemsNow, news])
-  const left = useMemo(() => monthsLeft([...mine, ...Object.keys(counts ?? {})].map((key) => key && key + '-01')), [mine, counts])
+  // A settled month is done with, also when something waits in it. What the other one has
+  // left there is not a reason to go back; when they have sorted it, it is open again.
+  const closed = useMemo(() => closedMonths(sorting.itemsNow), [sorting.itemsNow])
+  const todo = useMemo(() => mine.filter((key) => !closed.includes(key)), [mine, closed])
+  const left = useMemo(() => monthsLeft([...mine, ...Object.keys(counts ?? {}).filter((key) => !closed.includes(key))].map((key) => key && key + '-01')), [mine, counts, closed])
   const settled = useMemo(() => settledMonths(items), [items])
   // While a month closes on screen, it is shown as it was.
   const [closing, setClosing] = useState<{ items: Item[]; month: string; left: string[]; state: Closing } | null>(null)
-  const month = closing?.month ?? chosenMonth ?? openingMonth(mine, settled, stockholmTodayISO())
+  const month = closing?.month ?? chosenMonth ?? openingMonth(todo.length ? todo : mine, settled, stockholmTodayISO())
   /** The month that was settled a moment ago: that is what is shown, also when something in it is left. */
   const [justSettled, setJustSettled] = useState<string | null>(null)
   const stay = () => { setChosenMonth(month); setJustSettled(null) }
+  /** The month "everything open" was chosen from, to go back to. */
+  const [before, setBefore] = useState<string | null>(null)
   const triage = useTriage({ sorting, feed, monthEnd, nameOf, month, onDecide: stay })
   const partnerName = selfSlot ? nameOf(otherPerson(selfSlot)) : v.month.theOther
   // With nothing saved here either, we don't know that nothing has been settled.
@@ -128,7 +134,7 @@ export default function Manadsavslut() {
   }
   const openGuide = () => { closeSide(); setGuide(true) }
   const openPayment = (id: string) => { closeSide(); setPaymentDlg({ open: true, id }) }
-  const showMonth = (key: string) => { closeSide(); setChosenMonth(key); setJustSettled(null) }
+  const showMonth = (key: string) => { closeSide(); if (key === 'all' && month !== 'all') setBefore(month); setChosenMonth(key); setJustSettled(null) }
   const purchaseActions = {
     onRelabel: (purchase: Purchase, how: Treatment, message: string) => { stay(); triage.settled(purchase.id); void sorting.relabel(purchase, how, message) },
     onOpen: openItem, onOpenPayment: openPayment,
@@ -166,7 +172,7 @@ export default function Manadsavslut() {
     const show = (state: Closing) => setClosing({ items: sorting.itemsNow, month, left, state })
     if (!calm) show(1)
     const kept = await monthEnd.settle(draft)
-    if (kept) { triage.forget(); setJustSettled(month) }
+    if (kept) { triage.forget(); setJustSettled(month); setBefore(null) }
     if (!kept || calm) { setClosing(null); if (kept) setSettledCount((n) => n + 1); return kept }
     const at = (ms: number, run: () => void) => timers.current.push(setTimeout(run, ms))
     at(700, () => show(2))
@@ -274,7 +280,7 @@ export default function Manadsavslut() {
           </section>
         ) : (<>
           {view === 'month' && (file.open ? <section className="ma-sorting"><ImportReview file={file} duName={duName} /></section> : (
-            <MonthView month={month} months={monthTabs(closing?.left ?? left, settled, month)} left={closing?.left ?? left} onMonth={showMonth} sorting={sorting} triage={triage} feed={feed} counts={counts}
+            <MonthView month={month} months={monthTabs(closing?.left ?? left, settled, month)} left={closing?.left ?? left} before={before} next={nextMonth(todo, month)} onMonth={showMonth} sorting={sorting} triage={triage} feed={feed} counts={counts}
               items={closing?.items ?? sorting.itemsNow} payments={payments} itemsOf={itemsOf} historyUnknown={historyUnknown} read={!!read} closing={closing?.state ?? null} celebrate={settledCount} justSettled={justSettled === month}
               self={selfSlot ?? null} partnerName={partnerName} undo={undo} explain={explain} nameOf={nameOf} figure={setFigure} actions={purchaseActions}
               onSettle={settle} onRenew={(id) => void feed.renew(id, openBank)} onConnect={() => openBank()} onFile={openImport} onGuide={openGuide} />
