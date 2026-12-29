@@ -23,9 +23,23 @@
   .sl-knot { fill: var(--ink); }
   .sl-pivot { fill: var(--copper); stroke: var(--paper); stroke-width: 2; }
   .sl-coin { stroke: rgb(0 0 0 / 0.26); stroke-width: 1; }
-  /* The pans turn back as much as the beam turns, so that they always hang down. */
+  /* The pans turn back as much as the beam turns, so that they always hang down. The turn
+     is set on a spring from the script, frame by frame. */
+  .sl-scale { --turn: 0deg; }
   .sl-beam { transform: rotate(var(--turn)); }
-  .sl-pan { transform: rotate(calc(-1 * var(--turn))); }
+  .sl-hang { transform: rotate(calc(-1 * var(--turn))); }
+  /* Pointing at a pan: it says what is in it, and the other one steps back. */
+  .sl-pan-hit { fill: transparent; }
+  .sl-scale.is-lit .sl-pan:not(.is-on) :is(.sl-coin, .sl-bowl, .sl-strings, .sl-knot) { opacity: 0.35; }
+  .sl-pan.is-on .sl-bowl { stroke-width: 2.4; }
+  .sl-tag { pointer-events: none; }
+  .sl-tag rect, .sl-tag path { fill: var(--paper-card); stroke: var(--rule); stroke-width: 1; }
+  .sl-tag { filter: drop-shadow(0 4px 10px rgb(0 0 0 / 0.16)); }
+  .sl-tag path { stroke-linejoin: round; }
+  .sl-tag text { text-anchor: middle; font: 400 11px/1 var(--font-ui); fill: var(--ink-mid); }
+  .sl-tag .sl-tag-sum { font: 400 16px/1 var(--font-display); fill: var(--ink); }
+  .sl-tag .sl-tag-coin { font-size: 10px; fill: var(--ink-soft); }
+  .sl-sides.is-lit li:not(.is-on) { opacity: 0.45; }
   .sl-sides { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 400px; margin: 4px auto 12px; padding: 0; text-align: center; }
   .sl-sides li { display: grid; justify-items: center; align-content: start; }
   .sl-sides span { font-weight: 550; }
@@ -86,7 +100,8 @@
 @media (prefers-reduced-motion: no-preference) {
   .sl-root {
     .sl-answer > span { --rise: 18px; animation: motion-rise 0.55s var(--ease-out); }
-    .sl-beam, .sl-pan { transition: transform 0.9s cubic-bezier(0.3, 1.7, 0.5, 1); }
+    .sl-pan :is(.sl-coin, .sl-bowl, .sl-strings, .sl-knot), .sl-sides li { transition: opacity 0.25s var(--ease-out); }
+    .sl-tag { animation: sl-tag-in 0.22s var(--ease-out); }
     .sl-coin { animation: sl-drop 0.5s cubic-bezier(0.5, 0, 0.6, 1) calc(var(--n) * 55ms + 0.1s) backwards; }
     .sl-sides em svg, .sl-ways em svg { animation: view-pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1); }
     .sl-piles li { --rise: 10px; animation: motion-rise 0.5s var(--ease-out) 0.5s backwards; }
@@ -100,6 +115,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) { .sl-root .sl-ways i { transition: none; } }
+@keyframes sl-tag-in { from { opacity: 0; } }
 @keyframes sl-drop { from { transform: translateY(-70px); opacity: 0; } 75% { transform: none; } 88% { transform: translateY(-3px); } }
 
 /* Coin piles: the one pointed at, and the others a step back. */
