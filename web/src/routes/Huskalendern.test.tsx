@@ -129,6 +129,24 @@ describe('What the calendar shows', () => {
     expect(document.body).not.toHaveTextContent(/försenat|Behöver/)
   })
 
+  it('shows on the ring where a row in the lists is, without choosing it', async () => {
+    rows = [work(), house({ id: '3', title: 'Hemförsäkring', date: inDays(200) })]
+    renderPage('en')
+    await waitFor(() => expect(row('Hemförsäkring')).toBeTruthy())
+    expect(document.querySelector('.hk-ring-peek')).toBeNull()
+    fireEvent.focus(row('Hemförsäkring'))
+    const peek = document.querySelector('.hk-ring-peek')!
+    expect(peek).toHaveTextContent(/^Hemförsäkringin \d months$/)
+    expect(peek).toHaveAttribute('aria-hidden', 'true')
+    expect(document.querySelector('.hk-ring-dot.is-peek')).not.toBeNull()
+    expect(inRing()).toBe('Sotning')
+    fireEvent.blur(row('Hemförsäkring'))
+    expect(document.querySelector('.hk-ring-peek')).toBeNull()
+    // The one already in the middle of the ring needs no label beside it.
+    fireEvent.focus(row('Sotning'))
+    expect(document.querySelector('.hk-ring-peek')).toBeNull()
+  })
+
   it('says that nothing is needed now, and what is next', async () => {
     rows = [house({ title: 'Hemförsäkring', date: inDays(200) })]
     renderPage('sv')
