@@ -1,4 +1,4 @@
-import { Landmark, Lock, TriangleAlert } from 'lucide-react'
+import { Landmark, Lock, RefreshCw, TriangleAlert } from 'lucide-react'
 import Icon from '../../../components/Icon'
 import { useLang, useMessages } from '../../../components/LanguageProvider'
 import { formatConsentDate } from '../../../lib/bank-consent'
@@ -66,7 +66,11 @@ export function BankLine({ feed, onConnect, onFile }: { feed: BankFeed; onConnec
   if (!own.length) return (
     <p className="ma-bank-line">
       <Icon icon={Landmark} size={17} />
-      <span>{v.none} <button type="button" className="link-btn" onClick={onConnect}>{v.connect}</button> · <button type="button" className="link-btn" onClick={onFile}>{v.file}</button></span>
+      <span>{v.none}</span>
+      <span className="ma-bank-ways">
+        <button type="button" className="btn-quiet" onClick={onConnect}>{v.connect}</button>
+        <button type="button" className="btn-quiet" onClick={onFile}>{v.file}</button>
+      </span>
     </p>
   )
   const last = lastChecked(own.map((account) => account.last_sync_at), lang, v.today)
@@ -83,7 +87,7 @@ export function BankLine({ feed, onConnect, onFile }: { feed: BankFeed; onConnec
           </>}
         </span>
       )}
-      <button type="button" className="link-btn" disabled={checking} aria-busy={checking} onClick={() => void feed.check()}>{problem ? v.retry : v.check}</button>
+      <button type="button" className="btn-quiet" disabled={checking} aria-busy={checking} onClick={() => void feed.check()}><Icon icon={RefreshCw} size={16} />{problem ? v.retry : v.check}</button>
     </p>
   )
 }

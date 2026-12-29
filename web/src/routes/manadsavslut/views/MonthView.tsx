@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Check, ChevronRight } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight } from 'lucide-react'
 import { usePresence } from 'motion/react'
 import AnimatedRows from '../../../components/AnimatedRows'
 import Collapse from '../../../components/Collapse'
@@ -182,7 +182,7 @@ export default function MonthView({ month, months, left, before, next, onMonth, 
       <Collapse open={step === n} animateFirst={false}><StepBody>{body}</StepBody></Collapse>
     </section>
   )
-  const show = (n: StepNumber) => <button type="button" className="link-btn" aria-label={s.showStep(s.steps[n])} onClick={() => go(n)}>{s.show}</button>
+  const show = (n: StepNumber) => <button type="button" className="btn-quiet" aria-label={s.showStep(s.steps[n])} onClick={() => go(n)}>{s.show}<Icon icon={ChevronDown} size={16} /></button>
 
   return (
     <div className="ma-month-page" ref={page}>
@@ -208,7 +208,7 @@ export default function MonthView({ month, months, left, before, next, onMonth, 
           {stepOf(1, s.steps[1], !triage.left && me.kind !== 'unknown',
             me.kind === 'unknown' ? '' : triage.left ? (step === 1 ? s.sortText : s.sortWaits(triage.left)) : mine.length ? s.sorted(mine.length) : s.nothingToSort,
             triage.left > 0 && <SortStep triage={triage} feed={feed} undo={undo} nameOf={nameOf} onOpen={actions.onOpen} />,
-            triage.left ? show(1) : mine.length > 0 && !isSettled && <button type="button" className="link-btn" aria-expanded={changing} onClick={() => setChanging(!changing)}>{changing ? s.close : s.change}</button>)}
+            triage.left ? show(1) : mine.length > 0 && !isSettled && <button type="button" className="btn-quiet" aria-expanded={changing} onClick={() => setChanging(!changing)}>{changing ? s.close : s.change}<Icon icon={ChevronDown} size={16} /></button>)}
           <Collapse open={changing && step !== 1} className="ma-changing"><div className="ma-box"><PurchaseRows rows={mine} nameOf={nameOf} actions={actions} /></div></Collapse>
           <div className="ma-bank-row"><BankLine feed={feed} onConnect={onConnect} onFile={onFile} /></div>
           {stepOf(2, s.steps[2], step === 3 && partner.kind === 'done' && !talk.length && !triage.left,
@@ -257,7 +257,7 @@ function History({ payments, itemsOf, unknown, read, nameOf, onOpen }: {
     <section className="ma-history">
       <div className="view-head">
         <div><h2>{s.history}</h2></div>
-        {payments.length > FEW && <button type="button" className="link-btn" onClick={() => setAll(!all)}>{all ? s.showFewer : s.showAll(payments.length)}</button>}
+        {payments.length > FEW && <button type="button" className="btn-quiet" onClick={() => setAll(!all)}>{all ? s.showFewer : s.showAll(payments.length)}</button>}
       </div>
       {unknown
         // Nothing until this page's own read is in: saved ones may still come.
