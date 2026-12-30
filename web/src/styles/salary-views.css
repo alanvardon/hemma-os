@@ -28,10 +28,12 @@
   .lo-transfer.is-done p { color: var(--ink); font-weight: 550; }
 
   /* ── Two columns ── */
-  .lo-columns { --high: 270px; --wide: 34%; max-width: 760px; margin: 0 auto; }
+  .lo-columns { --high: 270px; --wide: 34%; --round: 10px; max-width: 760px; margin: 0 auto; }
   .lo-chart { position: relative; height: var(--high); margin-top: 40px; container-type: inline-size; border-bottom: 2px solid var(--ink); }
-  .lo-column, .lo-piece { position: absolute; bottom: 0; width: var(--wide); border-radius: 10px 10px 0 0; }
-  .lo-column { left: 0; background: var(--accent); transform-origin: bottom; transition: height 0.7s var(--ease-out); }
+  .lo-column, .lo-piece { position: absolute; bottom: 0; width: var(--wide); border-radius: var(--round) var(--round) 0 0; }
+  .lo-column { left: 0; background: var(--accent); transform-origin: bottom; transition: height 0.7s var(--ease-out), border-radius 0.25s; }
+  /* Flat where the piece stands on it, and not until the piece has come over. */
+  .lo-column.is-under { border-radius: 0; transition: height 0.7s var(--ease-out), border-radius 0.25s 0.7s; }
   .lo-column[data-slot="b"] { left: auto; right: 0; background: var(--accent-light); }
   .lo-column.is-missing { background: none; border: 2px dashed var(--ink-faint); border-bottom: 0; }
   .lo-piece { left: 0; background: var(--copper); transition: transform 1s cubic-bezier(0.6, 0, 0.2, 1), height 0.7s var(--ease-out), bottom 0.7s var(--ease-out); }
@@ -53,8 +55,8 @@
 
   .lo-columns.is-small {
     --high: 110px;
+    --round: 7px;
     .lo-chart { margin-top: 0; }
-    .lo-column, .lo-piece { border-radius: 7px 7px 0 0; }
     .lo-each { display: none; }
     .lo-gives { bottom: 6px; }
     .lo-gives b { font-size: 21px; }
