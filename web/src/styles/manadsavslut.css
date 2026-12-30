@@ -272,7 +272,8 @@ dialog.ma-dialog:where(:not(.side-panel)) {
   .ma-month-tab[aria-current] { color: var(--ink); font-size: 44px; }
   .ma-months[data-many] .ma-month-tab[aria-current] { font-size: 36px; }
   .ma-month-tab > i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--copper); }
-  .ma-bank-check { flex: none; color: var(--ink-mid); }
+  .ma-bank-tools { flex: none; display: flex; align-items: center; gap: 2px; }
+  .ma-bank-check, .ma-bank-link { flex: none; color: var(--ink-mid); }
   .ma-bank-ways { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
   .ma-bank-problem { display: flex; align-items: center; gap: 14px; margin: 8px 0 14px; font-size: 14.5px; line-height: 1.45; color: var(--warn); }
   .ma-bank-problem p { display: flex; gap: 8px; min-width: 0; margin: 0; }

@@ -1,4 +1,4 @@
-import { Lock, RefreshCw, TriangleAlert } from 'lucide-react'
+import { Landmark, Lock, RefreshCw, TriangleAlert } from 'lucide-react'
 import Icon from '../../../components/Icon'
 import { useLang, useMessages } from '../../../components/LanguageProvider'
 import { formatConsentDate } from '../../../lib/bank-consent'
@@ -67,17 +67,25 @@ export function BankWays({ feed, onConnect, onFile }: { feed: BankFeed; onConnec
   )
 }
 
-/** Asking the user's bank now, beside the months. */
-export function BankButton({ feed }: { feed: BankFeed }) {
+/** Asking the user's bank now, beside the months, with the way to their bank connections next to it. */
+export function BankButton({ feed, onConnect }: { feed: BankFeed; onConnect: () => void }) {
   const v = useMessages(vm).bank
   const { lang } = useLang()
   const { own, checking } = feed
   if (!canAsk(feed) || !own.length) return null
   const last = lastChecked(own.map((account) => account.last_sync_at), lang, v.today)
-  return (
+  const check = (
     <button type="button" className="icon-button ma-bank-check" disabled={checking} aria-busy={checking} aria-label={checking ? v.asking : v.check} title={`${v.check}. ${last ? v.last(last) : v.never}`} onClick={() => void feed.check()}>
       <Icon icon={RefreshCw} size={19} />
     </button>
+  )
+  return (
+    <span className="ma-bank-tools">
+      {check}
+      <button type="button" className="icon-button ma-bank-link" aria-label={v.connections} title={v.connections} onClick={onConnect}>
+        <Icon icon={Landmark} size={19} />
+      </button>
+    </span>
   )
 }
 

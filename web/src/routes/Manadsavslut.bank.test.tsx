@@ -112,6 +112,15 @@ describe('checking the bank on opening', () => {
     await waitFor(() => expect(document.querySelector('.ma-bank-problem')).toHaveTextContent('Inget nytt · 2 transaktioner kunde inte läsas'))
   })
 
+  it('beside "Kolla banken" a bank icon opens the bank connections', async () => {
+    renderMonthEnd()
+    await screen.findByRole('button', { name: 'Kolla banken' })
+    const asked = vi.mocked(Bank.syncBanks).mock.calls.length
+    await press('Bankkopplingar')
+    expect(await screen.findByRole('dialog', { name: 'Bankkopplingar' })).toBeInTheDocument()
+    expect(Bank.syncBanks).toHaveBeenCalledTimes(asked)
+  })
+
   it('a card of the partner is theirs to check: the user is offered to connect their own', async () => {
     vi.mocked(Bank.listBankAccounts).mockResolvedValue([bankAccount('acc1', 'Partnerns kort', 'a', { user_id: 'someone-else', last_sync_at: null })])
     cloud = [item('x1', { description: 'Bio Rio', enter_amount: 300, date_purchased: '2026-11-01' })]
