@@ -214,7 +214,9 @@ describe('A complete month', () => {
     expect(await month()).toHaveTextContent('Alex betalar Sam')
     expect(await month()).toHaveTextContent(kr('4 250'))
     expect(within(await month()).getByText(/^Ni får 35\s450\skr var$/)).toBeInTheDocument()
-    expect(screen.getByText(/^35\s450\skr var$/)).toBeInTheDocument()
+    // The drawing has what each earned, what is given, and what both end up with.
+    const written = [...document.querySelectorAll('main .lo-split :is(p, .lo-gives > b)')].map((one) => one.textContent!.replace(/\s/g, ' '))
+    expect(written).toEqual(['Alex tjänade39 700 kr', 'Sam tjänade31 200 kr', 'Alex ger Sam', '4 250 kr', '35 450 krvar till er båda'])
     expect(page().queryByText(/Ändrad/)).not.toBeInTheDocument()
 
     // 33 000 + 1 250 = 34 250.
@@ -234,7 +236,6 @@ describe('A complete month', () => {
     })
     expect(await within(await month()).findByText(kr('2 725'))).toBeInTheDocument()
     expect(within(await month()).getByText(/^Ni får 36\s975\skr var$/)).toBeInTheDocument()
-    expect(screen.getAllByText(/^36\s975\skr var$/).length).toBeGreaterThan(0)
     expect(screen.getByText(/^Klar 1 sep · Ändrad \d+ \w+$/)).toBeInTheDocument()
   })
 

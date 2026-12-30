@@ -98,7 +98,7 @@ export default function Loner() {
       flashSaved()
       if (status === 'finalized') {
         showToast(t.msg.complete)
-        setTimeout(() => burst(boxOf(main.current?.querySelector('.lo-chart'))), 500)
+        setTimeout(() => burst(boxOf(main.current?.querySelector('.lo-lines'))), 500)
       } else showToast(status === 'pending' ? t.msg.sentIn(who.name(otherOf(slot))) : t.msg.saved)
     },
     onEdited: (id) => { flashSaved(); undo.dismiss(); void salaries.reloadEmails(); emails.offerFor(id) },

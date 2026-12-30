@@ -1,44 +1,8 @@
-/* salary-year.ts — what Löner draws: the two columns of a month and what moves
-   between them, and the months and sums of a year. Pure, and only for showing:
-   the transfer itself is worked out by buildSubmission in hushallsbudget.ts. */
+/* salary-year.ts — the months and sums of a year in Löner. Pure, and only for
+   showing: the transfer itself is worked out by buildSubmission in hushallsbudget.ts. */
 
 import type { SalarySubmission } from './hushallsbudget'
 import type { MonthView, Slot } from './loner'
-
-const other = (slot: Slot): Slot => (slot === 'a' ? 'b' : 'a')
-
-export interface Columns {
-  /** How high each column is without what moves, 0–1 of the tallest salary. */
-  a: number
-  b: number
-  /** Where the halves meet. */
-  each: number
-  /** What moves: on top of the giver before the transfer, and of the receiver after. Null when they are even. */
-  piece: { from: Slot; before: Block; after: Block } | null
-}
-interface Block { bottom: number; height: number }
-
-/** The heights for two salaries and the transfer that was worked out from them.
- *  A salary below zero has no height, so then the piece is lower where it lands. */
-export function salaryColumns(incomeA: number, incomeB: number, transfer: { amount: number; from: Slot }): Columns {
-  const top = Math.max(incomeA, incomeB)
-  const high = (amount: number) => (top > 0 ? Math.min(1, Math.max(0, amount / top)) : 0)
-  const each = high((incomeA + incomeB) / 2)
-  if (transfer.amount < 0.5) return { a: high(incomeA), b: high(incomeB), each, piece: null }
-  const { from } = transfer
-  const gives = high(from === 'a' ? incomeA : incomeB)
-  const gets = high(other(from) === 'a' ? incomeA : incomeB)
-  return {
-    a: from === 'a' ? Math.min(gives, each) : gets,
-    b: from === 'b' ? Math.min(gives, each) : gets,
-    each,
-    piece: {
-      from,
-      before: { bottom: Math.min(gives, each), height: Math.max(0, gives - each) },
-      after: { bottom: gets, height: Math.max(0, each - gets) },
-    },
-  }
-}
 
 /** One month in the year. A month can have several rows from before there could only be one (D6). */
 export interface MonthEntry {
