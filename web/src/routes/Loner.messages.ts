@@ -45,7 +45,8 @@ export const m = defineMessages({
     },
     month: {
       pays: (from: string, to: string) => `${from} betalar ${to}`,
-      even: 'Jämnt', evenText: (share: string) => `Ni har fått lika mycket, ${share} var. Ingenting behöver flyttas.`,
+      even: 'Jämnt', evenText: 'Ni har fått lika mycket. Ingenting behöver flyttas.',
+      getEach: (share: string) => `Ni får ${share} var`,
       none: 'Ingen har skickat in än',
       waitingHint: 'Överföringen räknas ut när båda har skickat in',
       zeroHint: 'Båda har skickat in men summan är 0 kr — justera ett belopp.',
@@ -211,7 +212,8 @@ export const m = defineMessages({
     },
     month: {
       pays: (from: string, to: string) => `${from} pays ${to}`,
-      even: 'Even', evenText: (share: string) => `You got the same, ${share} each. Nothing has to move.`,
+      even: 'Even', evenText: 'You got the same. Nothing has to move.',
+      getEach: (share: string) => `You get ${share} each`,
       none: 'Nobody has submitted yet',
       waitingHint: 'The transfer is worked out once both have submitted',
       zeroHint: 'Both have submitted but the total is 0 kr — adjust an amount.',

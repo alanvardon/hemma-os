@@ -51,7 +51,7 @@ export default function MonthDetail({ entry, who, transfers, emails, emailStatus
 
   const say = (text: string, below?: ReactNode) => (<><p className="lo-say">{text}</p>{below && <p className="lo-below">{below}</p>}</>)
   const status = () => {
-    if (row) return moves ? <p className="big" ref={figure}><Money value={row.transfer_amount} /></p> : say(v.even, v.evenText(kr(row.equal_share || 0)))
+    if (row) return moves ? <p className="big" ref={figure}><Money value={row.transfer_amount} /></p> : <p className="lo-say">{v.even}</p>
     if (view.status === 'empty') return say(v.none, v.waitingHint)
     return say(monthStatusText(view, who.nameOrYou, t.status), view.status === 'zero_total' ? v.zeroHint : v.waitingHint)
   }
@@ -76,6 +76,8 @@ export default function MonthDetail({ entry, who, transfers, emails, emailStatus
               ? <><h2>{month}</h2>{headline && <p className="view-soft">{headline}</p>}</>
               : <h2 className="view-soft">{month}{headline && ' · ' + headline}</h2>}
             {status()}
+            {row && row.equal_share > 0 && <p className="lo-share">{v.getEach(kr(row.equal_share))}</p>}
+            {row && !moves && <p className="lo-below">{v.evenText}</p>}
           </div>
           {row && <TransferState key={entry.key} row={row} transfers={transfers} who={who} />}
           {asked && <button type="button" className="btn-go is-tall" onClick={() => onNew(view.month, asked)}>{who.submitLabel(asked)}</button>}
