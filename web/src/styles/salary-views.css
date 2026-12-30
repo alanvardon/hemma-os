@@ -29,7 +29,7 @@
 
   /* ── Two columns ── */
   .lo-columns { --high: 270px; --wide: 34%; --round: 10px; max-width: 760px; margin: 0 auto; }
-  .lo-chart { position: relative; height: var(--high); margin-top: 10px; container-type: inline-size; border-bottom: 2px solid var(--ink); }
+  .lo-chart { position: relative; height: var(--high); margin-top: 40px; container-type: inline-size; border-bottom: 2px solid var(--ink); }
   .lo-column, .lo-piece { position: absolute; bottom: 0; width: var(--wide); border-radius: var(--round) var(--round) 0 0; }
   .lo-column { left: 0; background: var(--accent); transform-origin: bottom; transition: height 0.7s var(--ease-out), border-radius 0.25s; }
   /* Flat where the piece stands on it, and not until the piece has come over. */
@@ -48,21 +48,15 @@
   .lo-gives b { font: 400 30px/1.15 var(--font-display); white-space: nowrap; }
   .lo-arrow { display: grid; }
   .lo-arrow[data-from="b"] { transform: scaleX(-1); }
-  .lo-earned, .lo-names { display: flex; justify-content: space-between; }
-  .lo-earned { margin-top: 32px; font-size: 13px; line-height: 1.35; color: var(--ink-soft); }
-  .lo-earned span { display: block; }
-  .lo-earned b { font-size: 16px; font-weight: 600; color: var(--ink-mid); white-space: nowrap; }
-  .lo-names { margin-top: 12px; }
-  :is(.lo-earned, .lo-names) p { width: var(--wide); text-align: center; overflow-wrap: anywhere; }
+  .lo-names { display: flex; justify-content: space-between; margin-top: 12px; }
+  .lo-names p { width: var(--wide); text-align: center; overflow-wrap: anywhere; }
   .lo-names span { display: block; font-weight: 600; }
   .lo-names b { font: 400 24px/1.25 var(--font-display); white-space: nowrap; }
 
   .lo-columns.is-small {
     --high: 110px;
     --round: 7px;
-    .lo-chart { margin-top: 6px; }
-    .lo-earned { margin-top: 0; font-size: 12.5px; }
-    .lo-earned b { font-size: 14px; }
+    .lo-chart { margin-top: 0; }
     .lo-each { display: none; }
     .lo-gives { bottom: 6px; }
     .lo-gives b { font-size: 21px; }
