@@ -213,6 +213,7 @@ describe('A complete month', () => {
     // Alex pays Sam 4 250 kr, and each gets 35 450 kr.
     expect(await month()).toHaveTextContent('Alex betalar Sam')
     expect(await month()).toHaveTextContent(kr('4 250'))
+    expect(within(await month()).getByText(/^Ni får 35\s450\skr var$/)).toBeInTheDocument()
     expect(screen.getByText(/^35\s450\skr var$/)).toBeInTheDocument()
     expect(page().queryByText(/Ändrad/)).not.toBeInTheDocument()
 
@@ -232,6 +233,7 @@ describe('A complete month', () => {
       income_a: 39700, income_b: 34250, transfer_amount: 2725, transfer_from: 'a', transfer_to: 'b', equal_share: 36975,
     })
     expect(await within(await month()).findByText(kr('2 725'))).toBeInTheDocument()
+    expect(within(await month()).getByText(/^Ni får 36\s975\skr var$/)).toBeInTheDocument()
     expect(screen.getAllByText(/^36\s975\skr var$/).length).toBeGreaterThan(0)
     expect(screen.getByText(/^Klar 1 sep · Ändrad \d+ \w+$/)).toBeInTheDocument()
   })
@@ -247,7 +249,7 @@ describe('A complete month', () => {
   it('says that you are even when nothing has to move', async () => {
     vi.mocked(salaryStore.list).mockResolvedValue([baseRow({ income_a: 35450, income_b: 35450, transfer_amount: 0 })])
     renderSalaries()
-    expect(await month()).toHaveTextContent(/Jämnt.*35\s450\skr var/)
+    expect(await month()).toHaveTextContent(/Jämnt.*Ni får 35\s450\skr var.*Ingenting behöver flyttas/)
     expect(page().queryByText(/betalar/)).not.toBeInTheDocument()
   })
 

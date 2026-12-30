@@ -11,8 +11,10 @@
     h2 { margin: 0; font: 400 26px/1.2 var(--font-display); }
     .big { margin-top: 6px; font-size: 46px; }
     .lo-say { margin-top: 6px; font-size: 32px; }
+    .lo-share { font-size: 26px; }
   }
   .lo-say { max-width: 18ch; font: 400 clamp(36px, 5vw, 52px)/1.08 var(--font-display); letter-spacing: -0.01em; color: var(--ink); text-wrap: balance; overflow-wrap: anywhere; }
+  .lo-share { margin-top: 12px; font: 400 clamp(28px, 4vw, 36px)/1.15 var(--font-display); color: var(--ink); }
   .lo-below { margin-top: 10px; max-width: 60ch; color: var(--ink-mid); }
   .lo-note { margin-top: 18px; }
   .lo-top > .btn-go { white-space: normal; }
@@ -35,7 +37,7 @@
   .lo-piece { left: 0; background: var(--copper); transition: transform 1s cubic-bezier(0.6, 0, 0.2, 1), height 0.7s var(--ease-out), bottom 0.7s var(--ease-out); }
   .lo-piece[data-at="b"] { transform: translateX(calc(100cqw - 100%)); }
   .lo-line { position: absolute; left: 0; right: 0; border-top: 1.5px dashed var(--ink-soft); transition: bottom 0.7s var(--ease-out); pointer-events: none; }
-  .lo-each { position: absolute; top: 6px; left: var(--wide); right: var(--wide); padding: 0 4px; text-align: center; font-size: 13px; line-height: 1.3; color: var(--ink-soft); }
+  .lo-each { position: absolute; top: 6px; left: var(--wide); right: var(--wide); padding: 0 4px; text-align: center; font-size: 15px; font-weight: 600; line-height: 1.3; color: var(--ink); }
   .lo-drift { position: absolute; left: var(--wide); right: var(--wide); top: -5px; height: 9px; }
   .lo-drift i { position: absolute; inset: 0; opacity: 0; }
   .lo-drift i::before { content: ''; position: absolute; left: 0; width: 9px; height: 9px; border-radius: 50%; background: var(--copper); }
@@ -145,7 +147,7 @@
   .lo-root {
     .lo-item { grid-template-columns: minmax(0, 1fr) 118px 40px; gap: 6px; }
     .lo-amount { padding: 0 10px; }
-    .lo-each { font-size: 12.5px; }
+    .lo-each { font-size: 14px; }
     .lo-names b { font-size: 21px; }
     .lo-waits { font-size: 13px; }
   }
