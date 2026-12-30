@@ -10,11 +10,10 @@ import { m } from '../Loner.messages'
 import { SLOTS } from './useWho'
 import { kr } from './shared'
 
-/** What each earned as a column, and what the one gives the other as a piece on top.
- *  It moves over when the transfer is made. What they end up with is written below the
- *  columns, once both are in. Everything in it is also written beside it. */
+/** What each ends up with, as two columns that are as high: what the one gives tops up the
+ *  other's. The amount is written below them, once both are in. Until then a column is what was sent in. Everything in it is also written beside it. */
 export default function Columns({ id, a, b, transfer, each, moved = false, nameOf, small = false }: {
-  /** Which month. The piece moves over in it, but not from one month to another. */
+  /** Which month. Confirming its transfer is shown, but not going to another month. */
   id: string
   /** Null for somebody who hasn't sent in. */
   a: number | null
@@ -22,6 +21,7 @@ export default function Columns({ id, a, b, transfer, each, moved = false, nameO
   /** Null until both are in. */
   transfer: { amount: number; from: Slot } | null
   each: number
+  /** Whether the transfer is made. */
   moved?: boolean
   nameOf: (slot: Slot) => string
   small?: boolean
@@ -36,32 +36,29 @@ export default function Columns({ id, a, b, transfer, each, moved = false, nameO
   useEffect(() => {
     const last = before.current
     before.current = { id, moved }
-    if (last.id !== id || last.moved === moved || isCalm()) return
-    const one = chart.current?.querySelector('.lo-piece')
-    one?.animate?.([{ translate: '0 0' }, { translate: '0 -54px', offset: 0.45 }, { translate: '0 0' }], { duration: 1000, easing: 'ease-in-out' })
-    const start = boxOf(one), column = chart.current?.querySelector(`[data-slot="${to}"]`), end = boxOf(column)
-    if (!moved || !start || !end) return
+    if (last.id !== id || last.moved === moved || !moved || isCalm()) return
+    const columnOf = (slot: Slot) => chart.current?.querySelector(`[data-slot="${slot}"]`) ?? null
+    const start = boxOf(columnOf(from)), end = boxOf(chart.current?.querySelector('.lo-piece'))
+    if (!start || !end) return
     let last_: Promise<void> = Promise.resolve()
     for (let i = 0; i < 8; i++) {
       last_ = fly(
-        { left: start.left + start.width * (0.15 + 0.1 * i), top: start.top, width: 0, height: start.height },
+        { left: start.left + start.width * (0.15 + 0.1 * i), top: start.top, width: 0, height: 0 },
         { left: end.left + end.width * (0.2 + 0.085 * i), top: end.top, width: 0, height: 0 },
         { color: 'var(--copper)', delay: i * 70, lift: 70, ms: 850 })
     }
-    void last_.then(() => { pulse(column ?? null, 1.03); burst(boxOf(column), 18) })
-  }, [id, moved, to])
+    void last_.then(() => { pulse(columnOf(to), 1.03); burst(end, 18) })
+  }, [id, moved, from, to])
 
-  const at = piece && (moved ? piece.after : piece.before)
-  const under = piece && (moved ? to : from)
   return (
     <div className={'lo-columns' + (small ? ' is-small' : '')}>
       <div className="lo-chart" ref={chart}>
         {SLOTS.map((slot) => {
           const missing = (slot === 'a' ? a : b) === null
-          return <i key={slot} data-slot={slot} className={'lo-column' + (missing ? ' is-missing' : '') + (slot === under ? ' is-under' : '')} style={{ height: `${missing ? 64 : heights[slot] * 100}%` }} />
+          return <i key={slot} data-slot={slot} className={'lo-column' + (missing ? ' is-missing' : '') + (piece && slot === to ? ' is-under' : '')} style={{ height: `${missing ? 64 : heights[slot] * 100}%` }} />
         })}
-        {piece && at && (<>
-          <i className="lo-piece" data-at={under} style={{ bottom: `${at.bottom * 100}%`, height: `${at.height * 100}%` }} />
+        {piece && (<>
+          <i className="lo-piece" data-at={to} style={{ bottom: `${piece.bottom * 100}%`, height: `${piece.height * 100}%` }} />
           <span className="lo-line" style={{ bottom: `${heights.each * 100}%` }}>
             {!moved && <span className="lo-drift" data-from={from}><i /><i /><i /></span>}
             <span className="lo-each">{t.each(kr(each))}</span>

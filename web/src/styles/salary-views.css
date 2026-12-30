@@ -32,7 +32,7 @@
   .lo-chart { position: relative; height: var(--high); margin-top: 40px; container-type: inline-size; border-bottom: 2px solid var(--ink); }
   .lo-column, .lo-piece { position: absolute; bottom: 0; width: var(--wide); border-radius: var(--round) var(--round) 0 0; }
   .lo-column { left: 0; background: var(--accent); transform-origin: bottom; transition: height 0.7s var(--ease-out), border-radius 0.25s; }
-  /* Flat where the piece stands on it, and not until the piece has come over. */
+  /* Flat where the piece stands on it, and not until the piece is there. */
   .lo-column.is-under { border-radius: 0; transition: height 0.7s var(--ease-out), border-radius 0.25s 0.7s; }
   .lo-column[data-slot="b"] { left: auto; right: 0; background: var(--accent-light); }
   .lo-column.is-missing { background: none; border: 2px dashed var(--ink-faint); border-bottom: 0; }

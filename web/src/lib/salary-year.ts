@@ -5,39 +5,28 @@
 import type { SalarySubmission } from './hushallsbudget'
 import type { MonthView, Slot } from './loner'
 
-const other = (slot: Slot): Slot => (slot === 'a' ? 'b' : 'a')
-
 export interface Columns {
-  /** How high each column is without what moves, 0–1 of the tallest salary. */
+  /** How high each column is without what moves, 0–1. */
   a: number
   b: number
-  /** Where the halves meet. */
+  /** Where both of them end up. */
   each: number
-  /** What moves: on top of the giver before the transfer, and of the receiver after. Null when they are even. */
-  piece: { from: Slot; before: Block; after: Block } | null
+  /** What moves: it tops up the receiver, so that both are as high. Null when they are even. */
+  piece: { from: Slot; bottom: number; height: number } | null
 }
-interface Block { bottom: number; height: number }
 
-/** The heights for two salaries and the transfer that was worked out from them.
- *  A salary below zero has no height, so then the piece is lower where it lands. */
+/** The heights for two salaries and the transfer that was worked out from them. The one who
+ *  gives is drawn without what they give. A salary below zero has no height. */
 export function salaryColumns(incomeA: number, incomeB: number, transfer: { amount: number; from: Slot }): Columns {
-  const top = Math.max(incomeA, incomeB)
+  const moves = transfer.amount >= 0.5
+  const half = (incomeA + incomeB) / 2
+  const top = moves ? half : Math.max(incomeA, incomeB)
   const high = (amount: number) => (top > 0 ? Math.min(1, Math.max(0, amount / top)) : 0)
-  const each = high((incomeA + incomeB) / 2)
-  if (transfer.amount < 0.5) return { a: high(incomeA), b: high(incomeB), each, piece: null }
+  const a = high(incomeA), b = high(incomeB), each = high(half)
+  if (!moves) return { a, b, each, piece: null }
   const { from } = transfer
-  const gives = high(from === 'a' ? incomeA : incomeB)
-  const gets = high(other(from) === 'a' ? incomeA : incomeB)
-  return {
-    a: from === 'a' ? Math.min(gives, each) : gets,
-    b: from === 'b' ? Math.min(gives, each) : gets,
-    each,
-    piece: {
-      from,
-      before: { bottom: Math.min(gives, each), height: Math.max(0, gives - each) },
-      after: { bottom: gets, height: Math.max(0, each - gets) },
-    },
-  }
+  const gets = from === 'a' ? b : a
+  return { a, b, each, piece: { from, bottom: gets, height: each - gets } }
 }
 
 /** One month in the year. A month can have several rows from before there could only be one (D6). */
