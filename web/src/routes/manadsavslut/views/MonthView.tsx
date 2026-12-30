@@ -236,7 +236,7 @@ export default function MonthView({ month, months, left, before, next, onMonth, 
             )
           })}
         </nav>
-        <BankButton feed={feed} />
+        <BankButton feed={feed} onConnect={onConnect} />
       </div>
       <BankWays feed={feed} onConnect={onConnect} onFile={onFile} />
       <BankProblem feed={feed} />

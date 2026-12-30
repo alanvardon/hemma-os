@@ -184,6 +184,7 @@ export const vm = defineMessages({
       enterCode: 'Skriv koden',
       retry: 'Försök igen',
       connect: 'Koppla en bank',
+      connections: 'Bankkopplingar',
       file: 'Importera en fil',
     },
     purchases: {
@@ -410,6 +411,7 @@ export const vm = defineMessages({
       enterCode: 'Enter the code',
       retry: 'Try again',
       connect: 'Connect a bank',
+      connections: 'Bank connections',
       file: 'Import a file',
     },
     purchases: {
