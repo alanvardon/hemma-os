@@ -51,15 +51,16 @@ export default function Columns({ id, a, b, transfer, each, moved = false, nameO
   }, [id, moved, to])
 
   const at = piece && (moved ? piece.after : piece.before)
+  const under = piece && (moved ? to : from)
   return (
     <div className={'lo-columns' + (small ? ' is-small' : '')}>
       <div className="lo-chart" ref={chart}>
         {SLOTS.map((slot) => {
           const missing = (slot === 'a' ? a : b) === null
-          return <i key={slot} data-slot={slot} className={'lo-column' + (missing ? ' is-missing' : '')} style={{ height: `${missing ? 64 : heights[slot] * 100}%` }} />
+          return <i key={slot} data-slot={slot} className={'lo-column' + (missing ? ' is-missing' : '') + (slot === under ? ' is-under' : '')} style={{ height: `${missing ? 64 : heights[slot] * 100}%` }} />
         })}
         {piece && at && (<>
-          <i className="lo-piece" data-at={moved ? to : from} style={{ bottom: `${at.bottom * 100}%`, height: `${at.height * 100}%` }} />
+          <i className="lo-piece" data-at={under} style={{ bottom: `${at.bottom * 100}%`, height: `${at.height * 100}%` }} />
           <span className="lo-line" style={{ bottom: `${heights.each * 100}%` }}>
             {!moved && <span className="lo-drift" data-from={from}><i /><i /><i /></span>}
             <span className="lo-each">{t.each(kr(each))}</span>
