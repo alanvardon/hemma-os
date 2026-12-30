@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildSubmission, type SalarySubmission } from './hushallsbudget'
 import { buildMonthViews } from './loner'
-import { entriesOf, monthsToChoose, nextMonthFor, salaryColumns, yearsOf, yearSum } from './salary-year'
+import { entriesOf, monthsToChoose, nextMonthFor, yearsOf, yearSum } from './salary-year'
 import type { SalaryDraft } from './salary-drafts-store'
 
 const row = (month: string, a: number, b: number, id = month, created = month + '-25T08:00:00Z'): SalarySubmission => ({
@@ -9,36 +9,6 @@ const row = (month: string, a: number, b: number, id = month, created = month + 
   id, created_at: created,
 })
 const draft = (month: string, slot: 'a' | 'b', amount: number): SalaryDraft => ({ month, slot, income_items: [{ label: 'Lön', amount }], note: null, submitted_via: 'app', updated_at: 'x' })
-
-describe('salaryColumns', () => {
-  it('makes both as high, with what moves on top of the one who gets it', () => {
-    // 40 000 and 30 000: half of the difference, 5 000, moves. Each ends up with 35 000.
-    const { a, b, each, piece } = salaryColumns(40_000, 30_000, { amount: 5_000, from: 'a' })
-    expect([a, each]).toEqual([1, 1])
-    expect(b).toBeCloseTo(30 / 35)
-    expect(piece).toMatchObject({ from: 'a', bottom: b })
-    expect(piece!.height).toBeCloseTo(5 / 35)
-  })
-  it('works the other way round too', () => {
-    const { a, b, piece } = salaryColumns(30_000, 40_000, { amount: 5_000, from: 'b' })
-    expect(b).toBe(1)
-    expect(a).toBeCloseTo(30 / 35)
-    expect(piece).toMatchObject({ from: 'b', bottom: a })
-    expect(a + piece!.height).toBeCloseTo(1)
-  })
-  it('has nothing to move when they are even, or less than half a krona apart', () => {
-    expect(salaryColumns(35_000, 35_000, { amount: 0, from: 'a' })).toEqual({ a: 1, b: 1, each: 1, piece: null })
-    expect(salaryColumns(35_000.8, 35_000, { amount: 0.4, from: 'a' }).piece).toBeNull()
-  })
-  it('never draws below the floor or above the top', () => {
-    // A tax payment larger than the salary: 40 000 and −2 000, each gets 19 000.
-    const { a, b, piece } = salaryColumns(40_000, -2_000, { amount: 21_000, from: 'a' })
-    expect([a, b]).toEqual([1, 0])
-    expect(piece).toEqual({ from: 'a', bottom: 0, height: 1 })
-    expect(salaryColumns(0, 0, { amount: 0, from: 'a' })).toEqual({ a: 0, b: 0, each: 0, piece: null })
-    expect(salaryColumns(-500, -900, { amount: 200, from: 'a' })).toMatchObject({ a: 0, b: 0, each: 0 })
-  })
-})
 
 describe('entriesOf', () => {
   const views = buildMonthViews([row('2026-08', 40_000, 30_000), row('2026-10', 41_000, 33_000), row('2025-12', 39_000, 30_000)], [draft('2026-11', 'b', 33_000)], '2026-12')

@@ -1,33 +1,8 @@
-/* salary-year.ts — what Löner draws: the two columns of a month and what moves
-   between them, and the months and sums of a year. Pure, and only for showing:
-   the transfer itself is worked out by buildSubmission in hushallsbudget.ts. */
+/* salary-year.ts — the months and sums of a year in Löner. Pure, and only for
+   showing: the transfer itself is worked out by buildSubmission in hushallsbudget.ts. */
 
 import type { SalarySubmission } from './hushallsbudget'
 import type { MonthView, Slot } from './loner'
-
-export interface Columns {
-  /** How high each column is without what moves, 0–1. */
-  a: number
-  b: number
-  /** Where both of them end up. */
-  each: number
-  /** What moves: it tops up the receiver, so that both are as high. Null when they are even. */
-  piece: { from: Slot; bottom: number; height: number } | null
-}
-
-/** The heights for two salaries and the transfer that was worked out from them. The one who
- *  gives is drawn without what they give. A salary below zero has no height. */
-export function salaryColumns(incomeA: number, incomeB: number, transfer: { amount: number; from: Slot }): Columns {
-  const moves = transfer.amount >= 0.5
-  const half = (incomeA + incomeB) / 2
-  const top = moves ? half : Math.max(incomeA, incomeB)
-  const high = (amount: number) => (top > 0 ? Math.min(1, Math.max(0, amount / top)) : 0)
-  const a = high(incomeA), b = high(incomeB), each = high(half)
-  if (!moves) return { a, b, each, piece: null }
-  const { from } = transfer
-  const gets = from === 'a' ? b : a
-  return { a, b, each, piece: { from, bottom: gets, height: each - gets } }
-}
 
 /** One month in the year. A month can have several rows from before there could only be one (D6). */
 export interface MonthEntry {

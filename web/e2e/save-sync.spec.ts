@@ -1529,12 +1529,12 @@ test('Löner: own half survives reload as waiting, the partner half completes it
   // Sam's emailed half arrives: the month is complete with the golden transfer.
   // The rolling figures are not text, so the sums are read from the explanation.
   const why = main.getByRole('button', { name: 'Hur räknas det ut?' })
-  const each = main.locator('.lo-each')
+  const each = main.locator('.lo-share')
   backend.partnerEmailsHalf(LONER_MONTH, 'b', [{ label: 'Lön', amount: 31200 }])
   await page.reload()
   await expect(main).toContainText('Alex betalar Sam')
   await expect(main.getByRole('button', { name: /^Redigera Sams lön/ })).toContainText(kr('31 200'))
-  await expect(each).toHaveText(/^35\s450\skr var$/)
+  await expect(each).toHaveText(/^Ni får 35\s450\skr var$/)
   await why.click()
   await expect(main).toContainText(/Hälften av den\s*4\s250\skr/)
 
@@ -1547,10 +1547,10 @@ test('Löner: own half survives reload as waiting, the partner half completes it
   await expect(panel).toContainText(/Alex betalar Sam 2\s725\skr/)
   await panel.getByRole('button', { name: 'Spara', exact: true }).click()
   await expect(panel).toHaveCount(0)
-  await expect(each).toHaveText(/^36\s975\skr var$/)
+  await expect(each).toHaveText(/^Ni får 36\s975\skr var$/)
 
   await page.reload()
-  await expect(each).toHaveText(/^36\s975\skr var$/)
+  await expect(each).toHaveText(/^Ni får 36\s975\skr var$/)
   await why.click()
   await expect(main).toContainText(/Hälften av den\s*2\s725\skr/)
   await expect(main).not.toContainText(/(?<!\d)4\s250/)
@@ -1570,9 +1570,9 @@ test('Löner: confirming the transfer in-app survives a reload, and an undo puts
   await page.goto('/#/loner')
 
   const main = page.locator('main')
-  const each = main.locator('.lo-each')
+  const each = main.locator('.lo-share')
   await expect(main).toContainText('Alex betalar Sam')
-  await expect(each).toHaveText(/^35\s450\skr var$/)
+  await expect(each).toHaveText(/^Ni får 35\s450\skr var$/)
   await expect(main).toContainText('Väntar på överföring')
   await main.getByRole('button', { name: 'Markera som överförd' }).click()
   await expect(main).toContainText(/Överfört · bekräftat \d+ \w+ i appen/)
@@ -1581,7 +1581,7 @@ test('Löner: confirming the transfer in-app survives a reload, and an undo puts
   // Confirmation is server state: it is still there after a reload, and the figures never moved.
   await page.reload()
   await expect(main).toContainText(/Överfört · bekräftat/)
-  await expect(each).toHaveText(/^35\s450\skr var$/)
+  await expect(each).toHaveText(/^Ni får 35\s450\skr var$/)
 
   // Undo, through the confirm dialog.
   await main.getByRole('button', { name: 'Ångra bekräftelse' }).click()
@@ -1589,7 +1589,7 @@ test('Löner: confirming the transfer in-app survives a reload, and an undo puts
   await expect(main).toContainText('Väntar på överföring')
   await page.reload()
   await expect(main).toContainText('Väntar på överföring')
-  await expect(each).toHaveText(/^35\s450\skr var$/)
+  await expect(each).toHaveText(/^Ni får 35\s450\skr var$/)
 
   expect(errors).toEqual([])
 })

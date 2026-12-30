@@ -1,9 +1,9 @@
-/* salary-views.css — Löner: the two columns and what moves between them, the
-   year, and the panels. */
+/* salary-views.css — Löner: the two lines that meet and what moves between
+   them, the year, and the panels. */
 
 .lo-root {
   /* ── What a month comes to ── */
-  .views > section:has(> .lo-chart, > .lo-columns) { margin-top: 34px; }
+  .views > section:has(> .lo-split) { margin-top: 34px; }
   .lo-drawing + section { margin-top: 44px; }
   .lo-top { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 20px 32px; }
   .lo-top > div:first-child { flex: 1 1 320px; min-width: 0; }
@@ -27,41 +27,46 @@
   .lo-transfer.is-done { flex-direction: row; align-items: center; gap: 16px; text-align: left; }
   .lo-transfer.is-done p { color: var(--ink); font-weight: 550; }
 
-  /* ── Two columns ── */
-  .lo-columns { --high: 270px; --wide: 34%; --round: 10px; max-width: 760px; margin: 0 auto; }
-  .lo-chart { position: relative; height: var(--high); margin-top: 40px; container-type: inline-size; border-bottom: 2px solid var(--ink); }
-  .lo-column, .lo-piece { position: absolute; bottom: 0; width: var(--wide); border-radius: var(--round) var(--round) 0 0; }
-  .lo-column { left: 0; background: var(--accent); transform-origin: bottom; transition: height 0.7s var(--ease-out), border-radius 0.25s; }
-  /* Flat where the piece stands on it, and not until the piece is there. */
-  .lo-column.is-under { border-radius: 0; transition: height 0.7s var(--ease-out), border-radius 0.25s 0.7s; }
-  .lo-column[data-slot="b"] { left: auto; right: 0; background: var(--accent-light); }
-  .lo-column.is-missing { background: none; border: 2px dashed var(--ink-faint); border-bottom: 0; }
-  .lo-piece { left: 0; background: var(--copper); transition: transform 1s cubic-bezier(0.6, 0, 0.2, 1), height 0.7s var(--ease-out), bottom 0.7s var(--ease-out); }
-  .lo-piece[data-at="b"] { transform: translateX(calc(100cqw - 100%)); }
-  .lo-line { position: absolute; left: 0; right: 0; border-top: 1.5px dashed var(--ink-soft); transition: bottom 0.7s var(--ease-out); pointer-events: none; }
-  .lo-each { position: absolute; top: 6px; left: var(--wide); right: var(--wide); padding: 0 4px; text-align: center; font-size: 15px; font-weight: 600; line-height: 1.3; color: var(--ink); }
-  .lo-drift { position: absolute; left: var(--wide); right: var(--wide); top: -5px; height: 9px; }
-  .lo-drift i { position: absolute; inset: 0; opacity: 0; }
-  .lo-drift i::before { content: ''; position: absolute; left: 0; width: 9px; height: 9px; border-radius: 50%; background: var(--copper); }
-  .lo-drift[data-from="b"] { transform: scaleX(-1); }
-  .lo-gives { position: absolute; left: var(--wide); right: var(--wide); bottom: 14px; display: flex; flex-direction: column; align-items: center; color: var(--copper); }
-  .lo-gives b { font: 400 30px/1.15 var(--font-display); white-space: nowrap; }
-  .lo-arrow { display: grid; }
-  .lo-arrow[data-from="b"] { transform: scaleX(-1); }
-  .lo-names { display: flex; justify-content: space-between; margin-top: 12px; }
-  .lo-names p { width: var(--wide); text-align: center; overflow-wrap: anywhere; }
-  .lo-names span { display: block; font-weight: 600; }
-  .lo-names b { font: 400 24px/1.25 var(--font-display); white-space: nowrap; }
+  /* ── Two lines that meet ── */
+  .lo-split { --line: 6px; --wide: 40%; max-width: 480px; margin: 0 auto; }
+  .lo-earned { display: flex; justify-content: space-between; align-items: flex-end; }
+  .lo-earned p { width: var(--wide); text-align: center; font-size: 14px; line-height: 1.3; color: var(--ink-mid); overflow-wrap: anywhere; }
+  .lo-earned strong { font-weight: 600; color: var(--ink); }
+  .lo-earned b { display: block; font: 400 28px/1.15 var(--font-display); color: var(--ink); white-space: nowrap; }
+  .lo-lines { position: relative; height: 172px; margin: 16px 0; }
+  .lo-lines > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .lo-lines path[data-slot] { fill: none; stroke: var(--accent); stroke-width: var(--line); vector-effect: non-scaling-stroke; }
+  .lo-lines path[data-slot="b"] { stroke: var(--accent-light); }
+  .lo-lines path.is-missing { stroke: var(--ink-faint); stroke-width: 2px; stroke-dasharray: 6 6; }
+  .lo-start, .lo-meet { position: absolute; width: 22px; height: 22px; margin: -11px; border-radius: 50%; }
+  .lo-start { top: 0; left: calc(var(--wide) / 2); border: 5px solid var(--accent); background: var(--paper); }
+  .lo-start[data-slot="b"] { left: calc(100% - var(--wide) / 2); border-color: var(--accent-light); }
+  .lo-meet { top: 100%; left: 50%; background: var(--ink); }
+  .lo-start.is-missing, .lo-meet.is-missing { border: 2px dashed var(--ink-faint); background: var(--paper); }
+  .lo-gives { position: absolute; top: 32%; height: 0; left: calc(var(--wide) / 2 + 14px); right: calc(var(--wide) / 2 + 14px); display: grid; place-items: center; color: var(--copper); }
+  .lo-gives > * { grid-area: 1 / 1; }
+  .lo-gives p { position: absolute; bottom: 24px; width: 100%; font-size: 13.5px; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
+  .lo-gives > b { padding: 5px 14px 6px; border-radius: 99px; background: var(--copper); color: var(--paper); font: 400 21px/1.2 var(--font-display); white-space: nowrap; }
+  .lo-way { display: flex; align-items: center; width: 100%; }
+  .lo-gives[data-from="b"] .lo-way { transform: scaleX(-1); }
+  .lo-way i { flex: 1; height: 4px; background: radial-gradient(circle at 2px 2px, currentColor 2px, transparent 2.4px) 0 0 / 10px 4px repeat-x; }
+  .lo-way.is-made i { border-radius: 2px; background: currentColor; }
+  .lo-way svg { flex: none; margin-left: -12px; stroke-width: 2.75; }
+  .lo-way:not(.is-made) svg { margin-left: -6px; }
+  .lo-both { margin-top: 22px; text-align: center; font-size: 14px; color: var(--ink-mid); }
+  .lo-both b { display: block; font: 400 46px/1.1 var(--font-display); letter-spacing: -0.01em; color: var(--accent); white-space: nowrap; }
 
-  .lo-columns.is-small {
-    --high: 110px;
-    --round: 7px;
-    .lo-chart { margin-top: 0; }
-    .lo-each { display: none; }
-    .lo-gives { bottom: 6px; }
-    .lo-gives b { font-size: 21px; }
-    .lo-names { margin-top: 6px; font-size: 13.5px; }
-    .lo-names b { font-size: 18px; }
+  .lo-split.is-small {
+    --line: 5px;
+    .lo-earned p { font-size: 13px; }
+    .lo-earned b { font-size: 21px; }
+    .lo-lines { height: 122px; margin: 12px 0; }
+    .lo-start, .lo-meet { width: 18px; height: 18px; margin: -9px; border-width: 4px; }
+    .lo-gives { top: 38%; }
+    .lo-gives p { bottom: 18px; font-size: 12.5px; }
+    .lo-gives > b { padding: 3px 11px 4px; font-size: 17px; }
+    .lo-both { margin-top: 16px; font-size: 13px; }
+    .lo-both b { font-size: 30px; }
   }
 
   /* ── Rows ── */
@@ -135,8 +140,6 @@
     .lo-transfer .link-btn { align-self: flex-start; }
     .lo-transfer.is-done { justify-content: flex-start; }
     .lo-transfer .done-mark { width: 76px; }
-    .lo-columns:not(.is-small) { --high: 230px; }
-    .lo-gives b { font-size: 26px; }
     .lo-month.is-in-year .big { font-size: 42px; }
     .lo-pair { height: 150px; gap: 3px; }
     .lo-year-month { font-size: 12.5px; }
@@ -149,23 +152,16 @@
   .lo-root {
     .lo-item { grid-template-columns: minmax(0, 1fr) 118px 40px; gap: 6px; }
     .lo-amount { padding: 0 10px; }
-    .lo-each { font-size: 14px; }
-    .lo-names b { font-size: 21px; }
     .lo-waits { font-size: 13px; }
   }
 }
 @media (prefers-reduced-motion: no-preference) {
   .lo-root {
-    .lo-column { animation: motion-drop 0.9s var(--ease-out) 0.15s backwards; }
-    .lo-column[data-slot="b"] { animation-delay: 0.27s; }
-    .lo-column.is-missing { animation: lo-breathe 3s ease-in-out infinite; }
-    .lo-piece { animation: lo-land 0.8s var(--ease-spring) 0.75s backwards; }
-    .lo-line { animation: view-late 0.4s 0.7s backwards; }
-    .lo-gives { --rise: 14px; animation: motion-rise 0.6s var(--ease-out) 0.95s backwards; }
-    .lo-arrow svg { animation: lo-nudge 1.6s ease-in-out infinite; }
-    .lo-drift i { animation: lo-drift 2.7s linear infinite; }
-    .lo-drift i:nth-child(2) { animation-delay: 0.9s; }
-    .lo-drift i:nth-child(3) { animation-delay: 1.8s; }
+    .lo-lines > svg { animation: lo-draw 1.1s cubic-bezier(0.5, 0, 0.3, 1) 0.15s backwards; }
+    .lo-meet { animation: lo-pop 0.5s var(--ease-spring) 1.1s backwards; }
+    .lo-both { --rise: 14px; animation: motion-rise 0.6s var(--ease-out) 1.2s backwards; }
+    .lo-gives { animation: view-late 0.5s 0.7s backwards; }
+    .lo-way:not(.is-made) i { animation: lo-drift 0.9s linear infinite; }
     .lo-pair i { animation: motion-drop 0.7s var(--ease-out) backwards; }
     .lo-year-month:nth-child(3n) i { animation-delay: 0.08s; }
     .lo-year-month:nth-child(3n + 1) i { animation-delay: 0.16s; }
@@ -174,12 +170,12 @@
     .lo-dot:not(.is-off) { animation: lo-breathe 2.4s ease-in-out infinite; }
     .is-button:hover .lo-bell { animation: lo-ring 0.8s ease-in-out; transform-origin: 50% 10%; }
     .lo-total { display: inline-block; }
-    :is(html[data-vt-dir], [data-reveal="wait"]) :is(.lo-column, .lo-piece, .lo-line, .lo-gives, .lo-pair i) { animation-play-state: paused; }
+    :is(html[data-vt-dir], [data-reveal="wait"]) :is(.lo-lines > svg, .lo-meet, .lo-both, .lo-gives, .lo-pair i) { animation-play-state: paused; }
   }
 }
-@keyframes lo-land { from { opacity: 0; translate: 0 -70px; } }
-@keyframes lo-nudge { 50% { transform: translateX(8px); } }
+@keyframes lo-draw { from { clip-path: inset(-12px -12px 100% -12px); } to { clip-path: inset(-12px); } }
+@keyframes lo-pop { from { transform: scale(0); } }
 @keyframes lo-breathe { 50% { opacity: 0.4; } }
-@keyframes lo-drift { from { transform: none; opacity: 0; } 12%, 84% { opacity: 1; } to { transform: translateX(calc(100% - 9px)); opacity: 0; } }
+@keyframes lo-drift { to { background-position-x: 10px; } }
 @keyframes lo-chosen { from { transform: scaleY(0.72); } }
 @keyframes lo-ring { 20%, 60% { transform: rotate(14deg); } 40%, 80% { transform: rotate(-12deg); } }

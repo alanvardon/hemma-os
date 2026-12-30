@@ -13,8 +13,8 @@ import type { MonthView, Slot } from '../../lib/loner'
 import { useMedia } from '../../lib/useMedia'
 import { monthLabel } from '../loner-labels'
 import { m } from '../Loner.messages'
-import Columns from './Columns'
 import { kr } from './shared'
+import SplitLines from './SplitLines'
 import type { SaveHalf } from './useHalfEditor'
 import { otherOf, type Who } from './useWho'
 
@@ -169,7 +169,7 @@ function HalfForm({ target, views, months, who, onSave, onReload }: {
         </div>
         {sums ? (
           <div className="lo-preview">
-            <Columns small id="preview" a={slot === 'a' ? total : otherTotal} b={slot === 'b' ? total : otherTotal} transfer={sums} each={sums.share} nameOf={who.name} />
+            <SplitLines small id="preview" a={slot === 'a' ? total : otherTotal} b={slot === 'b' ? total : otherTotal} transfer={sums} each={sums.share} nameOf={who.name} />
             <p>{sums.amount < 0.5 ? t.previewEven(kr(sums.share)) : t.preview(messages.transfer.pays(who.name(sums.from), who.name(sums.to), kr(sums.amount)), kr(sums.share))}</p>
           </div>
         ) : <p className="panel-note lo-waits-note">{t.previewWaits(who.name(other))}</p>}

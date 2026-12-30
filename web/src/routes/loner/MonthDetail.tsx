@@ -11,8 +11,8 @@ import type { ResultsEmailStatus } from '../../lib/salary-email-store'
 import type { MonthEntry } from '../../lib/salary-year'
 import { monthStatusText, monthTitle, shortDate, wasEdited } from '../loner-labels'
 import { m } from '../Loner.messages'
-import Columns from './Columns'
 import { kr } from './shared'
+import SplitLines from './SplitLines'
 import TransferState from './TransferState'
 import type { ResultEmails } from './useResultEmails'
 import type { Transfers } from './useTransfers'
@@ -93,7 +93,7 @@ export default function MonthDetail({ entry, who, transfers, emails, emailStatus
       </section>
 
       <section className="lo-drawing">
-        <Columns id={entry.key} a={totalOf('a')} b={totalOf('b')} each={row?.equal_share || 0} nameOf={nameOf}
+        <SplitLines id={entry.key} a={totalOf('a')} b={totalOf('b')} each={row?.equal_share || 0} nameOf={nameOf}
           transfer={row ? { amount: row.transfer_amount || 0, from } : null} moved={!!row && transfers.statusOf(row)?.kind === 'confirmed'} />
       </section>
 
