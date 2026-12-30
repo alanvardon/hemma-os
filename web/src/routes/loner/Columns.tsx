@@ -11,7 +11,8 @@ import { SLOTS } from './useWho'
 import { kr } from './shared'
 
 /** What each earned as a column, and what the one gives the other as a piece on top.
- *  It moves over when the transfer is made. Everything in it is also written beside it. */
+ *  It moves over when the transfer is made. What they earned is written above the columns,
+ *  and what they end up with below them. Everything in it is also written beside it. */
 export default function Columns({ id, a, b, transfer, each, moved = false, nameOf, small = false }: {
   /** Which month. The piece moves over in it, but not from one month to another. */
   id: string
@@ -54,6 +55,12 @@ export default function Columns({ id, a, b, transfer, each, moved = false, nameO
   const under = piece && (moved ? to : from)
   return (
     <div className={'lo-columns' + (small ? ' is-small' : '')}>
+      <div className="lo-earned" aria-hidden="true">
+        {SLOTS.map((slot) => {
+          const amount = slot === 'a' ? a : b
+          return <p key={slot}><span>{t.earned}</span><b>{amount === null ? '–' : <Money value={amount} />}</b></p>
+        })}
+      </div>
       <div className="lo-chart" ref={chart}>
         {SLOTS.map((slot) => {
           const missing = (slot === 'a' ? a : b) === null
@@ -72,10 +79,7 @@ export default function Columns({ id, a, b, transfer, each, moved = false, nameO
         </>)}
       </div>
       <div className="lo-names" aria-hidden="true">
-        {SLOTS.map((slot) => {
-          const amount = slot === 'a' ? a : b
-          return <p key={slot}><span>{nameOf(slot)}</span><b>{amount === null ? '–' : <Money value={amount} />}</b></p>
-        })}
+        {SLOTS.map((slot) => <p key={slot}>{transfer && each > 0 ? <><span>{t.gets(nameOf(slot))}</span><b><Money value={each} /></b></> : <span>{nameOf(slot)}</span>}</p>)}
       </div>
     </div>
   )

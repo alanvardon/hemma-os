@@ -215,6 +215,10 @@ describe('A complete month', () => {
     expect(await month()).toHaveTextContent(kr('4 250'))
     expect(within(await month()).getByText(/^Ni får 35\s450\skr var$/)).toBeInTheDocument()
     expect(screen.getByText(/^35\s450\skr var$/)).toBeInTheDocument()
+    // What they earned is above the columns, and what they end up with is below them.
+    const written = (row: string) => [...document.querySelectorAll(`main ${row} p`)].map((one) => one.textContent!.replace(/\s/g, ' '))
+    expect(written('.lo-earned')).toEqual(['Tjänade39 700 kr', 'Tjänade31 200 kr'])
+    expect(written('.lo-names')).toEqual(['Alex får35 450 kr', 'Sam får35 450 kr'])
     expect(page().queryByText(/Ändrad/)).not.toBeInTheDocument()
 
     // 33 000 + 1 250 = 34 250.
