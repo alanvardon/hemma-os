@@ -75,9 +75,12 @@ export function renderSalaries(view: 'now' | 'year' = 'now', lang: Lang = 'sv') 
 }
 
 export const user = () => userEvent.setup()
-/** The month on the page: its headline, and whether the transfer is made. */
+/** The month on the page: the drawing, and what is left to do. */
 export const month = (ym = THIS_MONTH, lang: Lang = 'sv') => screen.findByRole('region', { name: monthTitle(ym, lang) })
 export const press = async (name: string | RegExp) => user().click(await screen.findByRole('button', { name }))
+/** Something in the ⋯ menu. */
+export const inMenu = async (name: string | RegExp, menu = 'Mer') => { await press(menu); return screen.findByRole('menuitem', { name }) }
+export const pressInMenu = async (name: string | RegExp, menu = 'Mer') => user().click(await inMenu(name, menu))
 /** Without the panels, which are there while they are closed. */
 export const page = () => within(screen.getByRole('main'))
 /** The panel or question that is open. */

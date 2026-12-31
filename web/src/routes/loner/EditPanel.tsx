@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { X } from 'lucide-react'
+import { Plus, X } from 'lucide-react'
 import AnimatedRows from '../../components/AnimatedRows'
 import DialogShell from '../../components/DialogShell'
 import FormField from '../../components/FormField'
@@ -11,10 +11,9 @@ import { computeBudget, type IncomeItem } from '../../lib/hushallsbudget'
 import { amountText, readAmount } from '../../lib/hushallsbudget-edit'
 import type { MonthView, Slot } from '../../lib/loner'
 import { useMedia } from '../../lib/useMedia'
-import { monthLabel } from '../loner-labels'
+import { monthLabel, shortDate, wasEdited } from '../loner-labels'
 import { m } from '../Loner.messages'
 import { kr } from './shared'
-import SplitLines from './SplitLines'
 import type { SaveHalf } from './useHalfEditor'
 import { otherOf, type Who } from './useWho'
 
@@ -78,11 +77,13 @@ function HalfForm({ target, views, months, who, onSave, onReload }: {
   const item = (label: string, amount: number): Item => ({ id: 'item' + next.current++, label, amount, written: null })
   const [items, setItems] = useState<Item[]>(() => (target.items.length ? target.items : [{ label: t.defaultIncomeLabel, amount: 0 }]).map((one) => item(one.label, one.amount)))
   const [note, setNote] = useState(target.note)
+  const [noteOpen, setNoteOpen] = useState(!!target.note)
   const [month, setMonth] = useState(target.month)
   const [saving, setSaving] = useState(false)
   const [problem, setProblem] = useState<'conflict' | 'forbidden' | null>(null)
   const form = useRef<HTMLFormElement>(null)
   const badId = useId()
+  const noteField = useRef<HTMLInputElement>(null)
 
   // Not on a phone: the keyboard would cover the panel that just opened.
   useEffect(() => {
@@ -100,6 +101,11 @@ function HalfForm({ target, views, months, who, onSave, onReload }: {
   const bad = items.some(isBad)
   const total = items.reduce((sum, one) => sum + one.amount, 0)
   const halfOf = (of: string, whose: Slot) => views.find((view) => view.month === of)?.halves[whose]
+  // Where it came from, or how far the finished month has come.
+  const view = views.find((one) => one.month === month), row = view?.duplicates.find((one) => one.id === target.rowId)
+  const history = mode === 'draft' && view?.halves[slot]
+    ? [view.halves[slot].source === 'email' ? messages.source.email : messages.source.app, shortDate(view.halves[slot].draftUpdatedAt, lang)]
+    : mode === 'complete' && row ? [messages.month.doneAt(shortDate(row.created_at, lang) || '–'), wasEdited(row) && messages.month.edited(shortDate(row.updated_at, lang))] : []
   const otherTotal = target.otherTotal ?? halfOf(month, other)?.total ?? null
 
   async function save(event: FormEvent) {
@@ -139,9 +145,14 @@ function HalfForm({ target, views, months, who, onSave, onReload }: {
                 })}
               </select>
             </FormField>
-          ) : <p className="lo-panel-month">{monthLabel(month, lang)}</p>}
+          ) : (
+            <div>
+              <p className="lo-panel-month">{monthLabel(month, lang)}</p>
+              {history.length > 0 && <p className="panel-note">{history.filter(Boolean).join(' · ')}</p>}
+            </div>
+          )}
           <div className="lo-items">
-            <p className="panel-note">{who.mine === slot ? t.incomeHint : t.incomeHintFor(who.name(slot))}</p>
+            {mode === 'new' && <p className="panel-note">{who.mine === slot ? t.incomeHint : t.incomeHintFor(who.name(slot))}</p>}
             <AnimatedRows rows={items} className="lo-item-list">
               {(one) => (
                 <div className="lo-item">
@@ -158,21 +169,21 @@ function HalfForm({ target, views, months, who, onSave, onReload }: {
             </AnimatedRows>
             <p className="form-hint is-warn" id={badId} role="status">{bad ? t.bad : ''}</p>
             <div className="lo-items-foot">
-              <button type="button" className="link-btn" onClick={() => {
+              <button type="button" className="btn-quiet" onClick={() => {
                 setItems((now) => [...now, item('', 0)])
                 setTimeout(() => [...form.current?.querySelectorAll<HTMLInputElement>('.lo-item-name') ?? []].at(-1)?.focus(), 30)
-              }}>{t.add}</button>
-              <p>{t.total} <b className="lo-total">{kr(total)}</b></p>
+              }}><Icon icon={Plus} size={16} />{t.add}</button>
+              {!noteOpen && (
+                <button type="button" className="btn-quiet" onClick={() => { setNoteOpen(true); setTimeout(() => noteField.current?.focus(), 30) }}><Icon icon={Plus} size={16} />{t.addNote}</button>
+              )}
+              {items.length > 1 && <p>{t.total} <b className="lo-total">{kr(total)}</b></p>}
             </div>
           </div>
-          <FormField label={t.note}><input type="text" autoComplete="off" value={note} placeholder={t.notePlaceholder} onChange={(event) => setNote(event.target.value)} /></FormField>
+          {noteOpen && <FormField label={t.note}><input ref={noteField} type="text" autoComplete="off" value={note} placeholder={t.notePlaceholder} onChange={(event) => setNote(event.target.value)} /></FormField>}
         </div>
-        {sums ? (
-          <div className="lo-preview">
-            <SplitLines small id="preview" a={slot === 'a' ? total : otherTotal} b={slot === 'b' ? total : otherTotal} transfer={sums} each={sums.share} nameOf={who.name} />
-            <p>{sums.amount < 0.5 ? t.previewEven(kr(sums.share)) : t.preview(messages.transfer.pays(who.name(sums.from), who.name(sums.to), kr(sums.amount)), kr(sums.share))}</p>
-          </div>
-        ) : <p className="panel-note lo-waits-note">{t.previewWaits(who.name(other))}</p>}
+        <p className="lo-preview">
+          {!sums ? t.previewWaits(who.name(other)) : sums.amount < 0.5 ? t.previewEven(kr(sums.share)) : t.preview(messages.transfer.pays(who.name(sums.from), who.name(sums.to), kr(sums.amount)), kr(sums.share))}
+        </p>
         {problem && (
           <div className="lo-problem" role="alert">
             <p>{messages.msg[problem]}</p>
@@ -180,7 +191,7 @@ function HalfForm({ target, views, months, who, onSave, onReload }: {
           </div>
         )}
       </PanelBody>
-      <PanelFooter><button type="submit" className="btn btn-primary" disabled={saving} aria-busy={saving}>{t.save}</button></PanelFooter>
+      <PanelFooter><button type="submit" className="btn btn-primary" disabled={saving} aria-busy={saving}>{mode === 'new' ? t.send : t.save}</button></PanelFooter>
     </form>
   )
 }

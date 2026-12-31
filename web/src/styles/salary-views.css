@@ -1,100 +1,95 @@
-/* salary-views.css — Löner: the two lines that meet and what moves between
-   them, the year, and the panels. */
+/* salary-views.css — Löner: the months, the two lines that meet and what moves
+   between them, the year, and the panels. */
 
 .lo-root {
-  /* ── What a month comes to ── */
-  .views > section:has(> .lo-split) { margin-top: 34px; }
-  .lo-drawing + section { margin-top: 44px; }
-  .lo-top { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 20px 32px; }
-  .lo-top > div:first-child { flex: 1 1 320px; min-width: 0; }
-  .lo-month.is-in-year {
-    h2 { margin: 0; font: 400 26px/1.2 var(--font-display); }
-    .big { margin-top: 6px; font-size: 46px; }
-    .lo-say { margin-top: 6px; font-size: 32px; }
-    .lo-share { font-size: 26px; }
+  /* ── The months, as in Månadsavslut ── */
+  .lo-page { max-width: 640px; margin: 0 auto; }
+  .lo-months { position: relative; display: flex; align-items: center; gap: 22px; margin: 0 -6px; padding: 0 6px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .lo-month-tab {
+    flex: none; display: flex; align-items: center; gap: 8px; min-height: 60px; padding: 0; border: 0; background: none; cursor: pointer;
+    color: var(--ink-soft); font: 400 26px/1.15 var(--font-display); letter-spacing: -0.01em; transition: color 0.2s, font-size 0.35s var(--ease-out);
   }
-  .lo-say { max-width: 18ch; font: 400 clamp(36px, 5vw, 52px)/1.08 var(--font-display); letter-spacing: -0.01em; color: var(--ink); text-wrap: balance; overflow-wrap: anywhere; }
-  .lo-share { margin-top: 12px; font: 400 clamp(28px, 4vw, 36px)/1.15 var(--font-display); color: var(--ink); }
-  .lo-below { margin-top: 10px; max-width: 60ch; color: var(--ink-mid); }
-  .lo-note { margin-top: 18px; }
-  .lo-top > .btn-go { white-space: normal; }
+  .lo-month-tab > span::first-letter { text-transform: uppercase; }
+  .lo-month-tab[aria-current] { color: var(--ink); font-size: 40px; }
+  .lo-month-tab > i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--copper); }
+  .lo-month-tab:focus-visible { outline: 2px solid var(--accent-light); outline-offset: -4px; border-radius: 8px; }
+  @media (hover: hover) { .lo-month-tab:not([aria-current]):hover { color: var(--ink); } }
 
-  .lo-transfer { flex: 0 1 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-height: 92px; justify-content: flex-end; text-align: right; }
-  .lo-transfer p { color: var(--ink-mid); }
-  .lo-transfer .link-btn { min-height: 36px; font-size: 14px; }
-  .lo-stale { max-width: 34ch; }
-  .lo-transfer .lo-stale { color: var(--warn); }
-  .lo-transfer.is-done { flex-direction: row; align-items: center; gap: 16px; text-align: left; }
-  .lo-transfer.is-done p { color: var(--ink); font-weight: 550; }
+  /* ── One month: the drawing, and what is left to do ── */
+  .lo-month { margin-top: 26px; }
+  .lo-do { display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: 440px; min-height: 58px; margin: 28px auto 0; text-align: center; }
+  .lo-do > .btn-go { width: 100%; min-height: 54px; border-radius: 13px; font-size: 16px; white-space: normal; }
+  .lo-do .btn-quiet { min-height: 48px; border-radius: 12px; padding-inline: 18px; white-space: normal; }
+  .lo-soft { color: var(--ink-mid); }
+  .lo-stale { color: var(--warn); }
+  .lo-made { display: flex; align-items: center; justify-content: center; gap: 14px; font-weight: 550; }
+  .lo-made .done-mark { width: 40px; }
+  .lo-say { margin-top: 26px; text-align: center; font: 400 32px/1.2 var(--font-display); color: var(--ink); text-wrap: balance; overflow-wrap: anywhere; }
+  .lo-note, .lo-changed { max-width: 440px; margin: 24px auto 0; }
+  .lo-changed { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 12px 12px 16px; border-radius: 14px; background: var(--paper-warm); font-size: 14.5px; line-height: 1.4; }
+  .lo-changed .btn-quiet { flex: none; }
 
   /* ── Two lines that meet ── */
-  .lo-split { --line: 6px; --wide: 40%; max-width: 480px; margin: 0 auto; }
-  .lo-earned { display: flex; justify-content: space-between; align-items: flex-end; }
-  .lo-earned p { width: var(--wide); text-align: center; font-size: 14px; line-height: 1.3; color: var(--ink-mid); overflow-wrap: anywhere; }
-  .lo-earned strong { font-weight: 600; color: var(--ink); }
-  .lo-earned b { display: block; font: 400 28px/1.15 var(--font-display); color: var(--ink); white-space: nowrap; }
-  .lo-lines { position: relative; height: 172px; margin: 16px 0; }
+  .lo-split { max-width: 440px; margin: 0 auto; }
+  .lo-people { display: flex; justify-content: space-between; }
+  .lo-person {
+    position: relative; box-sizing: border-box; width: 38%; min-width: 0; min-height: 84px; padding: 10px 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    border: 1.5px solid transparent; border-radius: 16px; background: var(--paper-warm); color: var(--ink-mid); font: 400 14px/1.3 var(--font-ui); text-align: center;
+  }
+  button.lo-person { cursor: pointer; transition: background-color 0.2s, border-color 0.2s; }
+  button.lo-person:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
+  .lo-person .person-label { max-width: 100%; justify-content: center; overflow-wrap: anywhere; }
+  .lo-person b { font: 400 28px/1.2 var(--font-display); color: var(--ink); white-space: nowrap; }
+  .lo-person.is-missing { border: 1.5px dashed var(--ink-faint); background: none; }
+  .lo-none { font: 400 18px/34px var(--font-display); color: var(--ink-soft); white-space: nowrap; }
+  .lo-person .lo-fill { display: inline-flex; align-items: center; gap: 5px; font-size: 24px; line-height: 34px; color: var(--accent); }
+  .lo-pencil { position: absolute; top: 9px; right: 9px; color: var(--ink-soft); }
+  /* Where to write: lit, and glowing until it is done. */
+  .lo-person.is-asked { border: 2px solid var(--accent); background: var(--accent-faint); }
+  .lo-person.is-asked::after { content: ''; position: absolute; inset: -2px; border-radius: inherit; box-shadow: 0 0 0 4px color-mix(in oklab, var(--accent) 28%, transparent), 0 0 26px 5px color-mix(in oklab, var(--accent) 50%, transparent); opacity: 0.6; pointer-events: none; }
+  @media (hover: hover) { button.lo-person:hover { border-color: var(--accent-light); } }
+
+  .lo-lines { position: relative; height: 178px; }
   .lo-lines > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-  .lo-lines path[data-slot] { fill: none; stroke: var(--accent); stroke-width: var(--line); vector-effect: non-scaling-stroke; }
+  .lo-lines path[data-slot] { fill: none; stroke: var(--accent); stroke-width: 6px; vector-effect: non-scaling-stroke; }
   .lo-lines path[data-slot="b"] { stroke: var(--accent-light); }
   .lo-lines path.is-missing { stroke: var(--ink-faint); stroke-width: 2px; stroke-dasharray: 6 6; }
-  .lo-start, .lo-meet { position: absolute; width: 22px; height: 22px; margin: -11px; border-radius: 50%; }
-  .lo-start { top: 0; left: calc(var(--wide) / 2); border: 5px solid var(--accent); background: var(--paper); }
-  .lo-start[data-slot="b"] { left: calc(100% - var(--wide) / 2); border-color: var(--accent-light); }
-  .lo-meet { top: 100%; left: 50%; background: var(--ink); }
-  .lo-start.is-missing, .lo-meet.is-missing { border: 2px dashed var(--ink-faint); background: var(--paper); }
-  .lo-gives { position: absolute; top: 32%; height: 0; left: calc(var(--wide) / 2 + 14px); right: calc(var(--wide) / 2 + 14px); display: grid; place-items: center; color: var(--copper); }
+  .lo-meet { position: absolute; top: 100%; left: 50%; width: 20px; height: 20px; margin: -10px; border-radius: 50%; background: var(--ink); }
+  .lo-meet.is-missing { border: 2px dashed var(--ink-faint); background: var(--paper); }
+  .lo-gives { position: absolute; top: 37%; height: 0; left: calc(19% + 12px); right: calc(19% + 12px); display: grid; place-items: center; color: var(--copper); }
   .lo-gives > * { grid-area: 1 / 1; }
-  .lo-gives p { position: absolute; bottom: 24px; width: 100%; font-size: 13.5px; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
-  .lo-gives > b { padding: 5px 14px 6px; border-radius: 99px; background: var(--copper); color: var(--paper); font: 400 21px/1.2 var(--font-display); white-space: nowrap; }
+  .lo-gives p { position: absolute; bottom: 27px; width: 100%; font-size: 14px; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
+  .lo-gives > b { padding: 5px 14px 6px; border-radius: 99px; background: var(--copper); color: var(--paper); font: 400 28px/1.15 var(--font-display); white-space: nowrap; }
   .lo-way { display: flex; align-items: center; width: 100%; }
   .lo-gives[data-from="b"] .lo-way { transform: scaleX(-1); }
   .lo-way i { flex: 1; height: 4px; background: radial-gradient(circle at 2px 2px, currentColor 2px, transparent 2.4px) 0 0 / 10px 4px repeat-x; }
   .lo-way.is-made i { border-radius: 2px; background: currentColor; }
   .lo-way svg { flex: none; margin-left: -12px; stroke-width: 2.75; }
   .lo-way:not(.is-made) svg { margin-left: -6px; }
-  .lo-both { margin-top: 22px; text-align: center; font-size: 14px; color: var(--ink-mid); }
-  .lo-both b { display: block; font: 400 46px/1.1 var(--font-display); letter-spacing: -0.01em; color: var(--accent); white-space: nowrap; }
+  .lo-both { margin-top: 20px; text-align: center; font-size: 14px; color: var(--ink-mid); }
+  .lo-both b { display: block; font: 400 52px/1.05 var(--font-display); letter-spacing: -0.01em; color: var(--accent); white-space: nowrap; }
 
-  .lo-split.is-small {
-    --line: 5px;
-    .lo-earned p { font-size: 13px; }
-    .lo-earned b { font-size: 21px; }
-    .lo-lines { height: 122px; margin: 12px 0; }
-    .lo-start, .lo-meet { width: 18px; height: 18px; margin: -9px; border-width: 4px; }
-    .lo-gives { top: 38%; }
-    .lo-gives p { bottom: 18px; font-size: 12.5px; }
-    .lo-gives > b { padding: 3px 11px 4px; font-size: 17px; }
-    .lo-both { margin-top: 16px; font-size: 13px; }
-    .lo-both b { font-size: 30px; }
-  }
-
-  /* ── Rows ── */
-  .line-text .person-label { font-weight: 600; }
-  .line > :is(.btn-go, .btn-quiet) { flex: none; }
   .lo-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--copper); }
   .lo-dot.is-off { visibility: hidden; }
-  .lo-waits { flex: none; max-width: 45%; text-align: right; font-size: 14px; color: var(--ink-mid); }
-  .lo-changed.lo-changed { color: var(--warn); }
-  .lo-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 2px 20px; min-height: 48px; }
-  .lo-foot .link-btn.is-danger { color: var(--warn); }
 
   /* ── The year ── */
-  .lo-key { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; margin-top: 14px; }
+  .lo-of-year { max-width: 720px; margin: 0 auto; }
+  .lo-year-title { margin: 0; font: 400 40px/1.15 var(--font-display); letter-spacing: -0.01em; }
+  .lo-of-year .big { margin: 24px 0 8px; }
+  .lo-year + .lo-soft { margin-top: 20px; }
+  .lo-key { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; margin-top: 18px; }
   .lo-key i { display: inline-block; width: 11px; height: 11px; margin-right: 7px; border-radius: 3px; background: var(--accent); }
   .lo-key [data-slot="b"] i { background: var(--accent-light); }
   .lo-key b { font-weight: 600; white-space: nowrap; }
   .lo-years { width: auto; }
-  .lo-year { position: relative; display: grid; grid-template-columns: repeat(var(--months), minmax(0, 1fr)); margin-inline: -8px; }
-  .lo-year-mark { position: absolute; left: 0; top: 0; border-radius: 12px; background: var(--accent-faint); transition: transform 0.45s var(--ease-spring), width 0.3s; }
+  .lo-year { position: relative; display: grid; grid-template-columns: repeat(var(--months), minmax(0, 1fr)); margin: 34px -8px 0; }
   .lo-year-month { position: relative; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 2px 10px; border: 0; border-radius: 12px; background: none; color: var(--ink-mid); font: 400 13.5px/1.2 var(--font-ui); cursor: pointer; }
-  .lo-year-month[aria-pressed="true"] { color: var(--ink); font-weight: 600; }
   .lo-year-month:focus-visible { outline: 2px solid var(--accent-light); outline-offset: -2px; }
   .lo-pair { display: flex; align-items: flex-end; justify-content: center; gap: 4px; width: 100%; max-width: 58px; height: 180px; }
   .lo-pair i { flex: 0 1 22px; min-width: 0; min-height: 3px; border-radius: 5px 5px 0 0; background: var(--accent); transform-origin: bottom; transition: height 0.6s var(--ease-out); }
   .lo-pair i[data-slot="b"] { background: var(--accent-light); }
   .lo-pair i.is-missing { background: none; border: 1.5px dashed var(--ink-faint); border-bottom: 0; }
-  @media (hover: hover) { .lo-year-month:not([aria-pressed="true"]):hover { background: var(--paper-warm); } }
+  @media (hover: hover) { .lo-year-month:hover { background: var(--paper-warm); } }
 
   /* ── Panels ── */
   .lo-panel-month { font: 400 22px/1.2 var(--font-display); }
@@ -111,13 +106,11 @@
   .lo-item .icon-button { color: var(--ink-soft); }
   .lo-items .form-hint.is-warn { margin: 0; font-size: 13.5px; color: var(--warn); }
   .lo-items .form-hint.is-warn:empty { display: none; }
-  .lo-items-foot { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-  .lo-items-foot .link-btn { min-height: 44px; font-size: 14.5px; text-decoration: none; }
-  .lo-items-foot p { color: var(--ink-soft); font-size: 14px; }
+  .lo-items-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 6px; }
+  .lo-items-foot .btn-quiet { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; border-radius: 12px; }
+  .lo-items-foot p { margin-left: auto; color: var(--ink-soft); font-size: 14px; }
   .lo-total { color: var(--ink); font: 400 20px var(--font-display); white-space: nowrap; }
-  .lo-preview { margin-top: 24px; padding: 18px; border-radius: 14px; background: var(--paper-warm); }
-  .lo-preview > p { margin-top: 12px; font-size: 14.5px; line-height: 1.45; color: var(--ink-mid); }
-  .lo-waits-note { margin-top: 18px; }
+  .lo-preview { margin-top: 22px; line-height: 1.5; color: var(--ink-mid); }
   .lo-notice { margin-bottom: 18px; }
   .lo-problem { margin-top: 16px; padding: 14px 16px; border-radius: var(--r-md); background: var(--warn-faint); color: var(--warn); }
   .lo-problem .btn-quiet { margin-top: 10px; background: var(--paper-card); }
@@ -135,24 +128,24 @@
   .lo-day .select { width: 84px; min-height: 40px; }
 
   @media (max-width: 820px) {
-    .lo-top > .btn-go, .lo-transfer { flex: 1 1 100%; }
-    .lo-transfer { align-items: stretch; min-height: 118px; text-align: left; justify-content: flex-start; }
-    .lo-transfer .link-btn { align-self: flex-start; }
-    .lo-transfer.is-done { justify-content: flex-start; }
-    .lo-transfer .done-mark { width: 76px; }
-    .lo-month.is-in-year .big { font-size: 42px; }
+    .lo-months { gap: 14px; }
+    .lo-month-tab { gap: 5px; min-height: 52px; font-size: 20px; }
+    .lo-month-tab[aria-current], .lo-year-title { font-size: 33px; }
+    .lo-month { margin-top: 20px; }
     .lo-pair { height: 150px; gap: 3px; }
     .lo-year-month { font-size: 12.5px; }
-    .line:has(> .line-icon) { flex-wrap: wrap; gap: 8px 14px; }
-    .line:has(> .line-icon) > .line-text { flex: 1 1 170px; }
-    .line:has(> .line-icon) > :is(.btn-go, .btn-quiet) { margin-left: 34px; }
   }
 }
+/* No room for the pencil beside the name. */
+@media (max-width: 360px) { .lo-root .lo-pencil { display: none; } }
+
 @media (max-width: 440px) {
   .lo-root {
     .lo-item { grid-template-columns: minmax(0, 1fr) 118px 40px; gap: 6px; }
     .lo-amount { padding: 0 10px; }
-    .lo-waits { font-size: 13px; }
+    .lo-person b { font-size: 25px; }
+    .lo-person .lo-fill { font-size: 22px; }
+    .lo-none { font-size: 17px; }
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -166,9 +159,8 @@
     .lo-year-month:nth-child(3n) i { animation-delay: 0.08s; }
     .lo-year-month:nth-child(3n + 1) i { animation-delay: 0.16s; }
     .lo-year-month:nth-child(n + 6) i { animation-delay: 0.24s; }
-    .lo-year-month[aria-pressed="true"] i { animation: lo-chosen 0.6s var(--ease-spring); }
     .lo-dot:not(.is-off) { animation: lo-breathe 2.4s ease-in-out infinite; }
-    .is-button:hover .lo-bell { animation: lo-ring 0.8s ease-in-out; transform-origin: 50% 10%; }
+    .lo-person.is-asked::after { animation: lo-glow 2.2s ease-in-out infinite; }
     .lo-total { display: inline-block; }
     :is(html[data-vt-dir], [data-reveal="wait"]) :is(.lo-lines > svg, .lo-meet, .lo-both, .lo-gives, .lo-pair i) { animation-play-state: paused; }
   }
@@ -177,5 +169,4 @@
 @keyframes lo-pop { from { transform: scale(0); } }
 @keyframes lo-breathe { 50% { opacity: 0.4; } }
 @keyframes lo-drift { to { background-position-x: 10px; } }
-@keyframes lo-chosen { from { transform: scaleY(0.72); } }
-@keyframes lo-ring { 20%, 60% { transform: rotate(14deg); } 40%, 80% { transform: rotate(-12deg); } }
+@keyframes lo-glow { from, to { opacity: 0.2; } 50% { opacity: 1; } }

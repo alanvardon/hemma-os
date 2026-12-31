@@ -1511,15 +1511,14 @@ test('Löner: own half survives reload as waiting, the partner half completes it
   await panel.getByRole('button', { name: 'Lägg till inkomst' }).click()
   await panel.getByLabel('Inkomstens namn').last().fill('Barnbidrag')
   await panel.getByLabel('Belopp, kr').last().fill('1250')
-  await panel.getByRole('button', { name: 'Spara', exact: true }).click()
+  await panel.getByRole('button', { name: 'Skicka in', exact: true }).click()
   await expect(panel).toHaveCount(0)
 
   // Waiting for Sam: the own half is shown, no transfer figure anywhere.
   const mine = main.getByRole('button', { name: /^Redigera din lön/ })
   const waits = async () => {
     await expect(main).toContainText('Väntar på Sam')
-    await expect(mine).toContainText(kr('38 450'))
-    await expect(mine).toContainText(kr('1 250'))
+    await expect(mine).toHaveAccessibleName(kr('39 700'))
     await expect(main).not.toContainText('betalar')
   }
   await waits()
@@ -1527,16 +1526,13 @@ test('Löner: own half survives reload as waiting, the partner half completes it
   await waits()
 
   // Sam's emailed half arrives: the month is complete with the golden transfer.
-  // The rolling figures are not text, so the sums are read from the explanation.
-  const why = main.getByRole('button', { name: 'Hur räknas det ut?' })
+  // The rolling figures are not text, so the sums are read from what a screen reader gets.
   const each = main.locator('.lo-share')
   backend.partnerEmailsHalf(LONER_MONTH, 'b', [{ label: 'Lön', amount: 31200 }])
   await page.reload()
-  await expect(main).toContainText('Alex betalar Sam')
-  await expect(main.getByRole('button', { name: /^Redigera Sams lön/ })).toContainText(kr('31 200'))
+  await expect(main).toContainText(/Alex betalar Sam 4\s250\skr/)
+  await expect(main.getByRole('button', { name: /^Redigera Sams lön/ })).toHaveAccessibleName(kr('31 200'))
   await expect(each).toHaveText(/^Ni får 35\s450\skr var$/)
-  await why.click()
-  await expect(main).toContainText(/Hälften av den\s*4\s250\skr/)
 
   // Edit Sam's half of the complete month: Lön 33 000 + Barnbidrag 1 250.
   await main.getByRole('button', { name: /^Redigera Sams lön/ }).click()
@@ -1551,8 +1547,7 @@ test('Löner: own half survives reload as waiting, the partner half completes it
 
   await page.reload()
   await expect(each).toHaveText(/^Ni får 36\s975\skr var$/)
-  await why.click()
-  await expect(main).toContainText(/Hälften av den\s*2\s725\skr/)
+  await expect(main).toContainText(/Alex betalar Sam 2\s725\skr/)
   await expect(main).not.toContainText(/(?<!\d)4\s250/)
 
   expect(errors).toEqual([])
@@ -1575,12 +1570,12 @@ test('Löner: confirming the transfer in-app survives a reload, and an undo puts
   await expect(each).toHaveText(/^Ni får 35\s450\skr var$/)
   await expect(main).toContainText('Väntar på överföring')
   await main.getByRole('button', { name: 'Markera som överförd' }).click()
-  await expect(main).toContainText(/Överfört · bekräftat \d+ \w+ i appen/)
+  await expect(main).toContainText(/Överfört \d+ \w+/)
   await expect(main).not.toContainText('Väntar på överföring')
 
   // Confirmation is server state: it is still there after a reload, and the figures never moved.
   await page.reload()
-  await expect(main).toContainText(/Överfört · bekräftat/)
+  await expect(main).toContainText(/Överfört \d+ \w+/)
   await expect(each).toHaveText(/^Ni får 35\s450\skr var$/)
 
   // Undo, through the confirm dialog.

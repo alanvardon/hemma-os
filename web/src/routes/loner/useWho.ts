@@ -37,6 +37,7 @@ export function useWho(subs: readonly SalarySubmission[]) {
       nameIn: (row: SalarySubmission, slot: Slot) => (slot === 'a' ? row.person_a_name : row.person_b_name) || names[slot],
       isPayer: (row: SalarySubmission) => (row.transfer_from === 'a' || row.transfer_from === 'b') && canCreate(row.transfer_from),
       submitLabel: (slot: Slot) => (mine === slot ? t.submitOwn : t.submitFor(names[slot])),
+      fillLabel: (slot: Slot) => (mine === slot ? t.fillOwn : t.fillFor(names[slot])),
       editLabel: (slot: Slot) => (mine === slot ? t.editOwn : t.editOther(genitive(names[slot], lang))),
     }
   }, [subs, identity, people, myPerson, status, t, you, lang])

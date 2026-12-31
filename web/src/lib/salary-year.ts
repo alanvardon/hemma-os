@@ -21,20 +21,39 @@ export function yearsOf(views: readonly MonthView[]): string[] {
   return [...years].sort((x, y) => y.localeCompare(x))
 }
 
-/** The year's months, oldest first, from the first with anything in it to the last
- *  (in this year: to this month). Those in between that nobody sent in are there too. */
-export function entriesOf(views: readonly MonthView[], year: string, thisMonth: string): MonthEntry[] {
-  const byMonth = new Map(views.filter((view) => view.status !== 'empty' && view.month.startsWith(year + '-')).map((view) => [view.month, view]))
-  if (!byMonth.size) return []
-  const months = [...byMonth.keys(), ...(thisMonth.startsWith(year + '-') ? [thisMonth] : [])].map((month) => Number(month.slice(5)))
-  const first = Math.min(...months), last = Math.max(...months)
-  return Array.from({ length: last - first + 1 }, (_, i) => monthKey(year, first + i)).flatMap((month): MonthEntry[] => {
+/** Every month from the first to the last, oldest first, also those that nobody sent in. */
+function entriesBetween(views: readonly MonthView[], first: string, last: string): MonthEntry[] {
+  const byMonth = new Map(views.filter((view) => view.status !== 'empty').map((view) => [view.month, view]))
+  const count = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5)) - 1
+  return Array.from({ length: count(last) - count(first) + 1 }, (_, i) => {
+    const at = count(first) + i
+    return monthKey(String(Math.floor(at / 12)), at % 12 + 1)
+  }).flatMap((month): MonthEntry[] => {
     const view = byMonth.get(month)
     if (!view) return [{ key: month, view: emptyMonth(month), row: null, duplicate: false }]
     if (view.status !== 'complete') return [{ key: month, view, row: null, duplicate: false }]
     // Newest first in the view, so the ones it replaced stand before it.
     return view.duplicates.map((row, i) => ({ key: row.id ?? `${month}-${i}`, view, row, duplicate: i > 0 })).reverse()
   })
+}
+const sentInFor = (views: readonly MonthView[], year = '') => (
+  views.filter((view) => view.status !== 'empty' && view.month.startsWith(year)).map((view) => view.month))
+
+/** The year's months, oldest first, from the first with anything in it to the last
+ *  (in this year: to this month). */
+export function entriesOf(views: readonly MonthView[], year: string, thisMonth: string): MonthEntry[] {
+  const months = sentInFor(views, year + '-')
+  if (!months.length) return []
+  if (thisMonth.startsWith(year + '-')) months.push(thisMonth)
+  months.sort()
+  return entriesBetween(views, months[0], months.at(-1)!)
+}
+
+/** The months to choose from, oldest first: from the first with anything in it to this
+ *  one, and on to `next`, the one somebody's next salary goes to. */
+export function monthRow(views: readonly MonthView[], thisMonth: string, next: string | null): MonthEntry[] {
+  const months = [...sentInFor(views), thisMonth, ...(next ? [next] : [])].sort()
+  return entriesBetween(views, months[0], months.at(-1)!)
 }
 
 export interface YearSum {

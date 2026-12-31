@@ -10,7 +10,8 @@ import * as salaryStore from '../lib/salary-store'
 import * as transferStore from '../lib/salary-transfer-store'
 import { monthsToChoose } from '../lib/salary-year'
 import { installNativeDialog } from '../test/nativeDialog'
-import { answerWithNothing, asMap, baseRow, identityView, month, page, panel, press, renderSalaries, requested, THIS_MONTH, toast, user } from '../test/salaries'
+import { answerWithNothing, asMap, baseRow, identityView, inMenu, month, page, panel, press, pressInMenu, renderSalaries, requested, THIS_MONTH, toast, user } from '../test/salaries'
+import { monthLabel } from './loner-labels'
 
 vi.mock('../lib/hushallsbudget-store')
 vi.mock('../lib/salary-store')
@@ -33,8 +34,8 @@ afterEach(() => restoreDialog())
 const CONFIRMED_AT = '2026-11-27T09:00:00.000Z'
 const confirmedAs = (amount: number, via: 'app' | 'email' = 'app') => (
   { ...requested, confirmed_at: CONFIRMED_AT, confirmed_from: 'a' as const, confirmed_amount: amount, confirmed_via: via })
-const MARK = 'Markera som överförd', UNDO = 'Ångra bekräftelse', RESEND = 'Skicka bekräftelsemejlet igen', WAITS = 'Väntar på överföring'
-const DONE = 'Överfört · bekräftat 27 nov i appen'
+const MARK = 'Markera som överförd', UNDO = 'Ångra bekräftelse', RESEND = /^Skicka bekräftelsemejlet igen/, WAITS = 'Väntar på överföring'
+const DONE = 'Överfört 27 nov'
 /** Every "<number> kr" on the page, in order: the figures that never move (D8). */
 const kronor = () => (document.body.textContent ?? '').match(/\d[\d\s]*\skr/g) ?? []
 const button = async (name: string | RegExp) => within(await month()).queryByRole('button', { name })
@@ -59,7 +60,7 @@ describe('What the month says', () => {
     expect(await button(MARK)).not.toBeInTheDocument()
   })
 
-  it('made: when, and where it was confirmed', async () => {
+  it('made: when, however it was confirmed', async () => {
     readAgain(confirmedAs(4250))
     const { unmount } = renderSalaries()
     expect(await within(await month()).findByText(DONE)).toBeInTheDocument()
@@ -67,7 +68,7 @@ describe('What the month says', () => {
     unmount()
     readAgain(confirmedAs(4250, 'email'))
     renderSalaries()
-    expect(await screen.findByText('Överfört · bekräftat 27 nov via mejl')).toBeInTheDocument()
+    expect(await screen.findByText(DONE)).toBeInTheDocument()
   })
 
   it('changed since: both figures, and a button to confirm the new one', async () => {
@@ -92,7 +93,7 @@ describe('What the month says', () => {
   it('an even month: nothing at all', async () => {
     vi.mocked(salaryStore.list).mockResolvedValue([baseRow({ transfer_amount: 0.2 })])
     renderSalaries()
-    expect(await month()).toHaveTextContent('Jämnt')
+    expect(await month()).toHaveTextContent('Ingenting behöver flyttas')
     await waitFor(() => expect(transferStore.list).toHaveBeenCalled())
     expect(await button(/överförd/)).not.toBeInTheDocument()
     expect(page().queryByText(WAITS)).not.toBeInTheDocument()
@@ -131,7 +132,7 @@ describe('Confirming', () => {
     await press(MARK)
     expect(await screen.findByText('Markerad som överförd')).toBeInTheDocument()
     readAgain(requested)
-    await press('Ångra')
+    await user().click(within(document.querySelector<HTMLElement>('.undo-toast')!).getByRole('button', { name: 'Ångra' }))
     expect(transferStore.undo).toHaveBeenCalledWith('sub-1')
     expect(await screen.findByText(WAITS)).toBeInTheDocument()
   })
@@ -144,7 +145,7 @@ describe('Confirming', () => {
     readAgain(confirmedAs(4250))
     await press(MARK)
     await screen.findByText('Markerad som överförd')
-    await press('Ångra')
+    await user().click(within(document.querySelector<HTMLElement>('.undo-toast')!).getByRole('button', { name: 'Ångra' }))
     expect(await screen.findByText('Kunde inte ångra — försök igen.')).toBeInTheDocument()
     expect(screen.getByText(DONE)).toBeInTheDocument()
   })
@@ -226,33 +227,37 @@ describe('Taking it back, and emails', () => {
     readAgain(requested)
     renderSalaries()
     await press('Påminn Alex om överföringen')
-    expect(await button(RESEND)).not.toBeInTheDocument()
     expect(transferStore.resendEmail).toHaveBeenCalledWith('sub-1')
     await waitFor(() => expect(toast()).toBe('Alex får en påminnelse via mejl inom några minuter.'))
+    await inMenu(/^Skicka resultatet igen/)
+    expect(screen.queryByRole('menuitem', { name: RESEND })).not.toBeInTheDocument()
   })
 
   it('the one who pays gets their own email again, and is told when that fails', async () => {
     vi.mocked(transferStore.resendEmail).mockResolvedValueOnce('queued').mockRejectedValueOnce(new Error('network'))
     renderSalaries()
-    await press(RESEND)
+    await screen.findByRole('button', { name: MARK })
+    await pressInMenu(RESEND)
     expect(await button(/Påminn/)).not.toBeInTheDocument()
     expect(transferStore.resendEmail).toHaveBeenCalledWith('sub-1')
     await waitFor(() => expect(toast()).toBe('Bekräftelsemejlet skickas till den som betalar inom några minuter.'))
-    await press(RESEND)
+    await pressInMenu(RESEND)
     await waitFor(() => expect(toast()).toBe('Kunde inte skicka — försök igen.'))
   })
 })
 
 describe('An earlier month', () => {
   const earlier = monthsToChoose(THIS_MONTH).filter((one) => one < THIS_MONTH)[0]
+  const tab = (waits: boolean) => screen.findByRole('button', { name: monthLabel(earlier, 'sv') + (waits ? ', något väntar' : '') })
   beforeEach(() => { vi.mocked(salaryStore.list).mockResolvedValue([baseRow({ month: earlier })]) })
 
-  it('is listed while its transfer waits, and can be marked from the year', async () => {
+  it('has a dot while its transfer waits, and can be marked from there', async () => {
     vi.mocked(transferStore.confirm).mockResolvedValue({ status: 'confirmed', confirmed_at: CONFIRMED_AT })
     renderSalaries()
-    expect(await screen.findByRole('heading', { name: 'Väntar från tidigare månader' })).toBeInTheDocument()
+    const waiting = await tab(true)
+    expect(waiting.querySelector('i')).not.toBeNull()
     expect(screen.getByRole('link', { name: /Året.*1 tidigare månad väntar/ })).toBeInTheDocument()
-    await press(/Alex betalar Sam 4\s250\skr/)
+    await user().click(waiting)
     expect(within(await month(earlier)).getByText(WAITS)).toBeInTheDocument()
     readAgain(confirmedAs(4250))
     await user().click(within(await month(earlier)).getByRole('button', { name: MARK }))
@@ -261,30 +266,33 @@ describe('An earlier month', () => {
     expect(screen.queryByRole('link', { name: /väntar/ })).not.toBeInTheDocument()
   })
 
-  it('is listed when the figure was changed after it was confirmed', async () => {
+  it('opens from the year', async () => {
+    renderSalaries('year')
+    await press(new RegExp(`^${monthLabel(earlier, 'sv')}, Alex 39\\s700\\skr.*Alex betalar Sam 4\\s250\\skr, något väntar$`))
+    expect(within(await month(earlier)).getByText(WAITS)).toBeInTheDocument()
+  })
+
+  it('has a dot when the figure was changed after it was confirmed', async () => {
     readAgain(confirmedAs(4000))
     renderSalaries()
-    expect(await screen.findByRole('button', { name: /Alex betalar Sam.*Bekräfta nytt belopp/ })).toBeInTheDocument()
+    await user().click(await tab(true))
+    expect(within(await month(earlier)).getByRole('button', { name: 'Bekräfta nytt belopp' })).toBeInTheDocument()
   })
 
-  it('is not listed when it is from before this could be said', async () => {
+  it('has none when it is from before this could be said, once it is made, or when that isn’t known', async () => {
+    const without = async () => {
+      const { unmount } = renderSalaries()
+      await month()
+      await waitFor(() => expect(transferStore.list).toHaveBeenCalled())
+      expect((await tab(false)).querySelector('i')).toBeNull()
+      unmount()
+      vi.mocked(transferStore.list).mockClear()
+    }
     readAgain()
-    renderSalaries()
-    await month()
-    await waitFor(() => expect(transferStore.list).toHaveBeenCalled())
-    expect(screen.queryByText('Väntar från tidigare månader')).not.toBeInTheDocument()
-  })
-
-  it('is not listed once it is made, or when that isn’t known', async () => {
+    await without()
     readAgain(confirmedAs(4250))
-    const { unmount } = renderSalaries()
-    await month()
-    await waitFor(() => expect(transferStore.list).toHaveBeenCalled())
-    expect(screen.queryByText('Väntar från tidigare månader')).not.toBeInTheDocument()
-    unmount()
+    await without()
     vi.mocked(transferStore.list).mockRejectedValue(new Error('offline'))
-    renderSalaries()
-    await month()
-    expect(screen.queryByText('Väntar från tidigare månader')).not.toBeInTheDocument()
+    await without()
   })
 })
