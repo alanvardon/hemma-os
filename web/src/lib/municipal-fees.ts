@@ -5,10 +5,12 @@
 // kommuner", every kommun and parish. Read 2026-12-31.
 //   2026: https://www.skatteverket.se/download/18.1522bf3f19aea8075ba428/1765291540367/skattesatser-kommuner-2026.txt
 //   2027: https://www.skatteverket.se/download/18.57256371a2661eba5bf8/1797249657009/Kommunala%20skattesatser%202027.xlsx
-// The 2027 file cuts names of parishes at 36 letters. Those have their whole name from 2026.
+// Skatteverket cuts names of parishes at 36 letters. Those have their whole name from an
+// earlier year.
 //
-// Not updated by scripts/update-municipal-tax.mjs: a new year is added by hand. Until
-// then the newest known rates are used, and the tools say so.
+// Kept up to date by scripts/update-municipal-fees.mjs, every Monday
+// (.github/workflows/yearly-figures.yml), from Skatteverket's open data. Until a year is
+// there the newest known rates are used, and the tools say so.
 //
 // Pure: the caller says which year it wants.
 import data from './municipal-fees.json'
