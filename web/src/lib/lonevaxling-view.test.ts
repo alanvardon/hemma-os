@@ -33,9 +33,10 @@ it('monthlyGain is the net gain of the calculation at every amount, and nothing 
 describe('bestSacrifice', () => {
   const best = (over: Partial<LonevaxlingInputs>) => bestSacrifice({ ...defaultInputs(), ...over }, figures)
   it('is the most that keeps the state pension, when every krona gains', () => {
-    // 60 000 − 56 086,50 and 72 500 − 56 086,50, rounded down.
+    // 60 000 − 56 086,50 and 72 500 − 56 086,50, rounded down. Each krona gives
+    // 1,0576 × 0,68 − 0,4762 = 0,242968 kr.
     expect(best({})).toEqual({ amount: 3_913, gain: expect.closeTo(951, 0) })
-    expect(best({ grossSalaryMonthly: 72_500 })).toEqual({ amount: 16_413, gain: expect.closeTo(4_043, 0) })
+    expect(best({ grossSalaryMonthly: 72_500 })).toEqual({ amount: 16_413, gain: expect.closeTo(3_987.83, 2) })
     // 20 150 kr has a larger number, 1 858 kr, but there state pension is lost that isn't counted.
     expect(of({ sacrificeMonthly: 20_150 }).netBenefit / 12).toBeCloseTo(1_858, 0)
   })
@@ -54,10 +55,15 @@ describe('bestSacrifice', () => {
     if (found) expect(gain(found.amount)).toBe(found.gain)
   })
   it('is less than the limit when only the first part gains', () => {
-    // Above about 66 800 kr the next krona is taxed a little harder, and only there is 53 % later less.
-    const over = { grossSalaryMonthly: 69_000, upliftPct: 0, withdrawalTaxPct: 53 }
-    expect(best(over)).toEqual({ amount: 2_202, gain: expect.closeTo(7.7, 1) })
-    expect(of({ ...over, sacrificeMonthly: of(over).suggestedSacrifice }).netBenefit).toBeLessThan(0)
+    // State tax starts below the pension ceiling in 2026 and 2027, so here it is moved up:
+    // (700 000 + 17 400) / 12 = 59 783,33 kr. Above it a krona saves 52,38 % now, below it 32,38 %.
+    const later = { ...figures, skiktgrans: 700_000 }
+    const inputs = { ...defaultInputs(), grossSalaryMonthly: 69_000, upliftPct: 0, withdrawalTaxPct: 45 }
+    // 9 216,67 × (0,5238 − 0,45) − 0,33 × (0,45 − 0,3238)
+    expect(bestSacrifice(inputs, later)).toEqual({ amount: 9_217, gain: expect.closeTo(680.15, 2) })
+    const limit = computeLonevaxling(inputs, later).suggestedSacrifice
+    expect(limit).toBeGreaterThan(9_217)
+    expect(monthlyGain(inputs, later)(limit)).toBeLessThan(680)
   })
   it.each([{ grossSalaryMonthly: 45_000 }, { grossSalaryMonthly: 0 }, { withdrawalTaxPct: 60 }, { withdrawalTaxPct: 100 }])('is nothing without room or without a gain (%o)', (over) => {
     expect(best(over)).toBeNull()

@@ -76,7 +76,7 @@ describe('the best salary', () => {
   it('empties the company: the whole allowance as dividend, and the rest as salary', () => {
     const best = bestSalary(inputs(), figures)!
     expect(best.amount).toBe(72_200)
-    expect(best.pocket).toBeCloseTo(69_312, 0)
+    expect(best.pocket).toBeCloseTo(69_316.31, 2)
     const r = result({ grossSalaryMonthly: best.amount })
     expect(r.retainedProfit).toBe(0)
     expect(r.dividend).toBeGreaterThan(322_000)

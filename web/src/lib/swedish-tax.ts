@@ -32,7 +32,11 @@ export function grundavdrag(income: number, pbb: number): number {
   return Math.ceil(g / 100) * 100
 }
 
-/** Jobbskatteavdrag (earned income tax credit). */
+/**
+ * Jobbskatteavdrag (earned income tax credit). Flat above 8.08 prisbasbelopp: the
+ * reduction at high incomes was abolished from income year 2025. Skatteverket,
+ * SKV 433 "Teknisk beskrivning", section 7.5.2, for 2026 and 2027. Checked 2026-12-31.
+ */
 export function jobbskatteavdrag(
   arbetsinkomst: number,
   ga: number,
@@ -50,10 +54,8 @@ export function jobbskatteavdrag(
     const b2end = 0.91 * pbb + 0.3874 * (3.24 - 0.91) * pbb
     const slope = (PLATEAU * pbb - b2end) / ((8.08 - 3.24) * pbb)
     base = b2end + slope * (ai - 3.24 * pbb)
-  } else if (ai <= 13.54 * pbb) {
-    base = PLATEAU * pbb
   } else {
-    base = PLATEAU * pbb - 0.03 * (ai - 13.54 * pbb)
+    base = PLATEAU * pbb
   }
   return Math.max(0, (base - ga) * kommunalRate)
 }

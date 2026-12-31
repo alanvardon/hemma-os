@@ -107,7 +107,7 @@ describe('computeLonevaxling: edge cases', () => {
 //   Before the sacrifice, 60 000 a month: 720 000 − 17 500 = 702 500 taxable, so
 //   the state tax is (702 500 − 660 300) × 0.20 = 8 440.
 //   Grundavdrag and jobbskatteavdrag are the same before and after (both salaries
-//   are between 481 568 and 806 984), so the take-home given up is
+//   are above 481 568), so the take-home given up is
 //   sacrifice × (1 − 0.3238) − the state tax that goes away.
 describe('computeLonevaxling: 2027, salary after the sacrifice around the skiktgräns', () => {
   const sacrifice = (sacrificeMonthly: number, figures = FIGURES_2027) =>
@@ -144,6 +144,14 @@ describe('computeLonevaxling: 2027, salary after the sacrifice around the skiktg
     const r = sacrifice(3_517, FIGURES_2026)
     expect(r.netGivenUp).toBeCloseTo(20_097.5448, 6) // 42 204 × 0.4762
     expect(r.flags.belowBrytpunkt).toBe(false)
+  })
+})
+
+describe('computeLonevaxling: a high salary', () => {
+  it('the sacrifice does not change the jobbskatteavdrag', () => {
+    const r = computeLonevaxling({ grossSalaryMonthly: 90_000, sacrificeMonthly: 3_500 }, FIGURES_2026)
+    expect(r.netGivenUp).toBeCloseTo(20_000.4, 6) // 42 000 × (1 − 0.3238 − 0.20)
+    expect(r.marginalRateNow).toBeCloseTo(0.5238, 9)
   })
 })
 

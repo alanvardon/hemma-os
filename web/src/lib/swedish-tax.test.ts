@@ -41,14 +41,19 @@ describe('jobbskatteavdrag', () => {
     [0, 25100, 0.3238, 0],
     [300000, 34000, 0.3238, 32526.948181228432],
     [643000, 17400, 0.3238, 52390.321919999995],
-    [1000000, 17400, 0.3238, 50462.753472],
+    [1000000, 17400, 0.3238, 52390.321919999995],
   ])('income %d, ga %d, rate %d -> %d', (income, ga, rate, expected) => {
     expect(jobbskatteavdrag(income, ga, rate, PBB_2026)).toBeCloseTo(expected, 4)
   })
 
-  it('2027: the flat part between 8.08 and 13.54 prisbasbelopp', () => {
-    // 3.027 × 59 600 = 180 409.20; (180 409.20 − 17 500) × 0.3238 = 52 749.99896
-    expect(jobbskatteavdrag(677_800, 17_500, 0.3238, PBB_2027)).toBeCloseTo(52_749.99896, 5)
+  // Skatteverket, SKV 433 for 2026 and 2027, section 7.5.2: above 8.08 prisbasbelopp
+  // the credit is (3.027 PBB − GA) × KI, whatever the salary. The reduction above
+  // 13.54 prisbasbelopp (801 568 and 806 984 kr) was abolished from 2025.
+  it.each([
+    [2026, PBB_2026, 17_400, [478_400, 801_500, 801_600, 1_080_000, 5_000_000], 52_390.32192], // (179 198.40 − 17 400) × 0.3238
+    [2027, PBB_2027, 17_500, [481_600, 677_800, 806_900, 807_000, 1_080_000, 5_000_000], 52_749.99896], // (180 409.20 − 17 500) × 0.3238
+  ])('%d: does not fall at high incomes', (_year, pbb, ga, incomes, expected) => {
+    for (const income of incomes) expect(jobbskatteavdrag(income, ga, 0.3238, pbb), String(income)).toBeCloseTo(expected, 5)
   })
 })
 

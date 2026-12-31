@@ -102,8 +102,8 @@ describe('computeContracting: edge cases', () => {
 //   Grundavdrag above 7.88 × 59 600 = 469 648 kr: 0.293 × 59 600 = 17 462.80,
 //   rounded up to 17 500. So taxable income is exactly 660 300 at a cash salary of
 //   660 300 + 17 500 = 677 800.
-//   Jobbskatteavdrag between 8.08 and 13.54 × 59 600 (481 568 to 806 984 kr) does
-//   not depend on the salary: (3.027 × 59 600 − 17 500) × 32.38 % = 162 909.20 ×
+//   Jobbskatteavdrag above 8.08 × 59 600 = 481 568 kr does not depend on the
+//   salary: (3.027 × 59 600 − 17 500) × 32.38 % = 162 909.20 ×
 //   0.3238 = 52 749.99896.
 describe('computeContracting: 2027, around the skiktgräns', () => {
   const at = (grossSalaryMonthly: number, figures = FIGURES_2027) =>
@@ -138,6 +138,17 @@ describe('computeContracting: 2027, around the skiktgräns', () => {
   it('the same salary still pays state tax with the 2026 figures', () => {
     // 677 808 − 17 400 = 660 408; (660 408 − 643 000) × 0.20 = 3 481.60
     expect(at(56_484, FIGURES_2026).stateTax).toBeCloseTo(3_481.6, 6)
+  })
+})
+
+describe('computeContracting: a high salary', () => {
+  it('90 000 kr a month in 2026 keeps the whole jobbskatteavdrag', () => {
+    const r = computeContracting({ grossSalaryMonthly: 90_000, lonevaxlingMonthly: 0 }, FIGURES_2026)
+    expect(r.taxableIncome).toBe(1_062_600) // 1 080 000 − 17 400
+    expect(r.municipalTax).toBeCloseTo(344_069.88, 6) // 1 062 600 × 0.3238
+    expect(r.stateTax).toBeCloseTo(83_920, 6) // (1 062 600 − 643 000) × 0.20
+    expect(r.workTaxCredit).toBeCloseTo(52_390.32192, 6) // (3.027 × 59 200 − 17 400) × 0.3238
+    expect(r.netSalary).toBeCloseTo(704_400.44192, 6)
   })
 })
 
