@@ -100,6 +100,9 @@
 }
 /* White on the dark theme's lighter --warn is too faint to read. */
 [data-theme="dark"] .offline-banner { color: var(--paper); }
+/* Demo mode is not a problem, so it has the colour of the app. It is always there,
+   so it stays below dialogs (100): on a small screen it would hide their close button. */
+.demo-banner { background: var(--accent); z-index: 99; }
 
 /* Looks 30px high; the ::after makes the touch target 44px, inside the
    banner's own padding, so the banner stays low. */

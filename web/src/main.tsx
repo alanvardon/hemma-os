@@ -1,3 +1,5 @@
+// First: in demo mode this replaces localStorage before anything reads it.
+import './lib/demo/mode'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './styles/tokens.css'

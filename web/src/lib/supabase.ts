@@ -4,6 +4,8 @@
 // .github/workflows/deploy.yml). The publishable key is public by design —
 // Row Level Security on every table is what actually guards the data.
 import { createClient } from '@supabase/supabase-js'
+import { DEMO_URL, demoClientOptions } from './demo/client'
+import { demoMode } from './demo/mode'
 
 const url = import.meta.env.VITE_SUPABASE_URL
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
@@ -26,4 +28,9 @@ if (!url || !key) {
 // module never throws (createClient rejects empty strings). Prod always has the
 // real CI secrets; this only bites in tests / dev-without-.env.local, where no
 // request is actually made.
-export const supabase = createClient(url || 'http://localhost:54321', key || 'anon-placeholder')
+//
+// In demo mode the client never learns the real address or key, so it can't reach
+// the household's data whatever a page asks it for.
+export const supabase = demoMode
+  ? createClient(DEMO_URL, 'demo', demoClientOptions())
+  : createClient(url || 'http://localhost:54321', key || 'anon-placeholder')
