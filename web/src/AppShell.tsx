@@ -9,6 +9,7 @@ import Home from './routes/Home'
 import PersistenceNotice from './components/PersistenceNotice'
 import UpdateNotice from './components/UpdateNotice'
 import ErrorBoundary from './components/ErrorBoundary'
+import DemoBanner from './components/DemoBanner'
 import OfflineBanner from './components/OfflineBanner'
 import RouteProgress from './components/RouteProgress'
 import ToolSearch from './components/ToolSearch'
@@ -16,6 +17,7 @@ import { ConfirmProvider } from './components/useConfirm'
 import { SecondFactorProvider } from './components/useSecondFactor'
 import BankCallbackHandler from './components/BankCallbackHandler'
 import { useMessages } from './components/LanguageProvider'
+import { demoMode } from './lib/demo/mode'
 import { pageRoute, pages, prefetchPages } from './lib/route-pages'
 import { m } from './AppShell.messages'
 
@@ -42,7 +44,8 @@ function Layout() {
   return (
     <>
       <ScrollRestoration getKey={(location) => location.pathname} />
-      <OfflineBanner />
+      {/* The demo needs no network, so being offline is no news there. */}
+      {demoMode ? <DemoBanner /> : <OfflineBanner />}
       <RouteProgress />
       <Outlet />
       <ToolSearch />

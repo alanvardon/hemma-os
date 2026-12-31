@@ -579,3 +579,18 @@
   border-color: var(--warn-light);
   color: var(--warn);
 }
+
+/* Demo mode in the household dialog. The switch looks like the tools' (tool-parts.css). */
+.hh-demo-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 44px; font-size: 15px; cursor: pointer; }
+.hh-demo-row input { appearance: none; flex: none; position: relative; width: 48px; height: 28px; margin: 0; border-radius: 14px; background: var(--ink-faint); cursor: pointer; transition: background 0.25s; }
+.hh-demo-row input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--paper-card); box-shadow: var(--shadow-sm); transition: transform 0.25s; }
+.hh-demo-row input:checked { background: var(--accent); }
+.hh-demo-row input:checked::after { transform: translateX(20px); }
+.hh-demo-row input:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .hh-demo-row input, .hh-demo-row input::after { transition: none; }
+}
+.hh-demo-note { margin: 0.4rem 0 0; }
+.hh-demo-confirm { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 0.9rem; padding-top: 0.9rem; border-top: 1px solid var(--rule); }
+.hh-demo-confirm > p { flex: 1 0 100%; margin: 0 0 4px; }
+.hh-demo-confirm .btn { min-height: 44px; }

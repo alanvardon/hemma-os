@@ -32,7 +32,9 @@ import {
   restoreSyncAfterFailedSignOut,
   syncCoordinator,
 } from '../lib/sync'
+import { demoMode } from '../lib/demo/mode'
 import { hasLegacyQuarantine, removeLegacyQuarantine } from '../lib/legacy-data'
+import DemoSection from './DemoSection'
 import HouseholdPeopleSection from './HouseholdPeopleSetup'
 import { usePersonIdentity } from './usePersonIdentity'
 import { setMyProfileName, identityErrorMessage } from '../lib/person-identity'
@@ -299,7 +301,7 @@ function HouseholdPanel({ open, onClose }: { open: boolean; onClose: () => void 
               )}
               <span className="hh-email">{email ?? '…'}</span>
             </div>
-            <button type="button" className="btn btn-ghost hh-signout" onClick={() => setSignOutChoice('choose')}>{t.signOut}</button>
+            {!demoMode && <button type="button" className="btn btn-ghost hh-signout" onClick={() => setSignOutChoice('choose')}>{t.signOut}</button>}
           </div>
           <div className="hh-profile-name">
             <label htmlFor="hh-profile-name-input">{t.yourName}</label>
@@ -353,6 +355,8 @@ function HouseholdPanel({ open, onClose }: { open: boolean; onClose: () => void 
           )}
         </section>
 
+        <DemoSection />
+
         <HouseholdPeopleSection members={members} invites={invites} myEmail={email} onSaved={() => void refreshMembers()} />
 
         <section className="hh-section">
@@ -381,6 +385,8 @@ function HouseholdPanel({ open, onClose }: { open: boolean; onClose: () => void 
           )}
         </section>
 
+        {/* The account is made up in demo mode: nobody can be invited to it, and nobody can leave it. */}
+        {!demoMode && <>
         <section className="hh-section">
           <p className="const-group-title">{t.invitePartner}</p>
           <p className="modal-note hh-invite-note">{t.inviteHelp}</p>
@@ -440,6 +446,7 @@ function HouseholdPanel({ open, onClose }: { open: boolean; onClose: () => void 
             <p className="auth-error hh-error">{actionError}</p>
           )}
         </section>
+        </>}
       </div>
     </>
   )

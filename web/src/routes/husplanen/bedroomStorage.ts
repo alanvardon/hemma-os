@@ -1,12 +1,15 @@
 // A user-owned browser copy of a prepared model pack, separate from the
 // household plan, its exports and the sync queue. Never store file paths.
+import { demoMode } from '../../lib/demo/mode'
 import { syncCoordinator } from '../../lib/sync'
 
+// A demo never opens the household's own photos and models.
+const DATABASE = demoMode ? 'hemma-bedroom-demo' : 'hemma-bedroom'
 const STORE = 'packs'
 
 function transact(user: string, mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest): Promise<unknown> {
   return new Promise((resolve, reject) => {
-    const open = indexedDB.open('hemma-bedroom', 1)
+    const open = indexedDB.open(DATABASE, 1)
     open.onupgradeneeded = () => open.result.createObjectStore(STORE)
     open.onerror = () => reject(open.error)
     let blocked = false
