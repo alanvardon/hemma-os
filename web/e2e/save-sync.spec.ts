@@ -1507,8 +1507,12 @@ test('Löner: own half survives reload as waiting, the partner half completes it
   const main = page.locator('main')
   await main.getByRole('button', { name: 'Skicka in din lön' }).click()
   const panel = page.locator('dialog[open]')
+  // The panel moves focus shortly after it opens and after a row is added. Typing before
+  // that can land in the wrong field, so each step waits for it.
+  await expect(panel.getByLabel('Belopp, kr').first()).toBeFocused()
   await panel.getByLabel('Belopp, kr').first().fill('38450')
   await panel.getByRole('button', { name: 'Lägg till inkomst' }).click()
+  await expect(panel.getByLabel('Inkomstens namn').last()).toBeFocused()
   await panel.getByLabel('Inkomstens namn').last().fill('Barnbidrag')
   await panel.getByLabel('Belopp, kr').last().fill('1250')
   await panel.getByRole('button', { name: 'Skicka in', exact: true }).click()
@@ -1536,8 +1540,10 @@ test('Löner: own half survives reload as waiting, the partner half completes it
 
   // Edit Sam's half of the complete month: Lön 33 000 + Barnbidrag 1 250.
   await main.getByRole('button', { name: /^Redigera Sams lön/ }).click()
+  await expect(panel.getByLabel('Belopp, kr').first()).toBeFocused()
   await panel.getByLabel('Belopp, kr').first().fill('33000')
   await panel.getByRole('button', { name: 'Lägg till inkomst' }).click()
+  await expect(panel.getByLabel('Inkomstens namn').last()).toBeFocused()
   await panel.getByLabel('Inkomstens namn').last().fill('Barnbidrag')
   await panel.getByLabel('Belopp, kr').last().fill('1250')
   await expect(panel).toContainText(/Alex betalar Sam 2\s725\skr/)
