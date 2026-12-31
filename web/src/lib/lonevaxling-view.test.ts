@@ -6,7 +6,7 @@ import { swedishFigures } from './yearly-figures'
 // Frozen: new or corrected figures in the real file must not change these tests.
 vi.mock('./yearly-figures.json', () => import('./__fixtures__/yearly-figures/committed-2026-12-25.json'))
 
-const { figures } = swedishFigures(2026)
+const figures = { ...swedishFigures(2026).figures, burialPct: 0, churchPct: 0 }
 const of = (over: Partial<LonevaxlingInputs> = {}) => computeLonevaxling({ ...defaultInputs(), ...over }, figures)
 
 describe('the steps', () => {

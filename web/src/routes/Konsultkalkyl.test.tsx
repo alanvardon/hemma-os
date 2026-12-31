@@ -26,7 +26,8 @@ installNativeDialog()
 
 const t = m.sv
 const RESOURCE = 'tool_state:konsultkalkyl'
-const { figures } = swedishFigures(2026)
+// What nearly everyone pays for burials, and no church fee.
+const figures = { ...swedishFigures(2026).figures, burialPct: 0.292, churchPct: 0 }
 const saved: KonsultInputs = {
   rate: 1_250, hoursPerWeek: 37.5, weeksPerYear: 51, holidayWeeks: 7, sickWeeks: 2,
   grossSalaryMonthly: 61_000, lonevaxlingMonthly: 4_000, otherCostMonthly: 7_500,
@@ -304,6 +305,40 @@ it('takes the tax of a kommun, and lets go of it when another is written', async
   await user.type(rates.getByRole('textbox', { name: t.rates.municipal }), '31,25')
   await waitFor(() => expect(lastSaved()).toStrictEqual(saved))
   expect(rates.getByRole('combobox')).toHaveValue('')
+})
+
+it('has the church fee as a line of its own, only for members', async () => {
+  const member: KonsultInputs = { ...saved, municipalTaxPct: 30.55, kommun: '0180', church: { parish: 'Bromma församling' } }
+  vi.mocked(Store.load).mockResolvedValue(member)
+  const r = computeContracting(member, { ...figures, burialPct: 0.07, churchPct: 0.77 })
+  view('/konsultkalkyl?view=steps')
+  await user.click(await screen.findByRole('button', { name: new RegExp('^' + t.steps.all) }))
+  const year = (name: string) => plain(within(screen.getByRole('row', { name: new RegExp('^' + name) })).getAllByRole('cell').at(-1)!.textContent).replace(/[^\d]/g, '')
+  expect(year(t.steps.lines.churchFee)).toBe(String(Math.round(r.churchFee)))
+  expect(year(t.steps.lines.burialFee)).toBe(String(Math.round(r.burialFee)))
+  expect(year(t.steps.lines.publicServiceFee)).toBe('1184')
+  expect(year(t.steps.lines.incomeTaxCredit)).toBe('1500')
+})
+
+it('has no line for a church fee that is not paid', async () => {
+  view('/konsultkalkyl?view=steps')
+  await user.click(await screen.findByRole('button', { name: new RegExp('^' + t.steps.all) }))
+  expect(screen.getByRole('row', { name: new RegExp('^' + t.steps.lines.burialFee) })).toBeInTheDocument()
+  expect(screen.queryByRole('row', { name: new RegExp('^' + t.steps.lines.churchFee) })).toBeNull()
+})
+
+it('keeps the rate of the parish when another tax is written, and it can be changed', async () => {
+  vi.mocked(Store.load).mockResolvedValue({ ...saved, municipalTaxPct: 30.55, kommun: '0180', church: { parish: 'Bromma församling' } })
+  view()
+  await ready()
+  const rates = await openRates()
+  await user.clear(rates.getByRole('textbox', { name: t.rates.municipal }))
+  await user.type(rates.getByRole('textbox', { name: t.rates.municipal }), '33')
+  await waitFor(() => expect(lastSaved()).toStrictEqual({ ...saved, municipalTaxPct: 33, church: { pct: 0.77 } }))
+  await user.clear(rates.getByRole('textbox', { name: 'Kyrkoavgift' }))
+  await user.type(rates.getByRole('textbox', { name: 'Kyrkoavgift' }), '1,1')
+  await waitFor(() => expect(lastSaved()).toStrictEqual({ ...saved, municipalTaxPct: 33, church: { pct: 1.1 } }))
+  expect(amount('pocket')).toBe(Math.round(computeContracting({ ...saved, municipalTaxPct: 33 }, { ...figures, churchPct: 1.1 }).totalNetIncome / 12))
 })
 
 it('resets to the example, and an undo brings every value back', async () => {

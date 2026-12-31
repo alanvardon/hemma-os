@@ -20,6 +20,7 @@ import { stockholmYear } from '../lib/date'
 import { computeContracting, defaultInputs, type KonsultInputs } from '../lib/konsult'
 import * as store from '../lib/konsult-store'
 import { bestSalary, type PocketKey } from '../lib/konsult-view'
+import { churchInKommun, feeRates } from '../lib/municipal-fees'
 import { kommunRate } from '../lib/municipal-tax'
 import { boxOf, burst, rippleOn } from '../lib/page-motion'
 import { shortcutLabel } from '../lib/shortcut'
@@ -54,8 +55,10 @@ export default function Konsultkalkyl() {
 
   const [thisYear] = useState(() => stockholmYear())
   // `year` is the year whose amounts are used: an earlier one when `thisYear` is not in the file.
-  const [{ figures, year }] = useState(() => swedishFigures(thisYear))
-  const { inputs, status, edit, saved } = useToolInputs({ store, tool: 'konsultkalkyl', example: () => defaultInputs(figures) })
+  const [{ figures: ofYear, year }] = useState(() => swedishFigures(thisYear))
+  const { inputs, status, edit, saved } = useToolInputs({ store, tool: 'konsultkalkyl', example: () => defaultInputs(ofYear) })
+  const { kommun, church } = inputs
+  const figures = useMemo(() => ({ ...ofYear, ...feeRates({ kommun, church }, thisYear) }), [ofYear, kommun, church, thisYear])
   const result = useMemo(() => computeContracting(inputs, figures), [inputs, figures])
   const ready = status === 'example' || status === 'own'
 
@@ -84,7 +87,7 @@ export default function Konsultkalkyl() {
     const before = inputs
     const set = (values: Partial<KonsultInputs>) => { setJump((n) => n + 1); edit(values) }
     set(next)
-    undo.offer(message, async () => { set({ kommun: undefined, ...before }) })
+    undo.offer(message, async () => { set({ kommun: undefined, church: undefined, ...before }) })
   }
   const take = (grossSalaryMonthly: number) => {
     replace({ grossSalaryMonthly }, t.used(kr(grossSalaryMonthly)))
@@ -100,7 +103,7 @@ export default function Konsultkalkyl() {
     { id: 'help', label: explain ? x.hide : x.show, icon: Lightbulb, onSelect: toggleExplain },
     ...(ready ? [
       { id: 'rates', label: t.menu.rates, icon: Percent, onSelect: () => openPanel('rates') },
-      { id: 'reset', label: t.menu.reset, icon: RotateCcw, onSelect: () => replace({ kommun: undefined, ...defaultInputs(figures) }, t.reseted) },
+      { id: 'reset', label: t.menu.reset, icon: RotateCcw, onSelect: () => replace({ kommun: undefined, church: undefined, ...defaultInputs(figures) }, t.reseted) },
     ] : []),
     'separator',
     ...displayMenu,
@@ -125,7 +128,7 @@ export default function Konsultkalkyl() {
         {ready && view === 'pay' && <PayView {...shared} others={others} figures={figures} />}
         {ready && view === 'steps' && <StepsView result={result} per={per} onPer={setPer} open={step} explain={explain} figure={setFigure} onOpen={openStep} onGuide={shared.onGuide} />}
       </main>
-      {ready && <RatesPanel open={panel === 'rates'} inputs={inputs} year={year} taxYear={thisYear} onEdit={change} onKommun={(kommun) => replace(kommunRate(kommun), t.usedKommun(kommun.name))} onClose={() => setPanel(null)} toasts={covered === 'rates' && toasts} />}
+      {ready && <RatesPanel open={panel === 'rates'} inputs={inputs} year={year} taxYear={thisYear} onEdit={change} onKommun={(kommun) => replace({ ...kommunRate(kommun), ...churchInKommun(inputs.church) }, t.usedKommun(kommun.name))} onClose={() => setPanel(null)} toasts={covered === 'rates' && toasts} />}
       {ready && <StepPanel step={step} inputs={inputs} result={result} figures={figures} taxYear={thisYear} per={per} onStep={setStep} onClose={() => setStep(null)} toasts={covered === 'step' && toasts} />}
       <GuidePanel open={panel === 'guide'} onClose={() => setPanel(null)} title={t.guide.title} steps={[
         [Clock, t.guide.time, t.guide.timeText], [Building2, t.guide.company, t.guide.companyText],

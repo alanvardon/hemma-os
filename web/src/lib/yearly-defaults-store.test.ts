@@ -89,6 +89,21 @@ describe('a saved kommun', () => {
   })
 })
 
+describe('a saved church fee', () => {
+  it.each([
+    ['konsultkalkyl', konsult2026, konsultStore.load],
+    ['lonevaxling', lonevaxling2026, lonevaxlingStore.load],
+  ])('%s: only the choice is saved, never the rate, and it is read back as it was', async (tool, saved, load) => {
+    const member = { ...saved, municipalTaxPct: 30.5, kommun: '0180', church: { parish: 'Bromma församling' } }
+    inCloud(tool, member)
+    expect(await load()).toStrictEqual(member)
+  })
+  it.each([true, 'Bromma', null, []])('is left out when it can not be read, %o, and the rest is kept', async (church) => {
+    inCloud('lonevaxling', { ...lonevaxling2026, church })
+    expect(await lonevaxlingStore.load()).toStrictEqual(lonevaxling2026)
+  })
+})
+
 describe('a saved row without the field', () => {
   const without = (data: object, ...keys: string[]) =>
     Object.fromEntries(Object.entries(data).filter(([key]) => !keys.includes(key)))

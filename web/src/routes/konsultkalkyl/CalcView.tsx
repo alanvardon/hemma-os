@@ -8,6 +8,7 @@ import Icon from '../../components/Icon'
 import { useMessages } from '../../components/LanguageProvider'
 import { useGlide } from '../../components/useGlide'
 import type { KonsultInputs } from '../../lib/konsult'
+import { churchFee } from '../../lib/municipal-fees'
 import { kommunTax } from '../../lib/municipal-tax'
 import { higherDeductionAge } from '../../lib/swedish-tax'
 import { m } from '../Konsultkalkyl.messages'
@@ -94,7 +95,7 @@ export default function CalcView({ inputs, result: r, best, year, taxYear, examp
         <div className="lines">
           <button type="button" className="line is-button" aria-haspopup="dialog" onClick={onRates}>
             <span className="view-round" aria-hidden="true"><Icon icon={Percent} size={20} /></span>
-            <span className="line-text"><b>{messages.rates.line}</b><small>{kommun?.name ?? messages.rates.municipal} {pct(inputs.municipalTaxPct, 2)} · {messages.rates.corporate} {pct(inputs.corporateTaxPct, 2)}{!kommun && ` · ${messages.rates.choose}`}</small></span>
+            <span className="line-text"><b>{messages.rates.line}</b><small>{kommun?.name ?? messages.rates.municipal} {pct(inputs.municipalTaxPct, 2)} · {messages.rates.corporate} {pct(inputs.corporateTaxPct, 2)}{!kommun ? ` · ${messages.rates.choose}` : churchFee(inputs, taxYear)?.pct === null && ` · ${messages.rates.chooseParish}`}</small></span>
             <Icon icon={ChevronRight} size={18} className="line-chevron" />
           </button>
         </div>

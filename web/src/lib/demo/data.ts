@@ -17,8 +17,10 @@ import { computeContracting, defaultInputs as konsultDefaults } from '../konsult
 import { defaultInputs as lonevaxlingDefaults } from '../lonevaxling'
 import { buildSettlement, makeItem, monthLabel, type Item, type ItemDraft } from '../manadsavslut'
 import { defaultSettings as mortgageDefaults, makeBank, makeLoanPart, makePayment, makeRatePeriod, type LoanPart, type Payment, type RatePeriod, type Valuation } from '../mortgage'
+import { feeRates } from '../municipal-fees'
 import { kommunTax } from '../municipal-tax'
 import { defaultStudentLoanInputs } from '../studentloan'
+import type { TaxFigures } from '../swedish-tax'
 import { swedishFigures, type SwedishFigures } from '../yearly-figures'
 import { DEMO_HOUSEHOLD, DEMO_PARTNER, DEMO_USER } from './people'
 import type { Row, Tables } from './rows'
@@ -46,7 +48,7 @@ const ore = (kr: number) => Math.round(kr * 100) / 100
 const id = (kind: string, n: number) => `demo-${kind}-${String(n).padStart(4, '0')}`
 
 /** Net salary per month in whole kronor, by the same calculation as Konsultkalkyl. */
-export function netMonthly(grossMonthly: number, municipalTaxPct: number, figures: SwedishFigures): number {
+export function netMonthly(grossMonthly: number, municipalTaxPct: number, figures: TaxFigures): number {
   return Math.round(computeContracting({ grossSalaryMonthly: grossMonthly, lonevaxlingMonthly: 0, municipalTaxPct }, figures).netSalary / 12)
 }
 
@@ -287,7 +289,7 @@ export function buildDemoData(now: Date): Tables {
   const { figures } = swedishFigures(year)
   const municipal = kommunTax(KOMMUN, year)
   if (!municipal) throw new Error('No municipal tax for the demo')
-  const net = (gross: number) => netMonthly(gross, municipal.ratePct, figures)
+  const net = (gross: number) => netMonthly(gross, municipal.ratePct, { ...figures, ...feeRates({ kommun: KOMMUN }, year) })
   const [grossA, grossB] = [GROSS.a[1], GROSS.b[1]]
   const grossYearly = (grossA + grossB) * 12
 

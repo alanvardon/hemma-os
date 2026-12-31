@@ -1,0 +1,11 @@
+/* church-fee.css — the burial fee, and the church fee of those who are members, below the
+   kommun in the panels of several tools (ChurchFee.tsx). */
+.church-fee {
+  label.setting-row { cursor: pointer; }
+  .switch { justify-self: end; }
+  p.panel-note { margin: 10px 0 0; }
+  .church-parish { display: grid; gap: 6px; justify-items: start; padding: 12px 0 0; }
+  .church-parish > label { font: 550 14.5px/1.45 var(--font-ui); letter-spacing: 0; color: var(--ink); }
+  .church-parish > .select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+  p.panel-note:empty { display: none; }
+}

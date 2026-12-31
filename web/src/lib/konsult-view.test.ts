@@ -6,7 +6,7 @@ import { swedishFigures } from './yearly-figures'
 // Frozen: new or corrected figures in the real file must not change these tests.
 vi.mock('./yearly-figures.json', () => import('./__fixtures__/yearly-figures/committed-2026-12-25.json'))
 
-const { figures } = swedishFigures(2026)
+const figures = { ...swedishFigures(2026).figures, burialPct: 0.292, churchPct: 0.9 }
 const inputs = (change: Partial<KonsultInputs> = {}): KonsultInputs => ({ ...defaultInputs(figures), ...change })
 const result = (change: Partial<KonsultInputs> = {}) => computeContracting(inputs(change), figures)
 const count = (weeks: ReturnType<typeof yearWeeks>, kind: string) => weeks.filter((week) => week.kind === kind).reduce((sum, week) => sum + week.part, 0)
@@ -38,7 +38,7 @@ describe('where every 100 kr goes', () => {
     // fees (33.95), 60 000 costs (3.75), 215 078 kept (13.44).
     const r = result(), piles = hundred(r)!
     expect(piles).toEqual({ pocket: 45, pension: 4, tax: 34, costs: 4, kept: 13, missing: 0 })
-    expect([r.totalNetIncome, r.totalTax, r.retainedProfit].map(Math.round)).toEqual([721_664, 543_258, 215_078])
+    expect([r.totalNetIncome, r.totalTax, r.retainedProfit].map(Math.round)).toEqual([715_036, 549_887, 215_078])
   })
   it.each([0, 5_000, 20_000, 55_000, 72_200, 97_000])('adds up at a salary of %i', (grossSalaryMonthly) => {
     const piles = hundred(result({ grossSalaryMonthly }))!
@@ -76,7 +76,8 @@ describe('the best salary', () => {
   it('empties the company: the whole allowance as dividend, and the rest as salary', () => {
     const best = bestSalary(inputs(), figures)!
     expect(best.amount).toBe(72_200)
-    expect(best.pocket).toBeCloseTo(69_316.31, 2)
+    // 69 316,31 without the fees of 1,192 % on 789 000, and 315,72 that the two fixed amounts give.
+    expect(best.pocket).toBeCloseTo(68_558.88, 2)
     const r = result({ grossSalaryMonthly: best.amount })
     expect(r.retainedProfit).toBe(0)
     expect(r.dividend).toBeGreaterThan(322_000)

@@ -21,6 +21,7 @@ import { computeLonevaxling, defaultInputs, type LonevaxlingInputs } from '../li
 import * as store from '../lib/lonevaxling-store'
 import { boxOf, burst, rippleOn } from '../lib/page-motion'
 import { shortcutLabel } from '../lib/shortcut'
+import { churchInKommun, feeRates } from '../lib/municipal-fees'
 import { kommunRate } from '../lib/municipal-tax'
 import { useToolPageActive } from '../lib/toolTransition'
 import { useMedia } from '../lib/useMedia'
@@ -51,8 +52,10 @@ export default function Lonevaxling() {
 
   const [thisYear] = useState(() => stockholmYear())
   // `year` is the year whose amounts are used: an earlier one when `thisYear` is not in the file.
-  const [{ figures, year }] = useState(() => swedishFigures(thisYear))
+  const [{ figures: ofYear, year }] = useState(() => swedishFigures(thisYear))
   const { inputs, status, edit, saved } = useToolInputs({ store, tool: 'lonevaxling', example: defaultInputs })
+  const { kommun, church } = inputs
+  const figures = useMemo(() => ({ ...ofYear, ...feeRates({ kommun, church }, thisYear) }), [ofYear, kommun, church, thisYear])
   const result = useMemo(() => computeLonevaxling(inputs, figures), [inputs, figures])
   const ready = status === 'example' || status === 'own'
 
@@ -71,7 +74,7 @@ export default function Lonevaxling() {
     const before = inputs
     const set = (values: Partial<LonevaxlingInputs>) => { setJump((n) => n + 1); edit(values) }
     set(next)
-    undo.offer(message, async () => { set({ kommun: undefined, ...before }) })
+    undo.offer(message, async () => { set({ kommun: undefined, church: undefined, ...before }) })
   }
   const take = (sacrificeMonthly: number) => {
     replace({ sacrificeMonthly }, t.used(kr(sacrificeMonthly)))
@@ -86,7 +89,7 @@ export default function Lonevaxling() {
     { id: 'help', label: explain ? x.hide : x.show, icon: Lightbulb, onSelect: toggleExplain },
     ...(ready ? [
       { id: 'rates', label: t.menu.rates, icon: Percent, onSelect: () => setPanel('rates') },
-      { id: 'reset', label: t.menu.reset, icon: RotateCcw, onSelect: () => replace({ kommun: undefined, ...defaultInputs() }, t.reseted) },
+      { id: 'reset', label: t.menu.reset, icon: RotateCcw, onSelect: () => replace({ kommun: undefined, church: undefined, ...defaultInputs() }, t.reseted) },
     ] : []),
     'separator',
     ...displayMenu,
@@ -111,7 +114,7 @@ export default function Lonevaxling() {
         {ready && view === 'calc' && <CalcView {...shared} figures={figures} year={year} taxYear={thisYear} example={status === 'example'} jump={jump} onEdit={change} onUse={take} onLater={(withdrawalTaxPct) => replace({ withdrawalTaxPct }, t.usedLater(pct(withdrawalTaxPct, 2)))} onRates={() => setPanel('rates')} />}
         {ready && view === 'steps' && <StepsView {...shared} onCalc={() => showView('calc')} />}
       </main>
-      {ready && <RatesPanel open={panel === 'rates'} inputs={inputs} figures={figures} year={year} taxYear={thisYear} onEdit={change} onKommun={(kommun) => replace(kommunRate(kommun), t.usedKommun(kommun.name))} onClose={() => setPanel(null)} toasts={covered && toasts} />}
+      {ready && <RatesPanel open={panel === 'rates'} inputs={inputs} figures={figures} year={year} taxYear={thisYear} onEdit={change} onKommun={(kommun) => replace({ ...kommunRate(kommun), ...churchInKommun(inputs.church) }, t.usedKommun(kommun.name))} onClose={() => setPanel(null)} toasts={covered && toasts} />}
       <GuidePanel open={panel === 'guide'} onClose={() => setPanel(null)} title={t.guide.title} steps={[
         [ArrowLeftRight, t.guide.swap, t.guide.swapText], [Building2, t.guide.employer, t.guide.employerText],
         [PiggyBank, t.guide.later, t.guide.laterText], [TriangleAlert, t.guide.limit, t.guide.limitText],

@@ -1,4 +1,5 @@
-import { STATE_TAX_RATE, grundavdrag, jobbskatteavdrag } from './swedish-tax'
+import type { ChurchChoice } from './municipal-fees'
+import { grundavdrag, salaryTax, type TaxFigures } from './swedish-tax'
 import type { SwedishFigures } from './yearly-figures'
 
 const EMPLOYER_FEE = 31.42
@@ -19,6 +20,8 @@ export interface LonevaxlingInputs {
   municipalTaxPct: number
   /** SCB's code. The rate above is then the kommun's, looked up again every year; without one it was written. */
   kommun?: string
+  /** Only there for those who pay the church fee. */
+  church?: ChurchChoice
 }
 
 export interface LonevaxlingFlags {
@@ -63,21 +66,8 @@ export function defaultInputs(): LonevaxlingInputs {
   }
 }
 
-function netEmploymentSalary(grossAnnual: number, kommunalRate: number, figures: SwedishFigures): { net: number } {
-  const gross = Math.max(0, grossAnnual)
-  const ga = grundavdrag(gross, figures.prisbasbelopp)
-  const taxable = Math.max(0, gross - ga)
-  const municipalTax = taxable * kommunalRate
-  const stateTax = Math.max(0, taxable - figures.skiktgrans) * STATE_TAX_RATE
-  const jsaRaw = jobbskatteavdrag(gross, ga, kommunalRate, figures.prisbasbelopp)
-  const workTaxCredit = Math.min(jsaRaw, municipalTax + stateTax)
-  return { net: gross - municipalTax - stateTax + workTaxCredit }
-}
-
-export function computeLonevaxling(input: Partial<LonevaxlingInputs>, figures: SwedishFigures): LonevaxlingResult {
+export function computeLonevaxling(input: Partial<LonevaxlingInputs>, figures: TaxFigures): LonevaxlingResult {
   const d = { ...defaultInputs(), ...input }
-  const kommunalRate = d.municipalTaxPct / 100
-
   const grossMo = Math.max(0, d.grossSalaryMonthly)
   const grossYr = grossMo * 12
   const sacrificeMo = Math.max(0, d.sacrificeMonthly)
@@ -85,8 +75,8 @@ export function computeLonevaxling(input: Partial<LonevaxlingInputs>, figures: S
   const cashAfterYr = grossYr - sacrificeYr
   const cashAfterMo = cashAfterYr / 12
 
-  const before = netEmploymentSalary(grossYr, kommunalRate, figures)
-  const after = netEmploymentSalary(cashAfterYr, kommunalRate, figures)
+  const before = salaryTax(grossYr, d.municipalTaxPct, figures)
+  const after = salaryTax(cashAfterYr, d.municipalTaxPct, figures)
   const takeHomeReduction = before.net - after.net
   const taxSavedNow = sacrificeYr - takeHomeReduction
   const marginalRateNow = sacrificeYr > 0 ? taxSavedNow / sacrificeYr : 0

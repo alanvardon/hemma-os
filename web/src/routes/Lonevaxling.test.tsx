@@ -24,7 +24,8 @@ installNativeDialog()
 
 const t = m.sv
 const RESOURCE = 'tool_state:lonevaxling'
-const { figures } = swedishFigures(2026)
+// What nearly everyone pays for burials, and no church fee.
+const figures = { ...swedishFigures(2026).figures, burialPct: 0.292, churchPct: 0 }
 const saved: LonevaxlingInputs = {
   grossSalaryMonthly: 72_500, sacrificeMonthly: 4_500, upliftPct: 6.25, withdrawalTaxPct: 30, municipalTaxPct: 31.5,
 }
@@ -225,13 +226,37 @@ it('lets go of the kommun when another rate is written, or the page is reset', a
   await waitFor(() => expect(vi.mocked(Store.save).mock.lastCall![0]).toStrictEqual(defaultInputs()))
 })
 
+it('counts the church fee of the parish, saves only the choice, and an undo brings the parish back', async () => {
+  const stockholm = { ...saved, municipalTaxPct: 30.55, kommun: '0180' }
+  vi.mocked(Store.load).mockResolvedValue(stockholm)
+  view()
+  await screen.findByDisplayValue(/^72\s500$/)
+  await user.click(screen.getByRole('button', { name: new RegExp(t.rates.line) }))
+  await user.click(await screen.findByRole('switch', { name: /^Medlem i Svenska kyrkan/ }))
+  expect(await screen.findByText(/välj din församling/)).toBeInTheDocument()
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Din församling' }), 'Bromma församling')
+  const member = { ...stockholm, church: { parish: 'Bromma församling' } }
+  await waitFor(() => expect(vi.mocked(Store.save).mock.lastCall![0]).toStrictEqual(member))
+  const r = computeLonevaxling(member, { ...figures, burialPct: 0.07, churchPct: 0.77 })
+  expect(amount('pocket')).toBe(Math.round(r.netGivenUp / 12))
+  expect(screen.queryByText(/välj din församling/)).toBeNull()
+  // A parish belongs to its kommun.
+  await user.type(screen.getByRole('combobox', { name: 'Din kommun' }), 'täby{Enter}')
+  await waitFor(() => expect(vi.mocked(Store.save).mock.lastCall![0]).toMatchObject({ kommun: '0160', church: {} }))
+  await user.click(screen.getByRole('button', { name: 'Ångra' }))
+  await waitFor(() => expect(vi.mocked(Store.save).mock.lastCall![0]).toStrictEqual(member))
+  await user.click(screen.getByRole('switch', { name: /^Medlem i Svenska kyrkan/ }))
+  await waitFor(() => expect(vi.mocked(Store.save).mock.lastCall![0]).toStrictEqual(stockholm))
+})
+
 it('offers the tax of the kommun as the tax later', async () => {
   vi.mocked(Store.load).mockResolvedValue({ ...saved, municipalTaxPct: 30.55, kommun: '0180' })
   view()
-  await user.click(await screen.findByRole('button', { name: /^Använd 30,55\s% som i Stockholm$/ }))
-  expect(text(t.calc.later)).toBe('30,55')
+  // 30.55 and 0.07 for burials: what a pensioner there pays too.
+  await user.click(await screen.findByRole('button', { name: /^Använd 30,62\s% som i Stockholm$/ }))
+  expect(text(t.calc.later)).toBe('30,62')
   expect(screen.getByText('Samma som i Stockholm nu.')).toBeInTheDocument()
-  await waitFor(() => expect(Store.save).toHaveBeenLastCalledWith({ ...saved, municipalTaxPct: 30.55, kommun: '0180', withdrawalTaxPct: 30.55 }))
+  await waitFor(() => expect(Store.save).toHaveBeenLastCalledWith({ ...saved, municipalTaxPct: 30.55, kommun: '0180', withdrawalTaxPct: 30.62 }))
 })
 
 it('resets to the example, and an undo brings every value back', async () => {
