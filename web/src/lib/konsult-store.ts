@@ -8,6 +8,7 @@
 
 import { stockholmYear } from './date'
 import { defaultInputs, type KonsultInputs, type KonsultNumber } from './konsult'
+import { savedChurch } from './municipal-fees'
 import { choiceFor } from './municipal-tax'
 import { createToolStateStore } from './tool-store'
 import { swedishFigures } from './yearly-figures'
@@ -28,7 +29,7 @@ function _merge(saved: unknown): KonsultInputs | null {
     d[k] = v
   }
   // The kommun's tax of this year, also when another year's was saved.
-  return { ...d, ...choiceFor(stockholmYear(), { municipalTaxPct: d.municipalTaxPct, kommun: s.kommun }) }
+  return { ...d, ...choiceFor(stockholmYear(), { municipalTaxPct: d.municipalTaxPct, kommun: s.kommun }), ...savedChurch(s.church) }
 }
 
 const store = createToolStateStore<KonsultInputs>({

@@ -49,7 +49,7 @@ export function useToolInputs<Inputs extends object>({ store, tool, example }: {
   }, [saveNow])
 
   const edit = useCallback((change: Partial<Inputs>) => {
-    const next = tidyKommun<Inputs & { kommun?: string }>({ ...now.current, ...change })
+    const next = tidyKommun<Inputs & { kommun?: string; church?: object }>({ ...now.current, ...change })
     now.current = next
     unsaved.current = next
     setInputs(next)

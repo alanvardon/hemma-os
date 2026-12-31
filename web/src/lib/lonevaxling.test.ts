@@ -11,8 +11,10 @@ import { swedishFigures } from './yearly-figures'
 // Frozen: new or corrected figures in the real file must not change these tests.
 vi.mock('./yearly-figures.json', () => import('./__fixtures__/yearly-figures/committed-2026-12-25.json'))
 
-const FIGURES_2026 = swedishFigures(2026).figures
-const FIGURES_2027 = swedishFigures(2027).figures
+// Without the fees that differ by where one lives: those have tests of their own.
+const NO_FEES = { burialPct: 0, churchPct: 0 }
+const FIGURES_2026 = { ...swedishFigures(2026).figures, ...NO_FEES }
+const FIGURES_2027 = { ...swedishFigures(2027).figures, ...NO_FEES }
 
 // Golden values are hand-derived from the 2026 IBB/PBB constants + the
 // formula in lonevaxling.ts (gross/after-sacrifice net via swedish-tax's
@@ -144,6 +146,14 @@ describe('computeLonevaxling: 2027, salary after the sacrifice around the skiktg
     const r = sacrifice(3_517, FIGURES_2026)
     expect(r.netGivenUp).toBeCloseTo(20_097.5448, 6) // 42 204 × 0.4762
     expect(r.flags.belowBrytpunkt).toBe(false)
+  })
+})
+
+describe('computeLonevaxling: the burial fee and the church fee', () => {
+  it('are saved now too, on what is swapped', () => {
+    const r = computeLonevaxling({ grossSalaryMonthly: 90_000, sacrificeMonthly: 3_500 }, { ...FIGURES_2026, burialPct: 0.292, churchPct: 0.86 })
+    expect(r.netGivenUp).toBeCloseTo(19_516.56, 6) // 42 000 × (1 − 0.3238 − 0.20 − 0.00292 − 0.0086)
+    expect(r.marginalRateNow).toBeCloseTo(0.53532, 9)
   })
 })
 

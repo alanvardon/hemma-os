@@ -4,7 +4,7 @@
 
 import { layOut, type Step } from './drawn-figures'
 import { computeLonevaxling, type LonevaxlingInputs, type LonevaxlingResult } from './lonevaxling'
-import type { SwedishFigures } from './yearly-figures'
+import type { TaxFigures } from './swedish-tax'
 
 export type GiveKey = 'sacrificed' | 'taxSaved' | 'givenUp'
 export type GetKey = 'sacrificed' | 'uplift' | 'taxLater' | 'pension'
@@ -31,7 +31,7 @@ export const taxDifference = (r: LonevaxlingResult) => (r.marginalRateNow - r.wi
 export const taxIsMost = (r: LonevaxlingResult) => taxDifference(r) / 100 * r.sacrifice > r.upliftAmount * (1 - r.withdrawalRate)
 
 /** What is gained in a month at an amount to swap, everything else as it is. */
-export const monthlyGain = (inputs: LonevaxlingInputs, figures: SwedishFigures) => (sacrificeMonthly: number) =>
+export const monthlyGain = (inputs: LonevaxlingInputs, figures: TaxFigures) => (sacrificeMonthly: number) =>
   computeLonevaxling({ ...inputs, sacrificeMonthly }, figures).netBenefit / 12
 
 /**
@@ -40,7 +40,7 @@ export const monthlyGain = (inputs: LonevaxlingInputs, figures: SwedishFigures) 
  * can't be compared. Null when there is no room, or when no amount gives a gain.
  * Usually the limit itself, but less when the tax later is between two tax rates now.
  */
-export function bestSacrifice(inputs: LonevaxlingInputs, figures: SwedishFigures): { amount: number; gain: number } | null {
+export function bestSacrifice(inputs: LonevaxlingInputs, figures: TaxFigures): { amount: number; gain: number } | null {
   const gain = monthlyGain(inputs, figures)
   let from = 0, to = computeLonevaxling(inputs, figures).suggestedSacrifice
   let best = { amount: 0, gain: 0 }

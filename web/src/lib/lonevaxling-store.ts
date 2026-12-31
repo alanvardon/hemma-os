@@ -8,6 +8,7 @@
 
 import { stockholmYear } from './date'
 import { defaultInputs, type LonevaxlingInputs } from './lonevaxling'
+import { savedChurch } from './municipal-fees'
 import { choiceFor } from './municipal-tax'
 import { createToolStateStore } from './tool-store'
 
@@ -27,7 +28,7 @@ function _merge(saved: unknown): LonevaxlingInputs | null {
     ;(d as unknown as Record<string, number>)[k] = v
   }
   // The kommun's tax of this year, also when another year's was saved.
-  return { ...d, ...choiceFor(stockholmYear(), { municipalTaxPct: d.municipalTaxPct, kommun: s.kommun }) }
+  return { ...d, ...choiceFor(stockholmYear(), { municipalTaxPct: d.municipalTaxPct, kommun: s.kommun }), ...savedChurch(s.church) }
 }
 
 const store = createToolStateStore<LonevaxlingInputs>({

@@ -9,6 +9,8 @@
 // same for income years 2026 and 2027: checked 2026-12-25 against Skatteverket's
 // tax tables 32 and 34 for both years (plan 207).
 
+import type { SwedishFigures } from './yearly-figures'
+
 /** State income tax on taxable income above the skiktgräns. Set by law, not indexed. */
 export const STATE_TAX_RATE = 0.2
 
@@ -58,4 +60,60 @@ export function jobbskatteavdrag(
     base = PLATEAU * pbb
   }
   return Math.max(0, (base - ga) * kommunalRate)
+}
+
+/** Fees on the taxable income, in %, which differ by where one lives and who one is. */
+export interface FeeRates {
+  /** Begravningsavgift. */
+  burialPct: number
+  /** Kyrkoavgift: 0 for those who are not members. */
+  churchPct: number
+}
+/** The amounts of the year, and the fees of one person. */
+export type TaxFigures = SwedishFigures & FeeRates
+
+/** Public service-avgift: 1 % of the taxable income, up to 1.42 inkomstbasbelopp of it.
+ *  Skatteverket, SKV 433, "Public service-avgiften", for 2026 and 2027. Checked 2026-12-31. */
+export const publicServiceFee = (taxable: number, ibb: number): number => 0.01 * Math.min(Math.max(0, taxable), 1.42 * ibb)
+
+/** Skattereduktion för förvärvsinkomst: 0.75 % of the taxable income between 40 000 and
+ *  240 000 kr, so at most 1 500 kr. Set by law, not indexed. Skatteverket, SKV 433,
+ *  "Skattereduktion för förvärvsinkomst", for 2026 and 2027. Checked 2026-12-31. */
+export const earnedIncomeReduction = (taxable: number): number => 0.0075 * Math.min(Math.max(0, taxable - 40_000), 200_000)
+
+export interface SalaryTax {
+  grundavdrag: number
+  taxableIncome: number
+  municipalTax: number
+  stateTax: number
+  burialFee: number
+  churchFee: number
+  publicServiceFee: number
+  /** Jobbskatteavdrag. */
+  workTaxCredit: number
+  /** Skattereduktion för förvärvsinkomst. */
+  incomeTaxCredit: number
+  /** Everything above that is paid, less the two credits. */
+  tax: number
+  net: number
+}
+
+/** The tax and fees on a year's salary. The credits lower the tax, but never the fees. */
+export function salaryTax(salary: number, municipalTaxPct: number, figures: TaxFigures): SalaryTax {
+  const income = Math.max(0, salary), rate = municipalTaxPct / 100
+  const ga = grundavdrag(income, figures.prisbasbelopp)
+  const taxable = Math.max(0, income - ga)
+  const municipalTax = taxable * rate
+  const stateTax = Math.max(0, taxable - figures.skiktgrans) * STATE_TAX_RATE
+  const burialFee = taxable * figures.burialPct / 100
+  const churchFee = taxable * figures.churchPct / 100
+  const publicService = publicServiceFee(taxable, figures.inkomstbasbelopp)
+  const workTaxCredit = Math.min(jobbskatteavdrag(income, ga, rate, figures.prisbasbelopp), municipalTax + stateTax)
+  // Only from the municipal tax that jobbskatteavdraget left.
+  const incomeTaxCredit = Math.min(earnedIncomeReduction(taxable), Math.max(0, municipalTax - workTaxCredit))
+  const tax = municipalTax + stateTax + burialFee + churchFee + publicService - workTaxCredit - incomeTaxCredit
+  return {
+    grundavdrag: ga, taxableIncome: taxable, municipalTax, stateTax, burialFee, churchFee, publicServiceFee: publicService,
+    workTaxCredit, incomeTaxCredit, tax, net: income - tax,
+  }
 }

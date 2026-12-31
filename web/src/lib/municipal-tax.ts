@@ -6,7 +6,7 @@
 //   https://www.statistikdatabasen.scb.se/pxweb/sv/ssd/START__OE__OE0101/Kommunalskatter2000/
 // Skatteverket's open data gives the same rate for all 290 in both years.
 //   https://skatteverket.entryscape.net/rowstore/dataset/c67b320b-ffee-4876-b073-dd9236cd2a99
-// Not included: the burial fee and the church fee, which are paid beside the tax.
+// Not included: the burial fee and the church fee, which are in municipal-fees.ts.
 //
 // Pure: the caller says which year it wants. In a file of its own, and not in
 // yearly-figures.json, so that only the tools that use it download it.
@@ -62,11 +62,11 @@ export interface TaxChoice { municipalTaxPct: number; kommun?: string }
 export const ownRate = (municipalTaxPct: number): TaxChoice => ({ municipalTaxPct, kommun: undefined })
 export const kommunRate = ({ code, ratePct }: KommunTax): TaxChoice => ({ municipalTaxPct: ratePct, kommun: code })
 
-/** Without an empty `kommun`, which can't be saved: then the values look as they did before there was one. */
-export function tidyKommun<T extends { kommun?: string }>(values: T): T {
-  if (values.kommun !== undefined) return values
+/** Without an empty `kommun` or `church`, which can't be saved: then the values look as they did before there was one. */
+export function tidyKommun<T extends { kommun?: string; church?: object }>(values: T): T {
   const tidy = { ...values }
-  delete tidy.kommun
+  if (tidy.kommun === undefined) delete tidy.kommun
+  if (tidy.church === undefined) delete tidy.church
   return tidy
 }
 

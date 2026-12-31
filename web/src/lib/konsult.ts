@@ -1,4 +1,5 @@
-import { STATE_TAX_RATE, grundavdrag, jobbskatteavdrag } from './swedish-tax'
+import type { ChurchChoice } from './municipal-fees'
+import { salaryTax, type TaxFigures } from './swedish-tax'
 import type { SwedishFigures } from './yearly-figures'
 
 export interface KonsultInputs {
@@ -16,11 +17,13 @@ export interface KonsultInputs {
   municipalTaxPct: number
   /** SCB's code. The rate above is then the kommun's, looked up again every year; without one it was written. */
   kommun?: string
+  /** Only there for those who pay the church fee. */
+  church?: ChurchChoice
   dividendAllowance: number
   dividendTaxPct: number
 }
 
-export type KonsultNumber = Exclude<keyof KonsultInputs, 'kommun'>
+export type KonsultNumber = Exclude<keyof KonsultInputs, 'kommun' | 'church'>
 
 export interface KonsultResult {
   billableWeeks: number
@@ -44,7 +47,11 @@ export interface KonsultResult {
   taxableIncome: number
   municipalTax: number
   stateTax: number
+  burialFee: number
+  churchFee: number
+  publicServiceFee: number
   workTaxCredit: number
+  incomeTaxCredit: number
   netSalary: number
   totalNetIncome: number
   totalTax: number
@@ -71,7 +78,7 @@ export function defaultInputs(figures: SwedishFigures): KonsultInputs {
   }
 }
 
-export function computeContracting(input: Partial<KonsultInputs>, figures: SwedishFigures): KonsultResult {
+export function computeContracting(input: Partial<KonsultInputs>, figures: TaxFigures): KonsultResult {
   const d: KonsultInputs = { ...defaultInputs(figures), ...input }
 
   const billableWeeks = Math.max(0, d.weeksPerYear - d.holidayWeeks - d.sickWeeks)
@@ -96,18 +103,11 @@ export function computeContracting(input: Partial<KonsultInputs>, figures: Swedi
   const netDividend = dividend - dividendTax
   const retainedProfit = profitAfterTax - dividend
 
-  const kommunalRate = d.municipalTaxPct / 100
-  const ga = grundavdrag(cashSalary, figures.prisbasbelopp)
-  const taxableIncome = Math.max(0, cashSalary - ga)
-  const municipalTax = taxableIncome * kommunalRate
-  const stateTax = Math.max(0, taxableIncome - figures.skiktgrans) * STATE_TAX_RATE
-  const jsaRaw = jobbskatteavdrag(cashSalary, ga, kommunalRate, figures.prisbasbelopp)
-  const workTaxCredit = Math.min(jsaRaw, municipalTax + stateTax)
-  const netSalary = cashSalary - municipalTax - stateTax + workTaxCredit
+  const { tax: salaryTaxes, net: netSalary, ...onSalary } = salaryTax(cashSalary, d.municipalTaxPct, figures)
 
   const totalNetIncome = netSalary + netDividend
   const totalTax =
-    employerFee + sarskildLoneskatt + corporateTax + dividendTax + municipalTax + stateTax - workTaxCredit
+    employerFee + sarskildLoneskatt + corporateTax + dividendTax + salaryTaxes
 
   return {
     billableWeeks,
@@ -127,11 +127,7 @@ export function computeContracting(input: Partial<KonsultInputs>, figures: Swedi
     dividendTax,
     netDividend,
     retainedProfit,
-    grundavdrag: ga,
-    taxableIncome,
-    municipalTax,
-    stateTax,
-    workTaxCredit,
+    ...onSalary,
     netSalary,
     totalNetIncome,
     totalTax,

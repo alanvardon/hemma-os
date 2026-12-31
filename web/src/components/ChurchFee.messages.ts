@@ -1,0 +1,36 @@
+import { defineMessages } from '../lib/i18n/lang'
+
+export const m = defineMessages({
+  sv: {
+    burial: (rate: string, year: number) => `Begravningsavgiften är ${rate} för ${year} och räknas alltid med.`,
+    burialMissing: (asked: number, used: number, rate: string) => `Begravningsavgiften för ${asked} är inte inlagd än. Vi räknar med ${rate} från ${used}.`,
+    member: 'Medlem i Svenska kyrkan',
+    memberText: 'Då räknas kyrkoavgiften med.',
+    parish: 'Din församling',
+    choose: 'Välj församling',
+    same: (rate: string, year: number) => `Kyrkoavgiften är ${rate} i hela kommunen ${year}. Byts av sig själv varje år.`,
+    follows: (rate: string, year: number) => `${rate} för ${year}. Byts av sig själv varje år.`,
+    missing: (asked: number, used: number, rate: string) => `Avgiften för ${asked} är inte inlagd än. Vi räknar med ${rate} från ${used}.`,
+    unknown: 'Kyrkoavgiften räknas inte med förrän du har valt.',
+    gone: (parish: string, year: number) => `${parish} finns inte med för ${year}. Välj igen, så räknas avgiften med.`,
+    use: (parish: string, tool: string) => `Använd ${parish} som i ${tool}`,
+    written: 'Kyrkoavgift',
+    writtenText: 'Skriv den, eller välj din kommun så hämtas den.',
+  },
+  en: {
+    burial: (rate: string, year: number) => `The burial fee (begravningsavgift) is ${rate} for ${year} and is always counted.`,
+    burialMissing: (asked: number, used: number, rate: string) => `The burial fee (begravningsavgift) for ${asked} has not been added yet. We use ${rate} from ${used}.`,
+    member: 'Member of the Church of Sweden',
+    memberText: 'Then the church fee (kyrkoavgift) is counted.',
+    parish: 'Your parish (församling)',
+    choose: 'Choose a parish',
+    same: (rate: string, year: number) => `The church fee is ${rate} in the whole municipality in ${year}. Changes by itself every year.`,
+    follows: (rate: string, year: number) => `${rate} for ${year}. Changes by itself every year.`,
+    missing: (asked: number, used: number, rate: string) => `The fee for ${asked} has not been added yet. We use ${rate} from ${used}.`,
+    unknown: 'The church fee is not counted until you have chosen.',
+    gone: (parish: string, year: number) => `${parish} is not there for ${year}. Choose again, and the fee is counted.`,
+    use: (parish: string, tool: string) => `Use ${parish} as in ${tool}`,
+    written: 'Church fee (kyrkoavgift)',
+    writtenText: 'Write it, or choose your municipality and it is filled in.',
+  },
+})

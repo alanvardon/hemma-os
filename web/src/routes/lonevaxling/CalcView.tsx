@@ -12,9 +12,9 @@ import { useGlide } from '../../components/useGlide'
 import { sliderEnd } from '../../lib/drawn-figures'
 import type { LonevaxlingInputs, LonevaxlingResult } from '../../lib/lonevaxling'
 import { bestSacrifice, monthlyGain, sacrificeEnd } from '../../lib/lonevaxling-view'
+import { churchFee } from '../../lib/municipal-fees'
 import { kommunTax } from '../../lib/municipal-tax'
-import { higherDeductionAge } from '../../lib/swedish-tax'
-import type { SwedishFigures } from '../../lib/yearly-figures'
+import { higherDeductionAge, type TaxFigures } from '../../lib/swedish-tax'
 import { m } from '../Lonevaxling.messages'
 import PurseAndJar from './PurseAndJar'
 import { kr, M, pct } from './shared'
@@ -26,7 +26,7 @@ const ICONS = { good: Check, warn: TriangleAlert, info: Info }
 export default function CalcView({ inputs, result: r, figures, year, taxYear, example, jump, explain, figure, onEdit, onUse, onLater, onRates, onGuide }: {
   inputs: LonevaxlingInputs
   result: LonevaxlingResult
-  figures: SwedishFigures
+  figures: TaxFigures
   /** The income year of `figures`. */
   year: number
   taxYear: number
@@ -66,6 +66,8 @@ export default function CalcView({ inputs, result: r, figures, year, taxYear, ex
     () => bestSacrifice({ grossSalaryMonthly, upliftPct, withdrawalTaxPct, municipalTaxPct, sacrificeMonthly: 0 }, figures),
     [grossSalaryMonthly, upliftPct, withdrawalTaxPct, municipalTaxPct, figures])
   const kommun = kommunTax(inputs.kommun, taxYear)
+  // The fees are paid on a pension too. In whole hundredths, as the rate is written.
+  const laterRate = kommun && Math.round((kommun.ratePct + figures.burialPct + figures.churchPct) * 100) / 100
   const takeBest = best && <BestButton choose={messages.best.choose(kr(best.amount))} chosenText={messages.best.chosen} chosen={swap === best.amount} onUse={() => onUse(best.amount)} />
   const grossAt = useGlide(gross, jump), swapAt = useGlide(swap, jump), laterAt = useGlide(withdrawalTaxPct, jump)
   return (
@@ -110,9 +112,9 @@ export default function CalcView({ inputs, result: r, figures, year, taxYear, ex
             </AmountSlider>
             <AmountSlider percent label={t.later} value={withdrawalTaxPct} drawn={laterAt} onChange={(withdrawalTaxPct) => onEdit({ withdrawalTaxPct })} least={60} round={10} step={1} max={100}>
               <p>{t.laterText}</p>
-              {kommun && (
+              {kommun && laterRate !== null && (
                 <p className="lv-later">
-                  {kommun.ratePct === withdrawalTaxPct ? t.laterIs(kommun.name) : <button type="button" className="link-btn" onClick={() => onLater(kommun.ratePct)}>{t.laterUse(pct(kommun.ratePct, 2), kommun.name)}</button>}
+                  {laterRate === withdrawalTaxPct ? t.laterIs(kommun.name) : <button type="button" className="link-btn" onClick={() => onLater(laterRate)}>{t.laterUse(pct(laterRate, 2), kommun.name)}</button>}
                 </p>
               )}
             </AmountSlider>
@@ -146,7 +148,7 @@ export default function CalcView({ inputs, result: r, figures, year, taxYear, ex
         <div className="lines">
           <button type="button" className="line is-button" aria-haspopup="dialog" onClick={onRates}>
             <span className="view-round" aria-hidden="true"><Icon icon={Percent} size={20} /></span>
-            <span className="line-text"><b>{messages.rates.line}</b><small>{kommun?.name ?? messages.rates.municipal} {pct(municipalTaxPct, 2)} · {messages.rates.uplift} {pct(upliftPct, 2)}{!kommun && ` · ${messages.rates.choose}`}</small></span>
+            <span className="line-text"><b>{messages.rates.line}</b><small>{kommun?.name ?? messages.rates.municipal} {pct(municipalTaxPct, 2)} · {messages.rates.uplift} {pct(upliftPct, 2)}{!kommun ? ` · ${messages.rates.choose}` : churchFee(inputs, taxYear)?.pct === null && ` · ${messages.rates.chooseParish}`}</small></span>
             <Icon icon={ChevronRight} size={18} className="line-chevron" />
           </button>
         </div>

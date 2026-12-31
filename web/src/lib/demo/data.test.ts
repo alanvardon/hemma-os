@@ -18,13 +18,14 @@ const tool = <T>(tables: Tables, name: string) => tables.tool_state.find((row) =
 
 describe('netMonthly', () => {
   it.each([56_000, 64_000])('is the net salary of the income-tax calculation for %d kr', (monthly) => {
-    const { figures } = swedishFigures(2026)
+    const figures = { ...swedishFigures(2026).figures, burialPct: 0.07, churchPct: 0 }
     // In Stockholm, with the lowest grundavdrag, 17 400; the kommun's tax, state tax over
-    // the skiktgräns, and jobbskatteavdrag, worked out by hand from the 2026 figures.
+    // the skiktgräns, the fees, and the two credits, worked out by hand from the 2026 figures.
     const gross = monthly * 12, basic = Math.ceil(0.293 * figures.prisbasbelopp / 100) * 100
     const taxable = gross - basic
     const credit = (3.027 * figures.prisbasbelopp - basic) * 0.3055
     const net = gross - taxable * 0.3055 - (taxable - figures.skiktgrans) * 0.2 + credit
+      - taxable * 0.0007 - 1_184.28 + 1_500
     expect(gross / figures.prisbasbelopp).toBeGreaterThan(8.08)
     expect(netMonthly(monthly, 30.55, figures)).toBe(Math.round(net / 12))
     expect(netMonthly(0, 30.55, figures)).toBe(0)
@@ -128,7 +129,7 @@ describe.each(DAYS)('the demo household on %s', (today) => {
       // The sale pays for the deposit.
       expect(inputs.salePrice - inputs.currentMortgage - inputs.agentCost).toBeGreaterThan(inputs.deposit)
     }
-    const konsult = computeContracting(tool(tables, 'konsultkalkyl'), swedishFigures(Number(today.slice(0, 4))).figures)
+    const konsult = computeContracting(tool(tables, 'konsultkalkyl'), { ...swedishFigures(Number(today.slice(0, 4))).figures, burialPct: 0.08, churchPct: 0 })
     expect(konsult.profitBeforeTax).toBeGreaterThan(0)
   })
 })

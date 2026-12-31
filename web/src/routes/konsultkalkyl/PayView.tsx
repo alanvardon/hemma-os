@@ -9,7 +9,7 @@ import { useMessages } from '../../components/LanguageProvider'
 import { useGlide } from '../../components/useGlide'
 import { computeContracting, type KonsultInputs, type KonsultResult } from '../../lib/konsult'
 import { highestSalary, pocketAt, salaryEnd } from '../../lib/konsult-view'
-import type { SwedishFigures } from '../../lib/yearly-figures'
+import type { TaxFigures } from '../../lib/swedish-tax'
 import { m } from '../Konsultkalkyl.messages'
 import { COLOR, kr, M } from './shared'
 import type { ViewProps } from './types'
@@ -18,7 +18,7 @@ import type { ViewProps } from './types'
 export default function PayView({ inputs, others, result: r, best, figures, jump, explain, figure, onEdit, onUse, onRates, onGuide }: ViewProps & {
   /** The same inputs with no salary: stays the same object while only the salary changes. */
   others: KonsultInputs
-  figures: SwedishFigures
+  figures: TaxFigures
 }) {
   const messages = useMessages(m)
   const t = messages.pay

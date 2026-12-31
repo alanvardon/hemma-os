@@ -5,7 +5,7 @@
 import { dealCoins, noCoins, type Coins } from './coins'
 import { layOut, type Step } from './drawn-figures'
 import { computeContracting, type KonsultInputs, type KonsultResult } from './konsult'
-import type { SwedishFigures } from './yearly-figures'
+import type { TaxFigures } from './swedish-tax'
 
 // ── The weeks of a year ──
 
@@ -83,11 +83,11 @@ export const deal = (before: Dealt, counts: Counts): Dealt => dealCoins(PILES, b
 // ── Salary or dividend ──
 
 /** What ends up in the pocket in a month at a salary, everything else as it is. */
-export const pocketAt = (inputs: KonsultInputs, figures: SwedishFigures) => (grossSalaryMonthly: number) =>
+export const pocketAt = (inputs: KonsultInputs, figures: TaxFigures) => (grossSalaryMonthly: number) =>
   computeContracting({ ...inputs, grossSalaryMonthly }, figures).totalNetIncome / 12
 
 /** The highest salary, in whole kronor, that the invoices pay for. Null when they don't even cover the other costs. */
-export function highestSalary(inputs: KonsultInputs, figures: SwedishFigures): number | null {
+export function highestSalary(inputs: KonsultInputs, figures: TaxFigures): number | null {
   const pays = (grossSalaryMonthly: number) => computeContracting({ ...inputs, grossSalaryMonthly }, figures).profitBeforeTax >= 0
   if (!pays(0)) return null
   // A salary costs at least itself, so the revenue is a limit.
@@ -107,7 +107,7 @@ const HUNDRED = 100
  * the company has no money for it. What stays in the company is not counted as the
  * owner's, so the best salary is often the one that leaves nothing there.
  */
-export function bestSalary(inputs: KonsultInputs, figures: SwedishFigures): { amount: number; pocket: number } | null {
+export function bestSalary(inputs: KonsultInputs, figures: TaxFigures): { amount: number; pocket: number } | null {
   const highest = highestSalary(inputs, figures)
   if (highest === null) return null
   const pocket = pocketAt(inputs, figures)
@@ -142,7 +142,7 @@ export const pocketSteps = (r: KonsultResult, per = 1): Step<PocketKey>[] => lay
   { key: 'kept', amount: -r.retainedProfit / per },
   { key: 'pension', amount: -r.lonevaxling / per },
   { key: 'dividend', amount: -r.dividendTax / per },
-  { key: 'salary', amount: -(r.municipalTax + r.stateTax - r.workTaxCredit) / per },
+  { key: 'salary', amount: -(r.cashSalary - r.netSalary) / per },
   { key: 'pocket', amount: r.totalNetIncome / per, total: true },
 ])
 
@@ -164,7 +164,7 @@ export function stepLines(r: KonsultResult, per = 1): Record<PocketKey, StepLine
     kept: [plus('profitAfterTax'), minus('dividend'), total('retainedProfit')],
     pension: [plus('grossSalary'), minus('lonevaxling'), total('cashSalary')],
     dividend: [plus('dividend'), minus('dividendTax'), total('netDividend')],
-    salary: [plus('cashSalary'), minus('municipalTax'), minus('stateTax'), plus('workTaxCredit'), total('netSalary')],
+    salary: [plus('cashSalary'), minus('municipalTax'), minus('stateTax'), minus('burialFee'), ...(r.churchFee ? [minus('churchFee')] : []), minus('publicServiceFee'), plus('workTaxCredit'), plus('incomeTaxCredit'), total('netSalary')],
     pocket: [plus('netSalary'), plus('netDividend'), total('totalNetIncome')],
   }
 }
