@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildSubmission, type SalarySubmission } from './hushallsbudget'
 import { buildMonthViews } from './loner'
-import { entriesOf, monthsToChoose, nextMonthFor, yearsOf, yearSum } from './salary-year'
+import { entriesOf, monthRow, monthsToChoose, nextMonthFor, yearsOf, yearSum } from './salary-year'
 import type { SalaryDraft } from './salary-drafts-store'
 
 const row = (month: string, a: number, b: number, id = month, created = month + '-25T08:00:00Z'): SalarySubmission => ({
@@ -23,6 +23,27 @@ describe('entriesOf', () => {
   it('shows each row of a month that has several, the one that counts last', () => {
     const twice = buildMonthViews([row('2026-10', 1, 1, 'old', '2026-10-01T08:00:00Z'), row('2026-10', 2, 2, 'new', '2026-10-05T08:00:00Z')], [], '2026-10')
     expect(entriesOf(twice, '2026', '2026-10').map((one) => [one.key, one.duplicate])).toEqual([['old', true], ['new', false]])
+  })
+})
+
+describe('monthRow', () => {
+  const keys = (...args: Parameters<typeof monthRow>) => monthRow(...args).map((one) => one.key)
+  it('has every month from the first one to this one, over the turn of the year', () => {
+    const views = buildMonthViews([row('2025-11', 39_000, 30_000), row('2026-01', 41_000, 33_000)], [draft('2026-02', 'b', 33_000)], '2026-03')
+    expect(monthRow(views, '2026-03', null).map(({ key, view }) => [key, view.status])).toEqual([
+      ['2025-11', 'complete'], ['2025-12', 'empty'], ['2026-01', 'complete'], ['2026-02', 'waiting'], ['2026-03', 'empty'],
+    ])
+  })
+  it('goes on to the month a salary can be sent in for next, and to later ones with something in them', () => {
+    expect(keys(buildMonthViews([], [draft('2026-12', 'a', 1)], '2026-12'), '2026-12', '2027-01')).toEqual(['2026-12', '2027-01'])
+    expect(keys(buildMonthViews([], [draft('2027-01', 'a', 1)], '2026-12'), '2026-12', null)).toEqual(['2026-12', '2027-01'])
+  })
+  it('is only this month before anything is sent in', () => {
+    expect(keys(buildMonthViews([], [], '2026-12'), '2026-12', '2026-12')).toEqual(['2026-12'])
+  })
+  it('has each row of a month that was sent in twice', () => {
+    const twice = buildMonthViews([row('2026-10', 1, 1, 'old', '2026-10-01T08:00:00Z'), row('2026-10', 2, 2, 'new', '2026-10-05T08:00:00Z')], [], '2026-10')
+    expect(keys(twice, '2026-10', null)).toEqual(['old', 'new'])
   })
 })
 

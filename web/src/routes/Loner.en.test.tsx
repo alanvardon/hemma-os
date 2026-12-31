@@ -45,7 +45,7 @@ describe('Löner language', () => {
 
   it('the year and the settings too', async () => {
     renderSalaries('year', 'en')
-    expect(await screen.findByText(/^Earned together so far in/)).toBeInTheDocument()
+    expect(await screen.findByText('earned together so far')).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(SWEDISH)
     await press('More')
     await user().click(await screen.findByRole('menuitem', { name: /^Reminders and emails/ }))
@@ -70,7 +70,7 @@ describe('Löner language', () => {
       ...requested, confirmed_at: '2026-11-27T09:00:00.000Z', confirmed_from: 'a' as const, confirmed_amount: 4250, confirmed_via: 'email' as const,
     }))
     const { unmount } = renderSalaries('now', 'en')
-    expect(await screen.findByText('Transferred · confirmed 27 Nov via email')).toBeInTheDocument()
+    expect(await screen.findByText('Transferred 27 Nov')).toBeInTheDocument()
     unmount()
     vi.mocked(transferStore.list).mockResolvedValue(asMap(requested))
     vi.mocked(transferStore.resendEmail).mockResolvedValue('queued')

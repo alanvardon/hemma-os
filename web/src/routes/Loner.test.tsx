@@ -18,7 +18,7 @@ import * as salaryStore from '../lib/salary-store'
 import { reloadApp } from '../lib/version'
 import { installNativeDialog } from '../test/nativeDialog'
 import {
-  ALL_ON, answerWithNothing, baseRow, draft, DRAFT_AT, firstAmount, identityView, month, page, panel, panelEl, press, renderSalaries, THIS_MONTH, toast, user, writeFirst,
+  ALL_ON, answerWithNothing, baseRow, draft, DRAFT_AT, firstAmount, identityView, inMenu, month, page, panel, panelEl, press, pressInMenu, renderSalaries, THIS_MONTH, toast, user, writeFirst,
 } from '../test/salaries'
 import { monthLabel, monthTitle } from './loner-labels'
 
@@ -41,10 +41,11 @@ let restoreDialog: () => void
 beforeEach(() => { restoreDialog = installNativeDialog(); answerWithNothing() })
 afterEach(() => restoreDialog())
 
+const PAYS = /^Alex betalar Sam 4\s250\skr$/
 const SUBMIT = 'Skicka in din lön'
 const MINE = /^Redigera din lön/, SAMS = /^Redigera Sams lön/
 const amounts = () => panel().getAllByLabelText('Belopp, kr')
-const save = () => user().click(panel().getByRole('button', { name: 'Spara' }))
+const save = () => user().click(panel().getByRole('button', { name: /^(Spara|Skicka in)$/ }))
 /** "2 725 kr", with whatever spaces it is written with. */
 const kr = (figure: string) => new RegExp(figure.replace(' ', '\\s') + '\\skr')
 
@@ -54,15 +55,30 @@ describe('Who may submit what (D2/D3)', () => {
     expect(await screen.findByRole('button', { name: SUBMIT })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /skicka in för/i })).not.toBeInTheDocument()
     // Sam still reads as not submitted — just without an action.
-    const sam = within(screen.getByRole('region', { name: 'Vad ni har skickat in' })).getByText('Sam').closest('li')!
+    const sam = within(await month()).getByText('Sam').closest<HTMLElement>('.lo-person')!
     expect(within(sam).getByText('Ej inskickad')).toBeInTheDocument()
-    expect(within(sam).queryByRole('button')).not.toBeInTheDocument()
+    expect(sam.tagName).toBe('DIV')
+  })
+
+  it('lights your own empty place, which opens the same panel, until your salary is in', async () => {
+    renderSalaries()
+    const mine = await screen.findByRole('button', { name: 'Fyll i din lön' })
+    expect(mine).toHaveClass('is-asked')
+    expect(document.querySelectorAll('.is-asked')).toHaveLength(1)
+    await user().click(mine)
+    await firstAmount()
+    vi.mocked(draftsStore.listDrafts).mockResolvedValue([draft('a', 42000, 'app')])
+    await save()
+    expect(await screen.findByRole('button', { name: MINE })).toHaveTextContent(kr('42 000'))
+    expect(document.querySelector('.is-asked')).toBeNull()
+    expect(screen.queryByRole('button', { name: SUBMIT })).not.toBeInTheDocument()
   })
 
   it('lets you submit the half of somebody without an account (D3), under their name', async () => {
     vi.mocked(usePersonIdentity).mockReturnValue(identityView('a', null))
     renderSalaries()
-    await press('Skicka in för Sam')
+    // One thing at a time below: your own. Theirs is their place in the drawing.
+    await press('Fyll i för Sam')
     expect(await panel().findByText('Skicka in för Sam')).toBeInTheDocument()
     await save()
     await waitFor(() => expect(draftsStore.saveHalf).toHaveBeenCalledWith(THIS_MONTH, 'b', expect.any(Array), null, null))
@@ -106,7 +122,7 @@ describe('Submitting your own half', () => {
     await firstAmount()
     vi.mocked(salaryStore.list).mockResolvedValue([baseRow()])
     await save()
-    expect(await within(await month()).findByText(kr('4 250'))).toBeInTheDocument()
+    expect(await within(await month()).findByText(PAYS)).toBeInTheDocument()
     expect(toast()).toBe('Båda är inne. Månaden är klar!')
   })
 
@@ -119,7 +135,7 @@ describe('Submitting your own half', () => {
     expect(await panel().findByText('Kunde inte spara — försök igen.')).toBeInTheDocument()
     expect(amounts()[0]).toHaveValue('41 000')
     // Not a success: the button is usable again.
-    expect(panel().getByRole('button', { name: 'Spara' })).toBeEnabled()
+    expect(panel().getByRole('button', { name: 'Skicka in' })).toBeEnabled()
   })
 
   it('says so when the server refuses the slot', async () => {
@@ -148,14 +164,15 @@ describe('An emailed half', () => {
     vi.mocked(draftsStore.listDrafts).mockResolvedValue([draft('b', 38900)])
     renderSalaries()
     const line = await screen.findByRole('button', { name: SAMS })
-    expect(line).toHaveTextContent('Inskickad via e-post · 3 okt')
     expect(line).toHaveTextContent(kr('38 900'))
     // Who the month is waiting on.
     expect(within(await month()).getByText('Väntar på dig')).toBeInTheDocument()
-    expect(screen.getByText('Överföringen räknas ut när båda har skickat in')).toBeInTheDocument()
     // Never a transfer or a share for a waiting month.
     expect(page().queryByText(/betalar/)).not.toBeInTheDocument()
     expect(page().queryByText(/kr var$/)).not.toBeInTheDocument()
+    await user().click(line)
+    await firstAmount()
+    expect(panel().getByText('Inskickad via e-post · 3 okt')).toBeInTheDocument()
   })
 
   it('is changed against the exact version it was read with', async () => {
@@ -216,11 +233,13 @@ describe('A complete month', () => {
     expect(within(await month()).getByText(/^Ni får 35\s450\skr var$/)).toBeInTheDocument()
     // The drawing has what each earned, what is given, and what both end up with.
     const written = [...document.querySelectorAll('main .lo-split :is(p, .lo-gives > b)')].map((one) => one.textContent!.replace(/\s/g, ' '))
-    expect(written).toEqual(['Alex tjänade39 700 kr', 'Sam tjänade31 200 kr', 'Alex ger Sam', '4 250 kr', '35 450 krvar till er båda'])
-    expect(page().queryByText(/Ändrad/)).not.toBeInTheDocument()
+    expect(written).toEqual(['Alex ger Sam', '4 250 kr', '35 450 krvar till er båda'])
+    expect(screen.getByRole('button', { name: MINE })).toHaveTextContent(kr('39 700'))
+    expect(screen.getByRole('button', { name: SAMS })).toHaveTextContent(kr('31 200'))
 
     // 33 000 + 1 250 = 34 250.
     await press(SAMS)
+    expect(panel().getByText('Klar 1 sep')).toBeInTheDocument()
     await writeFirst('33000')
     await user().click(panel().getByRole('button', { name: 'Lägg till inkomst' }))
     await user().type(panel().getAllByLabelText('Inkomstens namn')[1], 'Barnbidrag')
@@ -234,23 +253,16 @@ describe('A complete month', () => {
       id: 'sub-1', created_at: '2026-09-01T10:00:00.000Z', person_a_name: 'Alex', person_b_name: 'Sam',
       income_a: 39700, income_b: 34250, transfer_amount: 2725, transfer_from: 'a', transfer_to: 'b', equal_share: 36975,
     })
-    expect(await within(await month()).findByText(kr('2 725'))).toBeInTheDocument()
+    expect(await within(await month()).findByText(/^Alex betalar Sam 2\s725\skr$/)).toBeInTheDocument()
     expect(within(await month()).getByText(/^Ni får 36\s975\skr var$/)).toBeInTheDocument()
-    expect(screen.getByText(/^Klar 1 sep · Ändrad \d+ \w+$/)).toBeInTheDocument()
-  })
-
-  it('explains how the transfer is worked out', async () => {
-    vi.mocked(salaryStore.list).mockResolvedValue([baseRow()])
-    renderSalaries()
-    await press('Hur räknas det ut?')
-    const text = (await month()).textContent!.replace(/\s/g, ' ')
-    for (const part of ['Alex39 700 kr', 'Sam31 200 kr', 'Skillnaden8 500 kr', 'Hälften av den4 250 kr']) expect(text).toContain(part)
+    await press(SAMS)
+    expect(panel().getByText(/^Klar 1 sep · Ändrad \d+ \w+$/)).toBeInTheDocument()
   })
 
   it('says that you are even when nothing has to move', async () => {
     vi.mocked(salaryStore.list).mockResolvedValue([baseRow({ income_a: 35450, income_b: 35450, transfer_amount: 0 })])
     renderSalaries()
-    expect(await month()).toHaveTextContent(/Jämnt.*Ni får 35\s450\skr var.*Ingenting behöver flyttas/)
+    expect(await month()).toHaveTextContent(/Ni får 35\s450\skr var.*Ingenting behöver flyttas/)
     expect(page().queryByText(/betalar/)).not.toBeInTheDocument()
   })
 
@@ -277,21 +289,20 @@ describe('A complete month', () => {
 })
 
 describe('The year', () => {
+  const REMOVE = `Ta bort ${monthLabel(THIS_MONTH, 'sv')}`
   const pickMonth = (index = 0) => screen.findAllByRole('button', { name: new RegExp('^' + monthLabel(THIS_MONTH, 'sv')) }).then((all) => user().click(all[index]))
 
   it('sums the year, and shows a month sent in twice as two, each under its own id', async () => {
     vi.mocked(salaryStore.list).mockResolvedValue([baseRow(), baseRow({ id: 'sub-0', created_at: '2026-08-01T10:00:00.000Z' })])
     renderSalaries('year')
-    expect(await screen.findByText('2 klara månader')).toBeInTheDocument()
-    expect(screen.getByText(kr('141 800'))).toBeInTheDocument()
+    expect(await screen.findByText(kr('141 800'))).toBeInTheDocument()
     const months = screen.getAllByRole('button', { name: new RegExp('^' + monthLabel(THIS_MONTH, 'sv')) })
     expect(months).toHaveLength(2)
     expect(months.filter((one) => /Dubblett/.test(one.getAttribute('aria-label')!))).toHaveLength(1)
-    // The one that counts is shown to begin with. The other one says what it is.
-    expect(screen.queryByText('Dubblett.')).not.toBeInTheDocument()
+    // Each opens its own row. The one that doesn't count says what it is.
     await user().click(months.find((one) => /Dubblett/.test(one.getAttribute('aria-label')!))!)
     expect(await screen.findByText('Dubblett.')).toBeInTheDocument()
-    await press('Skicka resultatet igen')
+    await pressInMenu('Skicka resultatet igen')
     expect(emailStore.requestResultsEmail).toHaveBeenCalledWith('sub-0')
   })
 
@@ -300,24 +311,25 @@ describe('The year', () => {
     vi.mocked(salaryStore.remove).mockResolvedValue(0)
     renderSalaries('year')
     await pickMonth()
-    await press('Ta bort månaden')
-    await user().click(panel().getByRole('button', { name: 'Avbryt' }))
+    await pressInMenu(REMOVE)
+    await user().click(await screen.findByRole('button', { name: 'Avbryt' }))
     expect(salaryStore.remove).not.toHaveBeenCalled()
 
-    await press('Ta bort månaden')
+    await pressInMenu(REMOVE)
     vi.mocked(salaryStore.list).mockResolvedValue([])
-    await user().click(panel().getByRole('button', { name: 'Ta bort' }))
+    await user().click(await screen.findByRole('button', { name: 'Ta bort' }))
     expect(salaryStore.remove).toHaveBeenCalledWith('sub-1')
-    expect(await screen.findByText(/^Inga månader har skickats in än/)).toBeInTheDocument()
+    expect(await screen.findByText('Ingen har skickat in än')).toBeInTheDocument()
     expect(toast()).toBe(`Lönerna för ${monthLabel(THIS_MONTH, 'sv')} är borttagna`)
   })
 
   it('keeps a month that couldn’t be removed, and says so', async () => {
     vi.mocked(salaryStore.list).mockResolvedValue([baseRow()])
     vi.mocked(salaryStore.remove).mockRejectedValue(new Error('offline'))
-    renderSalaries('year')
-    await press('Ta bort månaden')
-    await user().click(panel().getByRole('button', { name: 'Ta bort' }))
+    renderSalaries()
+    await month()
+    await pressInMenu(REMOVE)
+    await user().click(await screen.findByRole('button', { name: 'Ta bort' }))
     await waitFor(() => expect(toast()).toBe('Kunde inte ta bort — du kanske är offline.'))
     expect(await month()).toHaveTextContent(kr('4 250'))
   })
@@ -326,16 +338,21 @@ describe('The year', () => {
 describe('Reminders and emails', () => {
   const REMIND = /månatlig lönepåminnelse/i, NOTIFY = /mejla när den andra har skickat in/i, RESULTS = /mejla resultatet när månaden är klar/i
   const DAY = { name: /skicka på dag/i }
-  const openSettings = async () => { renderSalaries(); await press(/^Påminnelser och mejl/) }
+  const openSettings = async (name = /^Påminnelser och mejl/) => {
+    renderSalaries()
+    await pressInMenu(name)
+    // The panel opens when the menu has closed.
+    await waitFor(() => expect(panelEl()).not.toBeNull())
+  }
   const theSwitch = (name: RegExp) => panel().getByRole('switch', { name })
   const day = () => panel().getByRole('combobox', DAY)
 
-  it('says on the page when the reminder is sent, and saves another day', async () => {
-    renderSalaries()
-    await press(/^Påminnelser och mejl.*Påminnelse dag 25 varje månad/)
+  it('says in the menu when the reminder is sent, and saves another day', async () => {
+    await openSettings(/^Påminnelser och mejl.*Påminnelse dag 25 varje månad/)
     await user().selectOptions(day(), '10')
     expect(settingsStore.saveSalaryReminderSettings).toHaveBeenCalledWith({ ...ALL_ON, send_day: 10 })
-    expect(screen.getByText('Påminnelse dag 10 varje månad')).toBeInTheDocument()
+    await user().click(panel().getByRole('button', { name: 'Stäng' }))
+    expect(await inMenu(/Påminnelse dag 10 varje månad/)).toBeInTheDocument()
   })
 
   it('a failed save puts the switch back and says so', async () => {
@@ -369,7 +386,8 @@ describe('Reminders and emails', () => {
       expect(theSwitch(name)).not.toBeChecked()
       expect(theSwitch(name).closest('[aria-busy]')).toHaveAttribute('aria-busy', 'true')
     }
-    expect(page().queryByText(/Påminnelse dag|avstängd/)).not.toBeInTheDocument()
+    await user().click(panel().getByRole('button', { name: 'Stäng' }))
+    expect(await inMenu(/^Påminnelser och mejl/)).not.toHaveTextContent(/Påminnelse dag|avstängd/)
   })
 
   it('says so when they couldn’t be read', async () => {
@@ -394,8 +412,9 @@ describe('Reminders and emails', () => {
 })
 
 describe('Sending the results again (D8)', () => {
-  const RESEND = 'Skicka resultatet igen'
-  const resend = () => screen.findByRole('button', { name: RESEND })
+  const RESEND = /^Skicka resultatet igen/
+  const resend = () => inMenu(RESEND)
+  const closeMenu = () => user().keyboard('{Escape}')
   const sentAt = (last_sent_at: string, queued = false) => new Map([['sub-1', { submission_id: 'sub-1', last_sent_at, queued }]])
   beforeEach(() => {
     vi.mocked(salaryStore.list).mockResolvedValue([baseRow()])
@@ -404,7 +423,7 @@ describe('Sending the results again (D8)', () => {
 
   it('asks for that month’s email, says so, and reads the status again', async () => {
     renderSalaries()
-    await press(RESEND)
+    await pressInMenu(RESEND)
     await waitFor(() => expect(toast()).toBe('Resultatet mejlas till er båda inom några minuter.'))
     expect(emailStore.requestResultsEmail).toHaveBeenCalledWith('sub-1')
     // Once to begin with, once after the request.
@@ -414,31 +433,34 @@ describe('Sending the results again (D8)', () => {
   it('says so when an email is already on its way, and when it failed', async () => {
     vi.mocked(emailStore.requestResultsEmail).mockResolvedValueOnce('already_queued').mockRejectedValueOnce(new Error('boom'))
     renderSalaries()
-    await press(RESEND)
+    await pressInMenu(RESEND)
     await waitFor(() => expect(toast()).toBe('Ett mejl är redan på väg.'))
-    await press(RESEND)
+    await pressInMenu(RESEND)
     await waitFor(() => expect(toast()).toBe('Kunde inte skicka — försök igen.'))
-    expect(await resend()).toBeEnabled()
+    expect(await resend()).not.toHaveAttribute('aria-disabled')
   })
 
   it('can’t be pressed again while it is sent', async () => {
     let finish: (answer: 'queued') => void = () => {}
     vi.mocked(emailStore.requestResultsEmail).mockReturnValue(new Promise((resolve) => { finish = resolve }))
     renderSalaries()
-    await press(RESEND)
-    expect(await resend()).toBeDisabled()
+    await pressInMenu(RESEND)
+    expect(await resend()).toHaveAttribute('aria-disabled', 'true')
     finish('queued')
-    await waitFor(async () => expect(await resend()).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: RESEND })).not.toHaveAttribute('aria-disabled'))
   })
 
   it('shows when it was last sent, or that one is on its way', async () => {
     vi.mocked(emailStore.listResultsEmailStatus).mockResolvedValue(sentAt('2026-10-05T08:00:00.000Z'))
     const { unmount } = renderSalaries()
-    expect(await screen.findByText('Senast mejlat 5 okt')).toBeInTheDocument()
+    await month()
+    expect(await resend()).toHaveTextContent('Senast mejlat 5 okt')
+    await closeMenu()
     unmount()
     vi.mocked(emailStore.listResultsEmailStatus).mockResolvedValue(sentAt('2026-10-05T08:00:00.000Z', true))
     renderSalaries()
-    expect(await screen.findByText('Ett mejl är på väg')).toBeInTheDocument()
+    await month()
+    expect(await resend()).toHaveTextContent('Ett mejl är på väg')
   })
 
   it('calls for it when the month was changed after the last one', async () => {
@@ -446,13 +468,16 @@ describe('Sending the results again (D8)', () => {
     vi.mocked(emailStore.listResultsEmailStatus).mockResolvedValue(sentAt('2026-10-05T08:00:00.000Z'))
     renderSalaries()
     expect(await screen.findByText('Månaden har ändrats sedan senaste mejlet')).toBeInTheDocument()
-    expect(await resend()).toHaveClass('btn-go')
+    await press('Mejla igen')
+    expect(emailStore.requestResultsEmail).toHaveBeenCalledWith('sub-1')
+    await waitFor(() => expect(toast()).toBe('Resultatet mejlas till er båda inom några minuter.'))
   })
 
   it('is quiet, and claims nothing, for a month without a known email', async () => {
     renderSalaries()
-    expect(await resend()).toHaveClass('btn-quiet')
-    expect(screen.queryByText(/Senast mejlat|Ett mejl är på väg|har ändrats/)).not.toBeInTheDocument()
+    await month()
+    expect(page().queryByText(/har ändrats/)).not.toBeInTheDocument()
+    expect(await resend()).not.toHaveTextContent(/Senast mejlat|Ett mejl är på väg/)
   })
 
   it('after a change of a complete month, offers to email the new result', async () => {
@@ -549,7 +574,7 @@ describe('Importing a backup', () => {
     })
     pick(container)
     await waitFor(() => expect(toast()).toBe('Ingen anslutning. Ändringen sparades inte i molnet.'))
-    expect(await within(await month()).findByText(kr('4 250'))).toBeInTheDocument()
+    expect(await within(await month()).findByText(PAYS)).toBeInTheDocument()
   })
 
   it('that can’t be read keeps its own text', async () => {
