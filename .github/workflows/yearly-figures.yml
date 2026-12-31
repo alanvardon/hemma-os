@@ -3,7 +3,8 @@ name: Yearly figures
 # Every Monday (and on demand): read the yearly Swedish tax amounts and the UK
 # Plan 1 student loan figures from the official sites, check them, and open a
 # pull request when web/src/lib/yearly-figures.json changed. Plan 207. The tax of
-# every kommun is read the same way, into web/src/lib/municipal-tax.json.
+# every kommun is read the same way, into web/src/lib/municipal-tax.json, and the
+# burial fee and church fees into web/src/lib/municipal-fees.json.
 #
 # Green without a pull request means "nothing new". Red means that a source or a
 # check failed and that nothing was written: the reason is at the top of the
@@ -47,10 +48,15 @@ jobs:
         env:
           PR_TEXT_PATH: ${{ runner.temp }}/yearly-figures-pr.md
 
+      - name: Read and check the burial and church fees
+        run: node scripts/update-municipal-fees.mjs # adds to the same pull request text
+        env:
+          PR_TEXT_PATH: ${{ runner.temp }}/yearly-figures-pr.md
+
       - name: See if the figures changed
         id: figures
         run: |
-          if git diff --quiet -- web/src/lib/yearly-figures.json web/src/lib/municipal-tax.json; then
+          if git diff --quiet -- web/src/lib/yearly-figures.json web/src/lib/municipal-tax.json web/src/lib/municipal-fees.json; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -65,7 +71,7 @@ jobs:
       - name: Test everything that uses the figures
         if: steps.figures.outputs.changed == 'true'
         working-directory: web
-        run: npx vitest related --run src/lib/yearly-figures.json src/lib/municipal-tax.json
+        run: npx vitest related --run src/lib/yearly-figures.json src/lib/municipal-tax.json src/lib/municipal-fees.json
 
       - name: Build (tsc -b + vite build)
         if: steps.figures.outputs.changed == 'true'
@@ -79,6 +85,7 @@ jobs:
           add-paths: |
             web/src/lib/yearly-figures.json
             web/src/lib/municipal-tax.json
+            web/src/lib/municipal-fees.json
           reviewers: alanvardon
           assignees: alanvardon
           title: 'chore: update the yearly tax and loan figures'
