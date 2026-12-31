@@ -26,7 +26,7 @@ import type { Row, Tables } from './rows'
 const PURCHASE_PRICE = 5_400_000
 const HOME_VALUE = 5_850_000
 /** Before tax, per month: before and after the latest raise. */
-const GROSS = { a: [62_000, 64_000], b: [41_500, 43_000] } as const
+const GROSS = { a: [86_000, 90_000], b: [54_500, 56_000] } as const
 const SALARY_MONTHS = 12
 /** Child benefit is 1 250 kr a month and is paid half to each parent. */
 const CHILD_BENEFIT = 625
@@ -240,8 +240,8 @@ function budget(incomes: { a: number; b: number }, propertyTaxMonthly: number): 
       row('Mobil', 249, 'b'), row('Körsång', 350, 'b'), row('Fritid', 1_200, 'b'),
     ],
     savings: [
-      row('Fonder', 5_000, 'a'), row('Buffert', 2_500, 'a'),
-      row('Fonder', 5_000, 'b'), row('Buffert', 2_500, 'b'),
+      row('Fonder', 9_000, 'a'), row('Buffert', 4_000, 'a'),
+      row('Fonder', 6_000, 'b'), row('Buffert', 3_000, 'b'),
     ],
     seq: n,
   }
@@ -313,7 +313,7 @@ export function buildDemoData(now: Date): Tables {
     'bostadskalkyl-global-constants': constantsFor(figures),
     'bostadskalkyl-drift-items': drift,
     'bostadskalkyl-savings-items': [
-      { id: 'demo-savings-1', label: 'Fonder', amount: 10_000 }, { id: 'demo-savings-2', label: 'Buffert', amount: 5_000 },
+      { id: 'demo-savings-1', label: 'Fonder', amount: 15_000 }, { id: 'demo-savings-2', label: 'Buffert', amount: 7_000 },
     ],
   }
 
