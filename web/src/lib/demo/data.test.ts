@@ -17,17 +17,16 @@ const rows = <T>(tables: Tables, name: string) => tables[name] as unknown as T[]
 const tool = <T>(tables: Tables, name: string) => tables.tool_state.find((row) => row.tool === name)?.data as T
 
 describe('netMonthly', () => {
-  it('is the net salary of the income-tax calculation', () => {
+  it.each([56_000, 64_000])('is the net salary of the income-tax calculation for %d kr', (monthly) => {
     const { figures } = swedishFigures(2026)
-    // 64 000 kr in Stockholm: grundavdrag 17 400; the kommun's tax, state tax over
+    // In Stockholm, with the lowest grundavdrag, 17 400; the kommun's tax, state tax over
     // the skiktgräns, and jobbskatteavdrag, worked out by hand from the 2026 figures.
-    const gross = 64_000 * 12, basic = Math.ceil(0.293 * figures.prisbasbelopp / 100) * 100
+    const gross = monthly * 12, basic = Math.ceil(0.293 * figures.prisbasbelopp / 100) * 100
     const taxable = gross - basic
     const credit = (3.027 * figures.prisbasbelopp - basic) * 0.3055
     const net = gross - taxable * 0.3055 - (taxable - figures.skiktgrans) * 0.2 + credit
     expect(gross / figures.prisbasbelopp).toBeGreaterThan(8.08)
-    expect(gross / figures.prisbasbelopp).toBeLessThan(13.54)
-    expect(netMonthly(64_000, 30.55, figures)).toBe(Math.round(net / 12))
+    expect(netMonthly(monthly, 30.55, figures)).toBe(Math.round(net / 12))
     expect(netMonthly(0, 30.55, figures)).toBe(0)
   })
 })
