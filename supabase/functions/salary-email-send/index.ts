@@ -15,6 +15,9 @@
 //                         a resend (manual), or a month completed (auto) and
 //                         no results email asks them (skipped as
 //                         'in_results_email' when one does).
+//   'monthend_transfer'   — Månadsavslut: ask the PAYER of a settlement the same
+//                         thing, when it was settled (auto) or as a reminder
+//                         (manual). submission_id is the settlement's id.
 //
 // The confirm link is `<APP_ORIGIN>/#/overforing/<token>`, no login. The token
 // is minted FIRST (mint_salary_transfer_token reads the current figure under
@@ -47,12 +50,15 @@ import { sendEmail, sendEmails } from '../_shared/resend.ts'
 import {
   adminKey,
   base64UrlEncode,
+  buildMonthEndTransferEmail,
   buildMonthResultsMessages,
   buildPartnerSubmittedEmail,
   buildTransferConfirmEmail,
   isTrustedServerCaller,
   localDryRunLinkLine,
   mintMatchesFigures,
+  monthEndTransferDecision,
+  parseMintedMonthEndToken,
   parseMintedTransferToken,
   personDisplayName,
   resultsConfirmPayer,
@@ -61,7 +67,10 @@ import {
   salaryEmailDecision,
   toHex,
   transferMintErrorOutcome,
+  type MintedMonthEndToken,
   type MintedTransferToken,
+  type MonthEndPaymentRow,
+  type ReminderEmail,
   type ResultsEmailState,
   type SalaryEmailRecipient,
   type SalaryEmailRow,
@@ -115,26 +124,30 @@ async function sha256Hex(text: string): Promise<string> {
   return toHex(new Uint8Array(digest))
 }
 
+// Löner and Månadsavslut have a table of tokens each, with the same functions.
+type TokenOf = 'salary' | 'monthend'
+
 // Delete a minted token whose email never went out. A failure here is only
 // logged: the link was never sent, a later successful send revokes it, and it
 // expires.
-async function discardToken(supabase: SupabaseClient, tokenId: string | null, tag: string) {
+async function discardToken(supabase: SupabaseClient, tokenId: string | null, tag: string, of: TokenOf = 'salary') {
   if (!tokenId) return
-  const { error } = await supabase.rpc('discard_salary_transfer_token', { p_token_id: tokenId })
+  const { error } = await supabase.rpc(`discard_${of}_transfer_token`, { p_token_id: tokenId })
   if (error) console.error(`salary-email-send: could not discard unsent token ${tokenId} ${tag}: ${error.code ?? 'error'}`)
 }
 
-interface ConfirmLink { minted: MintedTransferToken; link: string }
+interface ConfirmLink<Minted = MintedTransferToken> { minted: Minted; link: string; payer: SalaryEmailRecipient }
 
 // Mint a confirm link for the payer. A race (the row changed after the
 // decision) comes back as a skip reason; anything else throws, so the row is
 // retried. A minted link must end in retireOlderLinks or discardToken.
-async function mintConfirmLink(
-  supabase: SupabaseClient, submissionId: string | null, payer: SalaryEmailRecipient, appOrigin: string, tag: string,
-): Promise<ConfirmLink | { skip: 'submission_deleted' | 'nothing_to_transfer' | 'no_recipient' }> {
+async function mintConfirmLink<Minted>(
+  supabase: SupabaseClient, of: TokenOf, id: string | null, payer: SalaryEmailRecipient, parse: (raw: unknown) => Minted | null,
+  appOrigin: string, tag: string,
+): Promise<ConfirmLink<Minted> | { skip: 'submission_deleted' | 'nothing_to_transfer' | 'no_recipient' }> {
   const token = base64UrlEncode(crypto.getRandomValues(new Uint8Array(32)))
-  const { data, error } = await supabase.rpc('mint_salary_transfer_token', {
-    p_submission_id: submissionId,
+  const { data, error } = await supabase.rpc(`mint_${of}_transfer_token`, {
+    [of === 'salary' ? 'p_submission_id' : 'p_payment_id']: id,
     p_token_hash: await sha256Hex(token),
     p_recipient_email: payer.email,
   })
@@ -143,20 +156,20 @@ async function mintConfirmLink(
     if (outcome.action === 'skip') return { skip: outcome.reason }
     throw new Error(`failed to mint transfer token: ${error.code ?? 'error'}`)
   }
-  const minted = parseMintedTransferToken(data)
+  const minted = parse(data)
   if (!minted) {
-    await discardToken(supabase, resultTokenId(data), tag)
+    await discardToken(supabase, resultTokenId(data), tag, of)
     throw new Error('failed to mint transfer token: malformed result')
   }
-  return { minted, link: `${appOrigin}/#/overforing/${token}` }
+  return { minted, link: `${appOrigin}/#/overforing/${token}`, payer }
 }
 
 // The email with this link went out: retire the row's older links (S14). A
 // failure here is only logged — the email WAS sent, so the row must still be
 // recorded 'sent'; the older links stay usable for the same figure until an
 // in-app confirm, undo or the next successful send.
-async function retireOlderLinks(supabase: SupabaseClient, tokenId: string, tag: string) {
-  const { error } = await supabase.rpc('activate_salary_transfer_token', { p_token_id: tokenId })
+async function retireOlderLinks(supabase: SupabaseClient, tokenId: string, tag: string, of: TokenOf = 'salary') {
+  const { error } = await supabase.rpc(`activate_${of}_transfer_token`, { p_token_id: tokenId })
   if (error) console.error(`salary-email-send: could not revoke older links for ${tag}: ${error.code ?? 'error'}`)
 }
 
@@ -265,6 +278,28 @@ Deno.serve(async (req: Request) => {
     const logEnv = { EMAIL_DRY_RUN: Deno.env.get('EMAIL_DRY_RUN'), SUPABASE_URL: supabaseUrl }
     const households = new Map<string, HouseholdContext>()
 
+    // One email to the payer alone, with a link that was just minted. False when it
+    // could not be sent: the row is then released for the next run.
+    async function sendConfirmLink(
+      row: ClaimedRow, tag: string, of: TokenOf,
+      { minted, link, payer }: ConfirmLink<{ tokenId: string; payerSlot: SalarySlot }>, email: ReminderEmail,
+    ): Promise<boolean> {
+      try {
+        await sendEmail(emailEnv, [payer.email], email)
+      } catch (sendErr) {
+        await discardToken(supabase, minted.tokenId, tag, of)
+        await complete(supabase, row.id, 'failed', lastErrorCode(sendErr))
+        console.error(`salary-email-send: failed ${tag} attempt ${row.attempts}: ${safeError(sendErr)}`)
+        return false
+      }
+      const line = localDryRunLinkLine(logEnv, minted.payerSlot, link)
+      if (line) console.log(line)
+      await retireOlderLinks(supabase, minted.tokenId, tag, of)
+      await complete(supabase, row.id, 'sent', null)
+      console.log(`salary-email-send: sent ${tag} token ${minted.tokenId} to slot ${minted.payerSlot}`)
+      return true
+    }
+
     let sent = 0
     let skipped = 0
     let failures = 0
@@ -275,6 +310,32 @@ Deno.serve(async (req: Request) => {
         if (!ctx) {
           ctx = await loadHousehold(supabase, row.household_id, emailByUserId)
           households.set(row.household_id, ctx)
+        }
+
+        if (row.kind === 'monthend_transfer') {
+          const [{ data: payment, error: paymentError }, { data: conf, error: confError }] = await Promise.all([
+            supabase.from('monthend_payments').select('from_person, to_person, amount')
+              .eq('household_id', row.household_id).eq('id', row.submission_id!).maybeSingle(),
+            supabase.from('monthend_transfer_confirmations').select('confirmed_from, confirmed_amount')
+              .eq('household_id', row.household_id).eq('payment_id', row.submission_id!).maybeSingle(),
+          ])
+          if (paymentError) throw new Error(`failed to load monthend_payments: ${paymentError.code ?? 'error'}`)
+          if (confError) throw new Error(`failed to load monthend_transfer_confirmations: ${confError.code ?? 'error'}`)
+          const decision = monthEndTransferDecision({
+            trigger: row.trigger, settings: ctx.settings, members: ctx.members, people: ctx.people,
+            payment: payment as MonthEndPaymentRow | null, confirmation: conf as SalaryTransferConfirmationSnapshot | null,
+          })
+          const confirm = decision.action === 'skip' ? { skip: decision.reason }
+            : await mintConfirmLink<MintedMonthEndToken>(supabase, 'monthend', row.submission_id, decision.recipients[0], parseMintedMonthEndToken, appOrigin, tag)
+          if ('skip' in confirm) {
+            await complete(supabase, row.id, 'skipped', confirm.skip)
+            console.log(`salary-email-send: skipped ${tag}: ${confirm.skip}`)
+            skipped++
+            continue
+          }
+          if (await sendConfirmLink(row, tag, 'monthend', confirm, buildMonthEndTransferEmail({ ...confirm.minted, link: confirm.link }))) sent++
+          else failures++
+          continue
         }
 
         // Send-time data. Partner: is the month logged now, and who has a
@@ -338,36 +399,16 @@ Deno.serve(async (req: Request) => {
           // and the email always carry the same figure, even if the row was
           // edited since the decision above.
           const recipient = decision.recipients[0]
-          const confirm = await mintConfirmLink(supabase, row.submission_id, recipient, appOrigin, tag)
+          const confirm = await mintConfirmLink(supabase, 'salary', row.submission_id, recipient, parseMintedTransferToken, appOrigin, tag)
           if ('skip' in confirm) {
             await complete(supabase, row.id, 'skipped', confirm.skip)
             console.log(`salary-email-send: skipped ${tag}: ${confirm.skip} (mint)`)
             skipped++
             continue
           }
-          const { minted } = confirm
-          const confirmMessage = buildTransferConfirmEmail({
-            payerName: minted.payerName,
-            payeeName: minted.payeeName,
-            month: minted.month,
-            amount: minted.amount,
-            link: confirm.link,
-          })
-          try {
-            await sendEmail(emailEnv, [recipient.email], confirmMessage)
-          } catch (sendErr) {
-            await discardToken(supabase, minted.tokenId, tag)
-            await complete(supabase, row.id, 'failed', lastErrorCode(sendErr))
-            console.error(`salary-email-send: failed ${tag} attempt ${row.attempts}: ${safeError(sendErr)}`)
-            failures++
-            continue
-          }
-          const line = localDryRunLinkLine(logEnv, minted.payerSlot, confirm.link)
-          if (line) console.log(line)
-          await retireOlderLinks(supabase, minted.tokenId, tag)
-          await complete(supabase, row.id, 'sent', null)
-          console.log(`salary-email-send: sent ${tag} token ${minted.tokenId} to slot ${minted.payerSlot}`)
-          sent++
+          const { payerName, payeeName, month, amount } = confirm.minted
+          if (await sendConfirmLink(row, tag, 'salary', confirm, buildTransferConfirmEmail({ payerName, payeeName, month, amount, link: confirm.link }))) sent++
+          else failures++
           continue
         }
 
@@ -397,7 +438,7 @@ Deno.serve(async (req: Request) => {
 
           const payer = resultsConfirmPayer({ recipients: decision.recipients, submission: s, confirmation })
           if (payer) {
-            const result = await mintConfirmLink(supabase, row.submission_id, payer, appOrigin, tag)
+            const result = await mintConfirmLink(supabase, 'salary', row.submission_id, payer, parseMintedTransferToken, appOrigin, tag)
             if (!('skip' in result)) {
               if (!mintMatchesFigures(result.minted, s)) {
                 await discardToken(supabase, result.minted.tokenId, tag)

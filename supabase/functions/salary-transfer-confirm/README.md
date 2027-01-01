@@ -20,6 +20,10 @@ and keeps every guarantee it has.
 | `{"action":"context","token":"<43-char token>"}` | `{"month":"2026-11","payerName":"Anna","payeeName":"Bo","amount":4250,"status":"awaiting"}`; `status` is `awaiting`, `confirmed` (then also `"confirmedAt":"<ISO>"`) or `changed`. **Read-only**: it never confirms |
 | `{"action":"confirm","token":"<43-char token>"}` | `{"status":"confirmed","confirmedAt":"<ISO>"}`, `{"status":"already_confirmed","confirmedAt":"<ISO>"}` or `{"status":"changed"}`. **Idempotent**: a second press writes nothing |
 
+- A link for a settlement in **Månadsavslut** is answered here too. Its `context` is
+  `{"kind":"monthend","label":"November 2026","payerName":"Sam","payeeName":"Alex","amount":70.25,"currency":"SEK","status":"awaiting"}`
+  (`label` can be empty); `confirm` answers as above. The token is looked up as a
+  salary one first, then as a settlement's, and an unusable one is the same 404.
 - `amount` is the **minted** figure: exactly what the email said. Display
   rounding is the page's job.
 - `changed`: the month's figure (direction or amount) was edited after the
@@ -70,7 +74,9 @@ Check in the dashboard (Edge Functions → salary-transfer-confirm → Details)
 that "Enforce JWT verification" is **off**. It needs only `APP_ORIGIN` (already
 set by plan 131/132; the function answers 500 without it) and the injected
 `SUPABASE_URL` / `SUPABASE_SECRET_KEYS`. The migration
-`20261210194127_salary_transfer_confirmation.sql` must be applied first.
+`20261210194127_salary_transfer_confirmation.sql` and
+`20270101100000_monthend_transfer_confirmation.sql` must be applied first: without the
+second one, a link that is not a salary one answers 500 instead of 404.
 
 **Never run `supabase config push`.** `config.toml` holds local-only values and
 would overwrite production Auth settings.

@@ -29,6 +29,16 @@ export function openingMonth(left: readonly string[], settled: readonly string[]
   return left.find((key) => key !== '' && key < now) ?? left[0] ?? settled[0] ?? 'all'
 }
 
+/** The month a settlement is named after: the one that is settled. With purchases from
+ *  more than one, the calendar month that ended last. '' when it has no date. */
+export function settlementMonth(month: string, purchases: readonly { date_purchased: string }[], todayISO: string): string {
+  if (month !== 'all') return month
+  const months = new Set(purchases.map((one) => monthKey(one.date_purchased)))
+  if (months.size === 1) return [...months][0]
+  const [year, now] = todayISO.split('-').map(Number)
+  return now === 1 ? `${year - 1}-12` : `${year}-${String(now - 1).padStart(2, '0')}`
+}
+
 /** The months to choose from, oldest first; '' (no date) last. */
 export function monthTabs(left: readonly string[], settled: readonly string[], month: string): string[] {
   return [...new Set([...left, ...settled.slice(0, 1), ...(month === 'all' ? [] : [month])])]

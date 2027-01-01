@@ -217,7 +217,10 @@ function monthEndTables(today: string) {
       state: 'new', decided_at: null, created_at: noon(date),
     }
   })
-  return { monthend_items: items as unknown as Row[], monthend_payments: payments, bank_accounts: [account], bank_inbox: inbox }
+  const transferred = payments.filter((one) => one.from_person && Number(one.amount) > 0).map((one) => ({
+    payment_id: one.id, requested_at: one.created_at, confirmed_at: one.created_at, confirmed_from: one.from_person, confirmed_amount: one.amount, confirmed_via: 'app',
+  }))
+  return { monthend_items: items as unknown as Row[], monthend_payments: payments, monthend_transfer_confirmations: transferred, bank_accounts: [account], bank_inbox: inbox }
 }
 
 function budget(incomes: { a: number; b: number }, propertyTaxMonthly: number): BudgetState {

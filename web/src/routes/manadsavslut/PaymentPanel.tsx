@@ -5,13 +5,16 @@ import { PanelBody, PanelFooter, PanelHeader } from '../../components/PanelParts
 import type { Item, Payment, Person } from '../../lib/manadsavslut'
 import { m, NO_DESCRIPTION } from './messages'
 import { fmtMoney } from './shared'
+import TransferState from './TransferState'
+import type { SettlementTransfers } from './useSettlementTransfers'
 import { vm } from './views/messages'
 
 /** A settled month: what was paid, the purchases in it, and opening it again. */
-export default function PaymentPanel({ open, payment, items, nameOf, onReopen, onClose, toasts }: {
+export default function PaymentPanel({ open, payment, items, transfers, nameOf, onReopen, onClose, toasts }: {
   open: boolean
   payment: Payment | null
   items: Item[]
+  transfers: SettlementTransfers
   nameOf: (p: Person) => string
   onReopen: (id: string) => void
   onClose: () => void
@@ -30,6 +33,7 @@ export default function PaymentPanel({ open, payment, items, nameOf, onReopen, o
           <p className="big">{fmtMoney(payment.amount)}</p>
           <p className="view-soft">{paid ? v.settle.paid(nameOf(payment.from_person!), nameOf(payment.to_person!)) : t.history.even} · {v.settle.when(payment.created_at.slice(0, 10))}</p>
           {payment.note && <p className="ma-paid-note">{payment.note}</p>}
+          <TransferState payment={payment} transfers={transfers} nameOf={nameOf} />
         </div>
         <ul className="lines history-list">
           {items.map((item) => (

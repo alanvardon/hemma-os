@@ -13,6 +13,10 @@
 //     → {status:'confirmed'|'already_confirmed'|'changed', confirmedAt?}
 //     Idempotent: a second press writes nothing and answers already_confirmed.
 //
+// The same link and page confirm a settlement in Månadsavslut. Its context has
+// kind:'monthend', label and currency in place of month; confirm is the same. A
+// token is looked up among Löner's first, then among Månadsavslut's.
+//
 // `amount` is the MINTED figure (what the email said). 'changed' means the
 // month's figure was edited since the email went out: the token can never
 // confirm a different figure.
@@ -37,6 +41,7 @@ import { createClient, type SupabaseClient } from '../_shared/supabase.ts'
 import {
   adminKey,
   isTokenFormat,
+  monthEndContextResponse,
   resultTokenId,
   toHex,
   transferConfirmResponse,
@@ -99,7 +104,7 @@ async function sha256Hex(text: string): Promise<string> {
   return toHex(new Uint8Array(digest))
 }
 
-interface TokenRef { id: string; household_id: string }
+interface TokenRef { id: string; household_id: string; of: 'salary' | 'monthend' }
 
 function dbFail(where: string, code: string | undefined, token?: TokenRef): never {
   const ctx = token ? ` token ${token.id} household ${token.household_id}` : ''
@@ -110,23 +115,27 @@ function dbFail(where: string, code: string | undefined, token?: TokenRef): neve
 // Resolve a token to its context. Any unusable token → INVALID_LINK.
 async function resolveToken(supabase: SupabaseClient, token: unknown): Promise<{ ref: TokenRef; raw: unknown }> {
   if (!isTokenFormat(token)) throw INVALID_LINK()
-  const { data, error } = await supabase.rpc('salary_transfer_token_context', { p_token_hash: await sha256Hex(token) })
-  if (error) dbFail('token lookup', error.code)
-  if (data === null || data === undefined) throw INVALID_LINK()
-  const id = resultTokenId(data)
-  const householdId = (data as Record<string, unknown>)?.household_id
-  if (!id || typeof householdId !== 'string') dbFail('token lookup', 'malformed result')
-  return { ref: { id, household_id: householdId }, raw: data }
+  const p_token_hash = await sha256Hex(token)
+  for (const of of ['salary', 'monthend'] as const) {
+    const { data, error } = await supabase.rpc(`${of}_transfer_token_context`, { p_token_hash })
+    if (error) dbFail(`${of} token lookup`, error.code)
+    if (data === null || data === undefined) continue
+    const id = resultTokenId(data)
+    const householdId = (data as Record<string, unknown>)?.household_id
+    if (!id || typeof householdId !== 'string') dbFail(`${of} token lookup`, 'malformed result')
+    return { ref: { id, household_id: householdId, of }, raw: data }
+  }
+  throw INVALID_LINK()
 }
 
 function handleContext(ref: TokenRef, raw: unknown) {
-  const out = transferContextResponse(raw)
+  const out = ref.of === 'monthend' ? monthEndContextResponse(raw) : transferContextResponse(raw)
   if (!out) dbFail('context', 'malformed result', ref)
   return out
 }
 
 async function handleConfirm(supabase: SupabaseClient, ref: TokenRef) {
-  const { data, error } = await supabase.rpc('confirm_salary_transfer_by_token', { p_token_id: ref.id })
+  const { data, error } = await supabase.rpc(`confirm_${ref.of}_transfer_by_token`, { p_token_id: ref.id })
   // P0002: the token died between the lookup and the confirm (revoked,
   // expired, payer no longer a member) — the same 404 as every other failure.
   if (error?.code === 'P0002') throw INVALID_LINK()

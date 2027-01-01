@@ -134,6 +134,23 @@ describe('TransferConfirmPage', () => {
     }
   })
 
+  it('a settlement: to the öre, by its own name, and back to Månadsavslut', async () => {
+    const settlement = { kind: 'monthend', label: 'November 2026', currency: 'SEK', payerName: 'Anna', payeeName: 'Bo', amount: 0.5 }
+    const fetchMock = mockFetch([{ status: 200, body: { ...settlement, status: 'awaiting' } }, { status: 200, body: { status: 'changed' } }])
+    renderPage()
+    expect(await screen.findByText(/Anna, bekräfta att du har fört över 0,50\skr till Bo för November 2026\./)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Jag har fört över pengarna' }))
+    expect(await screen.findByText(/Beloppet för November 2026 har ändrats/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Öppna Månadsavslut' })).toHaveAttribute('href', './#/manadsavslut')
+    expect(sentActions(fetchMock)).toEqual(['context', 'confirm'])
+  })
+
+  it('a settlement without a name, in euro', async () => {
+    mockFetch([{ status: 200, body: { kind: 'monthend', label: '', currency: 'EUR', payerName: 'Anna', payeeName: 'Bo', amount: 12, status: 'awaiting' } }])
+    renderPage()
+    expect(await screen.findByText(/har fört över 12\s€ till Bo\./)).toBeInTheDocument()
+  })
+
   it('confirm answering {status:"changed"} moves to the changed state', async () => {
     mockFetch([AWAITING, { status: 200, body: { status: 'changed' } }])
     renderPage()

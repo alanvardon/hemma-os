@@ -1,18 +1,14 @@
 import { parseAmount, inferSpendSign, flagDuplicates, suggestTreatment } from '../../lib/manadsavslut'
 import type { Item, Person, Treatment, CsvResult, ColMapping, TreatmentHistory } from '../../lib/manadsavslut'
 import { Money } from '../../components/AnimatedNumber'
-import { CURRENCY_SUFFIX } from '../../lib/format'
+import { CURRENCY_SUFFIX, exactMoney } from '../../lib/format'
 import type { TabularResult } from '../../lib/tabular'
-import type { Lang } from '../../lib/i18n/lang'
 
 // ── Formatters (faithful to manadsavslut.js) ─────────────────────────────────
 
 export const currencyState = { current: 'SEK' }
 export function fmtMoney(n: number): string {
-  const num = Number(n) || 0
-  const hasOre = Math.abs(num - Math.round(num)) > 0.005
-  const suffix = CURRENCY_SUFFIX[currencyState.current] || 'kr'
-  return num.toLocaleString('sv-SE', { minimumFractionDigits: hasOre ? 2 : 0, maximumFractionDigits: 2 }) + ' ' + suffix
+  return exactMoney(Number(n) || 0, currencyState.current)
 }
 // Animated equivalent for the SUMMARY figures (balance headline, insight amount,
 // category bar values) — these are heroes, so they round to whole kr (see
@@ -23,9 +19,6 @@ export function M(value: number) {
 }
 export const clean = (v: unknown) => String(v == null ? '' : v).trim()
 export const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100
-export function defaultPeriodLabel(lang: Lang = 'sv'): string {
-  try { const s = new Date().toLocaleDateString(lang === 'en' ? 'en-GB' : 'sv-SE', { month: 'long', year: 'numeric' }); return s.charAt(0).toUpperCase() + s.slice(1) } catch { return '' }
-}
 
 // ── Triage (import) ──────────────────────────────────────────────────────────
 

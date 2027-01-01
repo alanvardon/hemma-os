@@ -4,11 +4,15 @@ import DoneMark from '../../../components/DoneMark'
 import FormField from '../../../components/FormField'
 import { useLang, useMessages } from '../../../components/LanguageProvider'
 import Segmented from '../../../components/Segmented'
-import { buildSettlement, monthLabel, type Item, type Payment } from '../../../lib/manadsavslut'
+import { stockholmTodayISO } from '../../../lib/date'
+import { buildSettlement, monthLabel, type Item, type Payment, type Person } from '../../../lib/manadsavslut'
+import { settlementMonth } from '../../../lib/month-end-page'
 import { boxOf, burst } from '../../../lib/page-motion'
 import { m } from '../messages'
-import { clean, defaultPeriodLabel } from '../shared'
+import { clean } from '../shared'
+import TransferState from '../TransferState'
 import type { SettlementDraft } from '../useMonthEnd'
+import type { SettlementTransfers } from '../useSettlementTransfers'
 import { vm } from './messages'
 
 /** How far a settlement has come on screen: 1 while it is saved, 2 when it is. */
@@ -41,7 +45,8 @@ export default function SettleStep({ open, month, when, several, waits, certain,
   const v = useMessages(vm).month.settle
   const { lang } = useLang()
   const draft = useMemo(() => buildSettlement([...open], {}), [open])
-  const period = month === 'all' ? defaultPeriodLabel(lang) : month === '' ? t.noDate : monthLabel(month, lang)
+  const about = settlementMonth(month, open, stockholmTodayISO())
+  const period = about === '' ? t.noDate : monthLabel(about, lang)
   const [saving, setSaving] = useState(false)
   const { more, named, note } = form
   async function submit() {
@@ -70,7 +75,7 @@ export default function SettleStep({ open, month, when, several, waits, certain,
 }
 
 /** The month is settled. */
-export function SettledStep({ when, payment, date, next, celebrate, onNext, onOpenPayment }: {
+export function SettledStep({ when, payment, date, next, celebrate, transfers, nameOf, onNext, onOpenPayment }: {
   when: string
   payment: Payment | null
   /** The day it was settled. */
@@ -78,6 +83,8 @@ export function SettledStep({ when, payment, date, next, celebrate, onNext, onOp
   next: { name: string } | null
   /** Goes up by one for every settlement made here. */
   celebrate: number
+  transfers: SettlementTransfers
+  nameOf: (p: Person) => string
   onNext: () => void
   onOpenPayment: (id: string) => void
 }) {
@@ -92,8 +99,9 @@ export function SettledStep({ when, payment, date, next, celebrate, onNext, onOp
     <div className="ma-settled" ref={box}>
       <DoneMark />
       <div><h3>{s.done(when)}</h3>{date && <p className="view-soft">{date}</p>}</div>
+      {payment && <TransferState payment={payment} transfers={transfers} nameOf={nameOf} />}
       <div className="ma-go-row">
-        {next && <button type="button" className="btn-go" onClick={onNext}>{s.next(next.name)}</button>}
+        {next && <button type="button" className={payment && transfers.isMyTurn(payment) ? 'btn-quiet' : 'btn-go'} onClick={onNext}>{s.next(next.name)}</button>}
         {payment && <button type="button" className="btn-quiet" aria-haspopup="dialog" onClick={() => onOpenPayment(payment.id)}>{s.show}</button>}
       </div>
     </div>

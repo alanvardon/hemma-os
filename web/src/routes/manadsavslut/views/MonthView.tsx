@@ -15,6 +15,7 @@ import { m } from '../messages'
 import { fmtMoney } from '../shared'
 import type { BankFeed } from '../useBankFeed'
 import type { SettlementDraft } from '../useMonthEnd'
+import type { SettlementTransfers } from '../useSettlementTransfers'
 import type { Sorting } from '../useSorting'
 import { BankButton, BankNeeds, BankProblem, BankWays } from './BankBox'
 import { vm } from './messages'
@@ -32,7 +33,7 @@ const FEW = 8
 /** One month from beginning to end: sort your own purchases, see what is shared, settle
  *  it. Each of the three opens by itself when it is its turn, and is opened and closed at
  *  any time. The sum stays in sight beside them. */
-export default function MonthView({ month, months, left, before, next, onMonth, sorting, triage, feed, counts, items, payments, itemsOf, historyUnknown, read, closing, celebrate, justSettled, self, viewer, partnerName, undo, nameOf, figure, actions, adding, onAdd, onSettle, onRenew, onConnect, onFile }: {
+export default function MonthView({ month, months, left, before, next, onMonth, sorting, triage, feed, counts, items, payments, itemsOf, historyUnknown, read, closing, celebrate, justSettled, self, viewer, partnerName, undo, nameOf, figure, actions, adding, transfers, onAdd, onSettle, onRenew, onConnect, onFile }: {
   /** YYYY-MM, '' (no date) or 'all': everything here is about it. */
   month: string
   /** The months to choose from. */
@@ -73,6 +74,7 @@ export default function MonthView({ month, months, left, before, next, onMonth, 
   actions: PurchaseActions
   /** The panel for a purchase is open. */
   adding: boolean
+  transfers: SettlementTransfers
   onAdd: () => void
   onSettle: (draft: SettlementDraft) => Promise<boolean>
   onRenew: (accountId: string) => void
@@ -257,7 +259,7 @@ export default function MonthView({ month, months, left, before, next, onMonth, 
             <SharedStep key={month} items={isSettled ? paid : open} talk={talk} settled={isSettled} partner={partner} partnerName={partnerName} self={self} viewer={viewer}
               purchases={sorting.purchases} nameOf={nameOf} actions={actions} adding={adding} onAdd={onAdd} />)}
           {stepOf(3, isSettled, isSettled ? (
-            <SettledStep when={title} payment={payment} celebrate={celebrate} onOpenPayment={actions.onOpenPayment}
+            <SettledStep when={title} payment={payment} celebrate={celebrate} transfers={transfers} nameOf={nameOf} onOpenPayment={actions.onOpenPayment}
               date={payment && /^\d{4}/.test(payment.created_at) ? words.dayOf(stockholmTodayISO(new Date(payment.created_at))) : null}
               next={next === undefined ? null : { name: monthName(next, []) }} onNext={() => { onMonth(next!); window.scrollTo?.({ top: 0, behavior: isCalm() ? 'auto' : 'smooth' }) }} />
           ) : (
@@ -272,7 +274,7 @@ export default function MonthView({ month, months, left, before, next, onMonth, 
         <SumCard figure={figure} balance={balance} title={sumTitle} state={state} note={note} hideAmount={!open.length && !isSettled && !closing} />
       </div>
 
-      <History payments={payments} itemsOf={itemsOf} unknown={historyUnknown} read={read} nameOf={nameOf} onOpen={actions.onOpenPayment} />
+      <History payments={payments} itemsOf={itemsOf} unknown={historyUnknown} read={read} transfers={transfers} nameOf={nameOf} onOpen={actions.onOpenPayment} />
     </div>
   )
 }
@@ -286,8 +288,8 @@ function StepBody({ children }: { children: ReactNode }) {
 }
 
 /** The months that are settled, each of them to look at or to open again. */
-function History({ payments, itemsOf, unknown, read, nameOf, onOpen }: {
-  payments: readonly Payment[]; itemsOf: (payment: Payment) => Item[]; unknown: boolean; read: boolean; nameOf: (p: Person) => string; onOpen: (id: string) => void
+function History({ payments, itemsOf, unknown, read, transfers, nameOf, onOpen }: {
+  payments: readonly Payment[]; itemsOf: (payment: Payment) => Item[]; unknown: boolean; read: boolean; transfers: SettlementTransfers; nameOf: (p: Person) => string; onOpen: (id: string) => void
 }) {
   const t = useMessages(m)
   const s = useMessages(vm).settle
@@ -303,7 +305,7 @@ function History({ payments, itemsOf, unknown, read, nameOf, onOpen }: {
         <AnimatedRows key={String(all)} rows={all ? payments : payments.slice(0, FEW)} className="ma-rows">
           {(payment) => (
             <button type="button" className="ma-row-line" aria-haspopup="dialog" onClick={() => onOpen(payment.id)}>
-              <span className="line-text"><b>{payment.period_label || payment.created_at.slice(0, 10)}</b><small>{s.count(itemsOf(payment).length)}</small></span>
+              <span className="line-text"><b>{payment.period_label || payment.created_at.slice(0, 10)}</b><small>{[s.count(itemsOf(payment).length), transfers.textOf(payment)].filter(Boolean).join(' · ')}</small></span>
               <span className="ma-row-amount">{fmtMoney(payment.amount)}<small>{payment.from_person && payment.to_person && payment.amount > 0 ? s.paid(nameOf(payment.from_person), nameOf(payment.to_person)) : s.noTransfer}</small></span>
               <Icon icon={ChevronRight} size={18} className="line-chevron" />
             </button>

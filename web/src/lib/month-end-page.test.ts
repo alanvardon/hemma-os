@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { closedMonths, dayIn, monthTabs, nextMonth, openingMonth, progressOf, readLeftCounts, settledMonths, stepNow, sumState, type Progress } from './month-end-page'
+import { closedMonths, dayIn, monthTabs, nextMonth, openingMonth, progressOf, readLeftCounts, settledMonths, settlementMonth, stepNow, sumState, type Progress } from './month-end-page'
 
 const TODAY = '2026-12-28'
 const item = (date_purchased: string, paid: boolean) => ({ date_purchased, paid })
@@ -15,6 +15,20 @@ describe('which month', () => {
   it('with nothing left: the one settled last, or none', () => {
     expect(openingMonth([], ['2026-11', '2026-10'], TODAY)).toBe('2026-11')
     expect(openingMonth([], [], TODAY)).toBe('all')
+  })
+  it('a settlement is named after the month that is settled, also when that is not the last one', () => {
+    expect(settlementMonth('2026-09', [item('2026-09-03', false)], TODAY)).toBe('2026-09')
+    expect(settlementMonth('2026-12', [item('2026-12-03', false)], TODAY)).toBe('2026-12')
+    expect(settlementMonth('', [item('', false)], TODAY)).toBe('')
+    expect(settlementMonth('all', [item('2026-09-03', false), item('2026-09-30', false)], TODAY)).toBe('2026-09')
+  })
+  it('with purchases from more than one month: the calendar month that ended last', () => {
+    const several = [item('2026-08-03', false), item('2026-09-30', false)]
+    expect(settlementMonth('all', several, TODAY)).toBe('2026-11')
+    expect(settlementMonth('all', several, '2026-10-01')).toBe('2026-09')
+    expect(settlementMonth('all', several, '2026-09-30')).toBe('2026-08')
+    expect(settlementMonth('all', [...several, item('2027-01-01', false)], '2027-01-01')).toBe('2026-12')
+    expect(settlementMonth('all', [item('', false), item('2026-09-30', false)], TODAY)).toBe('2026-11')
   })
   it('a month with something open is not settled', () => {
     expect(settledMonths([item('2026-10-01', true), item('2026-11-01', true), item('2026-11-09', false), item('2026-12-01', false)])).toEqual(['2026-10'])

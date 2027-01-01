@@ -354,9 +354,17 @@ dialog.ma-dialog:where(:not(.side-panel)) {
   .ma-send-more { padding-top: 16px; }
   .ma-settled { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 18px; }
   .ma-settled .done-mark { width: 62px; height: 62px; }
-  .ma-settled > div:not(.ma-go-row) { flex: 1 1 180px; }
+  .ma-settled > div { flex: 1 1 180px; }
   .ma-settled h3 { margin: 0; font: 400 24px/1.2 var(--font-display); }
-  .ma-settled .ma-go-row { flex: 1 1 100%; }
+  .ma-settled > :is(.ma-go-row, .ma-transfer) { flex: 1 1 100%; }
+
+  /* Whether the transfer of a settlement is made */
+  .ma-transfer { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
+  .ma-transfer p { margin: 0; }
+  .ma-transfer > p:first-child { flex: 1 1 100%; }
+  .ma-transfer.is-made { font-weight: 550; }
+  .ma-transfer.is-made .done-mark { width: 34px; height: 34px; }
+  .ma-paid .ma-transfer { margin-top: 14px; }
 
   /* The settled months, folded */
   .ma-history { margin-top: 40px; }

@@ -2,7 +2,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(25);
+select plan(26);
 
 select is(
   (
@@ -11,7 +11,7 @@ select is(
     join pg_catalog.pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'public' and c.relkind in ('r', 'p')
   ),
-  31::bigint,
+  33::bigint,
   'the audited public-table inventory is complete'
 );
 
@@ -54,7 +54,10 @@ select ok(
         'salary_emails',
         -- plan 172: client read-only / service-role only; asserted below.
         'salary_transfer_confirmations',
-        'salary_transfer_tokens'
+        'salary_transfer_tokens',
+        -- the same for Månadsavslut; asserted below.
+        'monthend_transfer_confirmations',
+        'monthend_transfer_tokens'
       )
       and not exists (
         select 1
@@ -468,6 +471,55 @@ select ok(
   and not has_function_privilege('authenticated', 'private.revoke_salary_transfer_tokens(text,uuid)', 'execute')
   and not has_function_privilege('authenticated', 'private.salary_transfer_token_live(public.salary_transfer_tokens)', 'execute'),
   'salary transfer confirmations are client read-only, transfer tokens have no client access, and the transfer RPC grants are exact'
+);
+
+select ok(
+  (select pg_catalog.array_agg(tablename || ':' || cmd) from pg_catalog.pg_policies
+    where schemaname = 'public' and tablename in ('monthend_transfer_confirmations', 'monthend_transfer_tokens')
+      and qual ilike '%current_household%') = array['monthend_transfer_confirmations:SELECT']
+  and (select count(*) from pg_catalog.pg_policies
+    where schemaname = 'public' and tablename in ('monthend_transfer_confirmations', 'monthend_transfer_tokens')) = 1
+  and not exists (
+    select 1 from information_schema.table_privileges
+    where table_schema = 'public'
+      and table_name in ('monthend_transfer_confirmations', 'monthend_transfer_tokens')
+      and grantee in ('PUBLIC', 'anon', 'authenticated')
+      and not (table_name = 'monthend_transfer_confirmations' and grantee = 'authenticated' and privilege_type = 'SELECT')
+  )
+  and not has_function_privilege('anon', 'public.confirm_monthend_transfer(text,text,numeric)', 'execute')
+  and has_function_privilege('authenticated', 'public.confirm_monthend_transfer(text,text,numeric)', 'execute')
+  and not has_function_privilege('anon', 'public.undo_monthend_transfer_confirmation(text)', 'execute')
+  and has_function_privilege('authenticated', 'public.undo_monthend_transfer_confirmation(text)', 'execute')
+  and not has_function_privilege('anon', 'public.request_monthend_transfer_email(text)', 'execute')
+  and has_function_privilege('authenticated', 'public.request_monthend_transfer_email(text)', 'execute')
+  and not has_function_privilege('anon', 'public.mint_monthend_transfer_token(text,text,text)', 'execute')
+  and not has_function_privilege('authenticated', 'public.mint_monthend_transfer_token(text,text,text)', 'execute')
+  and has_function_privilege('service_role', 'public.mint_monthend_transfer_token(text,text,text)', 'execute')
+  and not has_function_privilege('anon', 'public.discard_monthend_transfer_token(uuid)', 'execute')
+  and not has_function_privilege('authenticated', 'public.discard_monthend_transfer_token(uuid)', 'execute')
+  and has_function_privilege('service_role', 'public.discard_monthend_transfer_token(uuid)', 'execute')
+  and not has_function_privilege('anon', 'public.activate_monthend_transfer_token(uuid)', 'execute')
+  and not has_function_privilege('authenticated', 'public.activate_monthend_transfer_token(uuid)', 'execute')
+  and has_function_privilege('service_role', 'public.activate_monthend_transfer_token(uuid)', 'execute')
+  and not has_function_privilege('anon', 'public.monthend_transfer_token_context(text)', 'execute')
+  and not has_function_privilege('authenticated', 'public.monthend_transfer_token_context(text)', 'execute')
+  and has_function_privilege('service_role', 'public.monthend_transfer_token_context(text)', 'execute')
+  and not has_function_privilege('anon', 'public.confirm_monthend_transfer_by_token(uuid)', 'execute')
+  and not has_function_privilege('authenticated', 'public.confirm_monthend_transfer_by_token(uuid)', 'execute')
+  and has_function_privilege('service_role', 'public.confirm_monthend_transfer_by_token(uuid)', 'execute')
+  and not has_function_privilege('anon', 'private.monthend_has_transfer(public.monthend_payments)', 'execute')
+  and not has_function_privilege('authenticated', 'private.monthend_has_transfer(public.monthend_payments)', 'execute')
+  and not has_function_privilege('anon', 'private.revoke_monthend_transfer_tokens(text,uuid)', 'execute')
+  and not has_function_privilege('authenticated', 'private.revoke_monthend_transfer_tokens(text,uuid)', 'execute')
+  and not has_function_privilege('anon', 'private.monthend_transfer_token_live(public.monthend_transfer_tokens)', 'execute')
+  and not has_function_privilege('authenticated', 'private.monthend_transfer_token_live(public.monthend_transfer_tokens)', 'execute')
+  and not has_function_privilege('anon', 'private.queue_monthend_transfer_email(uuid,text,text)', 'execute')
+  and not has_function_privilege('authenticated', 'private.queue_monthend_transfer_email(uuid,text,text)', 'execute')
+  and not has_function_privilege('anon', 'private.request_monthend_transfer_confirmation(uuid,text)', 'execute')
+  and not has_function_privilege('authenticated', 'private.request_monthend_transfer_confirmation(uuid,text)', 'execute')
+  and not has_function_privilege('anon', 'private.monthend_transfer_details(public.monthend_payments,text,numeric)', 'execute')
+  and not has_function_privilege('authenticated', 'private.monthend_transfer_details(public.monthend_payments,text,numeric)', 'execute'),
+  'settlement transfer confirmations are client read-only, their tokens have no client access, and the RPC grants are exact'
 );
 
 select * from finish();
