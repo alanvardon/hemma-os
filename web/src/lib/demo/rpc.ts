@@ -73,6 +73,14 @@ export function createDemoRpc(tables: Tables, now: () => string): Record<string,
     return row
   }
   const confirmation = (id: unknown) => rowsOf('salary_transfer_confirmations').find((row) => row.submission_id === id)
+  function settlement(id: unknown, asPayer = false): Row {
+    const row = find('monthend_payments', id)
+    if (!row) throw new DemoError('P0002', 'no settlement')
+    if (!row.from_person || !(Number(row.amount) > 0)) throw invalid('no transfer to confirm')
+    if (asPayer && !isMine(row.from_person)) throw new DemoError('42501', 'not the payer')
+    return row
+  }
+  const settlementConfirmation = (id: unknown) => rowsOf('monthend_transfer_confirmations').find((row) => row.payment_id === id)
   const EMPTY = { confirmed_at: null, confirmed_from: null, confirmed_amount: null, confirmed_via: null }
 
   function saveCv(table: string, args: { p_id: string; p_expected_revision: number; p_payload: Row }): number {
@@ -157,6 +165,7 @@ export function createDemoRpc(tables: Tables, now: () => string): Record<string,
       if (stale) return stale
       const items = ids.map((id) => find('monthend_items', id)).filter((row) => row !== undefined)
       for (const item of items) change(item, { paid: true, payment_id: payment.id })
+      if (payment.from_person && Number(payment.amount) > 0) rowsOf('monthend_transfer_confirmations').push({ payment_id: payment.id, requested_at: now(), ...EMPTY })
       return applied({ ...keyed('monthend_payments', [add('monthend_payments', payment)]), ...keyed('monthend_items', items) })
     },
     sync_unsettle_payment: (args: { p_id: string; p_expected_revisions: Revisions }) => {
@@ -165,10 +174,32 @@ export function createDemoRpc(tables: Tables, now: () => string): Record<string,
       const stale = conflict({ [payment]: revisionOf(find('monthend_payments', args.p_id)), ...keyed('monthend_items', items) }, args.p_expected_revisions, true)
       if (stale) return stale
       remove('monthend_payments', (row) => row.id === args.p_id)
+      remove('monthend_transfer_confirmations', (row) => row.payment_id === args.p_id)
       for (const item of items) change(item, { paid: false, payment_id: null })
       return applied({ [payment]: null, ...keyed('monthend_items', items) })
     },
     bank_left_to_sort: () => ({}),
+    confirm_monthend_transfer: (args: { p_payment_id: string; p_expected_from: string; p_expected_amount: number }) => {
+      const row = settlement(args.p_payment_id, true)
+      if (row.from_person !== args.p_expected_from || row.amount !== args.p_expected_amount) throw new DemoError('40001', 'settlement transfer changed')
+      const known = settlementConfirmation(row.id)
+      if (known?.confirmed_at && known.confirmed_from === row.from_person && known.confirmed_amount === row.amount) {
+        return { status: 'already_confirmed', confirmed_at: known.confirmed_at }
+      }
+      const confirmed = { confirmed_at: now(), confirmed_from: row.from_person, confirmed_amount: row.amount, confirmed_via: 'app' }
+      if (known) Object.assign(known, confirmed)
+      else rowsOf('monthend_transfer_confirmations').push({ payment_id: row.id, requested_at: null, ...confirmed })
+      return { status: 'confirmed', confirmed_at: confirmed.confirmed_at }
+    },
+    undo_monthend_transfer_confirmation: ({ p_payment_id: id }: { p_payment_id: string }) => {
+      settlement(id, true)
+      const known = settlementConfirmation(id)
+      if (!known?.confirmed_at) return 'not_confirmed'
+      if (known.requested_at) Object.assign(known, EMPTY)
+      else remove('monthend_transfer_confirmations', (row) => row === known)
+      return 'undone'
+    },
+    request_monthend_transfer_email: ({ p_payment_id }: { p_payment_id: string }) => { settlement(p_payment_id); return 'queued' },
 
     // ── Bolånekoll ──
     sync_delete_mortgage_loan_part: (args: { p_loan_part_id: string; p_expected_revisions: Revisions }) => {

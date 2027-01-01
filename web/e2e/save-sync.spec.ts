@@ -156,6 +156,7 @@ async function mockBackend(page: Page): Promise<Backend> {
     mortgage_rate_periods: periods,
     monthend_items: monthendItems,
     monthend_payments: [],
+    monthend_transfer_confirmations: [],
     scenarios,
     attic_plans: atticPlans,
     cv_documents: cvDocuments,
@@ -389,9 +390,20 @@ async function mockBackend(page: Page): Promise<Backend> {
         Object.assign(row, { paid: true, payment_id: body.p_payment.id, revision: Number(row.revision) + 1 })
         revisions[`monthend_items:${String(row.id)}`] = Number(row.revision)
       }
+      resources.monthend_transfer_confirmations.push({ payment_id: body.p_payment.id, requested_at: new Date().toISOString(), confirmed_at: null, confirmed_from: null, confirmed_amount: null })
       const response = { status: 'applied', revisions }
       receipts.set(body.p_operation_id, response)
       return route.fulfill({ json: response })
+    }
+    // The one who pays says that the transfer is made.
+    if (path === '/rest/v1/rpc/confirm_monthend_transfer' && req.method() === 'POST') {
+      const body = req.postDataJSON() as { p_payment_id: string; p_expected_from: string; p_expected_amount: number }
+      const paid = resources.monthend_payments.find((row) => row.id === body.p_payment_id)
+      if (!paid) return route.fulfill({ status: 400, json: { code: 'P0002', message: 'no settlement' } })
+      if (paid.from_person !== body.p_expected_from || paid.amount !== body.p_expected_amount) return route.fulfill({ status: 400, json: { code: '40001', message: 'changed' } })
+      const confirmed_at = new Date().toISOString()
+      Object.assign(resources.monthend_transfer_confirmations.find((row) => row.payment_id === paid.id)!, { confirmed_at, confirmed_from: paid.from_person, confirmed_amount: paid.amount })
+      return route.fulfill({ json: { status: 'confirmed', confirmed_at } })
     }
     // Atomic bank change: archive the old agreement and insert the new
     // agreement + parts in one step, mirroring sync_change_mortgage_bank.
@@ -2045,6 +2057,13 @@ test('month page: settled with one press, and still settled after a reload', asy
   await expect(page.getByRole('heading', { name: 'November är uppgjord' })).toBeVisible()
   await page.getByRole('button', { name: 'Visa eller öppna igen' }).click()
   await expect(page.locator('dialog[open]')).toContainText('274')
+  await page.keyboard.press('Escape')
+
+  await page.getByRole('button', { name: 'Markera som överförd' }).click()
+  await expect(page.locator('.ma-settled .ma-transfer')).toContainText('Överfört')
+  await page.reload()
+  await expect(page.locator('.ma-settled .ma-transfer')).toContainText('Överfört')
+  await expect(page.getByRole('button', { name: 'Markera som överförd' })).toHaveCount(0)
   expect(errors).toEqual([])
 })
 

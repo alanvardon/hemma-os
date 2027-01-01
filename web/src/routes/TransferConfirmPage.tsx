@@ -2,6 +2,7 @@
 // `#/overforing/<token>` (rewritten to `#/overforing` on mount, see linkToken.ts). Rendered by App.tsx BEFORE AuthGate, the router, or
 // any store, exactly like SalarySubmitPage: this module's import graph must
 // never reach `lib/supabase` or a `*-store.ts` (see the import-boundary test).
+// The same page confirms a settlement in Månadsavslut: the server says which it is.
 // It talks to the `salary-transfer-confirm` Edge Function with a plain `fetch`
 // and the publishable key.
 //
@@ -10,7 +11,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useLang, useMessages } from '../components/LanguageProvider'
 import SalaryMailCard, { SalaryMailPage } from './SalaryMailCard'
-import { money } from '../lib/format'
+import { exactMoney, money } from '../lib/format'
 import { m as submitMessages, monthLabel } from './SalarySubmitPage.messages'
 import { m } from './TransferConfirmPage.messages'
 import { stashLinkToken, TRANSFER_LINK } from './linkToken'
@@ -19,19 +20,23 @@ const FUNCTIONS_PATH = '/functions/v1/salary-transfer-confirm'
 // A real navigation to the app root (no hash), not `#/`: App.tsx picks the
 // token branch once at mount, so a hash-only change would leave this page up.
 const APP_ROOT_HREF = './'
-const LONER_HREF = './#/loner'
+const TOOLS = { salary: '#/loner', monthend: '#/manadsavslut' } as const
 
 // App.tsx picks the token page vs the app once, at mount, and a hash-only
 // navigation never remounts it. So following ./#/loner from here would change
 // the URL but leave this page showing; set the hash, then reload to remount.
-export function openLonerWithReload(event: { preventDefault: () => void }) {
+export function openWithReload(event: { preventDefault: () => void }, hash: string) {
   event.preventDefault()
-  window.location.hash = '#/loner'
+  window.location.hash = hash
   window.location.reload()
 }
 
 interface TransferContext {
-  month: string
+  kind: keyof typeof TOOLS
+  /** YYYY-MM for Löner; for a settlement what it was called, or ''. */
+  period: string
+  /** Null: whole kronor, as in Löner. */
+  currency: string | null
   payerName: string
   payeeName: string
   amount: number
@@ -42,11 +47,13 @@ interface TransferContext {
 function parseContext(body: unknown): TransferContext | null {
   if (!body || typeof body !== 'object') return null
   const b = body as Record<string, unknown>
-  if (typeof b.month !== 'string' || typeof b.payerName !== 'string' || typeof b.payeeName !== 'string') return null
+  const kind = b.kind === 'monthend' ? 'monthend' : 'salary'
+  const period = kind === 'monthend' ? b.label : b.month
+  if (typeof period !== 'string' || typeof b.payerName !== 'string' || typeof b.payeeName !== 'string') return null
   if (typeof b.amount !== 'number' || !Number.isFinite(b.amount)) return null
   if (b.status !== 'awaiting' && b.status !== 'confirmed' && b.status !== 'changed') return null
   return {
-    month: b.month, payerName: b.payerName, payeeName: b.payeeName, amount: b.amount, status: b.status,
+    kind, period, currency: kind === 'monthend' && typeof b.currency === 'string' ? b.currency : null, payerName: b.payerName, payeeName: b.payeeName, amount: b.amount, status: b.status,
     confirmedAt: typeof b.confirmedAt === 'string' ? b.confirmedAt : null,
   }
 }
@@ -141,7 +148,9 @@ export default function TransferConfirmPage({ token }: { token: string | null })
       { foot: <button type="button" className="btn-go is-tall" onClick={() => void loadContext()}>{s.retry}</button> })
   }
 
-  const month = monthLabel(ctx.month, lang)
+  const settlement = ctx.kind === 'monthend'
+  const period = settlement ? ctx.period : monthLabel(ctx.period, lang)
+  const amount = ctx.currency ? exactMoney(ctx.amount, ctx.currency) : money(ctx.amount)
   if (phase === 'confirmed') {
     const when = confirmedAt && !Number.isNaN(Date.parse(confirmedAt))
       ? new Date(confirmedAt).toLocaleDateString(lang === 'en' ? 'en-GB' : 'sv-SE', { day: 'numeric', month: 'long', year: 'numeric' })
@@ -154,12 +163,12 @@ export default function TransferConfirmPage({ token }: { token: string | null })
   if (phase === 'changed') {
     return page(t.changedTitle,
       <p className="salary-submit-status" role="status" aria-live="polite">
-        {t.changed(month)} <a href={LONER_HREF} onClick={openLonerWithReload}>{t.openLoner}</a>
+        {(settlement ? t.changedSettlement : t.changed)(period)} <a href={'./' + TOOLS[ctx.kind]} onClick={(event) => openWithReload(event, TOOLS[ctx.kind])}>{settlement ? t.openMonthEnd : t.openLoner}</a>
       </p>)
   }
 
   return page(t.title, <>
-    <p className="salary-submit-say">{t.awaiting(ctx.payerName, money(ctx.amount).replace(/ /g, '\u00a0'), ctx.payeeName, month)}</p>
+    <p className="salary-submit-say">{t.awaiting(ctx.payerName, amount.replace(/ /g, '\u00a0'), ctx.payeeName, period)}</p>
     <p className="salary-submit-intro">{t.hint}</p>
     {error && <div className="salary-submit-error" role="alert"><span>{t.confirmError}</span></div>}
   </>, {

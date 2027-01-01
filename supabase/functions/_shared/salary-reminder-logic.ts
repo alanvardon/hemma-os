@@ -438,11 +438,11 @@ export function adminKey(env: ServerKeyEnv): string | null {
 export type SalarySlot = 'a' | 'b'
 
 export interface SalaryEmailRow {
-  kind: 'partner_submitted' | 'month_results' | 'transfer_confirm'
+  kind: 'partner_submitted' | 'month_results' | 'transfer_confirm' | 'monthend_transfer'
   trigger: 'auto' | 'manual'
   /** The slot whose half was submitted (partner_submitted only). */
   submitter_slot: SalarySlot | null
-  /** The salary_submissions.id the email reports (month_results and transfer_confirm). */
+  /** The salary_submissions.id the email reports (month_results and transfer_confirm), or the settlement's (monthend_transfer). */
   submission_id: string | null
   /** auth.uid() at enqueue time; null on the email-link (service role) path. */
   actor_user_id: string | null
@@ -524,6 +524,18 @@ function isConfirmedFigure(
     && confirmation.confirmed_amount === submission.transfer_amount
 }
 
+/** The current member who is the household's person at a slot, or null. */
+function recipientAt(
+  slot: SalarySlot,
+  people: ReadonlyArray<{ slot: string; assigned_email: string | null }>,
+  members: ReadonlyArray<{ user_id: string; email: string | null }>,
+): SalaryEmailRecipient | null {
+  const email = people.find((p) => p.slot === slot)?.assigned_email?.trim().toLowerCase()
+  if (!email) return null
+  const userId = members.findLast((m) => m.email?.trim().toLowerCase() === email)?.user_id
+  return userId ? { slot, email, userId } : null
+}
+
 /**
  * Send or skip one claimed salary_emails row (plan 139 D7/D8). Pure: the
  * caller loads everything at send time.
@@ -571,14 +583,7 @@ export function salaryEmailDecision(input: {
   resultsEmailAsks?: boolean
 }): SalaryEmailDecision {
   const { row, settings, members, people, submission, draftSlots, confirmation, resultsEmailAsks } = input
-  const memberByEmail = new Map<string, string>()
-  for (const m of members) if (m.email) memberByEmail.set(m.email.trim().toLowerCase(), m.user_id)
-  const recipientFor = (slot: SalarySlot): SalaryEmailRecipient | null => {
-    const email = people.find((p) => p.slot === slot)?.assigned_email?.trim().toLowerCase()
-    if (!email) return null
-    const userId = memberByEmail.get(email)
-    return userId ? { slot, email, userId } : null
-  }
+  const recipientFor = (slot: SalarySlot) => recipientAt(slot, people, members)
 
   if (row.kind === 'partner_submitted') {
     if (!isSlot(row.submitter_slot)) return { action: 'skip', reason: 'malformed' }
@@ -958,4 +963,108 @@ export function transferConfirmResponse(raw: unknown): TransferConfirmResponse |
   const at = typeof r.confirmed_at === 'string' ? Date.parse(r.confirmed_at) : NaN
   if (!Number.isFinite(at)) return null
   return { status: r.status, confirmedAt: new Date(at).toISOString() }
+}
+
+// ── Månadsavslut: the payer confirms a settlement's transfer ─────────────────
+// The same as for Löner, in the same queue (kind 'monthend_transfer'), by the same link
+// and page. A settlement is exact to the öre and has a name instead of a month.
+
+export interface MonthEndPaymentRow { from_person: string | null; to_person: string | null; amount: number | null }
+
+/** Send or skip one claimed 'monthend_transfer' row, on the settlement as it is now. */
+export function monthEndTransferDecision({ trigger, settings, members, people, payment, confirmation }: {
+  trigger: string
+  settings: SalaryEmailSettings | null
+  members: ReadonlyArray<{ user_id: string; email: string | null }>
+  people: ReadonlyArray<{ slot: string; assigned_email: string | null }>
+  /** Null when it was opened again. */
+  payment: MonthEndPaymentRow | null
+  confirmation: SalaryTransferConfirmationSnapshot | null
+}): SalaryEmailDecision {
+  if (trigger !== 'auto' && trigger !== 'manual') return { action: 'skip', reason: 'malformed' }
+  if (!payment) return { action: 'skip', reason: 'submission_deleted' }
+  const { from_person: from, to_person: to, amount } = payment
+  if (!isSlot(from) || !isSlot(to) || from === to || !isFiniteNumber(amount) || amount <= 0) return { action: 'skip', reason: 'nothing_to_transfer' }
+  // Both are the same stored number, so this is exact.
+  if (confirmation?.confirmed_from === from && confirmation.confirmed_amount === amount) return { action: 'skip', reason: 'already_confirmed' }
+  if (trigger === 'auto' && settings?.email_results === false) return { action: 'skip', reason: 'opted_out' }
+  const payer = recipientAt(from, people, members)
+  return payer ? { action: 'send', recipients: [payer] } : { action: 'skip', reason: 'no_recipient' }
+}
+
+const CURRENCY_SUFFIX: Record<string, string> = { SEK: 'kr', NOK: 'kr', DKK: 'kr', EUR: '€', USD: '$', GBP: '£' }
+
+/** As Månadsavslut shows it (fmtMoney in routes/manadsavslut/shared.tsx): öre only when there are any. */
+export function formatSettlementAmount(amount: number, currency: string): string {
+  const hasOre = Math.abs(amount - Math.round(amount)) > 0.005
+  return amount.toLocaleString('sv-SE', { minimumFractionDigits: hasOre ? 2 : 0, maximumFractionDigits: 2 }) + ' ' + (CURRENCY_SUFFIX[currency] ?? 'kr')
+}
+
+export interface MintedMonthEndToken {
+  tokenId: string
+  /** What the settlement was called, on one line. Can be empty. */
+  label: string
+  payerSlot: SalarySlot
+  payerName: string
+  payeeName: string
+  amount: number
+  currency: string
+}
+
+// The user writes the label: no line breaks in a subject, and no endless one.
+// deno-lint-ignore no-control-regex
+const oneLine = (text: string) => text.replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim().slice(0, 80)
+
+/** The result of public.mint_monthend_transfer_token; null when malformed. */
+export function parseMintedMonthEndToken(raw: unknown): MintedMonthEndToken | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const r = raw as Record<string, unknown>
+  if (typeof r.token_id !== 'string' || !r.token_id || !isSlot(r.payer_slot)) return null
+  if (typeof r.label !== 'string' || typeof r.payer_name !== 'string' || typeof r.payee_name !== 'string' || typeof r.currency !== 'string') return null
+  if (!isFiniteNumber(r.amount) || r.amount <= 0) return null
+  return {
+    tokenId: r.token_id, label: oneLine(r.label), payerSlot: r.payer_slot,
+    payerName: r.payer_name, payeeName: r.payee_name, amount: r.amount, currency: r.currency,
+  }
+}
+
+/** Asks the payer to confirm. No purchases and no note: there is no parameter for them. */
+export function buildMonthEndTransferEmail({ payerName, payeeName, label, amount, currency, link }: {
+  payerName: string; payeeName: string; label: string; amount: number; currency: string; link: string
+}): ReminderEmail {
+  const money = formatSettlementAmount(amount, currency)
+  const subject = `Confirm your transfer of ${money} to ${payeeName}${label ? ` — ${label}` : ''}`
+  const greeting = `Hi ${payerName},`
+  const body = `Your shared purchases${label ? ` (${label})` : ''} are settled in Hemma OS: you pay ${payeeName} ${money}. Once you have made the transfer, confirm it so ${payeeName} can see it has been paid.`
+
+  const text = `${greeting}\n\n${body}\n\nConfirm the transfer: ${link}\n\n${CONFIRM_SAFETY}\n`
+  const html = [
+    `<p>${escapeHtml(greeting)}</p>`,
+    `<p>${escapeHtml(body)}</p>`,
+    `<p><a href="${escapeHtml(link)}" style="${BUTTON_STYLE}">Confirm the transfer</a></p>`,
+    `<p style="${SAFETY_STYLE}">${escapeHtml(CONFIRM_SAFETY)}</p>`,
+  ].join('')
+  return { subject, html, text }
+}
+
+/** The page's context for a settlement's link: only these fields leave the server. */
+export interface MonthEndContextResponse extends Omit<TransferContextResponse, 'month'> {
+  kind: 'monthend'
+  label: string
+  currency: string
+}
+
+export function monthEndContextResponse(raw: unknown): MonthEndContextResponse | null {
+  const minted = parseMintedMonthEndToken(raw)
+  if (!minted) return null
+  const { status, confirmed_at } = raw as Record<string, unknown>
+  if (status !== 'awaiting' && status !== 'confirmed' && status !== 'changed') return null
+  const { label, payerName, payeeName, amount, currency } = minted
+  const out: MonthEndContextResponse = { kind: 'monthend', label, payerName, payeeName, amount, currency, status }
+  if (status === 'confirmed') {
+    const at = typeof confirmed_at === 'string' ? Date.parse(confirmed_at) : NaN
+    if (!Number.isFinite(at)) return null
+    out.confirmedAt = new Date(at).toISOString()
+  }
+  return out
 }

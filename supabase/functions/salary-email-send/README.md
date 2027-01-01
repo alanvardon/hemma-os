@@ -8,6 +8,7 @@ One Edge Function sends the two salary emails that plan 139 adds, and plan
 | `partner_submitted` (D7) | a person's half is **first** submitted, in the app or by the email link (AFTER INSERT trigger on `salary_submission_drafts`; edits never queue one) | the **other** slot's assigned email, if it is a current member and not the person who acted | who submitted, the month, an "Open Löner" button to `<APP_ORIGIN>/#/loner`. **No amounts** |
 | `month_results` (D8) | `finalize_salary_month` completes a month (`trigger = 'auto'`), or someone clicks "Skicka resultatet igen" (`public.request_salary_results_email`, `trigger = 'manual'`) | both slots' assigned emails that are current members | each total, "Each takes home", who pays whom (or "Nothing to transfer"). No itemised lines, no notes. A resend after an earlier one is subjected "Updated: …". While the transfer is unconfirmed, the **payer's** copy also has the "Confirm the transfer" button (same link as below); the other person's copy never mentions confirming |
 | `transfer_confirm` (plan 172) | a member clicks "Skicka bekräftelsemejlet igen" (`public.request_salary_transfer_email`, `trigger = 'manual'`). `finalize_salary_month` also queues one for a transfer ≥ 0.5 kr (`trigger = 'auto'`), which is only sent when **no** results email asks the payer, e.g. one that used up its attempts. `email_results` off stops it too | the **payer** slot's assigned email only (never the payee), if it is a current member | the payer and payee names, the month, the amount, one "Confirm the transfer" button to `<APP_ORIGIN>/#/overforing/<token>` (no login; the page is served by [`salary-transfer-confirm`](../salary-transfer-confirm/README.md)). No incomes, no notes |
+| `monthend_transfer` (Månadsavslut) | somebody settles a month with something to transfer (`sync_settle_items`, `trigger = 'auto'`), or clicks "Påminn …" / "Skicka bekräftelsemejlet igen" (`public.request_monthend_transfer_email`, `trigger = 'manual'`) | the **payer** only, if their slot has an account that is a current member | the payer and payee names, what the settlement is called, the amount to the öre, and one "Confirm the transfer" button to the same page as above. No purchases, no note. `submission_id` holds the settlement's id. `email_results` off stops the automatic one, never a reminder |
 
 | Caller | Auth |
 |---|---|
@@ -167,6 +168,10 @@ register this job there.)
      email's link keeps working meanwhile. Only after a **successful** send
      does `activate_salary_transfer_token(token_id)` revoke the row's other
      live tokens (a failure there is logged and the row is still `sent`).
+   - `monthend_transfer` works as `transfer_confirm`, on `monthend_payments`,
+     `monthend_transfer_confirmations` and the `*_monthend_transfer_token`
+     functions. Opening the settlement again removes its confirmation and links,
+     and a row still queued is skipped as `submission_deleted`.
 3. `complete_salary_email(id, outcome, detail)`: `sent` → `sent_at`; `skipped`
    → `skipped_reason` (e.g. `opted_out`, `month_complete`, `no_recipient`,
    `submission_deleted`, `already_confirmed`, `nothing_to_transfer`,

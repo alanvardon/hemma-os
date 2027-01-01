@@ -16,6 +16,12 @@ export function money(n: number, suffix = ' kr'): string {
   return formatWithSpaces(n) + suffix
 }
 
+/** An exact sum in a currency: öre only when there are any. */
+export function exactMoney(n: number, currency: string): string {
+  const hasOre = Math.abs(n - Math.round(n)) > 0.005
+  return n.toLocaleString('sv-SE', { minimumFractionDigits: hasOre ? 2 : 0, maximumFractionDigits: 2 }) + ' ' + (CURRENCY_SUFFIX[currency] || 'kr')
+}
+
 const NBSP = '\u00a0'
 /** Whole kronor kept on one line, with a real minus sign. */
 export const kr = (amount: number): string => money(amount).replace('-', '−').replace(/ /g, NBSP)

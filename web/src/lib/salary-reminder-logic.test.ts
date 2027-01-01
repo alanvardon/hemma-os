@@ -39,6 +39,11 @@ import {
   stockholmDateEn,
   type SalaryEmailRow,
   type SalaryResultsFigures,
+  buildMonthEndTransferEmail,
+  formatSettlementAmount,
+  monthEndContextResponse,
+  monthEndTransferDecision,
+  parseMintedMonthEndToken,
 } from '../../../supabase/functions/_shared/salary-reminder-logic.ts'
 import { fmt } from './format'
 
@@ -1098,5 +1103,66 @@ describe('transferConfirmResponse (salary-transfer-confirm confirm)', () => {
     for (const bad of [null, {}, { status: 'awaiting' }, { status: 'confirmed', confirmed_at: null }, { status: 'confirmed' }]) {
       expect(transferConfirmResponse(bad)).toBeNull()
     }
+  })
+})
+
+describe('monthend_transfer (Månadsavslut)', () => {
+  const people = [{ slot: 'a', assigned_email: 'Alex@example.com' }, { slot: 'b', assigned_email: 'sam@example.com' }]
+  const members = [{ user_id: 'u-a', email: 'alex@example.com' }, { user_id: 'u-b', email: 'sam@example.com' }]
+  const payment = { from_person: 'b', to_person: 'a', amount: 70.25 }
+  const decide = (over: Partial<Parameters<typeof monthEndTransferDecision>[0]> = {}) =>
+    monthEndTransferDecision({ trigger: 'auto', settings: null, members, people, payment, confirmation: null, ...over })
+  const skipped = (reason: string) => ({ action: 'skip', reason })
+  const minted = { token_id: 't1', label: 'November 2026', payer_slot: 'b', payer_name: 'Sam', payee_name: 'Alex', amount: 70.25, currency: 'SEK' }
+
+  it('asks only the one who pays', () => {
+    expect(decide()).toEqual({ action: 'send', recipients: [{ slot: 'b', email: 'sam@example.com', userId: 'u-b' }] })
+    expect(decide({ payment: { ...payment, amount: 0.01 } })).toMatchObject({ action: 'send' })
+  })
+  it('asks nobody when there is nothing to ask, or nobody to ask', () => {
+    expect(decide({ payment: null })).toEqual(skipped('submission_deleted'))
+    for (const bad of [{ amount: 0 }, { amount: null }, { amount: NaN }, { from_person: null }, { to_person: 'b' }]) {
+      expect(decide({ payment: { ...payment, ...bad } })).toEqual(skipped('nothing_to_transfer'))
+    }
+    expect(decide({ members: [members[0]] })).toEqual(skipped('no_recipient'))
+    expect(decide({ people: [people[0]] })).toEqual(skipped('no_recipient'))
+    expect(decide({ trigger: 'other' })).toEqual(skipped('malformed'))
+  })
+  it('a confirmation counts for its own figure only', () => {
+    expect(decide({ confirmation: { confirmed_from: 'b', confirmed_amount: 70.25 } })).toEqual(skipped('already_confirmed'))
+    expect(decide({ confirmation: { confirmed_from: 'b', confirmed_amount: 70.24 } })).toMatchObject({ action: 'send' })
+    expect(decide({ confirmation: { confirmed_from: 'a', confirmed_amount: 70.25 } })).toMatchObject({ action: 'send' })
+  })
+  it('the setting stops the automatic one, never a reminder', () => {
+    const settings = { notify_partner: true, email_results: false }
+    expect(decide({ settings })).toEqual(skipped('opted_out'))
+    expect(decide({ settings, trigger: 'manual' })).toMatchObject({ action: 'send' })
+  })
+  it('the sum is to the öre, in the currency of the settlement', () => {
+    const plain = (text: string) => text.replace(/\s/g, ' ')
+    expect(plain(formatSettlementAmount(6197.48, 'SEK'))).toBe('6 197,48 kr')
+    expect(plain(formatSettlementAmount(70, 'EUR'))).toBe('70 €')
+  })
+  it('the email escapes what somebody wrote, and has the link in both parts', () => {
+    const mail = buildMonthEndTransferEmail({ payerName: 'Sam', payeeName: '<b>Alex</b>', label: 'Resan & mat', amount: 70.25, currency: 'SEK', link: 'https://example.com/#/overforing/x' })
+    expect(mail.subject.replace(/\s/g, ' ')).toBe('Confirm your transfer of 70,25 kr to <b>Alex</b> — Resan & mat')
+    expect(mail.html).not.toContain('<b>Alex</b>')
+    expect(mail.html).toContain('Resan &amp; mat')
+    expect(mail.html).toContain('href="https://example.com/#/overforing/x"')
+    expect(mail.text).toContain('https://example.com/#/overforing/x')
+  })
+  it('a minted link is read strictly, and its name is kept on one line', () => {
+    expect(parseMintedMonthEndToken({ ...minted, label: ' Resan\r\nBcc: x ' })).toMatchObject({ tokenId: 't1', label: 'Resan Bcc: x', amount: 70.25 })
+    for (const bad of [null, [], { ...minted, token_id: '' }, { ...minted, payer_slot: 'c' }, { ...minted, amount: 0 }, { ...minted, amount: '70' }, { ...minted, currency: null }]) {
+      expect(parseMintedMonthEndToken(bad)).toBeNull()
+    }
+  })
+  it('the page gets no ids', () => {
+    expect(monthEndContextResponse({ ...minted, household_id: 'h', status: 'awaiting' })).toEqual({
+      kind: 'monthend', label: 'November 2026', payerName: 'Sam', payeeName: 'Alex', amount: 70.25, currency: 'SEK', status: 'awaiting',
+    })
+    expect(monthEndContextResponse({ ...minted, status: 'confirmed', confirmed_at: '2026-12-03T09:00:00+00:00' })).toMatchObject({ confirmedAt: '2026-12-03T09:00:00.000Z' })
+    expect(monthEndContextResponse({ ...minted, status: 'confirmed' })).toBeNull()
+    expect(monthEndContextResponse({ ...minted, status: 'other' })).toBeNull()
   })
 })

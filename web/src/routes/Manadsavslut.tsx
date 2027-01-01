@@ -38,6 +38,7 @@ import { useBankFeed } from './manadsavslut/useBankFeed'
 import { useFileImport } from './manadsavslut/useFileImport'
 import { useMonthEnd, type ItemDraft, type SettlementDraft } from './manadsavslut/useMonthEnd'
 import { usePartnerLeft } from './manadsavslut/usePartnerLeft'
+import { useSettlementTransfers } from './manadsavslut/useSettlementTransfers'
 import { useSorting, type Purchase } from './manadsavslut/useSorting'
 import ImportReview from './manadsavslut/views/ImportReview'
 import { vm } from './manadsavslut/views/messages'
@@ -73,6 +74,7 @@ export default function Manadsavslut() {
   const { items, payments, settings, read, loading, toast, showToast, undo, saved } = monthEnd
   const feed = useBankFeed({ showToast })
   const sorting = useSorting(monthEnd, feed)
+  const transfers = useSettlementTransfers({ payments, undo, showToast, refresh: monthEnd.refresh })
   const file = useFileImport({ monthEnd, history: sorting.history })
   currencyState.current = settings.currency || 'SEK'
 
@@ -182,7 +184,7 @@ export default function Manadsavslut() {
     return kept
   }
   async function reopen(id: string) {
-    const sure = await confirm({ title: t.history.confirmReopenTitle, message: t.history.confirmReopenMessage, confirmLabel: t.history.confirmReopen, danger: false })
+    const sure = await confirm({ title: t.history.confirmReopenTitle, message: transfers.isConfirmed(id) ? t.history.confirmReopenTransferred : t.history.confirmReopenMessage, confirmLabel: t.history.confirmReopen, danger: false })
     if (sure && await monthEnd.reopen(id)) setPaymentDlg((now) => ({ ...now, open: false }))
   }
 
@@ -284,7 +286,7 @@ export default function Manadsavslut() {
           {view === 'month' && (file.open ? <section className="ma-sorting"><ImportReview file={file} duName={duName} /></section> : (
             <MonthView month={month} months={monthTabs(closing?.left ?? left, settled, month)} left={closing?.left ?? left} before={before} next={nextMonth(todo, month)} onMonth={showMonth} sorting={sorting} triage={triage} feed={feed} counts={counts}
               items={closing?.items ?? sorting.itemsNow} payments={payments} itemsOf={itemsOf} historyUnknown={historyUnknown} read={!!read} closing={closing?.state ?? null} celebrate={settledCount} justSettled={justSettled === month}
-              self={selfSlot ?? null} viewer={viewer} partnerName={partnerName} undo={undo} nameOf={nameOf} figure={setFigure} actions={purchaseActions} adding={itemDlg.open} onAdd={() => openItem(null, dayIn(month, stockholmTodayISO()))}
+              self={selfSlot ?? null} viewer={viewer} partnerName={partnerName} undo={undo} nameOf={nameOf} figure={setFigure} actions={purchaseActions} adding={itemDlg.open} transfers={transfers} onAdd={() => openItem(null, dayIn(month, stockholmTodayISO()))}
               onSettle={settle} onRenew={(id) => void feed.renew(id, openBank)} onConnect={() => openBank()} onFile={openImport} />
           ))}
           {view === 'purchases' && (
@@ -298,7 +300,7 @@ export default function Manadsavslut() {
 
       <ItemDialog open={itemDlg.open} id={itemDlg.id} items={items} settings={settings} defaultClass={settings.default_split ? 'split' : 'full'} start={{ date: itemDlg.date, fronted: viewer ?? 'a' }} displayNames={names} selfSlot={selfSlot}
         onSave={saveItem} onDelete={(item) => void deleteItem(item)} onClose={() => setItemDlg((now) => ({ ...now, open: false }))} toasts={toastHost === 'item' && toasts} />
-      <PaymentPanel open={paymentDlg.open} payment={payments.find((one) => one.id === paymentDlg.id) ?? null} items={items.filter((item) => item.payment_id === paymentDlg.id)} nameOf={duName}
+      <PaymentPanel open={paymentDlg.open} payment={payments.find((one) => one.id === paymentDlg.id) ?? null} items={items.filter((item) => item.payment_id === paymentDlg.id)} transfers={transfers} nameOf={duName}
         onReopen={(id) => void reopen(id)} onClose={() => setPaymentDlg((now) => ({ ...now, open: false }))} toasts={toastHost === 'payment' && toasts} />
       <GuidePanel open={guide} onClose={() => setGuide(false)} className="ma-dialog" title={v.guide.title} steps={[
         [Landmark, v.guide.bank, v.guide.bankText], [Lock, v.guide.private, v.guide.privateText],
