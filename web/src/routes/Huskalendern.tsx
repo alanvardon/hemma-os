@@ -124,7 +124,7 @@ export default function Huskalendern() {
     const next = ahead[place + 1] ?? ahead[place - 1]
     const done = await write(() => Store.markDone(item.id, today))
     if (!done) return
-    const tab = root.current?.querySelector('.tool-bar-tab:last-of-type')
+    const tab = root.current?.querySelector('a.tool-bar-tab:last-of-type')
     void fly(start, boxOf(tab), { text: item.title }).then(() => pulse(tab ?? null, 1.12))
     burst(start)
     setOpen(null)

@@ -583,6 +583,8 @@ header.tool-bar {
   white-space: nowrap;
 }
 .tool-bar-tab > svg { display: none; }
+button.tool-bar-tab { border: 0; background: none; font-family: inherit; line-height: inherit; cursor: pointer; }
+button.tool-bar-tab:is([aria-busy="true"], [data-state="open"]) { color: var(--accent); }
 .tool-bar-tab[aria-current="page"] { color: var(--accent); }
 /* Behind the tab that is shown. It slides over to the next one. */
 .tool-bar-mark { border-radius: 10px; background: var(--accent-faint); }
@@ -650,11 +652,13 @@ header.tool-bar {
     pointer-events: none;
   }
 
-  /* --bottom-bar-h is only set while there is a bottom bar. Whatever is fixed to
-     the lower edge of the screen adds it to its own `bottom`. */
-  html:has(.tool-bar-tabs) { --bottom-bar-h: calc(65px + env(safe-area-inset-bottom)); }
-  html:has(.tool-bar-tabs) body { padding-bottom: var(--bottom-bar-h); }
-  html:has(.tool-bar-tabs) #root { min-height: calc(100svh - var(--bottom-bar-h)); }
+  /* Both are only set while there is a bottom bar. Whatever is fixed to the lower
+     edge of the screen adds --bottom-bar-top to its own `bottom`: the height of the
+     bar, with the "+" that stands up out of it. */
+  html:has(.tool-bar-tabs) { --bottom-bar-h: calc(65px + env(safe-area-inset-bottom)); --bottom-bar-top: var(--bottom-bar-h); }
+  html:has(.tool-bar-plus) { --bottom-bar-top: calc(var(--bottom-bar-h) + 30px); }
+  html:has(.tool-bar-tabs) body { padding-bottom: var(--bottom-bar-top); }
+  html:has(.tool-bar-tabs) #root { min-height: calc(100svh - var(--bottom-bar-top)); }
   .tool-bar-tabs {
     position: fixed;
     left: 0;
@@ -687,17 +691,20 @@ header.tool-bar {
     flex: none;
     display: grid;
     place-items: center;
-    width: 52px;
-    height: 52px;
-    margin: 0 6px;
-    border-radius: 16px;
+    align-self: flex-start;
+    width: 58px;
+    height: 58px;
+    /* Its middle is on the upper edge of the bar. */
+    margin: -36px 7px 0;
+    border-radius: 50%;
+    box-shadow: var(--shadow-md);
   }
   .action-menu { width: calc(100vw - 16px); }
   .action-menu-item { min-height: 50px; }
 }
 @media (max-width: 359.98px) {
   .tool-bar-tab { font-size: 10.5px; letter-spacing: -0.01em; }
-  .tool-bar-plus { width: 48px; margin: 0 2px; }
+  .tool-bar-plus { margin-inline: 1px; }
 }
 
 /* Small controls in a list are drawn small, but a finger needs more room. */

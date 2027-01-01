@@ -86,6 +86,37 @@ describe('ToolBar', () => {
     expect([...screen.getByRole('navigation').children].filter((el) => el.getAttribute('aria-hidden') !== 'true').map((el) => el.tagName)).toEqual(['A', 'A', 'BUTTON', 'A', 'A'])
   })
 
+  const inBar = () => [...screen.getByRole('navigation').children].filter((el) => el.getAttribute('aria-hidden') !== 'true').map((el) => el.getAttribute('aria-label') ?? el.textContent)
+
+  it('moves "More" into the bar on a phone when the tabs are odd in number, so that "+" is in the middle', async () => {
+    show({ tabs: TABS.filter((tab) => tab.id !== 'payments') })
+    const nav = within(screen.getByRole('navigation'))
+    expect(nav.queryByRole('button')).toBeNull()
+    view.resize(390)
+    expect(inBar()).toEqual(['Översikt', 'Lån & räntor', 'Lägg till', 'Tänk om', 'Mer'])
+    expect(screen.getAllByRole('button', { name: 'Mer' })).toHaveLength(1)
+    await userEvent.click(nav.getByRole('button', { name: 'Mer' }))
+    expect(screen.getByRole('menuitem', { name: 'English' })).toBeInTheDocument()
+  })
+
+  it('has an action in that place instead, and "More" stays at the top', async () => {
+    const onSelect = vi.fn()
+    show({ tabs: TABS.slice(0, 3), action: { label: 'Kolla banken', text: 'Bank', icon: Undo2, onSelect } })
+    expect(screen.queryByRole('button', { name: 'Kolla banken' })).toBeNull()
+    view.resize(390)
+    expect(inBar()[4]).toBe('Kolla banken')
+    expect(inBar()).not.toContain('Mer')
+    expect(screen.getByRole('button', { name: 'Mer' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Kolla banken' }))
+    expect(onSelect).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves the bar as it is without "+": there is nothing to put in the middle', () => {
+    view.resize(390)
+    show({ tabs: TABS.slice(0, 3), add: [] })
+    expect(within(screen.getByRole('navigation')).queryByRole('button')).toBeNull()
+  })
+
   it('has no tabs before there is anything to show, and then keeps "+" in the top bar', () => {
     view.resize(390)
     show({ tabs: [] })

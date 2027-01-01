@@ -14,6 +14,7 @@
 
 @keyframes motion-rise { from { opacity: 0; transform: translate(var(--reveal-x, 0), var(--rise, 0)); } }
 @keyframes motion-wipe { from { clip-path: inset(-4px 100% -4px -4px); } to { clip-path: inset(-4px); } }
+@keyframes tool-bar-turn { to { transform: rotate(360deg); } }
 @keyframes motion-drop { from { transform: scaleY(0); } }
 @keyframes motion-pop { 40% { transform: translateY(-3px) scale(1.14); } }
 @keyframes motion-turn { from { opacity: 0; transform: rotate(-70deg) scale(0.82); } }
@@ -83,6 +84,7 @@
   .tool-bar-plus > svg, .tool-bar-add > svg { transition: rotate 0.4s var(--ease-spring); }
   :is(.tool-bar-plus, .tool-bar-add)[data-state="open"] > svg { rotate: 45deg; }
   .tool-bar-title > svg { transition: translate 0.3s var(--ease-spring); }
+  .tool-bar-tab[aria-busy="true"] > svg { animation: tool-bar-turn 0.9s linear infinite; }
   .tool-bar-tab[aria-current="page"] > svg { animation: motion-pop 0.45s var(--ease-out); }
 
   @media (hover: hover) {

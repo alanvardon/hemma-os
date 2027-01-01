@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
-import { ArrowLeftRight, CalendarCheck, ChartPie, Check, CircleHelp, FileUp, Landmark, Lightbulb, Lock, Plus, ReceiptText, Settings2, Trash2, Undo2 } from 'lucide-react'
+import { ArrowLeftRight, CalendarCheck, ChartPie, Check, CircleHelp, FileUp, Landmark, Lightbulb, Lock, Plus, ReceiptText, RefreshCw, Settings2, Trash2, Undo2 } from 'lucide-react'
 import type { MenuEntry } from '../components/ActionMenu'
 import { GuidePanel } from '../components/Explain'
 import { m as explainM } from '../components/Explain.messages'
@@ -7,7 +7,7 @@ import { openHouseholdDialog } from '../components/HouseholdMenu'
 import { useMessages } from '../components/LanguageProvider'
 import { m as sharedM } from '../components/messages'
 import { SHEET_QUERY } from '../components/sheetQuery'
-import ToolBar, { type ToolBarTab } from '../components/ToolBar'
+import ToolBar, { type ToolBarAction, type ToolBarTab } from '../components/ToolBar'
 import UndoToast from '../components/UndoToast'
 import { useConfirm } from '../components/useConfirm'
 import { useDisplayMenu } from '../components/useDisplayMenu'
@@ -234,10 +234,16 @@ export default function Manadsavslut() {
     { id: 'spending', label: v.tabs.spending, icon: ChartPie, to: addressOf('spending') },
   ]
   const connected = feed.own.length > 0
+  // What the bank sends, and what it needs, is shown on the first view.
+  const checkBank = () => { showView('month'); void feed.check() }
+  /** On a phone this is how the bank is asked, whatever is shown. */
+  const bank: ToolBarAction = feed.loaded && !connected
+    ? { label: v.menu.connect, text: v.bar.connect, icon: Landmark, onSelect: () => openBank() }
+    : { label: feed.checking ? v.bar.checkingLabel : v.menu.check, text: feed.checking ? v.bar.checking : v.bar.bank, icon: RefreshCw, busy: feed.checking, disabled: !feed.loaded, onSelect: checkBank }
   const add: MenuEntry[] = !hasSomething ? [] : [
-    connected
-      ? { id: 'bank', label: v.menu.check, hint: v.menu.checkHint, icon: Landmark, disabled: feed.checking, onSelect: () => { showView('month'); void feed.check() } }
-      : { id: 'bank', label: v.menu.connect, hint: v.menu.connectHint, icon: Landmark, onSelect: () => openBank() },
+    ...(sheet ? [] : [connected
+      ? { id: 'bank', label: v.menu.check, hint: v.menu.checkHint, icon: Landmark, disabled: feed.checking, onSelect: checkBank }
+      : { id: 'bank', label: v.menu.connect, hint: v.menu.connectHint, icon: Landmark, onSelect: () => openBank() }]),
     { id: 'file', label: v.menu.file, hint: v.menu.fileHint, icon: FileUp, onSelect: openImport },
     'separator',
     { id: 'purchase', label: v.menu.purchase, icon: Plus, onSelect: () => openItem(null) },
@@ -264,7 +270,7 @@ export default function Manadsavslut() {
 
   return (
     <div ref={root} className={'ma-root tool-page panel-room' + (active ? ' vt-page' : '')}>
-      <ToolBar path="/manadsavslut" title={t.toolName} tabs={tabs} current={view} add={add} more={more} saveVisible={saved}
+      <ToolBar path="/manadsavslut" title={t.toolName} tabs={tabs} current={view} add={add} more={more} action={bank} saveVisible={saved}
         figure={view === 'month' && figureAway && monthBalance.amount > 0 ? fmtMoney(Math.round(monthBalance.amount)) : null} />
 
       <main className="views" ref={main} tabIndex={-1} aria-label={hasSomething ? v.tabs[view] : undefined}>

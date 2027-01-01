@@ -9,6 +9,7 @@ import * as Bank from '../lib/bank-feed-store'
 import { defaultSettings, makeItem, type Item } from '../lib/manadsavslut'
 import * as Store from '../lib/manadsavslut-store'
 import { PersistenceError } from '../lib/persistence-error'
+import { installWindowWidth } from '../test/nativeDialog'
 import { amount, bankAccount, cloudResult, fresh, hoursAgo, inboxRow, inDays, known, ME, pairs, press, renderMonthEnd, renderSorting, sortAs, status, step, takeBack, toast, toTalkAbout, undoButton, unknown, waiting, opened, openStep } from '../test/monthEnd'
 import { redirectTo } from './manadsavslut/redirect'
 
@@ -119,6 +120,60 @@ describe('checking the bank on opening', () => {
     await press('Bankkopplingar')
     expect(await screen.findByRole('dialog', { name: 'Bankkopplingar' })).toBeInTheDocument()
     expect(Bank.syncBanks).toHaveBeenCalledTimes(asked)
+  })
+
+  describe('on a phone', () => {
+    let width: ReturnType<typeof installWindowWidth>
+    beforeEach(() => { width = installWindowWidth(390) })
+    afterEach(() => width.restore())
+    const bar = () => within(screen.getByRole('navigation', { name: 'Vyer' }))
+
+    it('the bar at the bottom asks the bank, from any view, and shows the new ones', async () => {
+      inbox = [inboxRow('r1', 'ICA Maxi', 249)]
+      let answer = () => {}
+      vi.mocked(Bank.syncBanks).mockImplementation(() => new Promise((resolve) => {
+        answer = () => { inbox = [...inbox, inboxRow('r3', 'Coop', 80)]; resolve([{ id: 'acc1', inserted: 1, pending: 0, skipped: 0 }]) }
+      }))
+      renderMonthEnd()
+      await waitFor(() => expect(bar().getByRole('button', { name: 'Kolla banken' })).toBeEnabled())
+      // It is the only way to ask: neither beside the months nor under "+".
+      expect(screen.getAllByRole('button', { name: 'Kolla banken' })).toHaveLength(1)
+      expect(screen.queryByRole('button', { name: 'Bankkopplingar' })).toBeNull()
+      await press('Lägg till')
+      expect(screen.getAllByRole('menuitem').map((row) => row.textContent)).toEqual(['Importera en filExcel eller CSV', 'Köp'])
+      await userEvent.keyboard('{Escape}')
+
+      await userEvent.click(bar().getByRole('link', { name: 'Utgifter' }))
+      await userEvent.click(bar().getByRole('button', { name: 'Kolla banken' }))
+      expect(bar().getByRole('button', { name: 'Kollar banken' })).toHaveAttribute('aria-busy', 'true')
+      expect(bar().getByRole('link', { name: /^Månaden/ })).toHaveAttribute('aria-current', 'page')
+      // Pressed again while it asks: still one question.
+      await userEvent.click(bar().getByRole('button', { name: 'Kollar banken' }))
+      await act(async () => answer())
+      expect(await screen.findByText(TWO)).toBeInTheDocument()
+      expect(Bank.syncBanks).toHaveBeenCalledTimes(1)
+      expect(bar().getByRole('button', { name: 'Kolla banken' })).toHaveTextContent('Bank')
+    })
+
+    it('a check that fails from another view is told on the month, and can be tried again', async () => {
+      vi.mocked(Bank.syncBanks).mockRejectedValue(new Bank.BankFeedClientError('bank_unavailable'))
+      renderMonthEnd()
+      await waitFor(() => expect(bar().getByRole('button', { name: 'Kolla banken' })).toBeEnabled())
+      await userEvent.click(bar().getByRole('link', { name: 'Köp' }))
+      await userEvent.click(bar().getByRole('button', { name: 'Kolla banken' }))
+      await waitFor(() => expect(document.querySelector('.ma-bank-error')).toHaveTextContent(/Banken svarar inte just nu/))
+      expect(screen.getByRole('button', { name: 'Försök igen' })).toBeEnabled()
+      expect(bar().getByRole('button', { name: 'Kolla banken' })).toBeEnabled()
+    })
+
+    it('without a bank the same place connects one', async () => {
+      vi.mocked(Bank.listBankAccounts).mockResolvedValue([])
+      cloud = [item('x1', { description: 'Bio Rio', enter_amount: 300, date_purchased: '2026-11-01' })]
+      renderMonthEnd()
+      await userEvent.click(await within(await screen.findByRole('navigation', { name: 'Vyer' })).findByRole('button', { name: 'Koppla en bank' }))
+      expect(await screen.findByRole('dialog', { name: 'Bankkopplingar' })).toBeInTheDocument()
+      expect(Bank.syncBanks).not.toHaveBeenCalled()
+    })
   })
 
   it('a card of the partner is theirs to check: the user is offered to connect their own', async () => {

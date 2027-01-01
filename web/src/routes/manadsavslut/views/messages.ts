@@ -7,6 +7,7 @@ const p = (n: number, one: string, many: string) => (n === 1 ? one : many)
 export const vm = defineMessages({
   sv: {
     tabs: { month: 'Månaden', purchases: 'Köp', spending: 'Utgifter' },
+    bar: { bank: 'Bank', checking: 'Kollar', checkingLabel: 'Kollar banken', connect: 'Koppla' },
     waiting: (n: number) => `${n} köp att sortera`,
     drop: 'Släpp filen här',
     menu: {
@@ -258,6 +259,7 @@ export const vm = defineMessages({
   },
   en: {
     tabs: { month: 'Month', purchases: 'Purchases', spending: 'Spending' },
+    bar: { bank: 'Bank', checking: 'Checking', checkingLabel: 'Checking the bank', connect: 'Connect' },
     waiting: (n: number) => `${n} ${p(n, 'purchase', 'purchases')} to sort`,
     drop: 'Drop the file here',
     menu: {
