@@ -234,6 +234,11 @@ describe('lines and groups', () => {
 })
 
 describe('the streams', () => {
+  // With less motion asked for, the streams are at once what they should be.
+  const real = window.matchMedia
+  beforeEach(() => { window.matchMedia = ((query: string) => ({ ...real(query), matches: query.includes('reduce'), addEventListener() {}, removeEventListener() {} })) as typeof window.matchMedia })
+  afterEach(() => { window.matchMedia = real })
+
   it('opens a stream, and what is left changes with it', async () => {
     const user = userEvent.setup()
     open()
@@ -249,8 +254,51 @@ describe('the streams', () => {
     open()
     expect(await screen.findByRole('heading', { name: 'Saknas varje månad' })).toBeInTheDocument()
     expect(figure()).toBe('4 500 kr')
-    expect(screen.getByRole('button', { name: /^Saknas: 4.500.kr/ })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /^Kvar:/ })).toBeNull()
+    expect(screen.getAllByRole('button', { name: /, saknas: / })).toHaveLength(2)
+    expect(screen.queryByRole('button', { name: /, kvar: / })).toBeNull()
+  })
+
+  it('shows whose the money is, and what each of them has left', async () => {
+    open()
+    // 35 000 each, and 5 000 each of what is shared.
+    expect(await screen.findByRole('button', { name: /^Robin, kvar: 29.500.kr/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Kim, kvar: 26.000.kr/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Robin, egna kostnader: 500.kr/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Kim, egna kostnader/ })).toBeNull()
+  })
+
+  it('shows one person’s month, with half of what is shared and what evens out', async () => {
+    const user = userEvent.setup()
+    open()
+    await user.click(await screen.findByRole('radio', { name: 'Robin' }))
+    expect(await screen.findByRole('button', { name: /^Mat: 4.250.kr/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Till Kim: 5.000.kr\. Visa/ })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Kim, kvar/ })).toBeNull())
+    await user.click(screen.getByRole('radio', { name: 'Kim' }))
+    await user.click(await screen.findByRole('button', { name: /^Från Robin: 5.000.kr/ }))
+    expect(await screen.findByRole('dialog', { name: 'Robin jämnar ut till Kim' })).toBeInTheDocument()
+    expect(budgetStore.saveBudget).not.toHaveBeenCalled()
+  })
+
+  it('changes one person’s own costs, and tells that they run short though the household does not', async () => {
+    const user = userEvent.setup()
+    open()
+    expect(screen.queryByText('Räcker inte')).toBeNull()
+    await user.click(await screen.findByRole('button', { name: /^Robin, egna kostnader/ }))
+    const panel = within(await screen.findByRole('dialog', { name: 'Robin, egna kostnader' }))
+    write(panel.getByRole('textbox', { name: 'Gym, kronor per månad' }), '40 000')
+    expect(await screen.findByRole('button', { name: /^Robin, saknas: / })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: /Robin.*Räcker inte/ })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: /Kim/ })).not.toHaveTextContent('Räcker inte')
+    expect(screen.getByRole('heading', { name: 'Kvar varje månad, efter allt' })).toBeInTheDocument()
+    await saved((state) => expect(state.costs[2].amount).toBe(40_000))
+  })
+
+  it('tells what each one pays of a shared group', async () => {
+    const user = userEvent.setup()
+    open()
+    await user.click(await screen.findByRole('button', { name: /^Mat: / }))
+    expect(within(await screen.findByRole('dialog', { name: 'Mat' })).getByText(/^Hälften var: 4.250.kr$/)).toBeInTheDocument()
   })
 
   it('has something to press when the budget is empty', async () => {

@@ -11,7 +11,7 @@ export const bm = defineMessages({
       syncOn: 'Hämta bolånet från Bolånekoll', syncOff: 'Sluta hämta bolånet', syncNone: 'Bolånekoll har inga siffror för idag', reset: 'Återställ till exempel',
     },
     lead: {
-      flow: 'Era inkomster kommer in till vänster och rinner ut till det de betalar. Ju bredare ström, desto mer pengar.',
+      flow: 'Era inkomster kommer in till vänster och rinner ut till det de betalar. Ju bredare ström, desto mer pengar. Det grå är gemensamt.',
       income: 'Ni lägger ihop era inkomster och får hälften var. Den som tjänar mest ger skillnaden till den andra.',
       costs: 'Det ni räknar med att betala varje månad. Öppna en grupp för att ändra raderna i den.',
       savings: 'Det ni lägger undan varje månad, var för sig, ur er egen halva.',
@@ -21,7 +21,7 @@ export const bm = defineMessages({
       pot: 'Allt i samma pott', potText: 'Era inkomster läggs ihop och ni får hälften var.',
       costs: 'Gemensamt och eget', costsText: 'Gemensamma kostnader delas lika mellan er. Egna kostnader och sparande tas ur den egna halvan.',
       mortgage: 'Bolånet kommer av sig självt', mortgageText: 'Ränta och amortering hämtas från Bolånekoll, så att de alltid är aktuella. Det går att stänga av i menyn.',
-      left: 'Det som blir kvar', leftText: 'Den nedersta strömmen är det ni har kvar när allt är betalt.',
+      left: 'Det som blir kvar', leftText: 'Den starkaste strömmen hos var och en är det som är kvar när allt är betalt. Tryck på ett namn för att se en persons hela månad.',
     },
     reading: 'Hämtar budgeten …',
     readFailed: 'Budgeten kunde inte hämtas, och det finns ingen sparad kopia på den här enheten.',
@@ -33,13 +33,16 @@ export const bm = defineMessages({
       hint: 'Tryck på en ström för att ändra det som är i den.',
       nothing: 'Budgeten är tom. Börja med det ni tjänar.', addIncome: 'Lägg till inkomst',
       own: 'Egna kostnader', savings: 'Sparande', leftOver: 'Kvar', missing: 'Saknas', joint: 'Tillsammans', mortgage: 'Bolån', other: 'Övrigt',
+      goes: 'Vart pengarna går', goesYours: 'Vart dina pengar går', goesOf: (name: string) => `Vart pengarna går för ${name}`, whose: 'Vems pengar', both: 'Båda',
+      of: (name: string, what: string) => `${name}, ${what.toLowerCase()}`, from: (name: string) => `Från ${name}`, to: (name: string) => `Till ${name}`,
+      sharedGroup: 'Gemensamt', sharedHalf: 'Gemensamt, hälften', sharedHalfShort: 'Gemensamt ½',
       whyText: 'Det ni tjänar tillsammans, minus allt i budgeten.',
       income: 'Inkomster', shared: 'Gemensamma kostnader', ownCosts: 'Era egna kostnader',
       rate: 'Ni sparar', sharedCosts: 'Gemensamma kostnader', evens: (from: string, to: string) => `${from} jämnar ut till ${to}`, even: 'Att jämna ut',
     },
     each: {
       title: 'Var och en av er', text: 'Så här långt räcker halvan var.',
-      half: 'Halva potten', shared: 'Halva gemensamma kostnader', own: 'Egna kostnader', savings: 'Sparande', left: 'Kvar att använda',
+      half: 'Halva potten', shared: 'Halva gemensamma kostnader', own: 'Egna kostnader', savings: 'Sparande', left: 'Kvar att använda', short: 'Räcker inte',
     },
     income: {
       total: 'Tillsammans, varje månad', half: 'Hälften var',
@@ -63,7 +66,8 @@ export const bm = defineMessages({
     },
     panel: {
       brings: (name: string) => `${name} tjänar`, done: 'Klar',
-      left: 'Det här är kvar när allt i budgeten är betalt.', missing: 'Så mycket mer kostar budgeten än ni tjänar.',
+      halfEach: (half: string) => `Hälften var: ${half}`,
+      left: 'Det här är kvar när allt i budgeten är betalt.', missing: 'Så mycket mer går ut än den egna halvan räcker till.',
       mortgage: 'Ränta och amortering för bolånet, hämtade från Bolånekoll. De ändras där.', openMortgage: 'Öppna Bolånekoll',
     },
     add: {
@@ -80,7 +84,7 @@ export const bm = defineMessages({
       syncOn: `Get the mortgage from ${toolNames.Bolånekoll}`, syncOff: 'Stop getting the mortgage', syncNone: `${toolNames.Bolånekoll} has no figures for today`, reset: 'Reset to the example',
     },
     lead: {
-      flow: 'Your incomes come in on the left and run out to what they pay for. A wider stream means more money.',
+      flow: 'Your incomes come in on the left and run out to what they pay for. A wider stream means more money. Grey is what you share.',
       income: 'You put your incomes together and get half each. The one who earns more gives the difference to the other.',
       costs: 'What you plan to pay each month. Open a group to change its lines.',
       savings: 'What you put aside each month, each on your own, out of your own half.',
@@ -90,7 +94,7 @@ export const bm = defineMessages({
       pot: 'Everything in one pot', potText: 'Your incomes are put together and you get half each.',
       costs: 'Shared and own', costsText: 'Shared costs are split equally between you. Your own costs and savings come out of your own half.',
       mortgage: 'The mortgage comes by itself', mortgageText: `Interest and amortisation come from ${toolNames.Bolånekoll}, so that they are always up to date. You can turn it off in the menu.`,
-      left: 'What is left', leftText: 'The bottom stream is what you have left when everything is paid.',
+      left: 'What is left', leftText: 'Each person’s strongest stream is what they have left when everything is paid. Press a name to see one person’s whole month.',
     },
     reading: 'Getting the budget …',
     readFailed: 'The budget could not be read, and there is no saved copy on this device.',
@@ -102,13 +106,16 @@ export const bm = defineMessages({
       hint: 'Press a stream to change what is in it.',
       nothing: 'The budget is empty. Start with what you earn.', addIncome: 'Add income',
       own: 'Own costs', savings: 'Savings', leftOver: 'Left over', missing: 'Missing', joint: 'Together', mortgage: 'Mortgage', other: 'Other',
+      goes: 'Where the money goes', goesYours: 'Where your money goes', goesOf: (name: string) => `Where the money goes for ${name}`, whose: 'Whose money', both: 'Both',
+      of: (name: string, what: string) => `${name}, ${what.toLowerCase()}`, from: (name: string) => `From ${name}`, to: (name: string) => `To ${name}`,
+      sharedGroup: 'Shared', sharedHalf: 'Shared, half', sharedHalfShort: 'Shared ½',
       whyText: 'What you earn together, minus everything in your budget.',
       income: 'Income', shared: 'Shared costs', ownCosts: 'Your own costs',
       rate: 'You save', sharedCosts: 'Shared costs', evens: (from: string, to: string) => `${from} evens out to ${to}`, even: 'To even out',
     },
     each: {
       title: 'Each of you', text: 'This is how far half each goes.',
-      half: 'Half of the pot', shared: 'Half of the shared costs', own: 'Own costs', savings: 'Savings', left: 'Left to spend',
+      half: 'Half of the pot', shared: 'Half of the shared costs', own: 'Own costs', savings: 'Savings', left: 'Left to spend', short: 'Runs short',
     },
     income: {
       total: 'Together, each month', half: 'Half each',
@@ -132,7 +139,8 @@ export const bm = defineMessages({
     },
     panel: {
       brings: (name: string) => `${name} earns`, done: 'Done',
-      left: 'This is left when everything in the budget is paid.', missing: 'The budget costs this much more than you earn.',
+      halfEach: (half: string) => `Half each: ${half}`,
+      left: 'This is left when everything in the budget is paid.', missing: 'This much more goes out than this half covers.',
       mortgage: `Interest (${TERMS.ranta.sv}) and amortisation for the mortgage, from ${toolNames.Bolånekoll}. They are changed there.`, openMortgage: `Open ${toolNames.Bolånekoll}`,
     },
     add: {

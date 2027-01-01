@@ -160,10 +160,11 @@ export default function RiverCurrent({ width, height, ins, outs, shine, chosen }
         let drop = drops[i]
         let band = byId.get(drop.phase === 'in' ? drop.inId : drop.outId)
         if (!band || !byId.has(drop.outId)) {
-          const fresh = spawn(ins, outs, false)
+          // Its stream is gone. Anywhere, or all of them would set off together.
+          const fresh = spawn(ins, outs, true)
           if (!fresh) continue
           drops[i] = drop = fresh
-          band = byId.get(drop.inId)!
+          band = byId.get(drop.phase === 'in' ? drop.inId : drop.outId)!
         }
         const lit = shine != null && (band.id === shine || (drop.phase === 'in' ? drop.outId : drop.inId) === shine)
         drop.t += (drop.speed * (lit ? 1.6 : 1) * dt) / length(band)

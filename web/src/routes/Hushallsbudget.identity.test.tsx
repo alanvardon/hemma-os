@@ -6,7 +6,7 @@
 // are mocked; computeBudget/defaultState stay real.
 import { render, screen, waitFor, within } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildSubmission, defaultState } from '../lib/hushallsbudget'
 import * as budgetStore from '../lib/hushallsbudget-store'
 import * as salaryStore from '../lib/salary-store'
@@ -96,6 +96,30 @@ describe('Hushållsbudget — signed-in person treatment', () => {
     expect(b.className).toContain('is-self')
     expect(b.textContent).toContain('Sam')
     expect(b.textContent).toContain('Du')
+  })
+})
+
+describe('Hushållsbudget — whose money a phone starts with', () => {
+  const real = window.matchMedia
+  const onPhone = () => { window.matchMedia = ((query: string) => ({ ...real(query), matches: query.includes('max-width: 820px'), addEventListener() {}, removeEventListener() {} })) as typeof window.matchMedia }
+  afterEach(() => { window.matchMedia = real })
+  const chosen = async () => (await screen.findAllByRole('radio')).find((one) => one.getAttribute('aria-checked') === 'true')!.textContent
+
+  it('the signed-in person’s on a phone, and both on a computer', async () => {
+    vi.mocked(usePersonIdentity).mockReturnValue(identityView('b'))
+    const wide = renderRoute()
+    expect(await chosen()).toBe('Båda')
+    wide.unmount()
+    onPhone()
+    renderRoute()
+    expect(await chosen()).toBe('Sam')
+  })
+
+  it('both when nobody has said who they are', async () => {
+    onPhone()
+    vi.mocked(usePersonIdentity).mockReturnValue(identityView(null))
+    renderRoute()
+    expect(await chosen()).toBe('Båda')
   })
 })
 

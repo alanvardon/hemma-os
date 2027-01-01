@@ -3,16 +3,21 @@
 .bu-root {
   /* ── Overview ── */
   .bu-figure { position: relative; width: max-content; max-width: 100%; }
+  .bu-figure:not(.is-short) { color: var(--ink); }
   .bu-figure.is-short { color: var(--warn); }
   .bu-short { margin-top: 8px; color: var(--ink-mid); }
   .views > section:has(> .bu-river) { margin-top: 30px; }
+  .bu-river-head { align-items: center; }
   .bu-river { position: relative; }
   .bu-river svg { display: block; overflow: visible; }
   .bu-stream { cursor: pointer; }
   .bu-stream path { fill: var(--c); opacity: 0.34; transition: opacity 0.25s; }
   .bu-stream circle { fill: color-mix(in oklab, var(--c) 78%, var(--ink)); opacity: 0.7; pointer-events: none; }
   .bu-stream rect { fill: var(--c); }
+  .bu-stream.is-strong path { opacity: 0.74; }
+  .bu-stream.is-missing path { opacity: 0.7; fill-opacity: 0.2; stroke: var(--c); stroke-dasharray: 5 5; }
   .bu-stream.is-near path { opacity: 0.58; }
+  .bu-stream.is-near:is(.is-strong, .is-missing) path { opacity: 0.92; }
   .bu-stream.is-dim { path { opacity: 0.1; } circle { opacity: 0.12; } }
   .bu-pool { fill: var(--ink); }
   .bu-name {
@@ -22,8 +27,15 @@
   }
   .bu-name b { max-width: 100%; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bu-name span { color: var(--ink-mid); white-space: nowrap; }
-  .bu-name.is-in span { color: var(--ink); }
+  .bu-name:is(.is-in, .is-strong) span { color: var(--ink); }
+  .bu-river .bu-name.is-strong span { font-weight: 600; }
   .bu-name.is-dim { opacity: 0.45; }
+  .bu-river:not(.is-small) .bu-name.is-out { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
+  .bu-river:not(.is-small) .bu-name.is-out b { min-width: 0; }
+  .bu-of { position: absolute; display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 10px; font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bu-of::before, .bu-each thead .person-label::before { content: ''; flex: none; width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
+  .bu-of b { min-width: 0; font-weight: 650; overflow: hidden; text-overflow: ellipsis; }
+  .bu-of span { margin-left: auto; color: var(--ink-mid); }
   .bu-name:focus-visible { outline: 2px solid var(--accent-light); outline-offset: -2px; }
   .bu-hint { margin-top: 12px; }
 
@@ -33,10 +45,11 @@
   .bu-each td { white-space: nowrap; font-weight: 550; }
   .bu-each th[scope="row"] { text-align: left; color: var(--ink-mid); }
   .bu-each thead th { font-weight: 600; overflow-wrap: anywhere; }
-  .bu-each thead .person-label { justify-content: flex-end; }
-  .bu-each thead th.is-self { box-shadow: inset 0 -2px var(--accent); }
+  .bu-each thead .person-label { justify-content: flex-end; flex-wrap: wrap; }
+  .bu-runs-short { flex: none; padding: 2px 8px; border-radius: 999px; background: var(--warn); color: var(--paper); font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .bu-each thead th.is-self { box-shadow: inset 0 -2px var(--c); }
   .bu-each .is-total > * { border-bottom: 0; padding-top: 16px; color: var(--ink); font: 400 24px/1.25 var(--font-display); }
-  .bu-each .is-total td { color: var(--accent); }
+  .bu-each .is-total td { color: var(--c); }
   .bu-each .is-total td.is-short { color: var(--warn); }
 
   /* ── Income ── */
@@ -109,8 +122,8 @@
   .bu-meter i { position: relative; display: block; height: 100%; border-radius: 9px; background: var(--copper); overflow: hidden; transition: width 0.8s var(--ease-out); }
 
   /* ── Panels ── */
-  .bu-panel-sum { margin-bottom: 14px; font-size: 46px; }
-  .bu-panel-person + .bu-panel-person { margin-top: 28px; }
+  .bu-panel-sum { color: var(--ink); margin-bottom: 14px; font-size: 46px; }
+  .bu-half { margin: -6px 0 10px; }
   .bu-dialog .bu-each .is-total > * { font-size: 20px; }
   .bu-dialog .form-hint.is-warn { min-height: 1.5em; margin: -10px 0; font-size: 13.5px; color: var(--warn); }
   .bu-dialog .segmented { align-self: flex-start; }
@@ -126,7 +139,8 @@
     .bu-line, .bu-dialog .bu-line { grid-template-columns: minmax(0, 1fr) 118px 44px; gap: 4px; }
     .bu-line .icon-button { width: 44px; height: 44px; }
     .bu-says { font-size: 16px; }
-    .bu-name { padding: 0 8px; font-size: 13px; }
+    .bu-name, .bu-of { padding: 0 8px; font-size: 13px; }
+    .bu-river.is-small :is(.bu-name.is-out, .bu-of) { padding-right: 0; }
     .bu-each { font-size: 14px; }
     .bu-each :is(th, td) + td, .bu-each td + th { padding-left: 10px; }
     .bu-each .is-total > * { font-size: 19px; }
@@ -144,14 +158,16 @@
 @media (prefers-reduced-motion: no-preference) {
   .bu-root {
     .bu-river svg { animation: motion-wipe 1.4s cubic-bezier(0.5, 0, 0.15, 1) 0.1s backwards; }
+    .bu-of { --rise: 10px; animation: motion-rise 0.5s var(--ease-out) calc(var(--step) * 55ms + 0.75s) backwards; }
     .bu-name { --rise: 10px; animation: motion-rise 0.5s var(--ease-out) calc(var(--step) * 45ms) backwards; }
     .bu-name.is-out { animation-delay: calc(var(--step) * 55ms + 0.75s); }
+    .bu-river.is-settled :is(.bu-name, .bu-of) { animation: none; }
     .bu-meter i { animation: motion-wipe 1.1s var(--ease-out) 0.2s backwards; }
     .bu-meter i::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, #ffffff40 50%, transparent 70%); transform: translateX(-100%); animation: bu-shine 5s 1.4s infinite; }
     .bu-bar i { transform-origin: left; animation: motion-wipe 0.8s var(--ease-out) 0.25s backwards; }
     .bu-moves::before { animation: bu-moves 1.6s linear infinite; }
     .bu-moves[data-from="b"]::before { animation-direction: reverse; }
-    :is(html[data-vt-dir], [data-reveal="wait"]) :is(.bu-river svg, .bu-name, .bu-meter i, .bu-bar i) { animation-play-state: paused; }
+    :is(html[data-vt-dir], [data-reveal="wait"]) :is(.bu-river svg, .bu-name, .bu-of, .bu-meter i, .bu-bar i) { animation-play-state: paused; }
   }
 }
 /* One stripe and one gap, measured along the bar: 17px at an angle of 115 degrees. */
