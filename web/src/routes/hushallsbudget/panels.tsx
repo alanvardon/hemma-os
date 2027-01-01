@@ -11,7 +11,7 @@ import { EachOfYou } from './FlowView'
 import LineList from './LineList'
 import { bm } from './messages'
 import MortgageLines from './MortgageLines'
-import { M } from './shared'
+import { kr, M } from './shared'
 import type { Lines } from './useLines'
 
 type Slot = 'a' | 'b'
@@ -33,36 +33,42 @@ export function StreamPanel({ stream, state, result, lines, nameOf, selfSlot, on
   const [last, setLast] = useState(stream)
   if (stream && stream !== last) setLast(stream)
   const shown = stream ?? last
-  const each = (list: BudgetList, amount: (slot: Slot) => number) => (['a', 'b'] as const).map((slot) => (
-    <div key={slot} className="bu-panel-person">
-      <div className="bu-person"><h4>{nameOf(slot)}</h4><b>{M(amount(slot))}</b></div>
-      <LineList lines={lines} list={list} place={{ owner: slot }} rows={state[list].filter((row) => row.owner === slot)} />
-    </div>
-  ))
   const content = ((): { title: string; amount: number; body: ReactNode } => {
-    switch (shown) {
-      case STREAM.a: case STREAM.b: {
-        const slot = shown === STREAM.a ? 'a' : 'b'
-        return { title: t.panel.brings(nameOf(slot)), amount: slot === 'a' ? result.incomeA : result.incomeB,
+    const half = (amount: number) => <p className="view-soft bu-half">{t.panel.halfEach(kr(amount / 2))}</p>
+    for (const slot of ['a', 'b'] as const) {
+      const person = slot === 'a' ? result.personA : result.personB, name = nameOf(slot)
+      switch (shown) {
+        case STREAM.income(slot): return { title: t.panel.brings(name), amount: person.ownIncome,
           body: <LineList lines={lines} list="incomes" place={{ owner: slot }} addLabel={t.line.addIncome} rows={state.incomes.filter((row) => (row.owner === 'b') === (slot === 'b'))} /> }
+        case STREAM.own(slot): return { title: t.flow.of(name, t.flow.own), amount: person.ownCosts,
+          body: <LineList lines={lines} list="costs" place={{ owner: slot }} rows={state.costs.filter((row) => row.owner === slot)} /> }
+        case STREAM.savings(slot): return { title: t.flow.of(name, t.flow.savings), amount: person.ownSavings,
+          body: <LineList lines={lines} list="savings" place={{ owner: slot }} rows={state.savings.filter((row) => row.owner === slot)} /> }
+        case STREAM.left(slot): case STREAM.missing(slot): {
+          const short = person.leftover < 0
+          return { title: t.flow.of(name, short ? t.flow.missing : t.flow.leftOver), amount: Math.abs(person.leftover),
+            body: <><p className="panel-note">{short ? t.panel.missing : t.panel.left}</p><EachOfYou result={result} nameOf={nameOf} selfSlot={selfSlot} /></> }
+        }
       }
-      case STREAM.own: return { title: t.flow.own, amount: result.costsA + result.costsB, body: each('costs', (slot) => (slot === 'a' ? result.costsA : result.costsB)) }
-      case STREAM.savings: return { title: t.flow.savings, amount: result.totalSavings, body: each('savings', (slot) => (slot === 'a' ? result.savingsA : result.savingsB)) }
-      case STREAM.left: case STREAM.missing: {
-        const short = result.surplus < 0
-        return { title: short ? t.flow.missing : t.flow.leftOver, amount: Math.abs(result.surplus),
-          body: <><p className="panel-note">{short ? t.panel.missing : t.panel.left}</p><EachOfYou result={result} nameOf={nameOf} selfSlot={selfSlot} /></> }
+    }
+    switch (shown) {
+      case STREAM.move: {
+        const { from, to, amount } = result.transfer
+        return { title: t.flow.evens(nameOf(from as Slot), nameOf(to as Slot)), amount,
+          body: <p className="panel-note">{amount >= 0.005 ? t.income.evenOut(kr(result.equalShare), nameOf(from as Slot), kr(amount), nameOf(to as Slot)) : t.income.even(kr(result.equalShare))}</p> }
       }
       case '_bolan': {
         const rows = state.costs.filter((row) => row.source === 'bolanekoll')
-        return { title: t.flow.mortgage, amount: result.jointCategories.find((one) => one.id === '_bolan')?.amount ?? 0, body: <MortgageLines rows={rows} onStop={onStopMortgage} /> }
+        const amount = result.jointCategories.find((one) => one.id === '_bolan')?.amount ?? 0
+        return { title: t.flow.mortgage, amount, body: <>{half(amount)}<MortgageLines rows={rows} onStop={onStopMortgage} /></> }
       }
       default: {
         const id = shown ?? ''
         const known = state.categories.some((one) => one.id === id)
+        const amount = result.jointCategories.find((one) => one.id === id)?.amount ?? 0
         const rows: Row[] = state.costs.filter((row) => row.owner === 'joint' && !row.source && row.category === id)
-        return { title: known ? lines.categoryName(id) : t.flow.other, amount: result.jointCategories.find((one) => one.id === id)?.amount ?? 0,
-          body: known && <LineList lines={lines} list="costs" place={{ owner: 'joint', category: id }} rows={rows} /> }
+        return { title: known ? lines.categoryName(id) : t.flow.other, amount,
+          body: known && <>{half(amount)}<LineList lines={lines} list="costs" place={{ owner: 'joint', category: id }} rows={rows} /></> }
       }
     }
   })()
