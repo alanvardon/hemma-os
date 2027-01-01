@@ -21,10 +21,12 @@ export interface MenuAction {
 export type MenuEntry = MenuAction | 'separator'
 
 /** A button that opens a menu. `children` is what the button shows and `label` its name. */
-export default function ActionMenu({ label, items, className, children }: {
+export default function ActionMenu({ label, items, className, gap = 8, children }: {
   label: string
   items: readonly MenuEntry[]
   className?: string
+  /** Pixels between the button and its menu. */
+  gap?: number
   children: ReactNode
 }) {
   const trigger = useRef<HTMLButtonElement>(null)
@@ -41,7 +43,7 @@ export default function ActionMenu({ label, items, className, children }: {
         <DropdownMenu.Content
           className="action-menu"
           align="end"
-          sideOffset={8}
+          sideOffset={gap}
           collisionPadding={8}
           loop
           // An action waits until the menu is gone and focus is back on the button.

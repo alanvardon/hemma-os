@@ -1,7 +1,9 @@
 import { Landmark, Lock, RefreshCw, TriangleAlert } from 'lucide-react'
 import Icon from '../../../components/Icon'
 import { useLang, useMessages } from '../../../components/LanguageProvider'
+import { SHEET_QUERY } from '../../../components/sheetQuery'
 import { formatConsentDate } from '../../../lib/bank-consent'
+import { useMedia } from '../../../lib/useMedia'
 import { m } from '../messages'
 import type { BankFeed } from '../useBankFeed'
 import { vm } from './messages'
@@ -67,12 +69,14 @@ export function BankWays({ feed, onConnect, onFile }: { feed: BankFeed; onConnec
   )
 }
 
-/** Asking the user's bank now, beside the months, with the way to their bank connections next to it. */
+/** Asking the user's bank now, beside the months, with the way to their bank connections next to it.
+ *  On a phone the first is in the bar at the bottom and the second in the menu. */
 export function BankButton({ feed, onConnect }: { feed: BankFeed; onConnect: () => void }) {
   const v = useMessages(vm).bank
   const { lang } = useLang()
   const { own, checking } = feed
-  if (!canAsk(feed) || !own.length) return null
+  const inBar = useMedia(SHEET_QUERY)
+  if (inBar || !canAsk(feed) || !own.length) return null
   const last = lastChecked(own.map((account) => account.last_sync_at), lang, v.today)
   const check = (
     <button type="button" className="icon-button ma-bank-check" disabled={checking} aria-busy={checking} aria-label={checking ? v.asking : v.check} title={`${v.check}. ${last ? v.last(last) : v.never}`} onClick={() => void feed.check()}>

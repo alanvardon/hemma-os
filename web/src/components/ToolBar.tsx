@@ -25,11 +25,26 @@ export interface ToolBarTab {
   count?: number
 }
 
+/** Something to do that is used often enough to stand among the tabs on a phone. */
+export interface ToolBarAction {
+  /** Its name, which has the word that is shown in it. */
+  label: string
+  /** The one word that is shown. */
+  text: string
+  icon: LucideIcon
+  /** It is being done: the icon turns. */
+  busy?: boolean
+  disabled?: boolean
+  onSelect: () => void
+}
+
 /** The top bar of a tool with several views. On a phone the tabs and "+" are a bar
  *  at the bottom of the screen; the space for it is kept free by components.css.
+ *  "+" is in the middle of it: with an odd number of tabs, `action` or else the
+ *  "More" menu is the last one in the bar, so that both sides have as many.
  *  Keep `backdrop-filter`, `transform` and `filter` off everything around it:
  *  they would tie the bottom bar to that element instead of to the screen. */
-export default function ToolBar({ path, title, tabs = [], current, add = [], more = [], figure, saveVisible = false }: {
+export default function ToolBar({ path, title, tabs = [], current, add = [], more = [], action, figure, saveVisible = false }: {
   /** The tool's address, e.g. '/bolanekoll'. */
   path: string
   title: ReactNode
@@ -39,6 +54,8 @@ export default function ToolBar({ path, title, tabs = [], current, add = [], mor
   current?: string
   add?: readonly MenuEntry[]
   more?: readonly MenuEntry[]
+  /** Only shown on a phone, beside an odd number of tabs: a wide window needs its own way to it. */
+  action?: ToolBarAction
   /** The page's main number, while the page itself doesn't show it. */
   figure?: ReactNode
   saveVisible?: boolean
@@ -48,11 +65,20 @@ export default function ToolBar({ path, title, tabs = [], current, add = [], mor
   const bar = useRef<HTMLElement>(null)
   useReveal(bar, tabs.findIndex((tab) => tab.id === current))
   const addInTabs = useMedia(SHEET_QUERY) && tabs.length > 0
+  const uneven = addInTabs && add.length > 0 && tabs.length % 2 === 1
+  const moreInTabs = uneven && !action
 
   const addMenu = add.length > 0 && (
     <ActionMenu label={t.add} items={add} className={addInTabs ? 'tool-bar-plus' : 'tool-bar-add'}>
       <Icon icon={Plus} size={addInTabs ? 24 : 18} />
       {!addInTabs && <span>{t.add}</span>}
+    </ActionMenu>
+  )
+  const moreMenu = more.length > 0 && (
+    // In the bar the menu opens above the "+", which stands 36 px higher than the tabs.
+    <ActionMenu label={t.more} items={more} className={moreInTabs ? 'tool-bar-tab' : 'icon-button'} gap={moreInTabs ? 44 : undefined}>
+      <Icon icon={Ellipsis} size={moreInTabs ? 20 : 22} />
+      {moreInTabs && <span className="tool-bar-tab-label">{t.more}</span>}
     </ActionMenu>
   )
   const tab = ({ id, label, icon, to, note, count }: ToolBarTab) => (
@@ -91,17 +117,20 @@ export default function ToolBar({ path, title, tabs = [], current, add = [], mor
           {tabs.slice(0, middle).map(tab)}
           {addInTabs && addMenu}
           {tabs.slice(middle).map(tab)}
+          {uneven && action && (
+            <button type="button" className="tool-bar-tab" aria-label={action.label} aria-busy={action.busy} disabled={action.disabled} onClick={action.onSelect}>
+              <Icon icon={action.icon} size={20} />
+              <span className="tool-bar-tab-label">{action.text}</span>
+            </button>
+          )}
+          {moreInTabs && moreMenu}
         </nav>
       )}
       <div className="tool-bar-end">
         {figure !== undefined && <span className={'tool-bar-figure' + (figure ? ' is-on' : '')} aria-hidden="true">{figure}</span>}
         <span className={'save-state' + (saveVisible ? ' show' : '')}>{header.saved}</span>
         {!addInTabs && addMenu}
-        {more.length > 0 && (
-          <ActionMenu label={t.more} items={more} className="icon-button">
-            <Icon icon={Ellipsis} size={22} />
-          </ActionMenu>
-        )}
+        {!moreInTabs && moreMenu}
       </div>
     </header>
   )

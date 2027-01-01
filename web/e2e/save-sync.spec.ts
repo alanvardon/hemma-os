@@ -2019,6 +2019,27 @@ test('bank feed: opening asks the bank by itself, and what is sorted is there af
   expect(errors).toEqual([])
 })
 
+test('bank feed: on a phone the bar asks the bank from any view, with "+" in its middle', async ({ page }) => {
+  const errors = trackPageErrors(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const backend = await mockBackend(page)
+  seedBank(backend)
+  await page.goto('/#/manadsavslut?view=spending')
+  const bar = page.getByRole('navigation', { name: 'Vyer' })
+  const ask = bar.getByRole('button', { name: 'Kolla banken' })
+  await expect(ask).toBeEnabled()
+  await expect.poll(() => backend.bank.syncCalls).toBe(1)
+  const plus = (await bar.getByRole('button', { name: 'Lägg till' }).boundingBox())!
+  expect(Math.abs(plus.x + plus.width / 2 - 195)).toBeLessThan(1)
+
+  backend.bank.feed.push({ id: 'cccccccc-0000-4000-8000-000000000002', date_purchased: '2026-11-21', description: 'Testbageriet', charge: 1183.4, created_at: '2026-12-01T10:00:01Z' })
+  await ask.click()
+  await expect(page.locator('.ma-left')).toHaveText('1 kvar')
+  await expect(bar.getByRole('link', { name: /^Månaden.*1 köp att sortera/ })).toHaveAttribute('aria-current', 'page')
+  expect(backend.bank.syncCalls).toBe(2)
+  expect(errors).toEqual([])
+})
+
 test('bank feed: undo makes a sorted purchase undecided again, also after a reload', async ({ page }) => {
   const errors = trackPageErrors(page)
   const backend = await mockBackend(page)

@@ -501,7 +501,7 @@ dialog.ma-dialog:where(:not(.side-panel)) {
   .ma-cards:focus-within kbd { display: inline; }
 
   /* A file */
-  .ma-import .import-actions { position: sticky; bottom: calc(var(--bottom-bar-h, 0px) + 12px); z-index: 2; padding: 10px; border: 1px solid var(--rule); border-radius: 14px; background: var(--paper-card); }
+  .ma-import .import-actions { position: sticky; bottom: calc(var(--bottom-bar-top, 0px) + 12px); z-index: 2; padding: 10px; border: 1px solid var(--rule); border-radius: 14px; background: var(--paper-card); }
   .ma-import .triage-wrap { max-height: none; }
 
   /* Purchases and spending */

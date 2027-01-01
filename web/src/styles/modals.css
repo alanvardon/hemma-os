@@ -208,12 +208,12 @@
 @media (max-width: 900px) {
   .undo-toast { bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
 }
-/* Above the tabs of a ToolBar, on a phone. --bottom-bar-h holds the safe area. */
+/* Above the tabs of a ToolBar, on a phone. --bottom-bar-top holds the safe area. */
 @media (max-width: 820px) {
-  html:has(.tool-bar-tabs) :is(.persistence-notice, .update-notice) { bottom: calc(var(--bottom-bar-h) + 14px); }
+  html:has(.tool-bar-tabs) :is(.persistence-notice, .update-notice) { bottom: calc(var(--bottom-bar-top) + 14px); }
   /* Undo stays clear of the save notice, which has room for two rows when a save failed. */
-  html:has(.tool-bar-tabs) .undo-toast:not(dialog *) { bottom: calc(var(--bottom-bar-h) + 14px + 3.25rem); }
-  html:has(.tool-bar-tabs):has(.persistence-notice.show .persistence-retry) .undo-toast:not(dialog *) { bottom: calc(var(--bottom-bar-h) + 104px); }
+  html:has(.tool-bar-tabs) .undo-toast:not(dialog *) { bottom: calc(var(--bottom-bar-top) + 14px + 3.25rem); }
+  html:has(.tool-bar-tabs):has(.persistence-notice.show .persistence-retry) .undo-toast:not(dialog *) { bottom: calc(var(--bottom-bar-top) + 104px); }
 }
 
 /* While a panel is open, messages keep to the free part of the page beside it. */
