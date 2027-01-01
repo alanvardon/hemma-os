@@ -32,7 +32,11 @@ export function useSettlementTransfers({ payments, undo, showToast, refresh }: {
     if (mine === latest.current) setKnown(rows)
   }, [])
   // Also when one is settled or opened again.
-  useEffect(() => { void load() }, [load, payments])
+  useEffect(() => {
+    void load()
+    // An answer that comes after the page is closed, or after a newer question, is not used.
+    return () => { latest.current++ }
+  }, [load, payments])
 
   const statusOf = (payment: Payment): SettlementTransfer | null => known && settlementTransfer(payment, known.get(payment.id))
   /** Your own, or that of somebody without an account. The database has the same rule. */
