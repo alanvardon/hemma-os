@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { bankingDueDate, days30360, isBankingDay, rulesForBank } from './bank-rules'
 import {
   chargeMonth, effectiveBankProfile, expectedCharge, forecastInterest, hasChargeInMonth, matchPredictedRows,
-  pendingCharge, pendingChargeSeries, stalePredictedRows,
+  pendingCharge, pendingChargeSeries,
   type Bank, type LoanPart, type Mortgage, type Payment, type RatePeriod,
 } from './mortgage'
 
@@ -190,7 +190,6 @@ describe('a charge that is paid in the next month', () => {
     for (const date of ['2026-01-31', '2026-02-02']) {
       const approved = row(date, 5120, { id: 'approved', source: 'predicted' })
       expect(pendingCharge(part, [rate()], [...throughDecember, approved], opts)!.next_date).toBe('2026-03-02')
-      expect(stalePredictedRows([part], [rate()], [...throughDecember, approved], opts)).toEqual([])
     }
   })
 

@@ -12,7 +12,7 @@ import {
   partsForMortgage, paymentsForMortgage, partsMissingRateTerms, partsMissingCurrentRateTerms,
   activeAgreementParts as activeAgreementPartsScope, activeAgreementPayments as activeAgreementPaymentsScope,
   equityTimeline, plannedAmortization, effectiveDeclaredAmortization, projectDebt, projectMilestones, monthlyCost,
-  expectedCharges, forecastInterest, hasChargeInMonth, pendingChargeSeries, stalePredictedRows,
+  expectedCharges, forecastInterest, hasChargeInMonth, pendingChargeSeries,
   reconcileBalance,
   effectiveBankProfile,
   upcomingRatePeriods,
@@ -246,11 +246,6 @@ export function useMortgageFigures({ workspace, today, valuesUnknown, extraAmort
       || (a.kind === b.kind ? 0 : a.kind === 'interest' ? -1 : 1)),
   [pendingSeries])  // eslint-disable-line react-hooks/exhaustive-deps -- chargeEntries is pure
 
-  // Förväntade rows logged with an OLDER model keep their logged amounts —
-  // nothing rewrites ledger rows on visit. Surface the drift with an explicit
-  // one-click refresh instead (each entry carries the corrected values).
-  const staleRows = useMemo(() => stalePredictedRows(activeViewParts, periods, activeViewPayments, forecastOpts), [activeViewParts, periods, activeViewPayments, forecastOpts])
-
   const reconcile = useMemo(() => reconcileBalance(activeViewParts, activeViewPayments).filter(r => {
     if (r.drift == null || r.start_balance == null) return false
     return Math.abs(r.drift) >= Math.max(r.start_balance * 0.01, 5000)
@@ -315,7 +310,7 @@ export function useMortgageFigures({ workspace, today, valuesUnknown, extraAmort
     // What if
     extra, amortization, partsWithoutAmount, shownRate, hypRate, whatIf, debtPlan, debtOverTime,
     // Coming charges
-    prognos, forecast, pendingCharges, pendingEntries, futureEntries, staleRows,
+    prognos, forecast, pendingCharges, pendingEntries, futureEntries,
     // Bank profile and bank change
     forecastOpts, effectiveProfile, agreementCount, canRevertBankChange,
     // People
