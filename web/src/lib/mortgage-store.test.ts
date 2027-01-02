@@ -774,13 +774,13 @@ describe('banks & mortgages CRUD (plan 103)', () => {
   // charge_basis missing from COLS.banks is silently dropped, and one missing
   // from NULLABLE_EXPLICIT can never be cleared back to auto.
   it('addBank: persists charge_basis + charge_basis_source and round-trips via list', async () => {
-    const saved = await store.addBank({ label: 'Danske', charge_basis: 'monthly', charge_basis_source: 'detected' })
+    const saved = await store.addBank({ label: 'Danske', charge_basis: 'monthly', charge_basis_source: 'declared' })
     const row = mock().tables.mortgage_banks[0]
     expect(row.charge_basis).toBe('monthly')              // reached the DB column, not dropped by COLS.banks
-    expect(row.charge_basis_source).toBe('detected')
+    expect(row.charge_basis_source).toBe('declared')
     const listed = await store.listBanks()
     expect(listed[0].charge_basis).toBe('monthly')        // read back out of the cloud
-    expect(listed[0].charge_basis_source).toBe('detected')
+    expect(listed[0].charge_basis_source).toBe('declared')
     expect((cache().banks as Bank[])[0].charge_basis).toBe('monthly')
     expect(saved.charge_basis).toBe('monthly')
   })
@@ -799,15 +799,24 @@ describe('banks & mortgages CRUD (plan 103)', () => {
     expect(mock().tables.mortgage_banks[0].charge_basis_source).toBeNull()
   })
 
+  it('a value an earlier version detected is not read, and the next save clears it in the cloud', async () => {
+    mock().tables.mortgage_banks = [bankRow('b1', { revision: 1, charge_basis: 'days', charge_basis_source: 'detected' })]
+    expect((await store.listBanks())[0]).toMatchObject({ charge_basis: null, charge_basis_source: null })
+    await store.updateBank('b1', { billing: 'fixed', billing_source: 'declared' })
+    expect(mock().tables.mortgage_banks[0]).toMatchObject({
+      billing: 'fixed', billing_source: 'declared', charge_basis: null, charge_basis_source: null,
+    })
+  })
+
   it('addBank: a cloud error keeps the räntemodell dirty for replay', async () => {
     mock().control.failing.add('mortgage_banks')
-    await expect(store.addBank({ label: 'Danske', charge_basis: 'monthly', charge_basis_source: 'detected' })).rejects.toBeTruthy()
+    await expect(store.addBank({ label: 'Danske', charge_basis: 'monthly', charge_basis_source: 'declared' })).rejects.toBeTruthy()
     // Durable sync keeps the optimistic row cached + dirty; the value must survive to reach the DB on replay.
     expect((cache().banks as Bank[])[0].charge_basis).toBe('monthly')
     mock().control.failing.delete('mortgage_banks')
     await sync.syncCoordinator.replay()
     expect(mock().tables.mortgage_banks[0].charge_basis).toBe('monthly')
-    expect(mock().tables.mortgage_banks[0].charge_basis_source).toBe('detected')
+    expect(mock().tables.mortgage_banks[0].charge_basis_source).toBe('declared')
     expect(sync.syncCoordinator.isDirty('mortgage_banks')).toBe(false)
   })
 

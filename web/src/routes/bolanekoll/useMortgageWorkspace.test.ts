@@ -61,8 +61,6 @@ function seedReads(parts: LoanPart[] | Promise<LoanPart[]> = [cloudPart], period
   vi.mocked(Store.listBanks).mockResolvedValue([oldBank, newBank])
   vi.mocked(Store.listMortgages).mockResolvedValue([activeMortgage])
   vi.mocked(Store.listCatalogBanks).mockResolvedValue([])
-  // Plan 128 §3 — the load-time profile write. Nothing proven by default: the
-  // steady state, once every bank is fitted, is an empty result.
 }
 
 beforeEach(() => {

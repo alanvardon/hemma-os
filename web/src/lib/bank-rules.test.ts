@@ -63,6 +63,21 @@ describe('30/360 days', () => {
   ])('%s → %s is %i', (from, to, days) => expect(days30360(from, to)).toBe(days))
 })
 
+// Danske publishes the interest days of each charge in the year:
+// https://danskebank.se/privat/produkter/bolan/relaterat/rantekostnaden-pa-ditt-bolan
+describe('Danske’s own table of interest days for 2026', () => {
+  it('is what the rules give, month by month', () => {
+    let last = bankingDueDate('2025-12-31')
+    const days = Array.from({ length: 12 }, (_, month) => {
+      const due = bankingDueDate(new Date(Date.UTC(2026, month + 1, 0)).toISOString().slice(0, 10))
+      const count = days30360(last, due)
+      last = due
+      return count
+    })
+    expect(days).toEqual([32, 30, 29, 29, 31, 29, 31, 30, 29, 32, 28, 30])
+  })
+})
+
 describe('effectiveBankProfile', () => {
   it('uses the investigated rules of a known bank', () => {
     expect(effectiveBankProfile(danske())).toEqual({
@@ -88,7 +103,7 @@ describe('effectiveBankProfile', () => {
     expect(profile.billing).toEqual({ value: 'month-end', source: 'bank' })
   })
 
-  it.each(['detected', 'suggested', null])('ignores a saved value with source %s', (source) => {
+  it.each(['unknown', null])('ignores a saved value with source %s', (source) => {
     expect(effectiveBankProfile(danske({
       year_basis: 365, year_basis_source: source, billing: 'fixed', billing_source: source, charge_basis: 'monthly', charge_basis_source: source,
     }))).toEqual(effectiveBankProfile(danske()))

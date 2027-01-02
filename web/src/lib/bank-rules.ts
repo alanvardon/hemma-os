@@ -1,8 +1,9 @@
-// How each bank works out a mortgage charge. Nothing here is detected from the
-// household's payments: a bank gets an entry only after its rules have been
-// investigated, and the source is written beside them. To add a bank:
-//   1. read its terms (allmänna villkor, villkorsbekräftelse) for due dates,
-//      banking days and how interest days are counted;
+// How each bank works out a mortgage charge. The rules are written down here,
+// never worked out from the household's payments: a bank gets an entry only
+// after its rules have been investigated, and the source is written beside
+// them. To add a bank:
+//   1. read its website and terms (allmänna villkor, villkorsbekräftelse) for
+//      due dates, banking days and how interest days are counted;
 //   2. replay real charges against the rules to check them;
 //   3. add the bank to mortgage_bank_catalog, and its rules here under that id.
 // A bank without an entry uses DEFAULT_BANK_RULES, shown as an estimate.
@@ -31,13 +32,14 @@ export const DEFAULT_BANK_RULES: BankRules = {
 /** Keyed by mortgage_bank_catalog.id. */
 const BANK_RULES: Readonly<Record<string, BankRules>> = {
   // Danske Bank, Sverige filial. Checked 2027-01-02.
-  // - Due dates: Allmänna villkor Skuldebrev K – Danske Bolån (February 2017),
+  // - Interest: balance × rate / 360 × interest days, and due on the last day of
+  //   the month. The page lists the interest days of each month of 2026, and
+  //   bank-rules.test.ts checks that 30/360 gives all twelve.
+  //   https://danskebank.se/privat/produkter/bolan/relaterat/rantekostnaden-pa-ditt-bolan
+  // - Due dates: Allmänna villkor Skuldebrev K – Danske Bolån (November 2019),
   //   section 12 (next banking day; December: last banking day of the month)
   //   and section 31 (what a banking day is).
-  //   https://danskebank.se/PDF/Blanketter/Allmanna-Villkor-Skuldebrev-Danske-Bolan-Konsument.pdf
-  // - 30/360 is NOT stated in those terms. It is concluded from charges: days
-  //   counted as 30/360 between the actual due dates give every charge in the
-  //   replay in bank-rules.test.ts, and calendar days do not.
+  //   https://danskebank.se/-/media/files/se/pdf/privat/priser-och-villkor/allmanna-villkor-skuldebrev-danske-bolan-konsument.pdf
   'catalog-danske': { year_basis: 360, billing: 'month-end', charge_basis: '30/360', banking_days: true },
 }
 

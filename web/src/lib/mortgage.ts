@@ -38,10 +38,8 @@ export interface LoanPart {
 // 104). A household may use several over time; a Mortgage links to exactly one.
 export interface Bank {
   id: string; created_at: string; household_id?: string; label: string
-  // The owner's own choices for how this bank calculates. Each one counts only
-  // when its source is 'declared'; otherwise the bank's rules apply
-  // (bank-rules.ts). 'detected' values are left from an earlier version that
-  // worked the rules out from the payments, and are ignored.
+  // The owner's own choices for how this bank calculates, each with the source
+  // 'declared'. Without one the bank's rules apply (bank-rules.ts).
   year_basis?: number | null        // 360 | 365
   year_basis_source?: string | null
   billing?: string | null           // 'month-end' | 'fixed'
@@ -58,18 +56,15 @@ export interface Bank {
 // Plan 104 — the closed sets a bank profile clamps to. Kept beside the type so
 // the normaliser and any future provenance UI share one source of truth.
 export const YEAR_BASES = [360, 365] as const
-export const YEAR_BASIS_SOURCES = ['detected', 'suggested', 'declared'] as const
+export const CHOICE_SOURCES = ['declared'] as const
 export const BILLING_MODES = ['month-end', 'fixed'] as const
-export const BILLING_SOURCES = YEAR_BASIS_SOURCES
 // Plan 128 — the third convention, clamped the same way.
 export const CHARGE_BASIS_MODES = ['days', 'monthly'] as const
-export const CHARGE_BASIS_SOURCES = YEAR_BASIS_SOURCES
 
 // Normalise a Bank record: default the profile columns to null, clamp
 // `year_basis` to exactly 360 | 365 (anything else → null),
 // `billing` to the allowed cadence set, `charge_basis` to the allowed
-// räntemodell set, and each `*_source` to the allowed provenance set (else
-// null). A malformed profile therefore reads as "no choice" and the forecast
+// räntemodell set, and each `*_source` to 'declared' (else null). A malformed profile therefore reads as "no choice" and the forecast
 // uses the bank's rules, never a garbage convention.
 export function makeBank(b: Partial<Bank>): Omit<Bank, 'id' | 'created_at'> {
   const yb = Number(b.year_basis)
@@ -78,11 +73,11 @@ export function makeBank(b: Partial<Bank>): Omit<Bank, 'id' | 'created_at'> {
     typeof v === 'string' && set.includes(v) ? v : null
   return {
     label: b.label || '', year_basis,
-    year_basis_source: inSet(b.year_basis_source, YEAR_BASIS_SOURCES),
+    year_basis_source: inSet(b.year_basis_source, CHOICE_SOURCES),
     billing: inSet(b.billing, BILLING_MODES),
-    billing_source: inSet(b.billing_source, BILLING_SOURCES),
+    billing_source: inSet(b.billing_source, CHOICE_SOURCES),
     charge_basis: inSet(b.charge_basis, CHARGE_BASIS_MODES),
-    charge_basis_source: inSet(b.charge_basis_source, CHARGE_BASIS_SOURCES),
+    charge_basis_source: inSet(b.charge_basis_source, CHOICE_SOURCES),
     catalog_id: typeof b.catalog_id === 'string' && b.catalog_id ? b.catalog_id : null,
   }
 }
@@ -1710,9 +1705,7 @@ export interface EffectiveBankProfile {
 export function effectiveBankProfile(bank: Bank | null | undefined): EffectiveBankProfile {
   const known = rulesForBank(bank?.catalog_id)
   const rules = known ?? DEFAULT_BANK_RULES
-  // Only 'declared' counts. 'detected' is what an earlier version worked out
-  // from the payments and saved; those rows stay, and are not used. A value
-  // outside the allowed set is not a choice either.
+  // A value counts only when the owner declared it and it is an allowed one.
   const resolve = <T>(value: unknown, source: string | null | undefined, allowed: readonly T[], rule: T): EffectiveConvention<T> => {
     const own = source === 'declared' ? allowed.find(a => a === value) : undefined
     return own !== undefined ? { value: own, source: 'declared' } : { value: rule, source: known ? 'bank' : 'default' }
@@ -1988,7 +1981,7 @@ function rollChargeOnce(part: LoanPart, periods: RatePeriod[], out: ExpectedChar
 
   // The same branches expectedCharge uses, on the same conventions —
   // year_basis and charge_basis describe the bank, not the month, so they are
-  // inherited rather than re-detected.
+  // inherited.
   const interest = balance > 0
     ? out.charge_basis === 'monthly'
       ? r2(balance * seg.rate / 100 / 12 * out.period_months)

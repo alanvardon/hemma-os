@@ -67,7 +67,7 @@ describe('expectedCharge', () => {
     expect(c.interest).toBe(3000)
     expect(c.amortization).toBe(0)                  // interest-only: balance flat
     expect(c.gross).toBe(3000)
-    // Plan 126: no declared/detected day-count convention for this bank, so the
+    // Plan 126: no rules or declared day-count convention for this bank, so the
     // arithmetic ran on the generic Swedish 365 default → the CONVENTION is
     // assumed (the rate is not).
     expect(c.year_basis).toBe(365)
@@ -817,7 +817,6 @@ describe('flat-monthly billing', () => {
     // 1 350 000 × 3.53/100 × 30/365 = 47 655 × 30/365 = 3 916,8493… → 3 916,85
     expect(c.interest).toBe(3916.85)
     expect(c.confidence).toBe('assumed')
-    expect(expectedCharge(bankPart(), [listed()], flatRows(), declaredOpts({ charge_basis: 'monthly', charge_basis_source: 'detected' }))!.charge_basis).toBe('days')
   })
 
   it('every rolled month has the same basis', () => {
@@ -942,7 +941,7 @@ describe('bank profile: declared year-basis lock (plan 104, phase 1)', () => {
   })
 
   it('a saved value counts only when the owner declared it', () => {
-    for (const source of ['detected', 'suggested', null] as const) {
+    for (const source of ['unknown', null] as const) {
       const c = expectedCharge(linkedPart(), [bunden()], CLEAN, opts({ year_basis: 360, year_basis_source: source }))!
       expect(c.year_basis).toBe(365)
       expect(c.interest).toBe(3000)                 // 1 000 000 × 3,65 % × 30/365
@@ -994,7 +993,7 @@ describe('makeBank: billing and räntemodell', () => {
   it('makeBank clamps a malformed charge_basis to null', () => {
     expect(makeBank({ label: 'X', charge_basis: 'weekly', charge_basis_source: 'declared' })).toEqual({ label: 'X', year_basis: null, year_basis_source: null, billing: null, billing_source: null, charge_basis: null, charge_basis_source: 'declared', catalog_id: null })
     expect(makeBank({ label: 'X', charge_basis: 'monthly', charge_basis_source: 'garbage' })).toEqual({ label: 'X', year_basis: null, year_basis_source: null, billing: null, billing_source: null, charge_basis: 'monthly', charge_basis_source: null, catalog_id: null })
-    expect(makeBank({ label: 'X', charge_basis: 'days', charge_basis_source: 'detected' })).toEqual({ label: 'X', year_basis: null, year_basis_source: null, billing: null, billing_source: null, charge_basis: 'days', charge_basis_source: 'detected', catalog_id: null })
+    expect(makeBank({ label: 'X', charge_basis: 'days', charge_basis_source: 'declared' })).toEqual({ label: 'X', year_basis: null, year_basis_source: null, billing: null, billing_source: null, charge_basis: 'days', charge_basis_source: 'declared', catalog_id: null })
   })
 })
 

@@ -93,8 +93,8 @@ describe('BankProfileDialog — Räntemodell control', () => {
     expect(within(dialog()).getByRole('radio', { name: 'Månadsslut' })).toHaveAttribute('aria-checked', 'true')
   })
 
-  it('does not pre-select a value whose source is not declared (e.g. detected)', () => {
-    renderDialog({ bank: { ...bank, charge_basis: 'monthly', charge_basis_source: 'detected' } })
+  it('does not pre-select a value whose source is not declared', () => {
+    renderDialog({ bank: { ...bank, charge_basis: 'monthly', charge_basis_source: 'unknown' } })
     const group = screen.getByRole('radiogroup', { name: 'Räntemodell' })
     expect(within(group).getByRole('radio', { name: 'Auto' })).toHaveAttribute('aria-checked', 'true')
     expect(within(group).getByRole('radio', { name: 'Fast månad' })).toHaveAttribute('aria-checked', 'false')

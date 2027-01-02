@@ -203,18 +203,13 @@ describe('Bolanekoll — bank profile modal save (plan 109c Stage 1)', () => {
     expect(dialog.open).toBe(false)
   })
 
-  it('locking one field never nulls out a sibling field the owner did not touch (plan 128 write-once, Stage 6 finding)', async () => {
-    // billing/charge_basis already hold an undeclared 'detected' value (a
-    // prior auto-fit) — both controls open on Auto since only 'declared'
-    // pre-selects a segment. Locking ONLY year_basis must not resend billing/
-    // charge_basis as null: found live in the dev environment, where saving
-    // any one field silently erased the other two's auto-fitted provenance.
-    const fittedBank: Bank = {
-      ...bank, billing: 'month-end', billing_source: 'detected', charge_basis: 'days', charge_basis_source: 'detected',
+  it('saving one field does not touch the fields the owner left alone', async () => {
+    const chosenBank: Bank = {
+      ...bank, billing: 'month-end', billing_source: 'declared', charge_basis: 'days', charge_basis_source: 'declared',
     }
-    vi.mocked(Store.listBanks).mockResolvedValue([fittedBank])
+    vi.mocked(Store.listBanks).mockResolvedValue([chosenBank])
     vi.mocked(Store.updateBank).mockClear() // isolate from earlier tests' accumulated calls on this shared mock
-    vi.mocked(Store.updateBank).mockResolvedValueOnce({ ...fittedBank, year_basis: 365, year_basis_source: 'declared' })
+    vi.mocked(Store.updateBank).mockResolvedValueOnce({ ...chosenBank, year_basis: 365, year_basis_source: 'declared' })
     const user = userEvent.setup()
     renderBolanekoll()
 

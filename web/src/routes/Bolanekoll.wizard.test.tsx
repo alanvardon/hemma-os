@@ -213,7 +213,8 @@ describe('Bolanekoll — Tidigare avtal + Ångra bankbyte (plan 109c Stage 2)', 
     await chooseAgreement('Tidigare avtal')
     const dialog = await screen.findByRole('dialog', { name: 'Tidigare avtal' })
     // The archived agreement is labelled Avslutat and its own part/transaction show.
-    expect(within(dialog).getByText('Avslutat')).toBeInTheDocument()
+    // It is picked just after the dialog opens, so wait for it.
+    expect(await within(dialog).findByText('Avslutat')).toBeInTheDocument()
     expect(within(dialog).getByText('Gammal del')).toBeInTheDocument()
     expect(within(dialog).getByText('Ränta')).toBeInTheDocument()
     // The ACTIVE agreement's part is not part of this archived detail (scoping).
