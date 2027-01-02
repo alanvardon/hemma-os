@@ -417,7 +417,7 @@ describe('approving from Payments', () => {
   it('one row, which leaves the panel open for the other', async () => {
     await open('/?view=payments')
     const panel = await openCharge('p2')
-    await userEvent.click(within(panel).getAllByRole('button', { name: 'Godkänn rad' })[0])
+    await userEvent.click(within(panel).getByRole('button', { name: 'Godkänn ränta' }))
     expect(await added()).toEqual(['p2 interest'])
     expect(panel.open).toBe(true)
   })

@@ -14,7 +14,7 @@ import * as Store from '../lib/mortgage-store'
 import { defaultSettings } from '../lib/mortgage'
 import type { LoanPart, Mortgage, Payment, RatePeriod } from '../lib/mortgage'
 import { openCharge, openImport, openLedger, openPart, openView } from '../test/bolanekoll'
-import { installNativeDialog } from '../test/nativeDialog'
+import { installNativeDialog, installWindowWidth } from '../test/nativeDialog'
 
 vi.mock('../lib/mortgage-store')
 vi.mock('../lib/hushallsbudget-store', () => ({ loadBudget: vi.fn(async () => null) }))
@@ -131,7 +131,92 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     const panel = await openCharge()
     await waitFor(() =>
       expect(document.querySelector('.prognos-row .col-date')?.textContent).toBe('aug 2026'))
-    expect(within(panel).getByRole('button', { name: 'Godkänn rad' })).toBeEnabled()
+    expect(within(panel).getByRole('button', { name: 'Godkänn ränta' })).toBeEnabled()
+  })
+
+  it('a changed row goes back to the rows, and is approved as it is shown there', async () => {
+    seedStore(HISTORY)
+    vi.mocked(Store.addPayments).mockImplementation(async (records) => {
+      const saved = records.map((r, i) => ({ ...r, id: 'new' + i, created_at: '' } as Payment))
+      vi.mocked(Store.listPayments).mockResolvedValue([...HISTORY, ...saved])
+      return saved
+    })
+    const user = userEvent.setup()
+    renderBolanekoll()
+    await openView('payments')
+    const panel = await openCharge()
+    await user.click(within(panel).getByRole('button', { name: 'Ändra ränta' }))
+
+    const amount = within(panel).getByLabelText('Belopp')
+    expect(amount).toHaveValue('3000')
+    await user.clear(amount)
+    await user.click(within(panel).getByRole('button', { name: 'Spara' }))
+    expect(within(panel).getByRole('alert')).toHaveTextContent('Ange en ränta som är större än 0.')
+
+    await user.type(amount, '3 050,50')
+    fireEvent.change(within(panel).getByLabelText('Datum'), { target: { value: '2026-07-28' } })
+    await user.click(within(panel).getByRole('button', { name: 'Spara' }))
+    // Back at the rows: changed, and not saved yet.
+    expect(panel.open).toBe(true)
+    expect(panel.querySelector('.prognos-row .line-number')?.textContent).toMatch(/^3\s051\skrändrad$/)
+    expect(document.querySelector('.prognos-block .metric-val')?.textContent).toMatch(/3\s051/)
+    expect(Store.addPayments).not.toHaveBeenCalled()
+
+    await user.click(within(panel).getByRole('button', { name: 'Godkänn ränta' }))
+    expect(Store.addPayments).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({
+      loan_part_id: 'p1', date: '2026-07-28', kind: 'interest', amount: 3050.5, balance_after: 1_000_000, source: 'predicted',
+    })])
+    await waitFor(() => expect(panel.open).toBe(false))
+    await openCharge()
+    expect(document.querySelector('.prognos-row .col-date')?.textContent).toBe('aug 2026')
+    expect(panel.querySelector('.prognos-row .line-number b')?.textContent).toMatch(/^~/)
+  })
+
+  it('the button on the page approves a changed row too, and a change can be taken back', async () => {
+    seedStore(HISTORY)
+    vi.mocked(Store.addPayments).mockResolvedValue([])
+    const user = userEvent.setup()
+    renderBolanekoll()
+    await openView('payments')
+    const panel = await openCharge()
+    const change = async (value: string) => {
+      await user.click(within(panel).getByRole('button', { name: 'Ändra ränta' }))
+      await user.clear(within(panel).getByLabelText('Belopp'))
+      await user.type(within(panel).getByLabelText('Belopp'), value + '{Enter}')
+    }
+    await change('3100')
+    await user.click(within(panel).getByRole('button', { name: 'Ändra ränta' }))
+    await user.click(within(panel).getByRole('button', { name: 'Återställ förslaget' }))
+    expect(panel.querySelector('.prognos-row .line-number b')?.textContent).toMatch(/^~3\s000/)
+    await change('3200')
+    await user.click(within(panel).getByRole('button', { name: 'Stäng' }))
+    await user.click(screen.getByRole('button', { name: 'Godkänn rad' }))
+    expect(Store.addPayments).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ amount: 3200 })])
+  })
+
+  it.each(['on a phone', 'on a computer'])('closing the edit step goes back to the rows, not to the page, %s', async (where) => {
+    const view = installWindowWidth(where === 'on a phone' ? 390 : 1280)
+    try {
+      seedStore(HISTORY)
+      const user = userEvent.setup()
+      renderBolanekoll()
+      await openView('payments')
+      const panel = await openCharge()
+      for (const close of [
+        () => user.click(within(panel).getByRole('button', { name: 'Stäng' })),
+        () => user.click(within(panel).getByRole('button', { name: 'Avbryt' })),
+        () => user.keyboard('{Escape}'),
+      ]) {
+        await user.click(within(panel).getByRole('button', { name: 'Ändra ränta' }))
+        await user.type(within(panel).getByLabelText('Belopp'), '9')
+        await close()
+        expect(panel.open).toBe(true)
+        expect(panel.querySelector('.prognos-row .line-number b')?.textContent).toMatch(/^~3\s000/)
+      }
+      await user.keyboard('{Escape}')
+      expect(panel.open).toBe(false)
+      expect(Store.addPayments).not.toHaveBeenCalled()
+    } finally { view.restore() }
   })
 
   it('renders ränta and amortering as separate line items and logs both via Logga alla', async () => {
@@ -154,7 +239,7 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     // Ränta and amortering are SEPARATE line items, each with its own kind
     // chip and its own log button, in the part's panel.
     await openCharge()
-    await screen.findAllByRole('button', { name: 'Godkänn rad' })
+    await screen.findAllByRole('button', { name: /^Godkänn (ränta|betalning|amortering)$/ })
     const rows = document.querySelectorAll('.prognos-row')
     expect(rows).toHaveLength(2)
     expect(rows[0].querySelector('.kind-interest')?.textContent).toBe('Ränta')
@@ -192,7 +277,7 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     await openCharge()
 
     // Click the ränta line's own button — only the interest row is written…
-    const buttons = await screen.findAllByRole('button', { name: 'Godkänn rad' })
+    const buttons = await screen.findAllByRole('button', { name: /^Godkänn (ränta|betalning|amortering)$/ })
     await user.click(buttons[0])
     expect(Store.addPayments).toHaveBeenCalledWith([expect.objectContaining({ kind: 'interest' })])
     expect(vi.mocked(Store.addPayments).mock.calls[0][0]).toHaveLength(1)
@@ -232,7 +317,7 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     renderBolanekoll()
     await openCharge()
 
-    await screen.findAllByRole('button', { name: 'Godkänn rad' })
+    await screen.findAllByRole('button', { name: /^Godkänn (ränta|betalning|amortering)$/ })
     const rows = document.querySelectorAll('.prognos-row')
     expect(rows).toHaveLength(2)
     expect(rows[0].querySelector('.kind-interest')?.textContent).toBe('Ränta')
@@ -283,7 +368,7 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     await openView('payments')
 
     // The banner states a fact and names the self-healing path…
-    const banner = await screen.findByText(/godkända prognosrader beräknades med en äldre modell/)
+    const banner = await screen.findByText(/godkända prognosrader skiljer sig från appens beräkning/)
     expect(banner).toHaveTextContent('Bankens nästa import ersätter dem.')
     // …and it is informational markup, announced but not actionable.
     expect(banner).toHaveAttribute('role', 'status')
@@ -308,7 +393,7 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     renderBolanekoll()
     await openView('payments')
 
-    expect(await screen.findByText(/godkänd prognosrad beräknades med en äldre modell/))
+    expect(await screen.findByText(/godkänd prognosrad skiljer sig från appens beräkning/))
       .toHaveTextContent('Bankens nästa import ersätter den.')
     // The approved row keeps the amount it was approved at — nothing in the
     // page's render path writes to it, and no control offers to.
@@ -327,7 +412,7 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     const panel = await openCharge()
     await waitFor(() =>
       expect(document.querySelector('.prognos-row .col-date')?.textContent).toBe('aug 2026'))
-    expect(within(panel).getByRole('button', { name: 'Godkänn rad' })).toBeEnabled()
+    expect(within(panel).getByRole('button', { name: 'Godkänn ränta' })).toBeEnabled()
     expect(Store.addPayments).not.toHaveBeenCalled()
   })
 
@@ -408,7 +493,7 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     expect(block.querySelector('.metric-val')?.textContent?.replace(/\s/g, '')).toBe('~10500kr')
     expect(within(block).getByRole('button', { name: 'Godkänn alla rader' })).toBeEnabled()
     for (const id of ['p2', 'p3']) {
-      expect(within(await openCharge(id)).getAllByRole('button', { name: 'Godkänn rad' })).toHaveLength(1)
+      expect(within(await openCharge(id)).getAllByRole('button', { name: /^Godkänn (ränta|betalning|amortering)$/ })).toHaveLength(1)
     }
 
     await userEvent.click(within(block).getByRole('button', { name: /Visa kommande månader/ }))

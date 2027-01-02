@@ -1,5 +1,7 @@
-import { useMemo, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
+import { Check, Pencil } from 'lucide-react'
 import DialogShell from '../../../components/DialogShell'
+import Icon from '../../../components/Icon'
 import { useLang, useMessages } from '../../../components/LanguageProvider'
 import { PanelBody, PanelFooter, PanelHeader } from '../../../components/PanelParts'
 import { PersonLabel } from '../../../components/PersonBadge'
@@ -8,13 +10,15 @@ import {
   type LoanPart, type Mortgage, type MortgageSettings, type Owner, type Payment, type RatePeriod, type Valuation,
 } from '../../../lib/mortgage'
 import { CURRENCY_SUFFIX } from '../../../lib/format'
+import { chargeKey, type ChargeDraft } from '../chargeEdit'
 import { roundsCleanly } from '../explain'
 import { amortisationShare, fmtChargeMonth, fmtRate, fmtRateDate, monthInText } from '../format'
 import { interestDeductionIn, type BridgePeriod } from '../growth'
 import { m as bk } from '../messages'
 import { currencyState, fmtMoney, fmtPct, kindLabel, M, P } from '../shared'
-import type { MortgageFigures } from '../useMortgageFigures'
+import type { MortgageFigures, PendingEntry } from '../useMortgageFigures'
 import { debtByYear } from '../whatIf'
+import ChargeEditor from './ChargeEditor'
 import Rows from './Rows'
 
 /** What the panel explains: a number on Overview, the next charge of a part, or a loan part. */
@@ -34,7 +38,7 @@ function moneyIn(rows: number[], total: number): (n: number) => ReactNode {
 /** Beside the page on a computer, so that the page stays usable while it is open. */
 export default function ExplainPanel({
   open, explained, onClose, figures, payments, periods, valuations, settings, activeMortgage, bridgePeriod, interest,
-  onEnableTracking, onAskSurcharge, onApprove, onEditPart, onNewRate, onOpenValuation, toasts,
+  onEnableTracking, onAskSurcharge, onApprove, onDraft, onEditPart, onNewRate, onOpenValuation, toasts,
 }: {
   open: boolean
   /** Kept after closing, so that the panel doesn't empty on its way out. */
@@ -50,14 +54,25 @@ export default function ExplainPanel({
   interest: number
   onEnableTracking: () => void
   onAskSurcharge: (agreement: Mortgage) => void
-  onApprove: (entries: MortgageFigures['pendingEntries']) => void
+  onApprove: (entries: PendingEntry[]) => void
+  /** A change to a proposed charge, by chargeKey. Null takes it back. */
+  onDraft: (key: string, draft: ChargeDraft | null) => void
   onEditPart: (id: string) => void
   onNewRate: (partId: string) => void
   onOpenValuation: (id: string | null) => void
   toasts: ReactNode
 }) {
   const shared = { figures, payments, periods, valuations, settings, activeMortgage, bridgePeriod, interest }
+  // The row being changed: a step inside the panel, which closing it goes back from.
+  const [editing, setEditing] = useState<{ of: Explained; kind: PendingEntry['kind'] } | null>(null)
+  const entry = open && explained?.what === 'charge' && editing?.of === explained
+    ? figures.pendingEntries.find(e => e.charge.loan_part_id === explained.partId && e.kind === editing.kind) : undefined
+  const back = () => setEditing(null)
   const content = explained && (() => {
+    if (entry) {
+      const change = (draft: ChargeDraft | null) => { onDraft(chargeKey(entry.charge), draft); back() }
+      return <ChargeEditor entry={entry} figures={figures} payments={payments} onSave={change} onReset={() => change(null)} onBack={back} />
+    }
     switch (explained.what) {
       case 'equity': return <EquityWhy {...shared} onEnableTracking={onEnableTracking} />
       case 'debt': return <DebtWhy {...shared} />
@@ -67,13 +82,13 @@ export default function ExplainPanel({
       case 'req': return <RequirementWhy {...shared} onAskSurcharge={onAskSurcharge} />
       case 'table': return <OwnershipTable {...shared} />
       case 'debts': return <DebtTable {...shared} />
-      case 'charge': return <ChargeDetails {...shared} partId={explained.partId} onApprove={onApprove} />
+      case 'charge': return <ChargeDetails {...shared} partId={explained.partId} onApprove={onApprove} onEdit={kind => setEditing({ of: explained, kind })} />
       case 'part': return <PartDetails {...shared} partId={explained.partId} onEditPart={onEditPart} onNewRate={onNewRate} />
     }
   })()
   return (
-    <DialogShell variant="panel" modal={false} open={open} onClose={onClose} className="bk-explain"
-      contentKey={explained ? explainedKey(explained) : undefined}>
+    <DialogShell variant="panel" modal={false} open={open} onClose={entry ? back : onClose} className="bk-explain"
+      contentKey={explained ? explainedKey(explained) + (entry ? ':' + entry.kind : '') : undefined}>
       {content}
       {toasts}
     </DialogShell>
@@ -314,7 +329,11 @@ function DebtTable({ figures }: Shared) {
   </>)
 }
 
-function ChargeDetails({ figures, partId, onApprove }: Shared & { partId: string; onApprove: (entries: MortgageFigures['pendingEntries']) => void }) {
+function ChargeDetails({ figures, partId, onApprove, onEdit }: Shared & {
+  partId: string
+  onApprove: (entries: PendingEntry[]) => void
+  onEdit: (kind: PendingEntry['kind']) => void
+}) {
   const t = useMessages(bk)
   const { lang } = useLang()
   const { partNameById, pendingCharges, pendingEntries } = figures
@@ -340,14 +359,19 @@ function ChargeDetails({ figures, partId, onApprove }: Shared & { partId: string
                   </small>
                 </span>
                 <span className="line-number">
-                  <b>~{fmtMoney(e.amount)}</b>
-                  {isInterest ? (
+                  <b>{!e.edited && '~'}{fmtMoney(e.amount)}</b>
+                  {e.edited ? <small className="conf-badge">{t.next.edited}</small> : isInterest ? (
                     // Plan 126 — the rate is always the entered one; the badge now
                     // reports how well the bank's day-count conventions are known.
                     <small className={'conf-badge' + (r.confidence === 'exact' ? ' is-exact' : '')}>{r.confidence === 'exact' ? t.next.exact : t.next.est}</small>
                   ) : r.amortization_source === 'declared' && <small className="conf-badge is-exact">{t.next.declared}</small>}
                 </span>
-                <button type="button" className="btn-quiet prognos-log-btn" onClick={() => onApprove([e])}>{t.next.approve}</button>
+                <span className="charge-actions">
+                  <button type="button" className="icon-button" aria-label={t.next.editRow(kindLabel(e.kind, t))} title={t.next.editRow(kindLabel(e.kind, t))}
+                    onClick={() => onEdit(e.kind)}><Icon icon={Pencil} size={18} /></button>
+                  <button type="button" className="icon-button is-approve" aria-label={t.next.approveRow(kindLabel(e.kind, t))} title={t.next.approveRow(kindLabel(e.kind, t))}
+                    onClick={() => onApprove([e])}><Icon icon={Check} size={20} /></button>
+                </span>
               </li>
             )
           })}

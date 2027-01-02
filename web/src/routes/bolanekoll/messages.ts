@@ -450,8 +450,8 @@ export const m = defineMessages({
     },
     next: {
       stale: (n: number) => n === 1
-        ? '1 godkänd prognosrad beräknades med en äldre modell. Bankens nästa import ersätter den.'
-        : n + ' godkända prognosrader beräknades med en äldre modell. Bankens nästa import ersätter dem.',
+        ? '1 godkänd prognosrad skiljer sig från appens beräkning. Bankens nästa import ersätter den.'
+        : n + ' godkända prognosrader skiljer sig från appens beräkning. Bankens nästa import ersätter dem.',
       title: 'Nästa avisering',
       filterAria: 'Filtrera kommande debiteringar',
       all: 'Alla',
@@ -466,6 +466,19 @@ export const m = defineMessages({
       declaredTitle: 'Planerad amortering — deklarerad, inte framräknad ur historiken',
       declared: 'deklarerad',
       approve: 'Godkänn rad',
+      approveRow: (kind: string) => 'Godkänn ' + kind.toLowerCase(),
+      editRow: (kind: string) => 'Ändra ' + kind.toLowerCase(),
+      edited: 'ändrad',
+      editHint: 'Det här är ett förslag. Öppna en lånedel för att ändra datum eller belopp innan du godkänner.',
+      editor: {
+        sharedDate: 'Datumet gäller alla rader i samma avisering.',
+        sharedInterest: 'Datumet gäller alla rader i samma avisering. Betalningen ändras lika mycket som räntan.',
+        reset: 'Återställ förslaget',
+        badDate: (first: string, last: string) => `Välj ett datum från ${first} till ${last}. Andra datum hör till en annan avisering.`,
+        badInterest: 'Ange en ränta som är större än 0.',
+        badPayment: (interest: string) => `Betalningen kan inte vara lägre än räntan (${interest}) eller mer än räntan och hela skulden. Ändra räntan först om den är fel.`,
+        badAmortization: 'Ange en amortering som är större än 0 och inte större än skulden.',
+      },
       hideFuture: 'Dölj kommande månader',
       showFuture: (n: number) => `Visa kommande månader (${n})`,
     },
@@ -1146,8 +1159,8 @@ export const m = defineMessages({
     },
     next: {
       stale: (n: number) => n === 1
-        ? '1 approved forecast row was calculated with an older model. The bank’s next import replaces it.'
-        : n + ' approved forecast rows were calculated with an older model. The bank’s next import replaces them.',
+        ? '1 approved forecast row differs from the app’s calculation. The bank’s next import replaces it.'
+        : n + ' approved forecast rows differ from the app’s calculation. The bank’s next import replaces them.',
       title: 'Expected next charge',
       filterAria: 'Filter expected charges',
       all: 'All',
@@ -1162,6 +1175,19 @@ export const m = defineMessages({
       declaredTitle: 'Planned amortisation — declared, not derived from the history',
       declared: 'declared',
       approve: 'Approve row',
+      approveRow: (kind: string) => 'Approve ' + kind.toLowerCase(),
+      editRow: (kind: string) => 'Edit ' + kind.toLowerCase(),
+      edited: 'changed',
+      editHint: 'This is a suggestion. Open a loan part to change the date or amounts before you approve.',
+      editor: {
+        sharedDate: 'The date applies to every row of the same charge.',
+        sharedInterest: 'The date applies to every row of the same charge. The payment changes by as much as the interest.',
+        reset: 'Restore the suggestion',
+        badDate: (first: string, last: string) => `Choose a date from ${first} to ${last}. Other dates belong to another charge.`,
+        badInterest: 'Enter an interest above 0.',
+        badPayment: (interest: string) => `The payment can’t be lower than the interest (${interest}) or more than the interest and the whole debt. Change the interest first if it is wrong.`,
+        badAmortization: 'Enter an amortisation above 0 and no larger than the debt.',
+      },
       hideFuture: 'Hide coming months',
       showFuture: (n: number) => `Show coming months (${n})`,
     },

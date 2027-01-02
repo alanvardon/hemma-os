@@ -108,6 +108,7 @@ function NextChargeBlock({ figures, ledger, onApprove, onExplainPart }: {
           </button>
         ))}
       </div>
+      <p className="view-soft view-small charge-hint">{t.next.editHint}</p>
       {futureEntries.length > 0 && (
         <button type="button" className="link-btn future-toggle" aria-expanded={showFuture} onClick={() => setShowFuture(v => !v)}>
           {showFuture ? t.next.hideFuture : t.next.showFuture(futureEntries.length)}
