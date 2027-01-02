@@ -281,9 +281,7 @@ export default function PaymentDialog({ open, id, payments, parts, settings, mor
             <FormField label={c.date}><input type="date" required value={form.date} onChange={e => set('date', e.target.value)} /></FormField>
             <FormField label={c.amount}><input type="text" required inputMode="decimal" placeholder="0" value={form.amount} onChange={e => set('amount', e.target.value)} /></FormField>
             {acceptsSaldo && <FormField label={d.saldoAfter}><input type="text" inputMode="decimal" placeholder="0" value={form.balance_after} onChange={e => set('balance_after', e.target.value)} /></FormField>}
-            {(form.entryType === 'amortization' || form.entryType === 'extra_amortization') && (
-              <p className="form-hint form-wide">{d.amortHint}</p>
-            )}
+            {debtAfter != null && <p className="form-hint form-wide" role="status">{d.debtAfter(fmtMoney(debtAfter))}</p>}
             {jointRecord ? (
               <p className="form-hint form-wide">{d.jointHint}</p>
             ) : (
@@ -318,7 +316,6 @@ export default function PaymentDialog({ open, id, payments, parts, settings, mor
                   : d.jointSplitHint}</p>
               </>
             )}
-            {debtAfter != null && <p className="form-hint form-wide" role="status">{d.debtAfter(fmtMoney(debtAfter))}</p>}
             {missingInterest && (
               <p className="form-hint form-wide payment-estimate-warning" role="alert">
                 {d.missingInterest}
