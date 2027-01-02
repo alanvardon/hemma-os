@@ -122,7 +122,7 @@
     border: 1px solid var(--warn-light); border-radius: 999px; padding: 1px 7px;
   }
   /* Status flags/badges lead with a small line icon (one set, text colour). */
-  .row-flag .flag-icon, .agreement-drift-badge .flag-icon {
+  .row-flag .flag-icon {
     display: inline-block; vertical-align: -1px; margin-right: 3px;
   }
   .row-flag-refund { color: var(--accent); background: var(--accent-faint); border-color: var(--accent-light); }
@@ -182,16 +182,10 @@
     color: var(--accent); background: var(--accent-faint);
     border: 1px solid var(--accent-light); border-radius: 999px; padding: 1px 8px;
   }
-  .agreement-drift-badge {
-    font-size: 11px; font-weight: 600; letter-spacing: 0.01em; cursor: pointer;
-    color: var(--warn, #b8860b); background: var(--paper-warm);
-    border: 1px solid var(--warn, #b8860b); border-radius: 999px; padding: 1px 8px;
-  }
-  .agreement-drift-badge:focus-visible { outline: none; box-shadow: var(--ring); }
 
   /* ── The four views (the shared parts are in tool-views.css) ── */
   .payment-estimate-warning .link-btn { min-height: 0; font-size: inherit; text-decoration: underline; }
-  :is(.own > button, .lt-who, .lt-new, .year-toggle, .agreement-drift-badge):focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
+  :is(.own > button, .lt-who, .lt-new, .year-toggle):focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
 
   /* ── Overview ───────────────────────────────────────────────── */
   .payment-estimate-warning.payment-estimate-warning { margin: 0 0 24px; }
@@ -257,7 +251,6 @@
 
   /* ── Loan & rates ───────────────────────────────────────────── */
   .agreement-summary .agreement-status { font: inherit; letter-spacing: 0; color: inherit; background: none; border: 0; padding: 0; }
-  .agreement-drift-badge { min-height: 32px; }
   .timeline { --lt-bar: 36px; --lt-who: 200px; border-top: 1px solid var(--rule); }
   .timeline > ul { list-style: none; margin: 0; padding: 0; }
   .lt {
@@ -356,7 +349,6 @@
     [data-coming] { flex-wrap: wrap; row-gap: 8px; padding: 14px 0; }
     [data-coming] > .line-text { flex-basis: calc(100% - 34px); }
     [data-coming] > :is(.line-actions, .btn-go, .btn-quiet) { max-width: none; margin-left: 34px; justify-content: flex-start; }
-    .agreement-drift-badge { min-height: 40px; }
     .month-rows .entries { margin-left: 8px; }
     .month-rows > .line { margin-left: 8px; width: calc(100% - 8px); }
     .timeline { --lt-bar: 40px; }
@@ -476,7 +468,7 @@ dialog.bk-dialog:where(:not(.side-panel)) {
 .bk-dialog .checkbox-field { flex-direction: row; align-items: center; gap: 0.55rem; }
 .bk-dialog .checkbox-field input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
 .bk-dialog .checkbox-field span { text-transform: none; font-weight: 550; color: var(--ink-mid); font-size: 13px; letter-spacing: 0; }
-/* Bank-profile modal (plan 109c): convention sections, source labels, drift. */
+/* Bank-profile modal (plan 109c): convention sections, source labels. */
 .bk-dialog .bankprofil-section { margin-top: 1.1rem; }
 .bk-dialog .bankprofil-row-head {
   display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; margin-bottom: 0.45rem;
@@ -489,20 +481,6 @@ dialog.bk-dialog:where(:not(.side-panel)) {
   font-size: 11px; font-weight: 600; color: var(--ink-soft);
   background: var(--paper-warm); border: 1px solid var(--rule); border-radius: 999px; padding: 1px 8px;
 }
-.bk-dialog .bankprofil-suggest {
-  display: inline-flex; align-items: baseline; gap: 0.4rem; flex-wrap: wrap;
-  margin-top: 0.5rem; font-size: 12.5px; color: var(--ink-soft);
-}
-.bk-dialog .bankprofil-evidence {
-  margin-top: 0.5rem; font-size: 12.5px; color: var(--ink-soft);
-}
-.bk-dialog .bankprofil-drift {
-  margin-top: 1rem; padding: 0.6rem 0.8rem; border-radius: 8px;
-  background: var(--paper-warm); border: 1px solid var(--warn, #b8860b);
-  color: var(--warn, #b8860b); font-size: 12.5px; font-weight: 500;
-}
-.bk-dialog .bankprofil-drift p { margin: 0.25rem 0; }
-.bk-dialog .btn-xs { padding: 0.1rem 0.45rem; font-size: 11px; line-height: 1.5; border-radius: 6px; }
 /* Plan 127 §3 — discloses the predecessor close that saving will also perform,
    so the write always matches what the owner was shown. */
 .bk-dialog .rate-transition-note {

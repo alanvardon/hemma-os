@@ -3,7 +3,7 @@ import { derive, type Constants, type Inputs } from '../calc'
 import { computeBudget, type BudgetState, type SalarySubmission } from '../hushallsbudget'
 import { computeContracting } from '../konsult'
 import { buildSettlement, netBalance, type Item } from '../manadsavslut'
-import { bindingStatus, fitBankProfile, resolvePartBalance, totalBalance, type LoanPart, type Payment, type RatePeriod, type Valuation } from '../mortgage'
+import { bindingStatus, resolvePartBalance, totalBalance, type LoanPart, type Payment, type RatePeriod, type Valuation } from '../mortgage'
 import { parseBostadScenarios, salvageMonthEndRows, salvageMortgageRows } from '../persistence-schema'
 import { sanitizePlan } from '../husplanen/plan'
 import { parseSubmission } from '../salary-store'
@@ -66,9 +66,6 @@ describe.each(DAYS)('the demo household on %s', (today) => {
   it('charges interest on what was owed, for the days it was owed', () => {
     // 31 months of 2 700 + 2 650 + 1 400 kr on 4 050 000 kr.
     expect(totalBalance(parts, payments)).toBe(4_050_000 - 31 * 6_750)
-    // The app works the bank's rule out from the charges alone: days / 365, to the öre.
-    const fit = fitBankProfile(parts, periods, payments)
-    expect(fit).toMatchObject({ year_basis: 365, charge_basis: 'days', billing: 'month-end', residual: 0, proven: true })
     for (const part of parts) {
       const own = payments.filter((p) => p.loan_part_id === part.id)
       expect(resolvePartBalance(part, own).balance).toBe(own.filter((p) => p.kind === 'amortization').at(-1)?.balance_after)

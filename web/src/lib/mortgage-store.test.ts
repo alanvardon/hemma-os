@@ -774,13 +774,13 @@ describe('banks & mortgages CRUD (plan 103)', () => {
   // charge_basis missing from COLS.banks is silently dropped, and one missing
   // from NULLABLE_EXPLICIT can never be cleared back to auto.
   it('addBank: persists charge_basis + charge_basis_source and round-trips via list', async () => {
-    const saved = await store.addBank({ label: 'Danske', charge_basis: 'monthly', charge_basis_source: 'detected' })
+    const saved = await store.addBank({ label: 'Danske', charge_basis: 'monthly', charge_basis_source: 'declared' })
     const row = mock().tables.mortgage_banks[0]
     expect(row.charge_basis).toBe('monthly')              // reached the DB column, not dropped by COLS.banks
-    expect(row.charge_basis_source).toBe('detected')
+    expect(row.charge_basis_source).toBe('declared')
     const listed = await store.listBanks()
     expect(listed[0].charge_basis).toBe('monthly')        // read back out of the cloud
-    expect(listed[0].charge_basis_source).toBe('detected')
+    expect(listed[0].charge_basis_source).toBe('declared')
     expect((cache().banks as Bank[])[0].charge_basis).toBe('monthly')
     expect(saved.charge_basis).toBe('monthly')
   })
@@ -799,15 +799,24 @@ describe('banks & mortgages CRUD (plan 103)', () => {
     expect(mock().tables.mortgage_banks[0].charge_basis_source).toBeNull()
   })
 
+  it('a value an earlier version detected is not read, and the next save clears it in the cloud', async () => {
+    mock().tables.mortgage_banks = [bankRow('b1', { revision: 1, charge_basis: 'days', charge_basis_source: 'detected' })]
+    expect((await store.listBanks())[0]).toMatchObject({ charge_basis: null, charge_basis_source: null })
+    await store.updateBank('b1', { billing: 'fixed', billing_source: 'declared' })
+    expect(mock().tables.mortgage_banks[0]).toMatchObject({
+      billing: 'fixed', billing_source: 'declared', charge_basis: null, charge_basis_source: null,
+    })
+  })
+
   it('addBank: a cloud error keeps the räntemodell dirty for replay', async () => {
     mock().control.failing.add('mortgage_banks')
-    await expect(store.addBank({ label: 'Danske', charge_basis: 'monthly', charge_basis_source: 'detected' })).rejects.toBeTruthy()
+    await expect(store.addBank({ label: 'Danske', charge_basis: 'monthly', charge_basis_source: 'declared' })).rejects.toBeTruthy()
     // Durable sync keeps the optimistic row cached + dirty; the value must survive to reach the DB on replay.
     expect((cache().banks as Bank[])[0].charge_basis).toBe('monthly')
     mock().control.failing.delete('mortgage_banks')
     await sync.syncCoordinator.replay()
     expect(mock().tables.mortgage_banks[0].charge_basis).toBe('monthly')
-    expect(mock().tables.mortgage_banks[0].charge_basis_source).toBe('detected')
+    expect(mock().tables.mortgage_banks[0].charge_basis_source).toBe('declared')
     expect(sync.syncCoordinator.isDirty('mortgage_banks')).toBe(false)
   })
 
@@ -823,9 +832,9 @@ describe('banks & mortgages CRUD (plan 103)', () => {
     expect(sync.syncCoordinator.isDirty('mortgage_banks')).toBe(false)
   })
 
-  it('listBanks: a bank row lacking the profile columns falls back to detection without crashing', async () => {
+  it('listBanks: a bank row lacking the profile columns loads without crashing', async () => {
     // Legacy row (plan 103, no profile columns) — must load cleanly with the
-    // fields simply absent, so the forecast falls back to detection.
+    // fields simply absent, so the forecast uses the bank's rules.
     mock().tables.mortgage_banks = [bankRow('b1')]
     const [bank] = await store.listBanks()
     expect(bank.label).toBe('Danske')
@@ -835,165 +844,11 @@ describe('banks & mortgages CRUD (plan 103)', () => {
     expect(bank.charge_basis_source).toBeNull()
   })
 
-  // Plan 128 — the catalogue's curated räntemodell must survive the select
-  // column list and the normaliser (a missing column reads as "unverified").
-  it('listCatalogBanks: round-trips the curated charge_basis and voids a garbage value', async () => {
+  it('listCatalogBanks: says which banks there are, not how they calculate', async () => {
     mock().tables.mortgage_bank_catalog = [
       { id: 'catalog-danske', slug: 'danske', label: 'Danske', year_basis: 360, billing: 'month-end', charge_basis: 'monthly' },
-      { id: 'catalog-legacy', slug: 'legacy', label: 'Legacy' },
-      { id: 'catalog-broken', slug: 'broken', label: 'Broken', charge_basis: 'weekly' },
     ]
-    const rows = await store.listCatalogBanks()
-    expect(rows.find(r => r.id === 'catalog-danske')?.charge_basis).toBe('monthly')
-    expect(rows.find(r => r.id === 'catalog-legacy')?.charge_basis).toBeNull()
-    expect(rows.find(r => r.id === 'catalog-broken')?.charge_basis).toBeNull()
-  })
-})
-
-// ── Plan 128 §3 — auto-persist the fitted bank profile, write-once ───────────
-// The conventions used to be re-derived on every read, so the same figure could
-// move because an import nudged a detector across its threshold. Once the ledger
-// PROVES a profile by replay it is written once, with source 'detected', and
-// read back as stored truth. These pin the three promises that make that safe:
-// a second load writes nothing, a 'declared' field is never overwritten, and a
-// failed write is neither reported as a determined profile nor allowed to stop
-// the pass (or the page).
-describe('autoFitBankProfiles (plan 128 §3)', () => {
-  beforeEach(() => { mem.set(IMPORT_FLAG, '1') })
-
-  // 1 200 000 kr at 3,60 % on a 360-day bankår = 120 kr/dag, billed month-end.
-  // Five replayable intervals, residual 0 — a proven faktisk/360 days profile.
-  const B = 1_200_000
-  const fitPart = (over: Partial<LoanPart> = {}): LoanPart => ({
-    id: 'p1', created_at: CREATED, label: 'Del 1', loan_number: '1',
-    start_balance: B, start_date: '2025-12-31', archived: false, mortgage_id: 'm1', ...over,
-  })
-  const fitMortgage: Mortgage = {
-    id: 'm1', created_at: CREATED, bank_id: 'b1', label: 'Bolån',
-    start_date: '2025-12-31', archived: false, end_date: null,
-  }
-  const fitPeriod: RatePeriod = {
-    id: 'r1', created_at: CREATED, loan_part_id: 'p1',
-    start_date: '2025-01-01', end_date: '2027-12-31', rate: 3.60, rate_type: 'bunden',
-  }
-  const interest = (date: string, amount: number): Payment => ({
-    id: 'i' + date, created_at: CREATED, loan_part_id: 'p1', date, kind: 'interest',
-    description: 'Ränta', amount, balance_after: B, paid_by: 'joint', source: 'import:bank.csv',
-  })
-  const ledger: Payment[] = [
-    interest('2026-01-31', 3720), // opener — interval start only
-    interest('2026-02-28', 3360), // 28 d × 120
-    interest('2026-03-31', 3720), // 31 d × 120
-    interest('2026-04-30', 3600), // 30 d × 120
-    interest('2026-05-31', 3720), // 31 d × 120
-    interest('2026-06-30', 3600), // 30 d × 120
-  ]
-
-  // Load through the sync layer first, exactly as the page does: that both
-  // seeds the cache updateBank patches and registers b1's revision (an update
-  // against an unknown revision conflicts).
-  async function loadBanks(over: Record<string, unknown> = {}): Promise<Bank[]> {
-    mock().tables.mortgage_banks = [bankRow('b1', { revision: 1, ...over })]
-    return store.listBanks()
-  }
-
-  it('writes all three missing conventions in ONE update, with source detected', async () => {
-    const banks = await loadBanks()
-    const written = await store.autoFitBankProfiles(banks, [fitMortgage], [fitPart()], [fitPeriod], ledger)
-
-    expect(written).toHaveLength(1)
-    expect(written[0].written).toEqual({ year_basis: 360, billing: 'month-end', charge_basis: 'days' })
-    expect(written[0].fit).toMatchObject({ covered: 5, residual: 0, proven: true })
-    // The returned bank is the POST-write row, so the caller can patch state.
-    expect(written[0].bank).toMatchObject({ id: 'b1', year_basis: 360, charge_basis: 'days', billing: 'month-end' })
-
-    const row = mock().tables.mortgage_banks[0]
-    expect(row).toMatchObject({
-      year_basis: 360, year_basis_source: 'detected',
-      billing: 'month-end', billing_source: 'detected',
-      charge_basis: 'days', charge_basis_source: 'detected',
-    })
-    // One bank update, not one per field: the row carries a single revision bump.
-    expect(row.revision).toBe(2)
-  })
-
-  it('write-once: the second load writes nothing at all', async () => {
-    const banks = await loadBanks()
-    expect(await store.autoFitBankProfiles(banks, [fitMortgage], [fitPart()], [fitPeriod], ledger)).toHaveLength(1)
-    const revisionAfterFirst = mock().tables.mortgage_banks[0].revision
-
-    // A second page load re-reads the bank — now carrying stored conventions.
-    const reloaded = await store.listBanks()
-    expect(await store.autoFitBankProfiles(reloaded, [fitMortgage], [fitPart()], [fitPeriod], ledger)).toEqual([])
-    expect(mock().tables.mortgage_banks[0].revision).toBe(revisionAfterFirst)
-  })
-
-  it('never overwrites a declared field, even when the fit disagrees with it', async () => {
-    // The owner declared 365; the ledger proves 360. The declaration wins and
-    // is not even part of the patch — only the two unstored fields are written.
-    const banks = await loadBanks({ year_basis: 365, year_basis_source: 'declared' })
-    const written = await store.autoFitBankProfiles(banks, [fitMortgage], [fitPart()], [fitPeriod], ledger)
-
-    expect(written[0].written).toEqual({ billing: 'month-end', charge_basis: 'days' })
-    expect(written[0].written).not.toHaveProperty('year_basis')
-    const row = mock().tables.mortgage_banks[0]
-    expect(row.year_basis).toBe(365)
-    expect(row.year_basis_source).toBe('declared')
-    expect(row.charge_basis).toBe('days')
-  })
-
-  it('treats an already-detected field as stored too — a detected value is never re-fitted', async () => {
-    const banks = await loadBanks({ charge_basis: 'monthly', charge_basis_source: 'detected' })
-    const written = await store.autoFitBankProfiles(banks, [fitMortgage], [fitPart()], [fitPeriod], ledger)
-
-    expect(written[0].written).toEqual({ year_basis: 360, billing: 'month-end' })
-    expect(mock().tables.mortgage_banks[0].charge_basis).toBe('monthly')
-  })
-
-  it('a failed write neither throws, nor reports a determined profile, nor corrupts the cloud row', async () => {
-    const banks = await loadBanks()
-    mock().control.failing.add('mortgage_banks')
-
-    // No rejection reaches the page, and nothing is reported as written.
-    expect(await store.autoFitBankProfiles(banks, [fitMortgage], [fitPart()], [fitPeriod], ledger)).toEqual([])
-    // The cloud row is untouched — no partial profile, no bumped revision.
-    expect(mock().tables.mortgage_banks[0]).toMatchObject({ id: 'b1', revision: 1 })
-    expect(mock().tables.mortgage_banks[0].year_basis ?? null).toBeNull()
-    expect(mock().tables.mortgage_banks[0].charge_basis ?? null).toBeNull()
-
-    // The write rides the ordinary durable outbox, so it is retried on replay
-    // rather than lost — the next load would write it anyway if it did not.
-    mock().control.failing.delete('mortgage_banks')
-    await sync.syncCoordinator.replay()
-    expect(mock().tables.mortgage_banks[0].charge_basis_source).toBe('detected')
-  })
-
-  it('writes nothing for a bank whose parts are all archived', async () => {
-    const banks = await loadBanks()
-    const written = await store.autoFitBankProfiles(
-      banks, [fitMortgage], [fitPart({ archived: true })], [fitPeriod], ledger,
-    )
-    expect(written).toEqual([])
-    expect(mock().tables.mortgage_banks[0]).toMatchObject({ revision: 1 })
-    expect(mock().tables.mortgage_banks[0].charge_basis ?? null).toBeNull()
-  })
-
-  it('writes nothing when the evidence is too thin to prove a profile', async () => {
-    const banks = await loadBanks()
-    // Two charges → one replayable interval; `proven` needs at least four.
-    const written = await store.autoFitBankProfiles(
-      banks, [fitMortgage], [fitPart()], [fitPeriod], ledger.slice(0, 2),
-    )
-    expect(written).toEqual([])
-    expect(mock().tables.mortgage_banks[0]).toMatchObject({ revision: 1 })
-  })
-
-  it('writes nothing when no rate period covers the charges (fit returns null)', async () => {
-    const banks = await loadBanks()
-    const written = await store.autoFitBankProfiles(banks, [fitMortgage], [fitPart()], [], ledger)
-    expect(written).toEqual([])
-    expect(mock().tables.mortgage_banks[0]).toMatchObject({ revision: 1 })
-    expect(mock().tables.mortgage_banks[0].year_basis ?? null).toBeNull()
+    expect(await store.listCatalogBanks()).toEqual([{ id: 'catalog-danske', slug: 'danske', label: 'Danske' }])
   })
 })
 

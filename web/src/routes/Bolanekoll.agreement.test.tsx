@@ -5,8 +5,7 @@
 // requirements the plan calls out for this stage:
 //   1. the card renders the agreement header with nested parts and NO inline
 //      Bankår/Avisering controls;
-//   2. the drift badge appears exactly when effectiveBankProfile().drift is
-//      non-empty, and opens the profile modal;
+//   2. the profile modal shows the rules of the agreement's bank;
 //   3. profile-save FAILURE keeps the modal open and shows the error (the user
 //      must see it — a throwing store is not enough);
 //   4. profile-save SUCCESS persists the lock (updateBank gets source 'declared').
@@ -17,7 +16,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import Bolanekoll from './Bolanekoll'
 import * as Store from '../lib/mortgage-store'
 import { defaultSettings } from '../lib/mortgage'
-import type { Bank, LoanPart, Mortgage, Payment, RatePeriod, Valuation } from '../lib/mortgage'
+import type { Bank, LoanPart, Mortgage, Payment, Valuation } from '../lib/mortgage'
 import { chooseAgreement, openFigure, openLedger, openPart, openView } from '../test/bolanekoll'
 import { installNativeDialog } from '../test/nativeDialog'
 
@@ -69,7 +68,7 @@ beforeEach(() => {
   vi.mocked(Store.listBanks).mockResolvedValue([bank])
   vi.mocked(Store.listMortgages).mockResolvedValue([agreement])
   vi.mocked(Store.listCatalogBanks).mockResolvedValue([
-    { id: 'catalog-danske', slug: 'danske', label: 'Danske', year_basis: null, billing: null },
+    { id: 'catalog-danske', slug: 'danske', label: 'Danske' },
   ])
 })
 
@@ -100,53 +99,12 @@ describe('Bolanekoll — agreement card (plan 109c Stage 1)', () => {
     expect(screen.getByRole('menuitem', { name: 'Tidigare avtal' })).toBeInTheDocument()
   })
 
-  it('does NOT show the drift badge when the effective profile has no drift', async () => {
+  it('shows the rules of the bank in the profile modal', async () => {
     renderBolanekoll()
     await openView('loan')
-    expect(screen.queryByRole('button', { name: /Villkor avviker/ })).not.toBeInTheDocument()
-  })
-
-  it('shows the drift badge when detection contradicts a locked value, and opens the profile modal', async () => {
-    const lockedBank: Bank = { ...bank, year_basis: 365, year_basis_source: 'declared' }
-    // Plan 128 — drift is raised by the REPLAY fitter, not the old threshold
-    // learner, so the ledger has to actually reproduce a /360 bank: 1 000 000 kr
-    // at 3,60 % is exactly 100 kr/day under /360 (98,63 under /365), and the
-    // five month-end charges below replay to a 0 kr residual over 4 intervals —
-    // the fitter's proof — while the lock says 365.
-    const periods: RatePeriod[] = [
-      { id: 'r1', created_at: '2026-01-01', loan_part_id: 'p1', start_date: '2024-03-01', end_date: '2025-02-28', rate: 3.6, rate_type: 'bunden' },
-      { id: 'r2', created_at: '2026-01-01', loan_part_id: 'p1', start_date: '2025-03-01', end_date: '2026-02-28', rate: 3.6, rate_type: 'bunden' },
-    ]
-    const charges: Array<[string, number]> = [
-      ['2024-04-30', 3000],                     // no preceding row — not replayed
-      ['2024-05-31', 3100], ['2024-06-30', 3000], // 31 d · 30 d
-      ['2024-07-31', 3100], ['2024-08-31', 3100], // 31 d · 31 d
-    ]
-    const payments: Payment[] = charges.map(([d, amount], i) => ({
-      id: 'int' + i, created_at: d, loan_part_id: 'p1', date: d, kind: 'interest',
-      description: 'Ränta', amount, balance_after: 1_000_000, paid_by: 'joint', source: 'import', is_insats: false,
-    }))
-    vi.mocked(Store.cachedSnapshot).mockReturnValue({
-      version: 6, banks: [lockedBank], mortgages: [agreement],
-      loan_parts: [part], payments, valuations: [], rate_periods: periods, contributions: [],
-      settings: defaultSettings(),
-    })
-    vi.mocked(Store.listBanks).mockResolvedValue([lockedBank])
-    vi.mocked(Store.listPayments).mockResolvedValue(payments)
-    vi.mocked(Store.listRatePeriods).mockResolvedValue(periods)
-    const user = userEvent.setup()
-    renderBolanekoll()
-
-    await openView('loan')
-    const badge = await screen.findByRole('button', { name: /Villkor avviker/ })
-    await user.click(badge)
-    // The modal opens with the full drift explanation.
-    const dialog = screen.getByRole('dialog', { name: 'Bankprofil' })
-    expect(within(dialog).getByRole('heading', { name: /Bankprofil/ })).toBeInTheDocument()
-    expect(within(dialog).getByText(/tyder tydligt på/)).toBeInTheDocument()
-    // Plan 128 Stage 5 — the replay evidence behind the drift is visible in the
-    // same modal, wired all the way from Bolanekoll.tsx's fitBankProfile memo.
-    expect(within(dialog).getByText(/Modellen återskapar bankens 4 senaste debiteringar inom 0 kr\./)).toBeInTheDocument()
+    await chooseAgreement('Bankprofil')
+    const dialog = await screen.findByRole('dialog', { name: 'Bankprofil' })
+    expect(within(dialog).getByText('Bankens regler: 30 dagar/mån')).toBeInTheDocument()
   })
 })
 
@@ -245,18 +203,13 @@ describe('Bolanekoll — bank profile modal save (plan 109c Stage 1)', () => {
     expect(dialog.open).toBe(false)
   })
 
-  it('locking one field never nulls out a sibling field the owner did not touch (plan 128 write-once, Stage 6 finding)', async () => {
-    // billing/charge_basis already hold an undeclared 'detected' value (a
-    // prior auto-fit) — both controls open on Auto since only 'declared'
-    // pre-selects a segment. Locking ONLY year_basis must not resend billing/
-    // charge_basis as null: found live in the dev environment, where saving
-    // any one field silently erased the other two's auto-fitted provenance.
-    const fittedBank: Bank = {
-      ...bank, billing: 'month-end', billing_source: 'detected', charge_basis: 'days', charge_basis_source: 'detected',
+  it('saving one field does not touch the fields the owner left alone', async () => {
+    const chosenBank: Bank = {
+      ...bank, billing: 'month-end', billing_source: 'declared', charge_basis: 'days', charge_basis_source: 'declared',
     }
-    vi.mocked(Store.listBanks).mockResolvedValue([fittedBank])
+    vi.mocked(Store.listBanks).mockResolvedValue([chosenBank])
     vi.mocked(Store.updateBank).mockClear() // isolate from earlier tests' accumulated calls on this shared mock
-    vi.mocked(Store.updateBank).mockResolvedValueOnce({ ...fittedBank, year_basis: 365, year_basis_source: 'declared' })
+    vi.mocked(Store.updateBank).mockResolvedValueOnce({ ...chosenBank, year_basis: 365, year_basis_source: 'declared' })
     const user = userEvent.setup()
     renderBolanekoll()
 

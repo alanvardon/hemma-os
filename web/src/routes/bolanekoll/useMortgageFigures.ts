@@ -14,10 +14,10 @@ import {
   equityTimeline, plannedAmortization, effectiveDeclaredAmortization, projectDebt, projectMilestones, monthlyCost,
   expectedCharges, forecastInterest, hasChargeInMonth, pendingChargeSeries, stalePredictedRows,
   reconcileBalance,
-  bankForPart, suggestBankProfile, effectiveBankProfile, fitBankProfile,
+  effectiveBankProfile,
   upcomingRatePeriods,
 } from '../../lib/mortgage'
-import type { Owner, ExpectedCharge, Mortgage, CatalogBank, EffectiveBankProfile } from '../../lib/mortgage'
+import type { Owner, ExpectedCharge, Mortgage, EffectiveBankProfile } from '../../lib/mortgage'
 import { parseScenarioRate } from './format'
 import { m as bk } from './messages'
 import { fmtPct, monthLabelFor } from './shared'
@@ -41,7 +41,7 @@ export function useMortgageFigures({ workspace, today, valuesUnknown, extraAmort
   const t = useMessages(bk)
   const { lang } = useLang()
   const {
-    state: { banks, catalogBanks, mortgages, parts, payments, valuations, periods, contributions, settings },
+    state: { banks, mortgages, parts, payments, valuations, periods, contributions, settings },
     selection: { activeMortgage, activeBank },
   } = workspace
 
@@ -164,39 +164,12 @@ export function useMortgageFigures({ workspace, today, valuesUnknown, extraAmort
   // Expected next charge (plan 23): arithmetic from stored data — balance ×
   // rate × days/365 — calibrated against the real charge history. Read-only
   // here; writes happen only via the explicit log button / import supersede.
-  // Plan 104 — thread the bank entities (and the full part list) into the
-  // forecast so a declared lock overrides detection AND the year-basis learner
-  // can pool evidence across all of a bank's parts (phase 2). Plan 126 adds the
-  // catalogue rows so the forecast resolves the SAME effectiveBankProfile the
-  // Bankvillkor panel displays — without them a curated catalogue convention
-  // would be shown in the UI but silently ignored when pricing the charge.
-  const forecastOpts = useMemo(() => ({ banks, mortgages, parts: activeViewParts, catalogBanks }),
-    [banks, mortgages, activeViewParts, catalogBanks])
+  // The agreements and banks tell the forecast which bank's rules to use.
+  const forecastOpts = useMemo(() => ({ banks, mortgages, parts: activeViewParts }), [banks, mortgages, activeViewParts])
   const prognos = useMemo(() => expectedCharges(activeViewParts, periods, activeViewPayments, forecastOpts), [activeViewParts, periods, activeViewPayments, forecastOpts])
-  // Plan 104 (phase 2) — the parts on the active bank, the learner's suggestion
-  // for them, and any drift between a declared lock and the fresh evidence.
-  const activeBankParts = useMemo(
-    () => activeBank ? parts.filter(p => bankForPart(p, mortgages, banks)?.id === activeBank.id) : [],
-    [activeBank, parts, mortgages, banks])
-  const bankSuggestion = useMemo(
-    () => activeBank ? suggestBankProfile(activeBankParts, periods, payments) : null,
-    [activeBank, activeBankParts, periods, payments])
-  // Plan 109b/c — the catalogue row backing the active bank, and the resolved
-  // effective profile (declared lock > confident detection > catalogue > default)
-  // with any convention drift. Drift drives the card badge; the full explanation
-  // lives in the bank-profile modal.
-  const activeCatalog = useMemo<CatalogBank | null>(
-    () => activeBank?.catalog_id ? (catalogBanks.find(c => c.id === activeBank.catalog_id) ?? null) : null,
-    [activeBank, catalogBanks])
   const effectiveProfile = useMemo<EffectiveBankProfile | null>(
-    () => activeBank ? effectiveBankProfile(activeBank, activeCatalog, activeBankParts, periods, payments) : null,
-    [activeBank, activeCatalog, activeBankParts, periods, payments])
-  // Plan 128 Stage 5 — the replay evidence behind the resolved profile, shown
-  // in the Bankprofil modal so the residual is visible whether or not the fit
-  // has actually been persisted.
-  const activeBankFit = useMemo(
-    () => activeBank ? fitBankProfile(activeBankParts, periods, payments) : null,
-    [activeBank, activeBankParts, periods, payments])
+    () => activeBank ? effectiveBankProfile(activeBank) : null,
+    [activeBank])
   // How many agreements point at the active bank profile — so the modal can make
   // its household-wide reuse clear when a lock would affect several avtal.
   const agreementCount = useMemo(
@@ -236,7 +209,7 @@ export function useMortgageFigures({ workspace, today, valuesUnknown, extraAmort
     const hasPayments = paymentsForMortgage(payments, parts, activeMortgage.id).length > 0
     return !hasPeriods && !hasPayments
   }, [activeMortgage, bankChangePredecessor, activeAgreementParts, periods, payments, parts])
-  const forecast = useMemo(() => forecastInterest(activeViewParts, periods, activeViewPayments), [activeViewParts, periods, activeViewPayments])
+  const forecast = useMemo(() => forecastInterest(activeViewParts, periods, activeViewPayments, 12, forecastOpts), [activeViewParts, periods, activeViewPayments, forecastOpts])
   // The next UNCOVERED charge per part: once a month is fully logged (or
   // imported), the Nästa avisering block rolls forward to the following month
   // rather than going quiet — there is always a next avisering to look at.
@@ -261,7 +234,7 @@ export function useMortgageFigures({ workspace, today, valuesUnknown, extraAmort
     return out
   }
   const pendingEntries = useMemo(() => pendingCharges.flatMap(r =>
-    chargeEntries(r).filter(e => !hasChargeInMonth(payments, r.loan_part_id, r.next_date, e.kind))),
+    chargeEntries(r).filter(e => !hasChargeInMonth(payments, r.loan_part_id, r.next_date, e.kind, r.billing))),
   [pendingCharges, payments])  // eslint-disable-line react-hooks/exhaustive-deps -- chargeEntries is pure
   // The months AFTER the loggable one — a read-only preview of the coming
   // year's avier (each month at the rate of the period covering it, balance
@@ -276,7 +249,7 @@ export function useMortgageFigures({ workspace, today, valuesUnknown, extraAmort
   // Förväntade rows logged with an OLDER model keep their logged amounts —
   // nothing rewrites ledger rows on visit. Surface the drift with an explicit
   // one-click refresh instead (each entry carries the corrected values).
-  const staleRows = useMemo(() => stalePredictedRows(activeViewParts, periods, activeViewPayments), [activeViewParts, periods, activeViewPayments])
+  const staleRows = useMemo(() => stalePredictedRows(activeViewParts, periods, activeViewPayments, forecastOpts), [activeViewParts, periods, activeViewPayments, forecastOpts])
 
   const reconcile = useMemo(() => reconcileBalance(activeViewParts, activeViewPayments).filter(r => {
     if (r.drift == null || r.start_balance == null) return false
@@ -344,7 +317,7 @@ export function useMortgageFigures({ workspace, today, valuesUnknown, extraAmort
     // Coming charges
     prognos, forecast, pendingCharges, pendingEntries, futureEntries, staleRows,
     // Bank profile and bank change
-    bankSuggestion, effectiveProfile, activeBankFit, agreementCount, canRevertBankChange,
+    forecastOpts, effectiveProfile, agreementCount, canRevertBankChange,
     // People
     identityView, me, other, mappedSlot, isSelf, isOther, ownerName,
   }

@@ -1,7 +1,7 @@
 // Plan 23 — expected next charge: forecast + reconcile + predicted-row matching.
 // Every expected number is hand-computed with the arithmetic shown in the
-// comment next to it. Plan 126 replaced rate selection with two rate-driven
-// branches, so there are now exactly two formulas in this file:
+// comment next to it. Two formulas are used in this file (30/360 and the rules
+// of each bank are in bank-rules.test.ts):
 //
 //   charge_basis 'days'    → balance × rate/100 × days / year_basis
 //   charge_basis 'monthly' → balance × rate/100 / 12 × period_months
@@ -18,7 +18,7 @@ import {
   matchPredictedRows, hasChargeInMonth, pendingCharge, pendingChargeSeries, partBalance,
   stalePredictedRows, makeLoanPart, effectiveDeclaredAmortization, declaredMonthlyAmortization,
   projectMilestones, makeBank,
-  learnYearBasis, suggestBankProfile, effectiveBankProfile, profileBilling, strictRatePeriodCoverage,
+  strictRatePeriodCoverage,
   partsMissingRateTerms, partsMissingCurrentRateTerms, intervalRateSegments,
 } from './mortgage'
 import type { LoanPart, Payment, RatePeriod, Bank, Mortgage } from './mortgage'
@@ -67,7 +67,7 @@ describe('expectedCharge', () => {
     expect(c.interest).toBe(3000)
     expect(c.amortization).toBe(0)                  // interest-only: balance flat
     expect(c.gross).toBe(3000)
-    // Plan 126: no declared/detected day-count convention for this bank, so the
+    // Plan 126: no rules or declared day-count convention for this bank, so the
     // arithmetic ran on the generic Swedish 365 default → the CONVENTION is
     // assumed (the rate is not).
     expect(c.year_basis).toBe(365)
@@ -109,35 +109,21 @@ describe('expectedCharge', () => {
       period({ end_date: '2026-05-31', rate: 3.53 }),
       period({ id: 'r2', start_date: '2026-06-01', end_date: null, rate: 4.20, rate_type: 'rörlig' }),
     ]
-    const c = expectedCharge(part(), periods, flat)!
+    const c = expectedCharge(bankPart(), periods, flat, declaredOpts({ charge_basis: 'monthly', charge_basis_source: 'declared' }))!
     expect(c.charge_basis).toBe('monthly')
     expect(c.next_date).toBe('2026-07-01')
     expect(c.rate).toBe(4.20)                       // Sats — NOT reverse-engineered from 3 971 kr
     // Belopp: 1 350 000 × 4.20/100 / 12 × 1 = 56 700 / 12 = 4 725 exactly.
     // (The old rate-blind branch would still have predicted 3 971 kr.)
     expect(c.interest).toBe(4725)
-    // No year basis appears in the monthly arithmetic — but plan 128 counts the
-    // CHOICE of the flat-monthly branch as a convention in its own right, and
-    // this bank has no profile at all: the basis came from the interim
-    // per-ledger heuristic, which resolves as 'default'.
-    expect(c.confidence).toBe('assumed')
-    // Storing the räntemodell is what buys 'exact' — same arithmetic, known
-    // convention.
-    const known = expectedCharge(bankPart(), periods, flat,
-      declaredOpts({ charge_basis: 'monthly', charge_basis_source: 'declared' }))!
-    expect(known.charge_basis).toBe('monthly')
-    expect(known.interest).toBe(4725)
-    expect(known.confidence).toBe('exact')
+    expect(c.confidence).toBe('exact')
   })
 
   it('PLAN 126 exposure: a /360 bank undershoots by 360/365 until its basis is declared', () => {
     // Bank bills listed 3.50 % on a 360-day basis: charge = 1 000 000 × 0.035 × days/360.
     //   31 d → 3 013.89 · 30 d → 2 916.67.
-    // The forecast no longer absorbs that convention into a derived rate. With
-    // no declared lock and too thin an evidence base to detect one confidently,
-    // it runs the listed rate on the Swedish 365 default and is ~1,4 % cold —
-    // the exposure plan 126 accepts and plan 128 closes. Declaring the basis
-    // recovers the bank's own number to the öre.
+    // A bank without rules runs on the Swedish 365 default and is ~1,4 % cold
+    // here. Declaring the basis recovers the bank's own number to the öre.
     const pays = [
       interestRow('2026-03-27', 3013.89),
       interestRow('2026-04-27', 3013.89),
@@ -156,8 +142,8 @@ describe('expectedCharge', () => {
     expect(declared.year_basis).toBe(360)
     // 1 000 000 × 3.50/100 × 30/360 = 35 000 / 12 = 2 916.666… → 2 916.67 — the bank's charge
     expect(declared.interest).toBe(2916.67)
-    // The AMOUNT is now the bank's own, but plan 128 scores both day-count
-    // conventions: the räntemodell is still only the interim ledger reading.
+    // The AMOUNT is now the bank's own, but the räntemodell is still only the
+    // default.
     expect(declared.confidence).toBe('assumed')
     const fullyDeclared = expectedCharge(bankPart(), [period({ rate: 3.50 })], pays,
       declaredOpts({ year_basis: 360, year_basis_source: 'declared', charge_basis: 'days', charge_basis_source: 'declared' }))!
@@ -223,9 +209,7 @@ describe('expectedCharge', () => {
   it('PLAN 126: confidence tracks the CONVENTIONS, not the binding', () => {
     // A live bunden binding used to read 'exact'. It no longer does: the rate
     // was never in doubt (it is contractual either way) — what is in doubt is
-    // the day-count year, and this bank has neither a declared lock nor a
-    // confident detection (CLEAN reads as a clean /365 ledger, and 365 is the
-    // null hypothesis, never itself "confident").
+    // the day-count year, and this bank has neither rules nor a declared choice.
     const bunden = period({ rate_type: 'bunden', end_date: '2027-12-31' })
     expect(expectedCharge(part(), [bunden], CLEAN)!.confidence).toBe('assumed')
     // Declaring the conventions — for a rörlig part, note — is what buys
@@ -575,15 +559,13 @@ describe('two-segment split at a rate boundary (plan 126 §4)', () => {
       period({ end_date: '2026-06-15', rate: 3.53 }),
       period({ id: 'r2', start_date: '2026-06-16', end_date: null, rate: 4.20 }),
     ]
-    const c = expectedCharge(part(), periods, flat)!
+    const c = expectedCharge(bankPart(), periods, flat, declaredOpts({ charge_basis: 'monthly', charge_basis_source: 'declared' }))!
     expect(c.charge_basis).toBe('monthly')
     expect(c.next_date).toBe('2026-07-01')
     expect(c.days).toBe(30)
     expect(c.rate).toBeCloseTo(116.62 / 30, 10)
     expect(c.interest).toBe(4373.25)
-    // Still no year basis in the arithmetic — but the räntemodell itself is
-    // only the interim ledger reading on this profile-less bank (plan 128).
-    expect(c.confidence).toBe('assumed')
+    expect(c.confidence).toBe('exact')
   })
 
   it('rolled preview months carry the SUCCESSOR rate forward, not the blend', () => {
@@ -644,7 +626,7 @@ describe('two-segment split at a rate boundary (plan 126 §4)', () => {
       period({ end_date: '2026-06-15', rate: 3.53 }),
       period({ id: 'r2', start_date: '2026-06-16', end_date: null, rate: 4.20 }),
     ]
-    const series = pendingChargeSeries(part(), periods, flat, 2)
+    const series = pendingChargeSeries(bankPart(), periods, flat, 2, declaredOpts({ charge_basis: 'monthly', charge_basis_source: 'declared' }))
     expect(series[0].interest).toBe(4373.25)
     expect(series[1].rate).toBe(4.20)
     expect(series[1].interest).toBe(4725)
@@ -742,16 +724,10 @@ describe('two-segment split at a rate boundary (plan 126 §4)', () => {
   })
 })
 
-describe('flat-monthly billing (30/360 banks)', () => {
-  // Danske-style: ränta = balance × rate/12 every month — the charge does NOT
-  // scale with the interval's day count (3 971 kr in a 30-day month AND a
-  // 31-day month). The days/365 model would wobble ±3 % month to month and,
-  // worse, amplify any charge-day noise in the ledger (a 56-day interval →
-  // +86 %). Detection is unchanged (trailing intervals whose charges stay flat
-  // while day counts differ); plan 126 changed what happens next: instead of
-  // extrapolating the LAST CHARGE scaled by the balance step, the branch prices
-  // the entered rate — balance × rate/100 / 12 × period_months. The two agree
-  // to the rounding of the listed rate (3 971,25 vs the billed 3 971 at 3,53 %).
+describe('flat-monthly billing', () => {
+  // ränta = balance × rate/12 every month: the charge does NOT scale with the
+  // interval's day count (3 971 kr in a 30-day month AND a 31-day month).
+  const monthly = declaredOpts({ charge_basis: 'monthly', charge_basis_source: 'declared' })
   const B = 1_350_000
   // 3 971 × 12 / 1 350 000 = 3,5298 % → the owner enters 3,53 %.
   const listed = () => period({ rate: 3.53 })
@@ -767,7 +743,7 @@ describe('flat-monthly billing (30/360 banks)', () => {
   }
 
   it('an interest-only part prices rate/12 flat — no day-count wobble', () => {
-    const c = expectedCharge(part(), [listed()], flatRows())!
+    const c = expectedCharge(bankPart(), [listed()], flatRows(), monthly)!
     expect(c.charge_basis).toBe('monthly')
     expect(c.next_date).toBe('2026-07-01')
     // 1 350 000 × 3.53/100 / 12 × 1 = 47 655 / 12 = 3 971,25 — NOT 3 971 × 30/31.
@@ -777,15 +753,8 @@ describe('flat-monthly billing (30/360 banks)', () => {
     expect(c.betalning).toBe(3971.25)
     expect(c.amortization).toBe(0)
     expect(c.rate).toBe(3.53)                       // Sats is the listed rate, reported as-is
-    // No year basis is used on this branch, but the branch itself was chosen by
-    // the interim ledger heuristic — an unknown convention (plan 128).
-    expect(c.confidence).toBe('assumed')
-    // With the räntemodell stored, the same flat month reads exact.
-    const known = expectedCharge(bankPart(), [listed()], flatRows(),
-      declaredOpts({ charge_basis: 'monthly', charge_basis_source: 'detected' }))!
-    expect(known.charge_basis).toBe('monthly')
-    expect(known.interest).toBe(3971.25)
-    expect(known.confidence).toBe('exact')
+    // No year basis is used, so the declared räntemodell is all it takes.
+    expect(c.confidence).toBe('exact')
   })
 
   it('rak amortering: the charge steps down with the balance, golden to the öre', () => {
@@ -800,7 +769,7 @@ describe('flat-monthly billing (30/360 banks)', () => {
       pays.push(interestRow(d, charges[i], { id: 'i' + i, balance_after: bal }))
       pays.push(interestRow(d, charges[i] + 10_000, { id: 'b' + i, kind: 'payment', description: 'Betalning', balance_after: bal }))
     })
-    const c = expectedCharge(part(), [period({ rate: 3.60 })], pays)!
+    const c = expectedCharge(bankPart(), [period({ rate: 3.60 })], pays, monthly)!
     expect(c.charge_basis).toBe('monthly')
     expect(c.balance).toBe(1_460_000)
     expect(c.amortization).toBe(10_000)
@@ -812,7 +781,7 @@ describe('flat-monthly billing (30/360 banks)', () => {
     expect(c.rate).toBe(3.6)
 
     // Rolling holds the pattern: each month −10 000 kr saldo, ränta × B'/B.
-    const s = pendingChargeSeries(part(), [period({ rate: 3.60 })], pays)
+    const s = pendingChargeSeries(bankPart(), [period({ rate: 3.60 })], pays, 12, monthly)
     expect(s[1].balance).toBe(1_450_000)
     expect(s[1].interest).toBe(4350)                // 4 380 × 1 450 / 1 460
     expect(s[1].betalning).toBe(14_350)
@@ -832,7 +801,7 @@ describe('flat-monthly billing (30/360 banks)', () => {
       interestRow('2026-05-01', 3971, { id: 'n1', balance_after: B }),
       interestRow('2026-06-01', 3971, { id: 'n2', balance_after: B }),
     ]
-    const c = expectedCharge(part(), [listed()], noisy)!
+    const c = expectedCharge(bankPart(), [listed()], noisy, monthly)!
     expect(c.next_date).toBe('2026-07-01')          // anchored to where the bank now bills
     expect(c.days).toBe(30)                         // one month — the phantom 56-day interval is gone
     expect(c.charge_basis).toBe('monthly')
@@ -841,76 +810,20 @@ describe('flat-monthly billing (30/360 banks)', () => {
     expect(c.interest).toBe(3971.25)
   })
 
-  it('a bank whose charges track the day count keeps the days/365 model', () => {
-    // CLEAN charges are exactly 100 kr × days — proportional to the interval —
-    // so the flat-monthly detection must NOT fire.
-    const c = expectedCharge(part(), [period()], CLEAN)!
+  it('the payments never decide the räntemodell: only a declared one or the bank’s rules do', () => {
+    // flatRows are the same amount every month, and the bank still has no rules.
+    const c = expectedCharge(bankPart(), [listed()], flatRows(), declaredOpts({}))!
     expect(c.charge_basis).toBe('days')
-    expect(c.interest).toBe(3000)
+    // 1 350 000 × 3.53/100 × 30/365 = 47 655 × 30/365 = 3 916,8493… → 3 916,85
+    expect(c.interest).toBe(3916.85)
+    expect(c.confidence).toBe('assumed')
   })
 
-  // ── The STORED räntemodell outranks the ledger heuristic (plan 128) ────────
-  // `chargeBasis` reads the last few intervals and asks "did the charge move
-  // with the day count?". That is plan 126's interim source and survives only
-  // for a bank whose profile says nothing. Once the räntemodell is stored —
-  // declared by the owner or fitted and persisted by autoFitBankProfiles — the
-  // forecast runs the bank's actual model, whatever this ledger's trailing
-  // intervals happen to look like.
-  describe('the stored räntemodell outranks the ledger heuristic', () => {
-    it('a stored monthly basis prices a day-count-shaped ledger as a flat month', () => {
-      // CLEAN reads as 'days' to the heuristic (100 kr × days, exactly). The
-      // bank's stored profile says otherwise and wins.
-      expect(expectedCharge(part(), [period()], CLEAN)!.charge_basis).toBe('days')
-      const c = expectedCharge(bankPart(), [period()], CLEAN,
-        declaredOpts({ charge_basis: 'monthly', charge_basis_source: 'detected' }))!
-      expect(c.charge_basis).toBe('monthly')
-      expect(c.next_date).toBe('2026-07-27')
-      // 1 000 000 × 3.65/100 / 12 × 1 = 36 500 / 12 = 3 041,666… → 3 041,67
-      // (the days model would have priced the 30-day interval at 3 000).
-      expect(c.interest).toBe(3041.67)
-      // The monthly formula consumes no year basis, and the one convention it
-      // does consume is stored → exact.
-      expect(c.confidence).toBe('exact')
-    })
-
-    it('a stored days basis prices a flat-looking ledger per day', () => {
-      // The mirror image: flatRows reads as 'monthly' to the heuristic.
-      expect(expectedCharge(part(), [listed()], flatRows())!.charge_basis).toBe('monthly')
-      const c = expectedCharge(bankPart(), [listed()], flatRows(),
-        declaredOpts({ charge_basis: 'days', charge_basis_source: 'declared' }))!
-      expect(c.charge_basis).toBe('days')
-      expect(c.days).toBe(30)
-      // 1 350 000 × 3.53/100 × 30/365 = 47 655 × 30/365 = 3 916,8493… → 3 916,85
-      expect(c.interest).toBe(3916.85)
-      // …but the bankår is still unknown on this bank, and the days branch
-      // consumes it, so the charge is honest about being assumed.
-      expect(c.confidence).toBe('assumed')
-      expect(expectedCharge(bankPart(), [listed()], flatRows(), declaredOpts({
-        charge_basis: 'days', charge_basis_source: 'declared',
-        year_basis: 365, year_basis_source: 'detected',
-      }))!.confidence).toBe('exact')
-    })
-
-    it('every rolled month inherits the stored basis, not a fresh reading per roll', () => {
-      const s = pendingChargeSeries(bankPart(), [period()], CLEAN, 6,
-        declaredOpts({ charge_basis: 'monthly', charge_basis_source: 'detected' }))
-      expect(s.length).toBeGreaterThan(2)
-      expect(s.every(r => r.charge_basis === 'monthly')).toBe(true)
-      expect(s.every(r => r.interest === 3041.67)).toBe(true)   // flat: no day-count wobble
-    })
-
-    it('a catalogue räntemodell also outranks the heuristic; only a profile-less bank falls back to it', () => {
-      const catalogued = expectedCharge(bankPart(), [period()], CLEAN, {
-        ...declaredOpts({ catalog_id: 'cat-x' }),
-        catalogBanks: [{ id: 'cat-x', label: 'Katalogbanken', charge_basis: 'monthly' }],
-      })!
-      expect(catalogued.charge_basis).toBe('monthly')
-      // A catalogue value is a generic default for the bank, not the
-      // household's own evidence, so the charge stays 'assumed'.
-      expect(catalogued.confidence).toBe('assumed')
-      // Nothing stored, nothing catalogued → plan 126's interim ledger reading.
-      expect(expectedCharge(bankPart(), [period()], CLEAN, declaredOpts({}))!.charge_basis).toBe('days')
-    })
+  it('every rolled month has the same basis', () => {
+    const s = pendingChargeSeries(bankPart(), [period()], CLEAN, 6, monthly)
+    expect(s.length).toBeGreaterThan(2)
+    expect(s.every(r => r.charge_basis === 'monthly')).toBe(true)
+    expect(s.every(r => r.interest === 3041.67)).toBe(true)   // 36 500 / 12: no day-count wobble
   })
 })
 
@@ -942,13 +855,14 @@ describe('billing-day change (days-basis bank)', () => {
   })
 })
 
-describe('end-of-month billing (Danske: last day of month, weekend-rolled)', () => {
+describe('end-of-month billing, declared for a bank without rules', () => {
   // This bank charges on the LAST day of each month, pushed to the next banking
   // day when month-end is a weekend — so the ledger dates land on the 28th–31st
   // OR on the 1st–2nd of the next month (a rolled month-end), never a fixed
   // mid-month day. Charges are 100 kr × interval days (days basis, 3.65 %).
   //   31 Jan (Sat) → 2 Feb · 28 Feb (Sat) → 2 Mar · 31 Mar · 30 Apr ·
   //   31 May (Sun) → 1 Jun · 30 Jun
+  const monthEnd = declaredOpts({ billing: 'month-end', billing_source: 'declared' })
   const eom = [
     interestRow('2026-02-02', 3100, { id: 'e0' }),          // Jan month-end, rolled Sat→Mon (seed)
     interestRow('2026-03-02', 2800, { id: 'e1' }),          // Feb, rolled: 28 d → 2 800
@@ -959,7 +873,7 @@ describe('end-of-month billing (Danske: last day of month, weekend-rolled)', () 
   ]
 
   it('predicts the last day of next month, not a fixed day-of-month', () => {
-    const c = expectedCharge(part(), [period()], eom)!
+    const c = expectedCharge(bankPart(), [period()], eom, monthEnd)!
     expect(c.charge_basis).toBe('days')
     expect(c.next_date).toBe('2026-07-31')                  // month-end, NOT ~the 30th the day-mode would pick
     expect(c.days).toBe(31)                                 // full July accrual (30 Jun → 31 Jul)
@@ -967,7 +881,7 @@ describe('end-of-month billing (Danske: last day of month, weekend-rolled)', () 
   })
 
   it('rolls month-end to month-end (clamping short months)', () => {
-    const s = pendingChargeSeries(part(), [period()], eom)
+    const s = pendingChargeSeries(bankPart(), [period()], eom, 12, monthEnd)
     expect(s[0].next_date).toBe('2026-07-31')
     expect(s[1].next_date).toBe('2026-08-31')
     expect(s[2].next_date).toBe('2026-09-30')               // clamps to Sep's 30 days
@@ -978,9 +892,14 @@ describe('end-of-month billing (Danske: last day of month, weekend-rolled)', () 
     // the next uncovered charge is June's, due 30 Jun (a ~one-month interval),
     // never a 60-day jump to July.
     const throughMay = eom.slice(0, 5)                      // …up to 2026-06-01
-    const c = expectedCharge(part(), [period()], throughMay)!
+    const c = expectedCharge(bankPart(), [period()], throughMay, monthEnd)!
     expect(c.next_date).toBe('2026-06-30')
     expect(c.days).toBe(29)                                 // 1 Jun → 30 Jun, one month — never 60 days
+  })
+
+  it('a declared fixed day keeps the day of the month', () => {
+    const fixed = declaredOpts({ billing: 'fixed', billing_source: 'declared' })
+    expect(expectedCharge(bankPart(), [period()], CLEAN, fixed)!.next_date).toBe('2026-07-27')
   })
 
   it('a fixed mid-month biller (the 27th) is NOT treated as month-end', () => {
@@ -999,193 +918,15 @@ describe('end-of-month billing (Danske: last day of month, weekend-rolled)', () 
   })
 })
 
-describe('360-day bankår (Danske faktisk/360)', () => {
-  // Danske accrues the bunden rate over a 360-day year: at 1 500 000 × 3,84 %
-  // one day of ränta is exactly 1 500 000 × 0.0384 / 360 = 160,00 kr, and every
-  // charge in this fictional ledger is a whole number of days × 160 (5 120 = 32,
-  // 4 800 = 30, 4 640 = 29, 4 960 = 31). Predicting listed/365 undershot every
-  // part by 360/365 ≈ −1,4 % (4 892 kr vs the bank's 4 960).
-  //
-  // CRUCIALLY the bank's charged rentedagar are NOT the elapsed days between
-  // postings: this ledger charges 359 days across a 364-day year (the
-  // /360 convention prices ~360 days/year so the annual total ≈ saldo × ränta).
-  // A rate-level fit of Σcharge/Σ(saldo × elapsed days) therefore lands BETWEEN
-  // the two hypotheses and can flip to /365 — a trailing window
-  // charged 180 days across 182 elapsed and did exactly that. Only the
-  // integer-day property discriminates: charge ÷ (saldo × ränta/360) is a whole
-  // number of days on a /360 bank and never on a /365 one. The amounts
-  // are fictional; the posting dates are a month-end biller's calendar, with
-  // its weekend and holiday rolls (value-date noise) included.
-  //
-  // PLAN 126: the forecast no longer runs its own single-part day-count
-  // detector. The convention comes from effectiveBankProfile — a declared lock,
-  // else a CONFIDENT detection (≥ 2 bunden windows), else the catalogue, else
-  // 365. These fixtures sit inside ONE rate period, so their detection is
-  // deliberately not confident and only the declared lock reaches /360. Getting
-  // the bank's own number therefore now requires declaring the bankår, which is
-  // the plan's accepted exposure until plan 128 fits and persists the profile.
-  const B = 1_500_000
-  const bunden = () => period({ rate: 3.84, rate_type: 'bunden', end_date: '2027-12-31' })
-  const danskePart = () => bankPart()
-  const danske360 = () => declaredOpts({ year_basis: 360, year_basis_source: 'declared' })
-  // A flat (interest-only) part: month-end billed
-  // and weekend/holiday-rolled. Comments show the charged days (× 160 kr).
-  const danske = [
-    interestRow('2025-06-02', 5120, { id: 'g00', balance_after: B }),  // 32 d (maj-terminen, rolled Sat→Mon)
-    interestRow('2025-06-30', 4480, { id: 'g01', balance_after: B }),  // 28 d
-    interestRow('2025-07-31', 4960, { id: 'g02', balance_after: B }),  // 31 d
-    interestRow('2025-09-01', 4800, { id: 'g03', balance_after: B }),  // 30 d (aug, rolled Sun→Mon; 32 d elapsed)
-    interestRow('2025-09-30', 4640, { id: 'g04', balance_after: B }),  // 29 d
-    interestRow('2025-10-31', 4960, { id: 'g05', balance_after: B }),  // 31 d
-    interestRow('2025-12-01', 4800, { id: 'g06', balance_after: B }),  // 30 d (nov, rolled; 31 d elapsed)
-    interestRow('2025-12-30', 4640, { id: 'g07', balance_after: B }),  // 29 d (dec, posted the year's last banking day)
-    interestRow('2026-02-02', 5120, { id: 'g08', balance_after: B }),  // 32 d (jan, rolled Sat→Mon; 34 d elapsed)
-    interestRow('2026-03-02', 4800, { id: 'g09', balance_after: B }),  // 30 d (feb, rolled; only 28 d elapsed)
-    interestRow('2026-03-31', 4640, { id: 'g10', balance_after: B }),  // 29 d
-    interestRow('2026-04-30', 4640, { id: 'g11', balance_after: B }),  // 29 d (30 d elapsed)
-    interestRow('2026-06-01', 4960, { id: 'g12', balance_after: B }),  // 31 d (maj, rolled Sun→Mon; 32 d elapsed)
-  ]
-
-  it('golden case: bunden 3,84 % on a DECLARED 360 basis lands the billed amount to the öre', () => {
-    const c = expectedCharge(danskePart(), [bunden()], danske, danske360())!
-    expect(c.charge_basis).toBe('days')
-    expect(c.year_basis).toBe(360)
-    expect(c.next_date).toBe('2026-06-30')          // end-of-month biller, anchored one true month past 1 jun
-    expect(c.days).toBe(29)
-    expect(c.rate).toBe(3.84)
-    // 1 500 000 × 3.84 % / 360 = 160,00 kr/day × 29 = 4 640,00 — the billed row.
-    expect(c.interest).toBe(4640)
-    // The bankår is declared, but the räntemodell is not: these rolled postings
-    // do not replay cleanly enough to prove one (the flat-monthly candidate is
-    // the closest fit here, well outside tolerance), so the basis is still the
-    // interim ledger reading and the charge reads 'assumed' (plan 128).
-    expect(c.confidence).toBe('assumed')
-    const bothDeclared = expectedCharge(danskePart(), [bunden()], danske,
-      declaredOpts({ year_basis: 360, year_basis_source: 'declared', charge_basis: 'days', charge_basis_source: 'declared' }))!
-    expect(bothDeclared.interest).toBe(4640)        // identical arithmetic…
-    expect(bothDeclared.confidence).toBe('exact')   // …now with both conventions known
-  })
-
-  it('PLAN 126 exposure: the SAME ledger undeclared prices on 365 and runs 1,4 % cold', () => {
-    // The single-part trailing detector that used to read /360 off this ledger
-    // is gone; one rate period is one window, which is below the confidence
-    // gate. Until the bankår is declared (or plan 128 fits it), the forecast is
-    // honest about running the Swedish default rather than quietly guessing.
-    const c = expectedCharge(part(), [bunden()], danske)!
-    expect(c.year_basis).toBe(365)
-    expect(c.days).toBe(29)
-    // 1 500 000 × 3.84 % / 365 = 157,808219… kr/day × 29 = 4 576,4383… → 4 576,44
-    // (was 4 640,00 — the difference is exactly 360/365, i.e. −1,37 %).
-    expect(c.interest).toBe(4576.44)
-    expect(c.confidence).toBe('assumed')
-  })
-
-  it('juni is covered by the 1 juni posting, so the pending series leads with juli = 4 960', () => {
-    // Regression: the rate-level fit read this exact ledger as /365
-    // and showed 4 892,05 kr for juli. The billed amount is 4 960.
-    const s = pendingChargeSeries(danskePart(), [bunden()], danske, 12, danske360())
-    expect(s[0].next_date).toBe('2026-07-31')
-    expect(s[0].days).toBe(31)
-    expect(s[0].interest).toBe(4960)                // 31 d × 160 kr
-    expect(s[1].next_date).toBe('2026-08-31')
-    expect(s[1].interest).toBe(4960)                // 31 d
-    expect(s[2].next_date).toBe('2026-09-30')
-    expect(s[2].interest).toBe(4800)                // 30 d × 160
-  })
-
-  it('amortising part: per-interval balances, and the rolled juli matches the bank to the öre', () => {
-    // A fictional part amortising 6 000 kr/mån, so each charge accrues
-    // on the balance after the PREVIOUS posting. Charges are
-    // whole-krona roundings of saldo × 3,84 % × dagar/360.
-    const paymentRow = (date: string, amount: number, balance_after: number): Payment => ({
-      id: 'b' + date, created_at: '', loan_part_id: 'p1', date, kind: 'payment',
-      description: 'Betalning', amount, balance_after, paid_by: 'joint', source: 'import:bank.csv',
-    })
-    const amortising = [
-      interestRow('2025-06-02', 4799, { id: 'h00', balance_after: 1_400_000 }),
-      interestRow('2025-06-30', 4181, { id: 'h01', balance_after: 1_394_000 }),  // 1 400 000 × .0384/360 × 28 d
-      interestRow('2025-07-31', 4609, { id: 'h02', balance_after: 1_388_000 }),  // 31 d
-      interestRow('2025-09-01', 4442, { id: 'h03', balance_after: 1_382_000 }),  // 30 d
-      interestRow('2025-09-30', 4275, { id: 'h04', balance_after: 1_376_000 }),  // 29 d
-      interestRow('2025-10-31', 4550, { id: 'h05', balance_after: 1_370_000 }),  // 31 d
-      interestRow('2025-12-01', 4384, { id: 'h06', balance_after: 1_364_000 }),  // 30 d
-      interestRow('2025-12-30', 4219, { id: 'h07', balance_after: 1_358_000 }),  // 29 d
-      interestRow('2026-02-02', 4635, { id: 'h08', balance_after: 1_352_000 }),  // 32 d
-      interestRow('2026-03-02', 4326, { id: 'h09', balance_after: 1_346_000 }),  // 30 d
-      interestRow('2026-03-31', 4164, { id: 'h10', balance_after: 1_340_000 }),  // 29 d
-      interestRow('2026-04-30', 4145, { id: 'h11', balance_after: 1_334_000 }),  // 29 d
-      interestRow('2026-06-01', 4411, { id: 'h12', balance_after: 1_328_000 }),  // 31 d
-      // The bank's paired Betalning rows (= ränta + 6 000 amortering).
-      paymentRow('2026-03-31', 10164, 1_340_000),
-      paymentRow('2026-04-30', 10145, 1_334_000),
-      paymentRow('2026-06-01', 10411, 1_328_000),
-    ]
-    const c = expectedCharge(danskePart(), [bunden()], amortising, danske360())!
-    expect(c.next_date).toBe('2026-06-30')
-    expect(c.balance).toBe(1_328_000)
-    expect(c.amortization).toBe(6000)
-    // 1 328 000 × 3.84 % × 29/360 = 50 995,20 / 360 = 141,653333 kr/day × 29 = 4 107,95
-    expect(c.interest).toBe(4107.95)
-    // Juli, after juni's amortering: 1 322 000 × 3.84 % × 31/360 = 4 371.41 —
-    // what a bank on this convention announces (betalning 10 371.41).
-    const s = pendingChargeSeries(danskePart(), [bunden()], amortising, 12, danske360())
-    expect(s[0].next_date).toBe('2026-07-31')
-    expect(s[0].interest).toBe(4371.41)
-    expect(s[0].betalning).toBe(10371.41)
-  })
-
-  it('a 365-basis bunden bank keeps the Swedish convention', () => {
-    // CLEAN charges are exactly listed/365 (100 kr × days at 3.65 %), and 365 is
-    // also the fallback — nothing here can move the basis off it.
-    const c = expectedCharge(part(), [period({ rate_type: 'bunden', end_date: '2027-12-31' })], CLEAN)!
-    expect(c.year_basis).toBe(365)
-    expect(c.interest).toBe(3000)                   // 1 000 000 × 3.65 % × 30/365
-  })
-
-  it('thin history defaults to 365', () => {
-    // One interval is far too little evidence to leave the Swedish convention.
-    const thin = [
-      interestRow('2026-05-31', 4960, { id: 't0', balance_after: B }),
-      interestRow('2026-06-30', 4800, { id: 't1', balance_after: B }),
-    ]
-    const c = expectedCharge(part(), [bunden()], thin)!
-    expect(c.days).toBe(30)                         // 30 jun → 30 jul (day mode, 2 dates isn't month-end evidence)
-    // 1 500 000 × 3.84 % × 30/365 = 4 734.25 — the safe default
-    expect(c.interest).toBe(4734.25)
-  })
-
-  it('charges that match neither basis stay on 365', () => {
-    // History billed at a different rate than the listed 3,84 % (e.g. the
-    // binding just changed): implied day counts are fractional under BOTH
-    // bases, so there is no decisive evidence — keep the Swedish convention.
-    // Charges = 1 500 000 × 4.43 %/360 (184.58 kr/day) × [29, 32, 30, 29, 30, 32] d.
-    const offRate = [
-      interestRow('2025-12-01', 5353, { id: 'o0', balance_after: B }),
-      interestRow('2025-12-30', 5353, { id: 'o1', balance_after: B }),
-      interestRow('2026-02-02', 5907, { id: 'o2', balance_after: B }),
-      interestRow('2026-03-02', 5538, { id: 'o3', balance_after: B }),
-      interestRow('2026-03-31', 5353, { id: 'o4', balance_after: B }),
-      interestRow('2026-04-30', 5538, { id: 'o5', balance_after: B }),
-      interestRow('2026-06-01', 5907, { id: 'o6', balance_after: B }),
-    ]
-    const c = expectedCharge(part(), [bunden()], offRate)!
-    expect(c.year_basis).toBe(365)
-  })
-})
-
 describe('bank profile: declared year-basis lock (plan 104, phase 1)', () => {
-  // A part wired to a bank via mortgage (part → mortgage → bank). CLEAN is a
-  // clean /365-shaped ledger at 3,65 %, so ledger detection reads it as 365 —
-  // a declared 360 must therefore override, proving the lock (not the ledger)
-  // decides.
+  // A part wired to a bank via mortgage (part → mortgage → bank).
   const bunden = () => period({ rate_type: 'bunden', end_date: '2027-12-31' })
   const linkedPart = () => part({ mortgage_id: 'm1' })
   const mortgages = (): Mortgage[] => [{ id: 'm1', created_at: '', bank_id: 'b1', label: 'Bolån', start_date: null, archived: false }]
   const banks = (over: Partial<Bank> = {}): Bank[] => [{ id: 'b1', created_at: '', label: 'Danske', ...over }]
   const opts = (over: Partial<Bank> = {}) => ({ banks: banks(over), mortgages: mortgages() })
 
-  it('a declared 360 overrides ledger detection', () => {
-    // CLEAN detects as 365; the declared lock forces 360.
+  it('a declared 360 overrides the default', () => {
     // 1 000 000 × 3,65 % × 30/360 = 36 500 / 360 = 101,388889 × 30 = 3 041,666… → 3 041,67
     // (vs /365's 3 000).
     const c = expectedCharge(linkedPart(), [bunden()], CLEAN, opts({ year_basis: 360, year_basis_source: 'declared' }))!
@@ -1199,17 +940,8 @@ describe('bank profile: declared year-basis lock (plan 104, phase 1)', () => {
     expect(s.every(r => r.year_basis === 360)).toBe(true)
   })
 
-  it('PLAN 128: a stored DETECTED basis now pins the forecast too; suggested / null still do not', () => {
-    // Phase 1 ignored every provenance but 'declared', because nothing else was
-    // ever written. Plan 128 auto-persists the proven fit as 'detected', so the
-    // forecast reads that stored value back — same inputs, same Nästa avisering.
-    const stored = expectedCharge(linkedPart(), [bunden()], CLEAN, opts({ year_basis: 360, year_basis_source: 'detected' }))!
-    expect(stored.year_basis).toBe(360)
-    expect(stored.interest).toBe(3041.67)           // 1 000 000 × 3,65 % × 30/360
-    // 'suggested' means offered-not-accepted and nothing writes it; a bare
-    // value was never a decision. Both still fall through to the fit, and CLEAN
-    // (3 covered intervals) proves nothing → the Swedish default.
-    for (const source of ['suggested', null] as const) {
+  it('a saved value counts only when the owner declared it', () => {
+    for (const source of ['unknown', null] as const) {
       const c = expectedCharge(linkedPart(), [bunden()], CLEAN, opts({ year_basis: 360, year_basis_source: source }))!
       expect(c.year_basis).toBe(365)
       expect(c.interest).toBe(3000)                 // 1 000 000 × 3,65 % × 30/365
@@ -1236,11 +968,11 @@ describe('bank profile: declared year-basis lock (plan 104, phase 1)', () => {
     expect(c.rate_type).toBe('rörlig')
   })
 
-  it('makeBank clamps a malformed year_basis to null (→ detection)', () => {
+  it('makeBank clamps a malformed year_basis to null', () => {
     expect(makeBank({ label: 'X', year_basis: 400, year_basis_source: 'declared' })).toEqual({ label: 'X', year_basis: null, year_basis_source: 'declared', billing: null, billing_source: null, charge_basis: null, charge_basis_source: null, catalog_id: null })
     expect(makeBank({ label: 'X', year_basis: 360, year_basis_source: 'garbage' })).toEqual({ label: 'X', year_basis: 360, year_basis_source: null, billing: null, billing_source: null, charge_basis: null, charge_basis_source: null, catalog_id: null })
     expect(makeBank({})).toEqual({ label: '', year_basis: null, year_basis_source: null, billing: null, billing_source: null, charge_basis: null, charge_basis_source: null, catalog_id: null })
-    // a declared but malformed basis therefore does not override — detection wins
+    // a declared but malformed basis therefore does not override the default
     const bad = expectedCharge(linkedPart(), [bunden()], CLEAN, { banks: [{ id: 'b1', created_at: '', label: 'X', year_basis: 400, year_basis_source: 'declared' }], mortgages: mortgages() })!
     expect(bad.year_basis).toBe(365)
   })
@@ -1251,142 +983,17 @@ describe('bank profile: declared year-basis lock (plan 104, phase 1)', () => {
   })
 })
 
-describe('bank profile: window-scoped bank-pooled learner + billing pin (plan 104, phase 2)', () => {
-  // A rolling bunden: one steady 3,90 % window, then two quarterly re-fixes at
-  // 4,20 % and 3,60 %. Every charge is a whole number of days × that window's
-  // /360 day-value (130 / 140 / 120 kr) — a faktisk/360 bank. balance flat at B.
-  const B = 1_200_000
-  const linkedPart = () => part({ id: 'p1', mortgage_id: 'm1' })
-  const mortgages = (): Mortgage[] => [{ id: 'm1', created_at: '', bank_id: 'b1', label: 'Bolån', start_date: null, archived: false }]
-  const banks = (over: Partial<Bank> = {}): Bank[] => [{ id: 'b1', created_at: '', label: 'Danske', ...over }]
-  const learnerOpts = (over: Partial<Bank> = {}) => ({ banks: banks(over), mortgages: mortgages(), parts: [linkedPart()] })
-  const periods = (): RatePeriod[] => [
-    { id: 'w1', created_at: '', loan_part_id: 'p1', start_date: '2025-06-01', end_date: '2026-05-31', rate: 3.90, rate_type: 'bunden' },
-    { id: 'w2', created_at: '', loan_part_id: 'p1', start_date: '2026-06-01', end_date: '2026-08-31', rate: 4.20, rate_type: 'bunden' },
-    { id: 'w3', created_at: '', loan_part_id: 'p1', start_date: '2026-09-01', end_date: '2027-12-31', rate: 3.60, rate_type: 'bunden' },
-  ]
-  const row = (date: string, amount: number) => interestRow(date, amount, { id: 'i' + date, balance_after: B })
-  // 130/day (3,90 %) · 140/day (4,20 %) · 120/day (3,60 %)
-  const rolling = [
-    row('2026-02-28', 3900), row('2026-03-31', 4030), row('2026-04-30', 3900), row('2026-05-31', 4030), // w1
-    row('2026-06-30', 4200), row('2026-07-31', 4340), row('2026-08-31', 4340),                          // w2
-    row('2026-09-30', 3600), row('2026-10-31', 3720),                                                   // w3
-  ]
-
-  it('learnYearBasis scores WITHIN each window and pools across them → 360, confident', () => {
-    const r = learnYearBasis([linkedPart()], periods(), rolling)
-    expect(r.basis).toBe(360)
-    expect(r.windows).toBeGreaterThanOrEqual(2)  // pooled across ≥ 2 quarters
-    expect(r.confident).toBe(true)
-  })
-
-  it('one thin 3-month window alone stays below the confidence gate (detected, not suggested)', () => {
-    // Only w3's two charges → a single window → not enough to lock.
-    const oneWindow = [row('2026-09-30', 3600), row('2026-10-31', 3720)]
-    const r = learnYearBasis([linkedPart()], periods(), oneWindow)
-    expect(r.windows).toBeLessThan(2)
-    expect(r.confident).toBe(false)
-  })
-
-  it('PLAN 126: the window-scoped learner now drives the forecast with OR without bank context', () => {
-    // Before, a no-context call fell back to the classic trailing-6 detector,
-    // whose window straddled the 3,60 %/4,20 %/3,90 % charges and reverted to
-    // 365 (the documented bug). That parallel detector is gone: the forecast
-    // resolves effectiveBankProfile, which pools the window-scoped learner over
-    // the part itself when no sibling parts are supplied. Three windows clear
-    // the confidence gate either way, so both readings are a DETECTED 360.
-    const noContext = expectedCharge(linkedPart(), periods(), rolling)!
-    expect(noContext.year_basis).toBe(360)          // was 365
-    expect(noContext.confidence).toBe('exact')      // detected off the part's own ledger
-    const withContext = expectedCharge(linkedPart(), periods(), rolling, learnerOpts())!
-    expect(withContext.year_basis).toBe(360)
-  })
-
-  it('a declared 360 is correct across the reset regardless of the learner', () => {
-    const c = expectedCharge(linkedPart(), periods(), rolling, learnerOpts({ year_basis: 360, year_basis_source: 'declared' }))!
-    expect(c.year_basis).toBe(360)
-  })
-
-  it('suggestBankProfile offers a confident 360 lock on pooled evidence, not on one window', () => {
-    expect(suggestBankProfile([linkedPart()], periods(), rolling).year_basis).toEqual({ value: 360, confident: true })
-    const oneWindow = [row('2026-09-30', 3600), row('2026-10-31', 3720)]
-    expect(suggestBankProfile([linkedPart()], periods(), oneWindow).year_basis.confident).toBe(false)
-  })
-
-  it('PLAN 128: a lock the fresh PROVEN fit contradicts is surfaced as drift by the resolution itself', () => {
-    // The plan-104 `bankProfileDrift` helper is gone: it answered for
-    // year_basis only, off the old threshold learner, and nothing rendered it.
-    // The live drift the owner sees is EffectiveBankProfile.drift, which now
-    // covers all three conventions and stored 'detected' values too.
-    const declared365 = effectiveBankProfile(banks({ year_basis: 365, year_basis_source: 'declared' })[0], null, [linkedPart()], periods(), rolling)
-    expect(declared365.year_basis).toEqual({ value: 365, source: 'declared' })
-    expect(declared365.drift).toContainEqual({ field: 'year_basis', against: 'declared', held: 365, observed: 360, effective: 365 })
-    // A lock that matches the fit → no drift.
-    const declared360 = effectiveBankProfile(banks({ year_basis: 360, year_basis_source: 'declared' })[0], null, [linkedPart()], periods(), rolling)
-    expect(declared360.drift).toEqual([])
-    // A STORED fitted value is now held and defended exactly like a lock.
-    const detected365 = effectiveBankProfile(banks({ year_basis: 365, year_basis_source: 'detected' })[0], null, [linkedPart()], periods(), rolling)
-    expect(detected365.year_basis).toEqual({ value: 365, source: 'detected' })
-    expect(detected365.drift).toContainEqual({ field: 'year_basis', against: 'detected', held: 365, observed: 360, effective: 365 })
-  })
-
-  it('the billing pin overrides ledger cadence detection both ways', () => {
-    // CLEAN bills on the 27th (fixed day) → detected as NOT month-end.
-    const bunden = () => period({ rate_type: 'bunden', end_date: '2027-12-31' })
-    const pin = (billing: string | null) => ({ banks: banks({ billing, billing_source: billing ? 'declared' : null }), mortgages: mortgages() })
-    // declared month-end → the next charge anchors to the month's last day
-    expect(expectedCharge(linkedPart(), [bunden()], CLEAN, pin('month-end'))!.next_date).toBe('2026-07-31')
-    // declared fixed → keeps the 27th day-of-month cadence
-    expect(expectedCharge(linkedPart(), [bunden()], CLEAN, pin('fixed'))!.next_date).toBe('2026-07-27')
-    // profileBilling only reads a DECLARED source
-    expect(profileBilling(linkedPart(), mortgages(), banks({ billing: 'month-end', billing_source: 'declared' }))).toBe('month-end')
-    expect(profileBilling(linkedPart(), mortgages(), banks({ billing: 'month-end', billing_source: 'detected' }))).toBeNull()
-  })
-
-  // ── The STORED cadence pins Nästa avisering too (plan 128) ────────────────
-  // The cadence used to come from a declared-only pin, else a fresh
-  // isMonthEndBilling read of THIS part's own dates — so a fitted-and-persisted
-  // 'detected' billing showed in Bankprofil and drove drift, but not the date.
-  // It does now: the same resolved profile decides the amount and the date.
-  it('PLAN 128: a STORED detected cadence pins next_date over this part’s own date pattern', () => {
-    const bunden = () => period({ rate_type: 'bunden', end_date: '2027-12-31' })
-    const stored = (billing: string) => ({ banks: banks({ billing, billing_source: 'detected' }), mortgages: mortgages() })
-
-    // CLEAN bills on the 27th, so a fresh per-part re-derivation reads 'fixed'
-    // and predicts 2026-07-27 — the behaviour with no profile at all.
-    expect(expectedCharge(linkedPart(), [bunden()], CLEAN)!.next_date).toBe('2026-07-27')
-    // With 'month-end' stored (written by autoFitBankProfiles off the BANK's
-    // pooled evidence, which this thin part need not show on its own), the
-    // forecast anchors to the month's last day instead.
-    expect(expectedCharge(linkedPart(), [bunden()], CLEAN, stored('month-end'))!.next_date).toBe('2026-07-31')
-
-    // And the mirror image: a month-end-shaped ledger with 'fixed' stored keeps
-    // the day-of-month cadence (mode 30 — 30 and 31 tie, most recent wins).
-    const monthEnd = [
-      interestRow('2026-03-31', 3100, { id: 'me0' }),
-      interestRow('2026-04-30', 3000, { id: 'me1' }),   // 30 d
-      interestRow('2026-05-31', 3100, { id: 'me2' }),   // 31 d
-      interestRow('2026-06-30', 3000, { id: 'me3' }),   // 30 d
-    ]
-    expect(expectedCharge(linkedPart(), [bunden()], monthEnd)!.next_date).toBe('2026-07-31')
-    expect(expectedCharge(linkedPart(), [bunden()], monthEnd, stored('fixed'))!.next_date).toBe('2026-07-30')
-  })
-
-  it('undeclared / no-context still reproduces the existing behaviour byte-for-byte', () => {
-    const golden = expectedCharge(part(), [period({ rate_type: 'bunden', end_date: '2027-12-31' })], CLEAN)!
-    expect(expectedCharge(part(), [period({ rate_type: 'bunden', end_date: '2027-12-31' })], CLEAN, {})).toEqual(golden)
-  })
-
-  it('makeBank clamps a malformed billing convention to null (→ detection)', () => {
+describe('makeBank: billing and räntemodell', () => {
+  it('makeBank clamps a malformed billing convention to null', () => {
     expect(makeBank({ label: 'X', billing: 'weird', billing_source: 'declared' })).toEqual({ label: 'X', year_basis: null, year_basis_source: null, billing: null, billing_source: 'declared', charge_basis: null, charge_basis_source: null, catalog_id: null })
     expect(makeBank({ label: 'X', billing: 'month-end', billing_source: 'garbage' })).toEqual({ label: 'X', year_basis: null, year_basis_source: null, billing: 'month-end', billing_source: null, charge_basis: null, charge_basis_source: null, catalog_id: null })
   })
 
   // Plan 128 — the räntemodell clamps exactly like the other two conventions.
-  it('makeBank clamps a malformed charge_basis to null (→ detection)', () => {
+  it('makeBank clamps a malformed charge_basis to null', () => {
     expect(makeBank({ label: 'X', charge_basis: 'weekly', charge_basis_source: 'declared' })).toEqual({ label: 'X', year_basis: null, year_basis_source: null, billing: null, billing_source: null, charge_basis: null, charge_basis_source: 'declared', catalog_id: null })
     expect(makeBank({ label: 'X', charge_basis: 'monthly', charge_basis_source: 'garbage' })).toEqual({ label: 'X', year_basis: null, year_basis_source: null, billing: null, billing_source: null, charge_basis: 'monthly', charge_basis_source: null, catalog_id: null })
-    expect(makeBank({ label: 'X', charge_basis: 'days', charge_basis_source: 'detected' })).toEqual({ label: 'X', year_basis: null, year_basis_source: null, billing: null, billing_source: null, charge_basis: 'days', charge_basis_source: 'detected', catalog_id: null })
+    expect(makeBank({ label: 'X', charge_basis: 'days', charge_basis_source: 'declared' })).toEqual({ label: 'X', year_basis: null, year_basis_source: null, billing: null, billing_source: null, charge_basis: 'days', charge_basis_source: 'declared', catalog_id: null })
   })
 })
 
@@ -1731,7 +1338,7 @@ describe('a rate period starting AFTER the next avisering (owner report 2026-08-
   })
 
   it('a flat-monthly bank picks it up as well — the branch that was rate-blind before', () => {
-    // Danske-style 30/360: the charge carries no day count, so before plan 126
+    // The charge carries no day count, so before plan 126
     // it echoed the last charge and NO entered rate could move it. The roll now
     // reprices balance × rate/100 / 12 like the first charge does.
     const B = 1_350_000
@@ -1747,7 +1354,7 @@ describe('a rate period starting AFTER the next avisering (owner report 2026-08-
       period({ id: 'old', start_date: '2025-01-01', end_date: '2026-08-01', rate: 3.53 }),
       period({ id: 'new', start_date: '2026-08-02', end_date: null, rate: 3.10 }),
     ]
-    const s = pendingChargeSeries(part({ start_balance: B }), periods, flat)
+    const s = pendingChargeSeries(bankPart({ start_balance: B }), periods, flat, 12, declaredOpts({ charge_basis: 'monthly', charge_basis_source: 'declared' }))
     expect(s[0].charge_basis).toBe('monthly')
     expect(s[0].next_date).toBe('2026-07-01')
     expect(s[0].interest).toBe(3971.25)             // 1 350 000 × 3.53/100 / 12
@@ -1839,14 +1446,12 @@ describe('expectedCharges / forecastInterest', () => {
 })
 
 describe('reconcileCharge', () => {
-  it('tolerance is max(50 kr, 1 %) — boundary values pass, just past them flag', () => {
-    // Small charge (1 % = 30 kr < 50 kr): the 50 kr floor governs.
-    expect(reconcileCharge(3000, 3050).ok).toBe(true)      // drift exactly 50
-    expect(reconcileCharge(3000, 2950).ok).toBe(true)      // symmetric
-    expect(reconcileCharge(3000, 3050.01).ok).toBe(false)  // just past the floor
-    // Large charge (1 % = 100 kr > 50 kr): the percentage governs.
-    expect(reconcileCharge(10_000, 10_100).ok).toBe(true)  // drift exactly 1 %
-    expect(reconcileCharge(10_000, 10_100.02).ok).toBe(false)
+  it('tolerance is 5 kr either way, however large the charge', () => {
+    expect(reconcileCharge(3000, 3005).ok).toBe(true)
+    expect(reconcileCharge(3000, 2995).ok).toBe(true)
+    expect(reconcileCharge(3000, 3005.01).ok).toBe(false)
+    expect(reconcileCharge(30_000, 30_005).ok).toBe(true)
+    expect(reconcileCharge(30_000, 30_006).ok).toBe(false)
   })
 
   it('accepts a full ExpectedCharge and reports signed drift', () => {
@@ -1873,7 +1478,7 @@ describe('matchPredictedRows', () => {
     expect(m).toHaveLength(1)
     expect(m[0].draftIndex).toBe(0)
     expect(m[0].predicted.id).toBe('pred1')
-    expect(m[0].recon).toEqual({ expected: 3000, actual: 3010, drift: 10, ok: true })
+    expect(m[0].recon).toEqual({ expected: 3000, actual: 3010, drift: 10, ok: false })
   })
 
   it('pairs ränta and amortering drafts each with the predicted row of ITS kind', () => {
@@ -1892,11 +1497,11 @@ describe('matchPredictedRows', () => {
     // just like the ränta row does.
     const predictedBetalning: Payment = { ...predicted, id: 'pred3', kind: 'payment', amount: 6000 }
     const m = matchPredictedRows([predicted, predictedBetalning], [
-      { loan_part_id: 'p1', date: '2026-07-27', kind: 'payment', amount: 6010 },
+      { loan_part_id: 'p1', date: '2026-07-27', kind: 'payment', amount: 6004 },
     ])
     expect(m).toHaveLength(1)
     expect(m[0].predicted.id).toBe('pred3')
-    expect(m[0].recon.ok).toBe(true)                 // drift 10 kr, inside max(50, 1 %)
+    expect(m[0].recon.ok).toBe(true)                 // drift 4 kr
   })
 
   it('ignores non-predicted existing rows and consumes each predicted row once', () => {
@@ -1954,6 +1559,7 @@ describe('stalePredictedRows (logged forecasts vs the current model)', () => {
     { id: 'b3', created_at: '', loan_part_id: 'p1', date: '2026-05-01', kind: 'payment', description: 'Betalning', amount: 3971, balance_after: B, paid_by: 'joint', source: 'import:bank.csv' },
     { id: 'b4', created_at: '', loan_part_id: 'p1', date: '2026-06-01', kind: 'payment', description: 'Betalning', amount: 3971, balance_after: B, paid_by: 'joint', source: 'import:bank.csv' },
   ]
+  const monthly = declaredOpts({ charge_basis: 'monthly', charge_basis_source: 'declared' })
   function predRow(over: Partial<Payment>): Payment {
     return {
       id: 'pr', created_at: '', loan_part_id: 'p1', date: '2026-07-01', kind: 'interest',
@@ -1966,7 +1572,7 @@ describe('stalePredictedRows (logged forecasts vs the current model)', () => {
       predRow({ id: 'sr', kind: 'interest', amount: 7413 }),
       predRow({ id: 'sb', kind: 'payment', amount: 7413 }),
     ]
-    const out = stalePredictedRows([part()], listed, [...flat, ...stale])
+    const out = stalePredictedRows([bankPart()], listed, [...flat, ...stale], monthly)
     // 1 350 000 × 3.53/100 / 12 = 47 655 / 12 = 3 971,25 (was 3 971,00, echoed
     // straight off the last charge).
     expect(out.map(s => [s.payment.id, s.amount, s.balance_after])).toEqual([
@@ -1978,7 +1584,7 @@ describe('stalePredictedRows (logged forecasts vs the current model)', () => {
   it('leaves rows inside the reconcile tolerance alone, and never touches real rows', () => {
     const fine = predRow({ id: 'ok', amount: 3972 })                       // drift 1 kr — fine
     const realRow = { ...predRow({ id: 'real', amount: 9999 }), source: 'import:bank.csv' }
-    expect(stalePredictedRows([part()], listed, [...flat, fine, realRow])).toEqual([])
+    expect(stalePredictedRows([bankPart()], listed, [...flat, fine, realRow], monthly)).toEqual([])
   })
 
   it('compares rows in LATER months against the rolled forecast', () => {
@@ -1987,7 +1593,7 @@ describe('stalePredictedRows (logged forecasts vs the current model)', () => {
       predRow({ id: 'jb', kind: 'payment', amount: 3971 }),
     ]
     const augustStale = predRow({ id: 'ar', date: '2026-08-01', amount: 8000 })
-    const out = stalePredictedRows([part()], listed, [...flat, ...julyOk, augustStale])
+    const out = stalePredictedRows([bankPart()], listed, [...flat, ...julyOk, augustStale], monthly)
     expect(out.map(s => [s.payment.id, s.amount])).toEqual([['ar', 3971.25]])  // flat part: same charge rolled
   })
 })

@@ -459,7 +459,7 @@ describe('Bolånekoll forecast — import supersede (plan 23 phase C)', () => {
     await openLedger()
     await screen.findAllByText('godkänd prognos') // page settled: accepted prediction visible in the ledger
 
-    await importCsv(CSV(3010)) // drift 10 kr — inside max(50 kr, 1 %)
+    await importCsv(CSV(3004)) // drift 4 kr — inside 5 kr
     // Triage announces the supersede before anything is written.
     expect(await screen.findByText(/ersätter godkänd prognosrad/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /Lägg till 1 rad/ }))
@@ -468,7 +468,7 @@ describe('Bolånekoll forecast — import supersede (plan 23 phase C)', () => {
     // The predicted placeholder goes, the actual (source import:…) stays.
     expect(Store.removePayments).toHaveBeenCalledWith(['pred1'])
     expect(Store.addPayments).toHaveBeenCalledWith([expect.objectContaining({
-      loan_part_id: 'p1', date: '2026-07-27', kind: 'interest', amount: 3010,
+      loan_part_id: 'p1', date: '2026-07-27', kind: 'interest', amount: 3004,
       source: 'import:bank.csv',
     })])
     expect(await screen.findByText(/ersatte 1 prognosrad/)).toBeInTheDocument()
@@ -481,7 +481,7 @@ describe('Bolånekoll forecast — import supersede (plan 23 phase C)', () => {
     await openLedger()
     await screen.findAllByText('godkänd prognos') // page settled: accepted prediction visible in the ledger
 
-    await importCsv(CSV(3175)) // drift 175 kr — outside max(50 kr, 1 %)
+    await importCsv(CSV(3175)) // drift 175 kr — outside 5 kr
     expect(await screen.findByText(/drift 175 kr/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /Lägg till 1 rad/ }))
 
@@ -501,7 +501,7 @@ describe('Bolånekoll forecast — import supersede (plan 23 phase C)', () => {
     await openView('payments')
     await screen.findByRole('button', { name: 'Godkänn rad' })
 
-    await importCsv(CSV(3010))
+    await importCsv(CSV(3004))
     // ✓ matched against expectedCharge, not against a predicted row — the
     // badge shows in the triage row and the summary counts it.
     expect((await screen.findAllByText(/matchar prognosen/)).length).toBeGreaterThan(0)

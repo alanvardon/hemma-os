@@ -371,15 +371,27 @@ describe('Mortgage and month-end persistence schemas', () => {
   })
 
   it('round-trips Plan 128 charge-basis profiles and rejects malformed values', () => {
-    const current = { ...mortgageBackup, banks: [{ ...mortgageBackup.banks[0], charge_basis: 'monthly', charge_basis_source: 'detected' }] }
+    const current = { ...mortgageBackup, banks: [{ ...mortgageBackup.banks[0], charge_basis: 'monthly', charge_basis_source: 'declared' }] }
     const parsed = parseMortgageEnvelope(current)
     expect(parsed).toMatchObject({ ok: true })
     if (parsed.ok) {
-      expect(parsed.value.banks[0]).toMatchObject({ charge_basis: 'monthly', charge_basis_source: 'detected' })
+      expect(parsed.value.banks[0]).toMatchObject({ charge_basis: 'monthly', charge_basis_source: 'declared' })
       expect(parseMortgageEnvelope(parsed.value)).toEqual(parsed)
     }
     expect(parseMortgageEnvelope({ ...current, banks: [{ ...current.banks[0], charge_basis: 'daily' }] }).ok).toBe(false)
     expect(parseMortgageEnvelope({ ...current, banks: [{ ...current.banks[0], charge_basis_source: 'guessed' }] }).ok).toBe(false)
+  })
+
+  it.each(['detected', 'suggested'])('reads a bank value an earlier version saved as %s as no choice, and keeps the owner’s own', (source) => {
+    const parsed = parseMortgageEnvelope({ ...mortgageBackup, banks: [{
+      ...mortgageBackup.banks[0], year_basis: 360, year_basis_source: source, charge_basis: 'days', charge_basis_source: source,
+      billing: 'month-end', billing_source: 'declared',
+    }] })
+    if (!parsed.ok) throw new Error('an old backup must still parse')
+    expect(parsed.value.banks[0]).toMatchObject({
+      year_basis: null, year_basis_source: null, charge_basis: null, charge_basis_source: null,
+      billing: 'month-end', billing_source: 'declared',
+    })
   })
 
   it('rejects mortgage duplicates, enum/numeric mistakes, and wrong child references', () => {

@@ -428,8 +428,6 @@ export const m = defineMessages({
       since: (d: string) => 'hos banken sedan ' + d,
       active: 'Aktivt',
       parts: (n: number) => n + ' ' + s(n, 'lånedel', 'lånedelar'),
-      driftTitle: 'Villkoren avviker från historiken — öppna Bankprofil',
-      driftBadge: 'Villkor avviker',
       bankProfile: T.bankprofil.sv,
       changeBank: 'Byt bank',
       history: 'Tidigare avtal',
@@ -461,8 +459,8 @@ export const m = defineMessages({
       ofWhichInterest: (v: string) => 'varav ränta ' + v,
       amortisation: ' · amortering ',
       approveAll: 'Godkänn alla rader',
-      exactTitle: 'Bankens villkor (dagbasis) är kända — beloppet följer avtalet exakt',
-      estTitle: 'Bankens dagbasis är antagen (svensk standard 365) — beloppet kan avvika något',
+      exactTitle: 'Bankens regler är kända — beloppet räknas på samma sätt som banken räknar',
+      estTitle: 'Bankens regler är inte kända — beloppet räknas enligt svensk standard (365 dagar) och kan avvika något',
       exact: '≈ exakt',
       est: '≈ uppsk.',
       declaredTitle: 'Planerad amortering — deklarerad, inte framräknad ur historiken',
@@ -589,15 +587,12 @@ export const m = defineMessages({
     },
     profile: {
       title: T.bankprofil.sv,
-      sources: { declared: 'Hushållslås', detected: 'Automatisk detektion', catalog: 'Katalogvärde', default: 'Standard' },
+      sources: { declared: 'Ditt val', bank: 'Bankens regler', default: 'Standard' },
       values: {
-        y360: 'faktisk/360', y365: '365', monthEnd: 'månadsslut', fixed: 'fast dag',
-        days: 'ränta per dag', monthly: 'fast månadsränta',
+        360: '360 dagar', 365: '365 dagar', 'month-end': 'månadsslut', fixed: 'fast dag',
+        days: 'ränta per dag', monthly: 'fast månadsränta', '30/360': '30 dagar/mån',
       },
-      fields: { year_basis: 'Bankår', billing: 'Avisering', charge_basis: 'Räntemodell' },
-      against: { declared: 'ditt lås', detected: 'den fastställda profilen', catalog: 'katalogvärdet' },
-      drift: (field: string, source: string, held: string, observed: string, effective: string) =>
-        `${field}: ${source} anger ${held}, men din historik tyder tydligt på ${observed}. Prognosen använder ${effective}.`,
+      inUse: (source: string, value: string) => `${source}: ${value}`,
       sharedBy: (n: number) => `Den här bankprofilen används i ${n} bolåneavtal. Ändringar av bankår och avisering gäller alla.`,
       yearBasis: 'Bankår',
       billing: 'Avisering',
@@ -609,11 +604,7 @@ export const m = defineMessages({
       fixedDay: 'Fast dag',
       perDay: 'Ränta per dag',
       fixedMonth: 'Fast månad',
-      suggests360: 'Historiken tyder på faktisk/360.',
-      lock: 'Lås detta',
-      proven: (n: number, residual: string) => `Modellen återskapar bankens ${n} senaste debiteringar inom ${residual}.`,
-      unproven: (n: number, residual: string) => `${n} debiteringar i historiken, ${residual} avvikelse — inte tillräckligt för att fastställas automatiskt.`,
-      hint: 'Profilen styr hur prognosen för räntor och aviseringar räknas fram. Katalogvärden är gemensamma och kan inte redigeras här.',
+      hint: 'Profilen styr hur prognosen för räntor och aviseringar räknas fram. Auto följer bankens regler. För en bank utan regler används svensk standard.',
     },
     createDlg: {
       title: 'Skapa bolåneavtal',
@@ -732,12 +723,6 @@ export const m = defineMessages({
         ? 'Rad godkänd och tillagd i Betalningar.'
         : `${n} rader godkända och tillagda i Betalningar.`,
       paymentsDeleted: 'Betalningar borttagna.',
-      autoFitYear: (basis: number) => `bankår ${basis}`,
-      autoFitCharge: { days: 'ränta per dag', monthly: 'fast månadsränta' },
-      autoFitBilling: { 'month-end': 'avisering månadsslut', fixed: 'avisering fast dag' },
-      autoFit: (bank: string, determined: string, covered: number, residual: string) =>
-        `Bankprofil för ${bank} fastställd: ${determined}. `
-        + `Återskapar bankens ${covered} senaste debiteringar inom ${residual}.`,
     },
   },
   en: {
@@ -1139,8 +1124,6 @@ export const m = defineMessages({
       since: (d: string) => 'with the bank since ' + d,
       active: 'Active',
       parts: (n: number) => n + ' loan part' + (n === 1 ? '' : 's'),
-      driftTitle: 'The terms differ from the history — open Bank profile',
-      driftBadge: 'Terms differ',
       bankProfile: 'Bank profile',
       changeBank: 'Change bank',
       history: 'Previous agreements',
@@ -1172,8 +1155,8 @@ export const m = defineMessages({
       ofWhichInterest: (v: string) => 'of which interest ' + v,
       amortisation: ' · amortisation ',
       approveAll: 'Approve all rows',
-      exactTitle: 'The bank’s terms (day basis) are known — the amount follows the agreement exactly',
-      estTitle: 'The bank’s day basis is assumed (Swedish standard 365) — the amount may differ slightly',
+      exactTitle: 'The bank’s rules are known — the amount is calculated the way the bank does',
+      estTitle: 'The bank’s rules are not known — the amount uses the Swedish standard (365 days) and may differ slightly',
       exact: '≈ exact',
       est: '≈ est.',
       declaredTitle: 'Planned amortisation — declared, not derived from the history',
@@ -1300,15 +1283,12 @@ export const m = defineMessages({
     },
     profile: {
       title: 'Bank profile',
-      sources: { declared: 'Household lock', detected: 'Automatic detection', catalog: 'Catalogue value', default: 'Default' },
+      sources: { declared: 'Your choice', bank: 'The bank’s rules', default: 'Default' },
       values: {
-        y360: 'actual/360', y365: '365', monthEnd: 'month-end', fixed: 'fixed day',
-        days: 'interest per day', monthly: 'fixed monthly interest',
+        360: '360 days', 365: '365 days', 'month-end': 'month-end', fixed: 'fixed day',
+        days: 'interest per day', monthly: 'fixed monthly interest', '30/360': '30 days/month',
       },
-      fields: { year_basis: 'Day-count year', billing: 'Billing', charge_basis: 'Charge basis' },
-      against: { declared: 'your lock', detected: 'the established profile', catalog: 'the catalogue value' },
-      drift: (field: string, source: string, held: string, observed: string, effective: string) =>
-        `${field}: ${source} says ${held}, but your history clearly indicates ${observed}. The forecast uses ${effective}.`,
+      inUse: (source: string, value: string) => `${source}: ${value}`,
       sharedBy: (n: number) => `This bank profile is used in ${n} mortgage agreements. Changes to the day-count year and billing apply to all of them.`,
       yearBasis: 'Day-count year',
       billing: 'Billing',
@@ -1320,11 +1300,7 @@ export const m = defineMessages({
       fixedDay: 'Fixed day',
       perDay: 'Interest per day',
       fixedMonth: 'Fixed month',
-      suggests360: 'The history indicates actual/360.',
-      lock: 'Lock this',
-      proven: (n: number, residual: string) => `The model reproduces the bank’s ${n} latest charges within ${residual}.`,
-      unproven: (n: number, residual: string) => `${n} charges in the history, ${residual} deviation — not enough to establish automatically.`,
-      hint: 'The profile controls how the forecast for interest and bills is calculated. Catalogue values are shared and can’t be edited here.',
+      hint: 'The profile controls how the forecast for interest and bills is calculated. Auto follows the bank’s rules. A bank without rules uses the Swedish default.',
     },
     createDlg: {
       title: 'New mortgage agreement',
@@ -1442,12 +1418,6 @@ export const m = defineMessages({
         ? 'Row approved and added to Payments.'
         : `${n} rows approved and added to Payments.`,
       paymentsDeleted: 'Payments deleted.',
-      autoFitYear: (basis: number) => `day-count year ${basis}`,
-      autoFitCharge: { days: 'interest per day', monthly: 'fixed monthly interest' },
-      autoFitBilling: { 'month-end': 'billing at month-end', fixed: 'billing on a fixed day' },
-      autoFit: (bank: string, determined: string, covered: number, residual: string) =>
-        `Bank profile for ${bank} established: ${determined}. `
-        + `Reproduces the bank’s ${covered} latest charges within ${residual}.`,
     },
   },
 })
