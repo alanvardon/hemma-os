@@ -572,7 +572,7 @@ export default function Bolanekoll() {
   return (
     <div className={'bk-root tool-page panel-room' + (active ? ' vt-page' : '')}>
       <ToolBar path="/bolanekoll" title={settings.property_name || t.toolName} tabs={tabs} current={view}
-        add={add} more={more} saveVisible={saved} />
+        add={add} more={more} saveVisible={saved} switcher={false} />
 
       <main className="views" ref={main} tabIndex={-1} aria-label={hasLoan ? t.views[view] : undefined}>
 
