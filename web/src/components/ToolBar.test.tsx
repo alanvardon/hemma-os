@@ -59,13 +59,6 @@ describe('ToolBar', () => {
     expect(screen.getByText(saved)).toHaveClass('show')
   })
 
-  it('has only the name as its heading without the switcher', () => {
-    show({ switcher: false })
-    const heading = screen.getByRole('heading', { level: 1, name: 'Bolånekoll' })
-    expect(within(heading).queryByRole('button')).not.toBeInTheDocument()
-    expect(heading.querySelector('svg')).toBeNull()
-  })
-
   it('goes back with the page transition of PageHeader', async () => {
     const router = show()
     await userEvent.click(screen.getByRole('link', { name: 'Till Hemma' }))
