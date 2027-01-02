@@ -148,7 +148,7 @@ export default function ImportSection({
                       <td className="col-date">{importCfg.mapping.date != null ? row[importCfg.mapping.date] : ''}</td>
                       <td className="col-desc">
                         {tri.specText || kindLabel(tri.kind, t)}
-                        {tri.duplicate && <span className="row-flag">{t.imp.duplicate}</span>}
+                        {tri.duplicate && <span className="row-flag">{tri.manual ? t.imp.byHand(fmtMoney(tri.manual.amount)) : t.imp.duplicate}</span>}
                         {tri.recon && (tri.recon.ok
                           ? <span className="row-flag row-flag-match"><Icon icon={Check} size={11} className="flag-icon" />{tri.recon.predicted ? t.imp.replacesApproved : t.imp.matches}</span>
                           : <span className="row-flag row-flag-drift"><Icon icon={TriangleAlert} size={11} className="flag-icon" />{t.imp.drift(fmtMoney(Math.abs(tri.recon.drift)))}{tri.recon.predicted ? t.imp.expected(fmtMoney(tri.amount - tri.recon.drift)) : ''}</span>)}

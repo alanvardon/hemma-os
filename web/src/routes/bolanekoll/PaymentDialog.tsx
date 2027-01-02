@@ -3,7 +3,7 @@ import DialogShell from '../../components/DialogShell'
 import FormField from '../../components/FormField'
 import { PanelBody, PanelFooter, PanelHeader } from '../../components/PanelParts'
 import { usePersonNames } from '../../components/usePersonNames'
-import { makePayment, parseAmount, todayISO, extraAmorteringAllocation } from '../../lib/mortgage'
+import { hasBankSaldo, makePayment, parseAmount, resolvePartBalance, todayISO, extraAmorteringAllocation } from '../../lib/mortgage'
 import type { LoanPart, Payment, MortgageSettings, PaidBy, Mortgage, Bank } from '../../lib/mortgage'
 import { fmtMoney } from './shared'
 import { useMessages } from '../../components/LanguageProvider'
@@ -127,7 +127,10 @@ export default function PaymentDialog({ open, id, payments, parts, settings, mor
   const jointRecord = form.entryType === 'payment' || form.entryType === 'interest'
   const isExtra = form.entryType === 'extra_amortization'
   const needsLoanPart = form.entryType !== 'down_payment'
-  const acceptsSaldo = form.entryType === 'payment' || form.entryType === 'amortization' || form.entryType === 'extra_amortization'
+  const changesDebt = form.entryType === 'payment' || form.entryType === 'amortization' || form.entryType === 'extra_amortization'
+  // Only for a row that has the bank's balance already. Otherwise the debt is
+  // calculated, and there is nothing to fill in.
+  const acceptsSaldo = changesDebt && !!rec && hasBankSaldo(rec)
   const hasSplit = !jointRecord && !isExtra && (form.split_a.trim() !== '' || form.split_b.trim() !== '')
   const split = hasSplit ? { a: parseAmount(form.split_a) || 0, b: parseAmount(form.split_b) || 0 } : null
   const splitIsValid = !split || split.a + split.b === (parseAmount(form.amount) || 0)
@@ -161,9 +164,19 @@ export default function PaymentDialog({ open, id, payments, parts, settings, mor
     const month = form.date.slice(0, 7)
     const others = payments.filter(p => p.id !== id && p.loan_part_id === form.loan_part_id)
     const hasInterest = others.some(p => p.kind === 'interest' && p.date?.slice(0, 7) === month)
-    const laterSaldo = others.some(p => p.date > form.date && p.balance_after != null)
+    const laterSaldo = others.some(p => p.date > form.date && hasBankSaldo(p))
     return !hasInterest && !laterSaldo
   }, [form.date, form.entryType, form.loan_part_id, id, payments])
+  const debtAfter = useMemo(() => {
+    const part = parts.find(p => p.id === form.loan_part_id)
+    const amount = parseAmount(form.amount)
+    if (!changesDebt || !part || !form.date || !(amount > 0) || (acceptsSaldo && form.balance_after.trim())) return null
+    const row: Payment = {
+      ...makePayment({ loan_part_id: part.id, date: form.date, kind: paymentKind(form.entryType), amount, is_insats: form.entryType === 'extra_amortization' }),
+      id: id ?? '', created_at: rec?.created_at ?? new Date().toISOString(),
+    }
+    return resolvePartBalance(part, [...payments.filter(p => p.id !== id), row], form.date).balance
+  }, [acceptsSaldo, changesDebt, form.amount, form.balance_after, form.date, form.entryType, form.loan_part_id, id, parts, payments, rec])
   const names = usePersonNames(displayNames?.a ?? settings.owner_a_name, displayNames?.b ?? settings.owner_b_name)
   const aName = selfSlot === 'a' ? c.self(names.a) : names.a
   const bName = selfSlot === 'b' ? c.self(names.b) : names.b
@@ -178,6 +191,8 @@ export default function PaymentDialog({ open, id, payments, parts, settings, mor
     return [...active, ...closed].map(m => ({ id: m.id, label: label(m) }))
   }, [mortgages, banks, c, d])
   const needsRepair = isDownPayment && !!id && !rec?.mortgage_id
+
+  const wasForecast = rec?.source === 'predicted'
 
   function submit(e: React.FormEvent) {
     e.preventDefault()
@@ -202,10 +217,12 @@ export default function PaymentDialog({ open, id, payments, parts, settings, mor
         loan_part_id: needsLoanPart ? form.loan_part_id || null : null,
         kind,
         amount: parseAmount(form.amount),
+        // A forecast that the owner saves here is theirs: from now on it counts as
+        // entered by hand.
         // The dialog currently does not edit notes/import provenance. Preserve
         // those canonical fields rather than turning an allocation edit into a
         // lossy rewrite of a bank/imported record.
-        description: rec?.description || '', source: rec?.source || 'manual',
+        description: wasForecast ? '' : rec?.description || '', source: wasForecast ? 'manual' : rec?.source || 'manual',
         // A bank-reported post-transaction Saldo is authoritative for both an
         // ordinary and an extra amortering. Other row types must not retain a
         // hidden balance anchor when reclassified.
@@ -227,7 +244,7 @@ export default function PaymentDialog({ open, id, payments, parts, settings, mor
       <form onSubmit={submit}>
         <PanelHeader title={id ? d.edit : d.add} />
         <PanelBody>
-          <p className="form-hint">{d.hint}</p>
+          <p className="form-hint">{wasForecast ? d.forecastHint : d.hint}</p>
           <div className="form-grid">
             <FormField label={c.type} wide>
               <select className="select" value={form.entryType} onChange={e => set('entryType', e.target.value as EntryType)}>
@@ -264,9 +281,7 @@ export default function PaymentDialog({ open, id, payments, parts, settings, mor
             <FormField label={c.date}><input type="date" required value={form.date} onChange={e => set('date', e.target.value)} /></FormField>
             <FormField label={c.amount}><input type="text" required inputMode="decimal" placeholder="0" value={form.amount} onChange={e => set('amount', e.target.value)} /></FormField>
             {acceptsSaldo && <FormField label={d.saldoAfter}><input type="text" inputMode="decimal" placeholder="0" value={form.balance_after} onChange={e => set('balance_after', e.target.value)} /></FormField>}
-            {(form.entryType === 'amortization' || form.entryType === 'extra_amortization') && (
-              <p className="form-hint form-wide">{d.amortHint}</p>
-            )}
+            {debtAfter != null && <p className="form-hint form-wide" role="status">{d.debtAfter(fmtMoney(debtAfter))}</p>}
             {jointRecord ? (
               <p className="form-hint form-wide">{d.jointHint}</p>
             ) : (

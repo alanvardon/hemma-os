@@ -57,18 +57,32 @@ describe('resolvePartBalance — chronological principal ledger', () => {
     expect(partBalance(part(), rows)).toBe(990_000)
   })
 
-  it('promotes an accepted prediction Saldo to the authoritative ledger anchor', () => {
+  it('counts an accepted prediction from its amounts, not from the Saldo it was approved with', () => {
     const rows = [
       saldo('2024-01-31', 1_000_000),
       payment({ id: 'predicted-payment', date: '2024-02-29', kind: 'payment', amount: 10_931, balance_after: 980_000, source: 'predicted' }),
       payment({ id: 'predicted-interest', date: '2024-02-29', kind: 'interest', amount: 2_931, balance_after: 980_000, source: 'predicted' }),
     ]
     expect(resolvePartBalance(part(), rows)).toMatchObject({
-      balance: 980_000,
-      principalPaid: 0,
-      anchor: { date: '2024-02-29', balance: 980_000, source: 'saldo' },
+      balance: 992_000,
+      principalPaid: 8_000,
+      anchor: { date: '2024-01-31', balance: 1_000_000, source: 'saldo' },
       quality: 'observed',
     })
+    // Corrected: the debt follows, and so does the one after later payments.
+    rows[1] = { ...rows[1], amount: 12_931 }
+    const march = payment({ id: 'march', date: '2024-03-31', amount: 8_000, balance_after: 984_000, source: 'predicted' })
+    expect(partBalance(part(), [...rows, march])).toBe(982_000)
+    // The bank's next balance is the truth again.
+    expect(partBalance(part(), [...rows, march, saldo('2024-04-30', 970_000)])).toBe(970_000)
+  })
+
+  it('does not take an accepted amortering off a bank Saldo of the same day', () => {
+    const rows = [
+      saldo('2024-02-29', 992_000, { source: 'import:bank.csv' }),
+      payment({ id: 'approved', created_at: '2024-03-05', date: '2024-02-29', amount: 8_000, source: 'predicted' }),
+    ]
+    expect(partBalance(part(), rows)).toBe(992_000)
   })
 
   it('resolves a four-part month-end total and a later extra amortering', () => {

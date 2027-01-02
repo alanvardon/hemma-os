@@ -565,7 +565,8 @@ header.tool-bar {
   text-align: left;
   cursor: pointer;
 }
-.tool-bar-title > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tool-bar-title > span, .tool-bar-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tool-bar-name { display: block; padding: 0 10px; }
 .tool-bar-title > svg { flex: none; }
 
 .tool-bar-tabs { display: flex; gap: 2px; }
@@ -640,7 +641,7 @@ button.tool-bar-tab:is([aria-busy="true"], [data-state="open"]) { color: var(--a
   .tool-bar h1 { font-size: 20px; white-space: normal; }
   .tool-bar-title { min-height: 44px; }
   /* Two lines at most: the bar's height is what the page is laid out from. */
-  .tool-bar-title > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .tool-bar-title > span, .tool-bar-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .tool-bar-add { height: 44px; }
   /* In the bar's lower edge, as in PageHeader: over neither the title nor a button. */
   .tool-bar .save-state {
