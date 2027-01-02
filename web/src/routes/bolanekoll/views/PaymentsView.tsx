@@ -27,19 +27,9 @@ export default function PaymentsView({ figures, settings, ledger, importSection,
   onAdd: () => void
   onImport: () => void
 }) {
-  const t = useMessages(bk)
-  const { staleRows } = figures
   return (
     <>
       {importSection}
-      {/* Plan 126 §5, the acceptance boundary — a row the owner approved is
-          frozen forever, so this banner is INFORMATIONAL only: it names the
-          drift and stops there. There is deliberately no refresh action.
-          Predicted provenance already makes the case self-healing: the next
-          real CSV import replaces the same loan_part_id + kind + month, so
-          reality supersedes a row computed under a worse model. Rewriting an
-          approved row from a better *model* is the one path that is not. */}
-      {staleRows.length > 0 && <p className="view-note view-first" role="status">{t.next.stale(staleRows.length)}</p>}
       <NextChargeBlock figures={figures} ledger={ledger} onApprove={onApprove} onExplainPart={onExplainPart} />
       <Ledger figures={figures} settings={settings} ledger={ledger} onOpenPayment={onOpenPayment} onAdd={onAdd} onImport={onImport} />
     </>

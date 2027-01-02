@@ -449,9 +449,6 @@ export const m = defineMessages({
       value: 'Värde',
     },
     next: {
-      stale: (n: number) => n === 1
-        ? '1 godkänd prognosrad skiljer sig från appens beräkning. Bankens nästa import ersätter den.'
-        : n + ' godkända prognosrader skiljer sig från appens beräkning. Bankens nästa import ersätter dem.',
       title: 'Nästa avisering',
       filterAria: 'Filtrera kommande debiteringar',
       all: 'Alla',
@@ -1158,9 +1155,6 @@ export const m = defineMessages({
       value: 'Value',
     },
     next: {
-      stale: (n: number) => n === 1
-        ? '1 approved forecast row differs from the app’s calculation. The bank’s next import replaces it.'
-        : n + ' approved forecast rows differ from the app’s calculation. The bank’s next import replaces them.',
       title: 'Expected next charge',
       filterAria: 'Filter expected charges',
       all: 'All',

@@ -1529,7 +1529,7 @@ export function derivedRate(part: LoanPart, payments: Payment[], opts?: { traili
   // source:'predicted' FOREVER, so replaying it back in here would let a
   // logged prediction inflate confidence in the very number that produced it.
   // `source !== 'predicted'` is the same real-row marker used throughout this
-  // file (partOriginal, matchPredictedRows, stalePredictedRows, …).
+  // file (partOriginal, matchPredictedRows, …).
   const ints = payments.filter(p => p?.loan_part_id === part?.id && p.kind === 'interest' && p.source !== 'predicted' && p.date && Math.abs(Number(p.amount)) > 0)
     .sort((a, b) => a.date.localeCompare(b.date))
   if (ints.length < 2) return null
@@ -2022,45 +2022,6 @@ export function pendingChargeSeries(part: LoanPart, periods: RatePeriod[], payme
     if (!next) break
     if (next.balance <= 0) break
     out.push(next)
-  }
-  return out
-}
-
-// Logged förväntad rows carry the amounts the model produced AT LOGGING TIME;
-// when the model improves they go stale. Plan 126 §5 (the acceptance boundary):
-// an approved row is frozen FOREVER, so nothing — neither a visit nor a click —
-// ever rewrites one. This is purely a read-only signal driving an informational
-// banner; the self-healing path is the bank's next real import, which supersedes
-// the same loan_part_id + kind + month.
-//
-// Each drifting row is still returned with the CURRENT forecast's amount and
-// post-charge saldo so the banner could quantify the drift. Rows inside the
-// reconcile tolerance, real rows, and past months are left alone; months after
-// the base forecast are compared against the rolled charge.
-export function stalePredictedRows(parts: LoanPart[], periods: RatePeriod[], payments: Payment[], opts?: ForecastOpts):
-  Array<{ payment: Payment; amount: number; balance_after: number }> {
-  const out: Array<{ payment: Payment; amount: number; balance_after: number }> = []
-  const preds = (payments || []).filter(p => p?.source === 'predicted' && p.loan_part_id && monthKey(p.date))
-  if (!preds.length) return out
-  for (const part of (parts || []).filter(p => p && !p.archived)) {
-    const mine = preds.filter(p => p.loan_part_id === part.id)
-    if (!mine.length) continue
-    const billing = profileForPart(part, opts).billing.value
-    const lastMk = mine.map(p => chargeMonth(p.date, billing)).sort()[mine.length - 1]
-    let c = expectedCharge(part, periods, payments, opts)
-    for (let i = 0; c && i < 24; i++, c = rollChargeOnce(part, periods, c)) {
-      const mk = chargeMonth(c.next_date, billing)
-      if (!mk || mk > lastMk) break
-      for (const p of mine) {
-        if (chargeMonth(p.date, billing) !== mk) continue
-        const expected = p.kind === 'interest' ? c.interest
-          : p.kind === 'payment' ? (c.betalning ?? c.gross)
-          : p.kind === 'amortization' ? c.amortization : null
-        if (expected == null || expected <= 0) continue
-        if (reconcileCharge(expected, Number(p.amount) || 0).ok) continue
-        out.push({ payment: p, amount: expected, balance_after: r2(Math.max(0, c.balance - c.amortization)) })
-      }
-    }
   }
   return out
 }

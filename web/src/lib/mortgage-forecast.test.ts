@@ -16,7 +16,7 @@ import { describe, it, expect } from 'vitest'
 import {
   expectedCharge, expectedCharges, forecastInterest, reconcileCharge,
   matchPredictedRows, hasChargeInMonth, pendingCharge, pendingChargeSeries, partBalance,
-  stalePredictedRows, makeLoanPart, effectiveDeclaredAmortization, declaredMonthlyAmortization,
+  makeLoanPart, effectiveDeclaredAmortization, declaredMonthlyAmortization,
   projectMilestones, makeBank,
   strictRatePeriodCoverage,
   partsMissingRateTerms, partsMissingCurrentRateTerms, intervalRateSegments,
@@ -1538,63 +1538,6 @@ describe('hasChargeInMonth (double-log guard)', () => {
     expect(hasChargeInMonth(CLEAN, 'p1', '2026-06-15', 'amortization')).toBe(false)
     const amort: Payment = { ...predicted, id: 'a1', kind: 'amortization' }
     expect(hasChargeInMonth([amort], 'p1', '2026-07-15', 'amortization')).toBe(true)
-  })
-})
-
-describe('stalePredictedRows (logged forecasts vs the current model)', () => {
-  // Rows logged with "Logga förväntad rad" persist in the ledger with the
-  // amounts the model produced AT THAT TIME. When the model improves (the
-  // 30/360 fix), those rows go stale — nothing rewrites them automatically
-  // (real imports supersede them), so the UI offers a one-click refresh.
-  const B = 1_350_000
-  // PLAN 126: the forecast needs a covering rate period to price anything at
-  // all, so the fixture now carries the rate the ledger was billed at
-  // (3 971 × 12 / 1 350 000 = 3,5298 % → 3,53 %).
-  const listed = [{ id: 'r1', created_at: '', loan_part_id: 'p1', start_date: '2026-01-01', end_date: null, rate: 3.53, rate_type: 'rörlig' as const }]
-  const flat: Payment[] = [
-    { id: 'i1', created_at: '', loan_part_id: 'p1', date: '2026-03-01', kind: 'interest', description: 'Ränta', amount: 3971, balance_after: B, paid_by: 'joint', source: 'import:bank.csv' },
-    { id: 'i2', created_at: '', loan_part_id: 'p1', date: '2026-04-01', kind: 'interest', description: 'Ränta', amount: 3971, balance_after: B, paid_by: 'joint', source: 'import:bank.csv' },
-    { id: 'i3', created_at: '', loan_part_id: 'p1', date: '2026-05-01', kind: 'interest', description: 'Ränta', amount: 3971, balance_after: B, paid_by: 'joint', source: 'import:bank.csv' },
-    { id: 'i4', created_at: '', loan_part_id: 'p1', date: '2026-06-01', kind: 'interest', description: 'Ränta', amount: 3971, balance_after: B, paid_by: 'joint', source: 'import:bank.csv' },
-    { id: 'b3', created_at: '', loan_part_id: 'p1', date: '2026-05-01', kind: 'payment', description: 'Betalning', amount: 3971, balance_after: B, paid_by: 'joint', source: 'import:bank.csv' },
-    { id: 'b4', created_at: '', loan_part_id: 'p1', date: '2026-06-01', kind: 'payment', description: 'Betalning', amount: 3971, balance_after: B, paid_by: 'joint', source: 'import:bank.csv' },
-  ]
-  const monthly = declaredOpts({ charge_basis: 'monthly', charge_basis_source: 'declared' })
-  function predRow(over: Partial<Payment>): Payment {
-    return {
-      id: 'pr', created_at: '', loan_part_id: 'p1', date: '2026-07-01', kind: 'interest',
-      description: 'Förväntad avi', amount: 0, balance_after: null, paid_by: 'joint', source: 'predicted', ...over,
-    }
-  }
-
-  it('flags old-model rows and returns the corrected amounts (×1.87 off)', () => {
-    const stale = [
-      predRow({ id: 'sr', kind: 'interest', amount: 7413 }),
-      predRow({ id: 'sb', kind: 'payment', amount: 7413 }),
-    ]
-    const out = stalePredictedRows([bankPart()], listed, [...flat, ...stale], monthly)
-    // 1 350 000 × 3.53/100 / 12 = 47 655 / 12 = 3 971,25 (was 3 971,00, echoed
-    // straight off the last charge).
-    expect(out.map(s => [s.payment.id, s.amount, s.balance_after])).toEqual([
-      ['sr', 3971.25, B],   // interest refreshed to the flat-monthly prediction
-      ['sb', 3971.25, B],   // betalning likewise; interest-only part → saldo unchanged
-    ])
-  })
-
-  it('leaves rows inside the reconcile tolerance alone, and never touches real rows', () => {
-    const fine = predRow({ id: 'ok', amount: 3972 })                       // drift 1 kr — fine
-    const realRow = { ...predRow({ id: 'real', amount: 9999 }), source: 'import:bank.csv' }
-    expect(stalePredictedRows([bankPart()], listed, [...flat, fine, realRow], monthly)).toEqual([])
-  })
-
-  it('compares rows in LATER months against the rolled forecast', () => {
-    const julyOk = [
-      predRow({ id: 'jr', amount: 3971 }),
-      predRow({ id: 'jb', kind: 'payment', amount: 3971 }),
-    ]
-    const augustStale = predRow({ id: 'ar', date: '2026-08-01', amount: 8000 })
-    const out = stalePredictedRows([bankPart()], listed, [...flat, ...julyOk, augustStale], monthly)
-    expect(out.map(s => [s.payment.id, s.amount])).toEqual([['ar', 3971.25]])  // flat part: same charge rolled
   })
 })
 

@@ -13,7 +13,7 @@ import { ConfirmProvider } from '../components/useConfirm'
 import * as Store from '../lib/mortgage-store'
 import { defaultSettings } from '../lib/mortgage'
 import type { LoanPart, Mortgage, Payment, RatePeriod } from '../lib/mortgage'
-import { openCharge, openImport, openLedger, openPart, openView } from '../test/bolanekoll'
+import { openCharge, openImport, openLedger, openPart, openView, paymentRow, unfoldLedger } from '../test/bolanekoll'
 import { installNativeDialog, installWindowWidth } from '../test/nativeDialog'
 
 vi.mock('../lib/mortgage-store')
@@ -338,45 +338,9 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     ])
   })
 
-  // Plan 126 §5 — the acceptance boundary. These two tests REPLACE the pair
-  // that used to assert the banner's one-click refresh ("offers a one-click
-  // refresh when logged förväntade rows drift from the current forecast" and
-  // "a failed refresh surfaces the error toast and keeps the banner"). Settled
-  // meaning 7 makes an approved row frozen forever, so the rewrite path — the
-  // action, its store method and its failure toast — is gone; what is left must
-  // be provably read-only, which is what these assert instead.
-  it('reports drifting godkända prognosrader as fact, with no rewrite action', async () => {
-    // Flat-monthly bank (3 971 kr every month) + two July förväntad rows
-    // logged with an older model (7 413 kr). The banner names the drift and
-    // stops there: reality (the bank's next import) supersedes them.
-    const B = 1_350_000
-    const flatRow = (date: string, kind: Payment['kind'], amount: number, over: Partial<Payment> = {}): Payment => ({
-      id: kind[0] + date, created_at: '', loan_part_id: 'p1', date, kind,
-      description: kind === 'interest' ? 'Ränta' : 'Betalning', amount, balance_after: B,
-      paid_by: 'joint', source: 'import:bank.csv', ...over,
-    })
-    const ledger = [
-      flatRow('2026-03-01', 'interest', 3971), flatRow('2026-04-01', 'interest', 3971),
-      flatRow('2026-05-01', 'interest', 3971), flatRow('2026-06-01', 'interest', 3971),
-      flatRow('2026-05-01', 'payment', 3971), flatRow('2026-06-01', 'payment', 3971),
-      flatRow('2026-07-01', 'interest', 7413, { id: 'stale-i', source: 'predicted', description: 'Förväntad avi' }),
-      flatRow('2026-07-01', 'payment', 7413, { id: 'stale-b', source: 'predicted', description: 'Förväntad avi' }),
-    ]
-    // The listed rate this flat ledger was billed at: 3 971 × 12 / 1 350 000 = 3,53 %.
-    seedStore(ledger, PART, [{ ...PERIOD, rate: 3.53 }])
-    renderBolanekoll()
-    await openView('payments')
-
-    // The banner states a fact and names the self-healing path…
-    const banner = await screen.findByText(/godkända prognosrader skiljer sig från appens beräkning/)
-    expect(banner).toHaveTextContent('Bankens nästa import ersätter dem.')
-    // …and it is informational markup, announced but not actionable.
-    expect(banner).toHaveAttribute('role', 'status')
-    expect(banner.querySelector('button')).toBeNull()
-    expect(screen.queryByRole('button', { name: /Uppdatera godkända rader/ })).not.toBeInTheDocument()
-  })
-
-  it('never rewrites an approved prognosrad — no ledger mutation on visit or interaction', async () => {
+  // Plan 126 §5: the app never changes an approved row. The owner may have
+  // corrected it, so it doesn't question the figure either.
+  it('leaves an approved row that differs from the calculation alone, without a note', async () => {
     const B = 1_350_000
     const stale: Payment = {
       id: 'stale-i', created_at: '', loan_part_id: 'p1', date: '2026-07-01', kind: 'interest',
@@ -393,8 +357,10 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     renderBolanekoll()
     await openView('payments')
 
-    expect(await screen.findByText(/godkänd prognosrad skiljer sig från appens beräkning/))
-      .toHaveTextContent('Bankens nästa import ersätter den.')
+    unfoldLedger()
+    expect(paymentRow('stale-i').querySelector('.col-amount')?.textContent).toMatch(/7\s413/)
+    expect(document.querySelector('.view-note')).toBeNull()
+    expect(screen.queryByText(/skiljer sig från appens beräkning/)).not.toBeInTheDocument()
     // The approved row keeps the amount it was approved at — nothing in the
     // page's render path writes to it, and no control offers to.
     expect(Store.updatePayment).not.toHaveBeenCalled()
