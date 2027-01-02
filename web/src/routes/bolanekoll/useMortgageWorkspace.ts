@@ -4,6 +4,7 @@ import { useToast } from '../../components/useToast'
 import { useUndo } from '../../components/useUndo'
 import { useLang, useMessages } from '../../components/LanguageProvider'
 import {
+  chargeMonth,
   hasChargeInMonth,
   makeBank,
   makePayment,
@@ -574,7 +575,7 @@ export function useMortgageWorkspace() {
   async function logPredicted(
     entries: Array<{ charge: ExpectedCharge; kind: PendingChargeKind; amount: number }>,
   ): Promise<boolean> {
-    const keyOf = (entry: typeof entries[number]) => JSON.stringify([entry.charge.loan_part_id, entry.charge.next_date, entry.kind])
+    const keyOf = (entry: typeof entries[number]) => JSON.stringify([entry.charge.loan_part_id, chargeMonth(entry.charge.next_date, entry.charge.billing), entry.kind])
     const toLog = entries.filter(entry =>
       entry.amount > 0
       && !approving.current.has(keyOf(entry))
@@ -617,9 +618,9 @@ export function useMortgageWorkspace() {
     }
   }
 
-  // Plan 126 §5 — there is deliberately NO refreshPredicted here. A row the
-  // owner approved (source: 'predicted', "Godkänd prognos") is frozen forever;
-  // the only thing that may replace it is the bank's next real import. Adding a
+  // Plan 126 §5 — there is deliberately NO refreshPredicted here. The app never
+  // changes a row the owner approved (source: 'predicted', "Godkänd prognos").
+  // Only the owner does, or the bank's next real import. Adding a
   // model-driven rewrite back would breach the acceptance boundary.
 
   async function clearPayments(payments: Payment[]): Promise<boolean> {

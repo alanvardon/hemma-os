@@ -450,8 +450,8 @@ export const m = defineMessages({
     },
     next: {
       stale: (n: number) => n === 1
-        ? '1 godkänd prognosrad beräknades med en äldre modell. Bankens nästa import ersätter den.'
-        : n + ' godkända prognosrader beräknades med en äldre modell. Bankens nästa import ersätter dem.',
+        ? '1 godkänd prognosrad skiljer sig från appens beräkning. Bankens nästa import ersätter den.'
+        : n + ' godkända prognosrader skiljer sig från appens beräkning. Bankens nästa import ersätter dem.',
       title: 'Nästa avisering',
       filterAria: 'Filtrera kommande debiteringar',
       all: 'Alla',
@@ -466,6 +466,17 @@ export const m = defineMessages({
       declaredTitle: 'Planerad amortering — deklarerad, inte framräknad ur historiken',
       declared: 'deklarerad',
       approve: 'Godkänn rad',
+      edit: 'Ändra',
+      editHint: 'Det här är ett förslag. Öppna en lånedel för att ändra datum eller belopp innan du godkänner.',
+      editor: {
+        intro: 'Ändra det som inte stämmer. Förslaget sparas när du godkänner.',
+        interest: 'Ränta',
+        amortization: 'Amortering',
+        total: 'Betalning totalt:',
+        badDate: (first: string, last: string) => `Välj ett datum från ${first} till ${last}. Andra datum hör till en annan avisering.`,
+        badInterest: 'Ange en ränta som är större än 0.',
+        badAmortization: 'Ange en amortering som inte är större än skulden.',
+      },
       hideFuture: 'Dölj kommande månader',
       showFuture: (n: number) => `Visa kommande månader (${n})`,
     },
@@ -1146,8 +1157,8 @@ export const m = defineMessages({
     },
     next: {
       stale: (n: number) => n === 1
-        ? '1 approved forecast row was calculated with an older model. The bank’s next import replaces it.'
-        : n + ' approved forecast rows were calculated with an older model. The bank’s next import replaces them.',
+        ? '1 approved forecast row differs from the app’s calculation. The bank’s next import replaces it.'
+        : n + ' approved forecast rows differ from the app’s calculation. The bank’s next import replaces them.',
       title: 'Expected next charge',
       filterAria: 'Filter expected charges',
       all: 'All',
@@ -1162,6 +1173,17 @@ export const m = defineMessages({
       declaredTitle: 'Planned amortisation — declared, not derived from the history',
       declared: 'declared',
       approve: 'Approve row',
+      edit: 'Edit',
+      editHint: 'This is a suggestion. Open a loan part to change the date or amounts before you approve.',
+      editor: {
+        intro: 'Change what is wrong. The suggestion is saved when you approve.',
+        interest: 'Interest',
+        amortization: 'Amortisation',
+        total: 'Payment in total:',
+        badDate: (first: string, last: string) => `Choose a date from ${first} to ${last}. Other dates belong to another charge.`,
+        badInterest: 'Enter an interest above 0.',
+        badAmortization: 'Enter an amortisation no larger than the debt.',
+      },
       hideFuture: 'Hide coming months',
       showFuture: (n: number) => `Show coming months (${n})`,
     },

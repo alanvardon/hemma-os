@@ -331,6 +331,10 @@
   .charge-rows .prognos-row { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
   .charge-rows .conf-badge { display: block; width: max-content; margin: 2px 0 0 auto; font-size: 11px; color: var(--ink-soft); }
   .charge-rows .conf-badge.is-exact { color: var(--accent); }
+  .charge-editor .panel-note { margin-bottom: 18px; }
+  .charge-editor-total { margin: 18px 0 0; }
+  .charge-hint { margin: 12px 0 0; }
+  .charge-editor .dialog-error { margin: 12px 0 0; font-size: 13.5px; color: var(--warn); }
   .own-table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
   .own-table :is(th, td) { padding: 8px 0 8px 8px; border-bottom: 1px solid var(--rule); font-weight: 400; text-align: right; }
   .own-table :is(th, td):first-child { padding-left: 0; text-align: left; }
@@ -422,21 +426,21 @@ dialog.bk-dialog:where(:not(.side-panel)) {
   font-family: var(--font-display); font-weight: 400;
   font-size: 1.5rem; letter-spacing: -0.01em; margin-bottom: 1.1rem; color: var(--ink);
 }
-.bk-dialog .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem 1rem; }
-.bk-dialog .form-field { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
-.bk-dialog .form-field.form-wide { grid-column: 1 / -1; }
-.bk-dialog .form-field > span {
+:is(.bk-dialog, .charge-editor) .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem 1rem; }
+:is(.bk-dialog, .charge-editor) .form-field { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+:is(.bk-dialog, .charge-editor) .form-field.form-wide { grid-column: 1 / -1; }
+:is(.bk-dialog, .charge-editor) .form-field > span {
   font-size: 12px; font-weight: 600; letter-spacing: 0.02em;
   color: var(--ink-soft); text-transform: uppercase;
 }
-.bk-dialog .form-field input[type="text"],
-.bk-dialog .form-field input[type="date"],
-.bk-dialog .form-field input[type="number"] {
+:is(.bk-dialog, .charge-editor) .form-field input[type="text"],
+:is(.bk-dialog, .charge-editor) .form-field input[type="date"],
+:is(.bk-dialog, .charge-editor) .form-field input[type="number"] {
   font-family: var(--font-ui); font-size: 14px; color: var(--ink);
   background: var(--input-bg); border: 1px solid var(--rule);
   border-radius: var(--r-sm); padding: 9px 11px; width: 100%;
 }
-.bk-dialog .form-field input:focus { outline: none; border-color: var(--accent-light); box-shadow: var(--ring); background: var(--input-focus-bg); }
+:is(.bk-dialog, .charge-editor) .form-field input:focus { outline: none; border-color: var(--accent-light); box-shadow: var(--ring); background: var(--input-focus-bg); }
 /* Plan 127 §2 — the rate delta beside Räntesats once a valid number is
    entered. The leading +/− sign already carries the meaning, so colour is a
    reinforcement, never the only signal (no colour-only meaning). */
@@ -645,7 +649,7 @@ dialog.bk-wizard, dialog.bk-history { width: min(680px, calc(100vw - 2rem)); }
 @media (max-width: 760px) {
   .bk-root .card { padding: 1.2rem 1rem; }
   .bk-root .config-grid { grid-template-columns: 1fr; }
-  .bk-root .bk-dialog .form-grid { grid-template-columns: 1fr; }
+  .bk-root :is(.bk-dialog, .charge-editor) .form-grid { grid-template-columns: 1fr; }
   .bk-root .metric-val { font-size: 15px; white-space: normal; }
   .bk-root .rate-strip { grid-template-columns: 1fr; }
   .bk-root .chart-wrap { height: 260px; }

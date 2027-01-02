@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import DialogShell from '../../../components/DialogShell'
 import { useLang, useMessages } from '../../../components/LanguageProvider'
 import { PanelBody, PanelFooter, PanelHeader } from '../../../components/PanelParts'
@@ -15,6 +15,7 @@ import { m as bk } from '../messages'
 import { currencyState, fmtMoney, fmtPct, kindLabel, M, P } from '../shared'
 import type { MortgageFigures } from '../useMortgageFigures'
 import { debtByYear } from '../whatIf'
+import ChargeEditor from './ChargeEditor'
 import Rows from './Rows'
 
 /** What the panel explains: a number on Overview, the next charge of a part, or a loan part. */
@@ -314,12 +315,19 @@ function DebtTable({ figures }: Shared) {
   </>)
 }
 
-function ChargeDetails({ figures, partId, onApprove }: Shared & { partId: string; onApprove: (entries: MortgageFigures['pendingEntries']) => void }) {
+function ChargeDetails({ figures, partId, payments, onApprove }: Shared & { partId: string; onApprove: (entries: MortgageFigures['pendingEntries']) => void }) {
   const t = useMessages(bk)
   const { lang } = useLang()
   const { partNameById, pendingCharges, pendingEntries } = figures
   const charge = pendingCharges.find(c => c.loan_part_id === partId)
   const entries = pendingEntries.filter(e => e.charge.loan_part_id === partId)
+  // The charge being changed. Approving it brings the next one, which starts as a
+  // proposal again.
+  const [editing, setEditing] = useState<string | null>(null)
+  if (charge && entries.length > 0 && editing === charge.next_date) return (
+    <ChargeEditor name={partNameById(partId)} charge={charge} entries={entries} payments={payments}
+      onApprove={onApprove} onCancel={() => setEditing(null)} />
+  )
   return (<>
     <PanelHeader title={partNameById(partId)} />
     <PanelBody>
@@ -356,9 +364,10 @@ function ChargeDetails({ figures, partId, onApprove }: Shared & { partId: string
         {charge.amortization_source === 'declared' && <p className="panel-note">{t.next.declaredTitle}.</p>}
       </>)}
     </PanelBody>
-    {entries.length > 1 && (
+    {charge && entries.length > 0 && (
       <PanelFooter>
-        <button type="button" className="btn btn-primary" onClick={() => onApprove(entries)}>{t.ledger.approvePart(partNameById(partId))}</button>
+        <button type="button" className="btn btn-ghost" onClick={() => setEditing(charge.next_date)}>{t.next.edit}</button>
+        {entries.length > 1 && <button type="button" className="btn btn-primary" onClick={() => onApprove(entries)}>{t.ledger.approvePart(partNameById(partId))}</button>}
       </PanelFooter>
     )}
   </>)

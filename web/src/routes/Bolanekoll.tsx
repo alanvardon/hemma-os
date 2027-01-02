@@ -478,7 +478,7 @@ export default function Bolanekoll() {
     if (!(await workspaceActions.payments.logPredicted(entries))) return
     // The part has nothing left for that month: its panel would go on to the next
     // one, and the same button would approve that too.
-    const last = figures.pendingEntries.every(e => entries.includes(e) || e.charge.loan_part_id !== entries[0].charge.loan_part_id)
+    const last = figures.pendingEntries.every(e => entries.some(x => x.kind === e.kind && x.charge.loan_part_id === e.charge.loan_part_id) || e.charge.loan_part_id !== entries[0].charge.loan_part_id)
     if (last) setExplained(e => (e.what?.what === 'charge' && e.open ? { ...e, open: false } : e))
   }
 
