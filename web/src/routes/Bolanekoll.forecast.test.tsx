@@ -118,11 +118,11 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     await user.click(logBtn)
 
     // Interest-only part → one interest row, next month's charge date,
-    // source 'predicted', balance carried forward — bank stays ground truth.
+    // source 'predicted'. No balance: the debt is calculated from the payments.
     expect(Store.addPayments).toHaveBeenCalledTimes(1)
     expect(Store.addPayments).toHaveBeenCalledWith([expect.objectContaining({
       loan_part_id: 'p1', date: '2026-07-27', kind: 'interest',
-      amount: 3000, balance_after: 1_000_000, source: 'predicted',
+      amount: 3000, balance_after: null, source: 'predicted',
     })])
     expect(await screen.findByText(/Rad godkänd och tillagd i Betalningar/)).toBeInTheDocument()
     // July is now covered, so the block ROLLS to August instead of going
@@ -164,7 +164,7 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
 
     await user.click(within(panel).getByRole('button', { name: 'Godkänn ränta' }))
     expect(Store.addPayments).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({
-      loan_part_id: 'p1', date: '2026-07-28', kind: 'interest', amount: 3050.5, balance_after: 1_000_000, source: 'manual', description: '',
+      loan_part_id: 'p1', date: '2026-07-28', kind: 'interest', amount: 3050.5, balance_after: null, source: 'manual', description: '',
     })])
     await waitFor(() => expect(panel.open).toBe(false))
     await openCharge()
@@ -221,7 +221,7 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
 
   it('renders ränta and amortering as separate line items and logs both via Logga alla', async () => {
     // Saldo steps down 3 000 kr/month → the amortering is its own pending
-    // line item, and both rows carry the post-charge saldo (988 000 kr).
+    // line item. Neither row stores a saldo: only the bank's own is stored.
     const amortizing = [
       interestRow('2026-03-27', 3100, { balance_after: 1_000_000 }),
       interestRow('2026-04-27', 3100, { balance_after: 997_000 }),
@@ -254,8 +254,8 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
 
     expect(Store.addPayments).toHaveBeenCalledTimes(1)
     expect(Store.addPayments).toHaveBeenCalledWith([
-      expect.objectContaining({ kind: 'interest', date: '2026-07-27', source: 'predicted', balance_after: 988_000 }),
-      expect.objectContaining({ kind: 'amortization', date: '2026-07-27', source: 'predicted', amount: 3000, balance_after: 988_000 }),
+      expect.objectContaining({ kind: 'interest', date: '2026-07-27', source: 'predicted', balance_after: null }),
+      expect.objectContaining({ kind: 'amortization', date: '2026-07-27', source: 'predicted', amount: 3000, balance_after: null }),
     ])
   })
 
@@ -333,8 +333,8 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     // trailing derived 3,66 % this ledger's roundings implied).
     expect(Store.addPayments).toHaveBeenCalledTimes(1)
     expect(Store.addPayments).toHaveBeenCalledWith([
-      expect.objectContaining({ kind: 'interest', date: '2026-07-27', amount: 2973, source: 'predicted', balance_after: 988_000 }),
-      expect.objectContaining({ kind: 'payment', date: '2026-07-27', amount: 5973, source: 'predicted', balance_after: 988_000 }),
+      expect.objectContaining({ kind: 'interest', date: '2026-07-27', amount: 2973, source: 'predicted', balance_after: null }),
+      expect.objectContaining({ kind: 'payment', date: '2026-07-27', amount: 5973, source: 'predicted', balance_after: null }),
     ])
   })
 
@@ -381,6 +381,25 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     await user.type(within(panel).getByLabelText('Belopp'), '3055')
     await user.click(within(panel).getByRole('button', { name: 'Spara' }))
     expect(Store.updatePayment).toHaveBeenCalledExactlyOnceWith('pred1', expect.objectContaining({ amount: 3055, source: 'manual', description: '' }))
+  })
+
+  it('correcting an approved payment corrects the debt, without a balance to fill in', async () => {
+    // Approved with the app's own sum in it, as rows were before.
+    const old = { ...PREDICTED, id: 'amort', kind: 'amortization' as const, amount: 3000, balance_after: 997_000 }
+    seedStore([...HISTORY, old])
+    vi.mocked(Store.updatePayment).mockResolvedValue(null)
+    const user = userEvent.setup()
+    renderBolanekoll()
+    await openLedger()
+    expect(paymentRow('amort')).toHaveTextContent(/saldo 997\s000 kr/)
+    await user.click(paymentRow('amort'))
+    const panel = await screen.findByRole('dialog', { name: 'Redigera betalning' })
+    expect(within(panel).queryByLabelText(/^Bankens saldo efteråt/)).not.toBeInTheDocument()
+    await user.clear(within(panel).getByLabelText('Belopp'))
+    await user.type(within(panel).getByLabelText('Belopp'), '5000')
+    expect(within(panel).getByText(/^Skuld efteråt/)).toHaveTextContent(/Skuld efteråt: 995\s000 kr/)
+    await user.click(within(panel).getByRole('button', { name: 'Spara' }))
+    expect(Store.updatePayment).toHaveBeenCalledExactlyOnceWith('amort', expect.objectContaining({ amount: 5000, balance_after: null }))
   })
 
   it('shows the month AFTER one already covered, without logging anything', async () => {

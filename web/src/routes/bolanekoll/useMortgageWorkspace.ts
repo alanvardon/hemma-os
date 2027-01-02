@@ -597,7 +597,8 @@ export function useMortgageWorkspace() {
         // The owner's own figure is a payment entered by hand, not a forecast.
         description: entry.edited ? '' : t.defaults.approvedForecast,
         amount: entry.amount,
-        balance_after: entry.charge.balance - entry.charge.amortization,
+        // The debt is calculated from the payments; only the bank's own figure is stored.
+        balance_after: null,
         source: entry.edited ? 'manual' : 'predicted',
       })))
       const ids = saved.map(payment => payment.id)

@@ -170,6 +170,12 @@ describe('a charge entered by hand', () => {
     const amortised = row('2026-02-02', 60_000, { id: 'amort', kind: 'amortization', source: 'predicted', balance_after: 1_440_000 })
     // 1 440 000 × 3.84 % / 360 × 30.
     expect(pendingCharge(part, [rate()], [...december, hand, amortised], opts)).toMatchObject({ balance: 1_440_000, interest: 4608 })
+    // Two months in a row: both amortisations are off.
+    const march = [
+      row('2026-03-02', 4700, { id: 'hand2', source: 'manual', balance_after: null }),
+      row('2026-03-02', 60_000, { id: 'amort2', kind: 'amortization', source: 'predicted', balance_after: null }),
+    ]
+    expect(pendingCharge(part, [rate()], [...december, hand, amortised, ...march], opts)!.balance).toBe(1_380_000)
   })
 
   it('is found again in an import with another date or amount', () => {

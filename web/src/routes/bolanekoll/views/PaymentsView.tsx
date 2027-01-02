@@ -5,7 +5,7 @@ import Collapse from '../../../components/Collapse'
 import Icon from '../../../components/Icon'
 import { useLang, useMessages } from '../../../components/LanguageProvider'
 import Segmented from '../../../components/Segmented'
-import { extraAmorteringAllocation, isExtraAmortering, monthKey } from '../../../lib/mortgage'
+import { extraAmorteringAllocation, hasBankSaldo, isExtraAmortering, monthKey, resolvePartBalance } from '../../../lib/mortgage'
 import type { MortgageSettings, Payment } from '../../../lib/mortgage'
 import { amortisationShare, fmtChargeMonth, monthInText } from '../format'
 import { ledgerYears, type LedgerKind, type LedgerSum } from '../ledger'
@@ -251,11 +251,19 @@ function Entries({ rows, figures, settings, onOpenPayment }: {
   onOpenPayment: (id: string) => void
 }) {
   const t = useMessages(bk)
-  const { estimatedPaymentIds, partNameById } = figures
+  const { estimatedPaymentIds, partNameById, activeViewParts, activeViewPayments } = figures
+  /** The bank's balance, or the calculated one for a row that was not imported. */
+  const debtAfter = (p: Payment) => {
+    if (hasBankSaldo(p)) return p.balance_after
+    const part = p.date && (p.kind === 'payment' || p.kind === 'amortization') && (p.source === 'manual' || p.source === 'predicted')
+      ? activeViewParts.find(x => x.id === p.loan_part_id) : undefined
+    return part ? resolvePartBalance(part, activeViewPayments, p.date).balance : null
+  }
   return (
     <AnimatedRows rows={rows} className="entries">
       {p => {
         const capital = p.kind === 'down_payment' || p.is_insats
+        const debt = debtAfter(p)
         return (
             <button type="button" className={'line is-button is-small pay-row' + (p.is_insats ? ' is-insats' : '')} aria-haspopup="dialog"
               data-payment-id={p.id} data-source-payment-id={capital ? p.id : undefined} onClick={() => onOpenPayment(p.id)}>
@@ -270,7 +278,7 @@ function Entries({ rows, figures, settings, onOpenPayment }: {
                 <small>
                   <span className="col-date">{p.date || '—'}</span>
                   {p.loan_part_id && <> · <span className="col-part">{partNameById(p.loan_part_id)}</span></>}
-                  {p.balance_after != null && <> · {t.ledger.balance(fmtMoney(p.balance_after))}</>}
+                  {debt != null && <> · {t.ledger.balance(fmtMoney(debt))}</>}
                 </small>
                 {capital && <PaidBy payment={p} figures={figures} settings={settings} />}
               </span>

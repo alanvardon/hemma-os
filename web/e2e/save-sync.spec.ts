@@ -808,11 +808,8 @@ test('an extra amortering is one canonical payment and one linked Extra amorteri
   const paymentDialog = page.locator('dialog.bk-dialog[open]')
   await expect(paymentDialog.getByRole('heading', { name: 'Lägg till betalning' })).toBeVisible()
   await paymentDialog.getByLabel('Typ').selectOption('extra_amortization')
-  // Same-day rows need the bank's post-amortering Saldo to establish ordering
-  // against the origination snapshot. This is the manual entry path that was
-  // previously unavailable.
   await paymentDialog.getByLabel('Belopp').fill('20000')
-  await paymentDialog.getByLabel('Saldo efteråt (valfritt)').fill('980000')
+  await expect(paymentDialog.getByText('Skuld efteråt')).toContainText(/980\s000 kr/)
   await paymentDialog.getByRole('button', { name: 'Spara' }).click()
 
   await expect(page.locator('.bk-toast.show')).toHaveText('Betalning sparad.')
@@ -1149,7 +1146,7 @@ test('Ångra bankbyte reverts a pristine switch, survives reload, and disappears
   await paymentDialog.getByLabel('Typ').selectOption('extra_amortization')
   await paymentDialog.getByLabel('Lånedel').selectOption({ label: 'Del 1 hos Bank C' })
   await paymentDialog.getByLabel('Belopp').fill('5000')
-  await paymentDialog.getByLabel('Saldo efteråt (valfritt)').fill('395000')
+  await expect(paymentDialog.getByText('Skuld efteråt')).toContainText(/395\s000 kr/)
   await paymentDialog.getByRole('button', { name: 'Spara' }).click()
   await expect(paymentDialog).not.toBeVisible()
 
@@ -1173,7 +1170,7 @@ async function addPartAndExtra(page: Page) {
   const dialog = page.locator('dialog.bk-dialog[open]')
   await dialog.getByLabel('Typ').selectOption('extra_amortization')
   await dialog.getByLabel('Belopp').fill('20000')
-  await dialog.getByLabel('Saldo efteråt (valfritt)').fill('980000')
+  await expect(dialog.getByText('Skuld efteråt')).toContainText(/980\s000 kr/)
   await dialog.getByRole('button', { name: 'Spara' }).click()
   await expect(dialog).not.toBeVisible()
 }
@@ -1399,7 +1396,7 @@ test('archived rate periods and transactions stay editable and attached to the a
   await expect(paymentDialog.getByRole('heading', { name: 'Lägg till betalning' })).toBeVisible()
   await paymentDialog.getByLabel('Typ').selectOption('extra_amortization')
   await paymentDialog.getByLabel('Belopp').fill('10000')
-  await paymentDialog.getByLabel('Saldo efteråt (valfritt)').fill('290000')
+  await expect(paymentDialog.getByText('Skuld efteråt')).toContainText(/290\s000 kr/)
   await paymentDialog.getByRole('button', { name: 'Spara' }).click()
   await expect(paymentDialog).not.toBeVisible()
 

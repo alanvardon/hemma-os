@@ -464,15 +464,21 @@ function inferredPaymentPrincipal(payments: Payment[]): InferredPaymentPrincipal
   return { principal: r2(principal), missingInterest, interestExceedsPayment }
 }
 
+/** The row has a balance from the bank, or one typed from its statement. An
+ *  approved forecast can have one too, but that is what the app calculated. */
+export function hasBankSaldo(row: Payment): boolean {
+  return row.balance_after != null && row.source !== 'predicted'
+}
+
 /**
  * Resolve one loan part from a single chronological principal ledger.
  *
  * Saldo is a post-transaction snapshot: the latest valid one at/before `asOf`
- * becomes the anchor. A prediction explicitly accepted into Betalningar is an
- * authoritative ledger row despite retaining source:'predicted' for later
- * reconciliation. A separately recorded amortering created after that accepted
- * anchor remains additive even when its transaction date is earlier. Without
- * Saldo, the explicit origination/start balance is the anchor.
+ * becomes the anchor. Without one, the explicit origination/start balance is.
+ * An accepted prediction counts like any other payment, but its Saldo is the
+ * app's own sum from the day it was approved, so it is never an anchor: the debt
+ * then follows when an amount is corrected. A separately recorded amortering
+ * created after the anchor remains additive even when its date is earlier.
  */
 export function resolvePartBalance(part: LoanPart, payments: Payment[], asOf?: string): BalanceResolution {
   const originalBalanceRaw = part?.original_balance
@@ -487,7 +493,7 @@ export function resolvePartBalance(part: LoanPart, payments: Payment[], asOf?: s
   const mine = (payments || []).filter(row =>
     row?.loan_part_id === part?.id && validLedgerDate(row.date) && (!asOf || row.date <= asOf))
   const saldos = mine.filter(row => {
-    if (row.balance_after == null) return false
+    if (!hasBankSaldo(row)) return false
     const balance = Number(row.balance_after)
     return isFinite(balance) && balance >= 0
   })
@@ -510,7 +516,7 @@ export function resolvePartBalance(part: LoanPart, payments: Payment[], asOf?: s
   }
 
   const later = mine.filter(row => row.date > anchor.date || (
-    row.kind === 'amortization' && row.balance_after == null && (
+    row.kind === 'amortization' && row.balance_after == null && row.source !== 'predicted' && (
       (row.date === anchor.date && row.is_insats === true) ||
       (!!anchorCreatedAt && row.created_at > anchorCreatedAt)
     )
@@ -1774,11 +1780,11 @@ export function expectedCharge(part: LoanPart, periods: RatePeriod[], payments: 
     }
   }
   const days = interestDays(lastDate, next_date, basis)
-  // The debt after the last real charge. That charge's own approved rows count:
-  // its interest can be corrected while its amortisation is still as proposed.
+  // The debt after the last real charge. Approved rows up to then count: the
+  // interest can be corrected while the amortisation is still as proposed.
   const lastMonth = chargeMonth(lastDate, billing)
   const balance = partBalanceAsOf(part, payments.filter(p =>
-    p?.source === 'predicted' ? chargeMonth(p.date, billing) === lastMonth : p?.date <= lastDate))
+    p?.source === 'predicted' ? chargeMonth(p.date, billing) <= lastMonth : p?.date <= lastDate))
 
   // Plan 126 — THE RATE IS CONTRACTUAL. It is the listed rate of the single
   // period covering next_date, full stop: the forecast never derives a rate
@@ -2238,7 +2244,7 @@ export function reconcileBalance(parts: LoanPart[], payments: Payment[]) {
     const origDate = String(p.original_date || p.start_date || '')
 
     const mine = payments.filter(x => x?.loan_part_id === p.id)
-    const wb = mine.filter(x => x.balance_after != null && x.date)
+    const wb = mine.filter(x => hasBankSaldo(x) && x.date)
     const newestDate = edgeDate(wb, true)
     const earliestDate = edgeDate(wb, false)
     const current = newestDate != null ? (saldoAt(wb, newestDate) != null ? r2(saldoAt(wb, newestDate)!) : null) : null
