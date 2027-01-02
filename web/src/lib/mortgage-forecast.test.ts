@@ -297,54 +297,32 @@ describe('expectedCharge', () => {
     expect(c.interest).toBeGreaterThan(0)
   })
 
-  it('predicts the amortering from the observed monthly balance drop', () => {
-    // Same 27th-of-month cadence, but the saldo steps down 3 000 kr/month —
-    // monthlyAmortizationRate reads the drop off the balance timeline. The
-    // part is anchored where the history starts: an earlier start_date with
-    // start_balance 0 would put zero-months in front and zero out the drop.
+  it('takes the amortering from the part, and the balance from the ledger', () => {
+    // The saldo steps down 3 000 kr/month, and 2 000 is entered: 2 000 it is.
     const pays = [
       interestRow('2026-03-27', 3100, { balance_after: 1_000_000 }),
       interestRow('2026-04-27', 3100, { balance_after: 997_000 }),
       interestRow('2026-05-27', 3000, { balance_after: 994_000 }),
       interestRow('2026-06-27', 3100, { balance_after: 991_000 }),
     ]
-    const c = expectedCharge(part({ start_date: '2026-03-01', start_balance: 1_000_000 }), [period()], pays)!
+    const c = expectedCharge(part({ start_date: '2026-03-01', start_balance: 1_000_000, planned_amortization: 2000 }), [period()], pays)!
     expect(c.balance).toBe(991_000)
     // Amorteringskravets bas: the ORIGINAL loan size, so the 1/2/3 % tiers
-    // stay pinned as the balance shrinks (3 000 × 12 / 1 000 000 = 3,6 %).
+    // stay pinned as the balance shrinks.
     expect(c.original_balance).toBe(1_000_000)
-    expect(c.amortization).toBe(3000)
-    expect(c.gross).toBe(Math.round((c.interest + 3000) * 100) / 100)
+    expect(c.amortization).toBe(2000)
+    expect(c.gross).toBe(Math.round((c.interest + 2000) * 100) / 100)
   })
 
-  it('predicts the FULL amortering per avi from recent amortering rows, ignoring insatser', () => {
-    // Explicit amortering rows exist → use their charge amount (median of the
-    // trailing 3), NOT the diluted balance-timeline drop. The 50 000 kr extra
-    // amortering is flagged is_insats and must not skew the prediction.
-    const pays = [
-      ...CLEAN,
-      interestRow('2026-04-27', 3000, { id: 'a1', kind: 'amortization' }),
-      interestRow('2026-05-27', 3000, { id: 'a2', kind: 'amortization' }),
-      interestRow('2026-06-27', 3100, { id: 'a3', kind: 'amortization' }),
-      interestRow('2026-06-15', 50_000, { id: 'x1', kind: 'amortization', is_insats: true }),
-    ]
-    const c = expectedCharge(part(), [period()], pays)!
-    expect(c.amortization).toBe(3000)               // median of 3 000 / 3 000 / 3 100
-    expect(c.gross).toBe(c.interest + 3000)
-  })
-
-  it('derives the amortering as betalning − ränta from the month-paired rows', () => {
+  it('a bank with betalning rows gets the total: ränta + the entered amortering', () => {
     // The bank reports per part a Ränta row and a "Betalning" row that is the
-    // TOTAL debited (ränta included). Amortering = the paired difference:
-    //   maj: 6 000 − 3 000 = 3 000 · jun: 6 100 − 3 100 = 3 000.
-    // The prediction is the median of the trailing paired months, and the
-    // betalning field carries the predicted total (ränta + amortering).
+    // TOTAL debited (ränta included), and so does the forecast.
     const pays = [
       ...CLEAN,
       interestRow('2026-05-27', 6000, { id: 'b1', kind: 'payment', description: 'Betalning' }),
       interestRow('2026-06-27', 6100, { id: 'b2', kind: 'payment', description: 'Betalning' }),
     ]
-    const c = expectedCharge(part(), [period()], pays)!
+    const c = expectedCharge(part({ planned_amortization: 3000 }), [period()], pays)!
     expect(c.amortization).toBe(3000)
     expect(c.interest).toBe(3000)                   // 1 000 000 × 3.65/100 × 30/365
     expect(c.betalning).toBe(6000)                  // ränta + amortering — the bank's total
@@ -373,23 +351,9 @@ describe('expectedCharge', () => {
       interestRow('2026-05-27', 3000, { id: 'a1', kind: 'amortization' }),
       interestRow('2026-06-27', 3000, { id: 'a2', kind: 'amortization' }),
     ]
-    const c = expectedCharge(part(), [period()], withAmort)!
+    const c = expectedCharge(part({ planned_amortization: 3000 }), [period()], withAmort)!
     expect(c.amortization).toBe(3000)
     expect(c.betalning).toBeNull()
-  })
-
-  it('one-off transfers cannot skew the paired median', () => {
-    // A lone big payment row in June (e.g. an extra inbetalning) makes that
-    // month's diff jump; the median of the trailing paired months holds.
-    const pays = [
-      ...CLEAN,
-      interestRow('2026-04-27', 6100, { id: 'b0', kind: 'payment', description: 'Betalning' }),
-      interestRow('2026-05-27', 6000, { id: 'b1', kind: 'payment', description: 'Betalning' }),
-      interestRow('2026-06-27', 6100, { id: 'b2', kind: 'payment', description: 'Betalning' }),
-      interestRow('2026-06-15', 50_000, { id: 'x1', kind: 'payment', description: 'Överföring' }),
-    ]
-    // Diffs: apr 3 000 · maj 3 000 · jun 53 000 → median 3 000.
-    expect(expectedCharge(part(), [period()], pays)!.amortization).toBe(3000)
   })
 
   it('ignores logged predictions when calibrating (round-trip invariance)', () => {
@@ -769,7 +733,7 @@ describe('flat-monthly billing', () => {
       pays.push(interestRow(d, charges[i], { id: 'i' + i, balance_after: bal }))
       pays.push(interestRow(d, charges[i] + 10_000, { id: 'b' + i, kind: 'payment', description: 'Betalning', balance_after: bal }))
     })
-    const c = expectedCharge(bankPart(), [period({ rate: 3.60 })], pays, monthly)!
+    const c = expectedCharge(bankPart({ planned_amortization: 10_000 }), [period({ rate: 3.60 })], pays, monthly)!
     expect(c.charge_basis).toBe('monthly')
     expect(c.balance).toBe(1_460_000)
     expect(c.amortization).toBe(10_000)
@@ -781,7 +745,7 @@ describe('flat-monthly billing', () => {
     expect(c.rate).toBe(3.6)
 
     // Rolling holds the pattern: each month −10 000 kr saldo, ränta × B'/B.
-    const s = pendingChargeSeries(bankPart(), [period({ rate: 3.60 })], pays, 12, monthly)
+    const s = pendingChargeSeries(bankPart({ planned_amortization: 10_000 }), [period({ rate: 3.60 })], pays, 12, monthly)
     expect(s[1].balance).toBe(1_450_000)
     expect(s[1].interest).toBe(4350)                // 4 380 × 1 450 / 1 460
     expect(s[1].betalning).toBe(14_350)
@@ -1040,7 +1004,7 @@ describe('pendingCharge (rolls past covered months)', () => {
       interestRow('2026-06-27', 3100, { balance_after: 991_000 }),
       { ...loggedJuly, amount: 2981.15, balance_after: 988_000 },
     ]
-    const c = pendingCharge(part({ start_date: '2026-03-01', start_balance: 1_000_000 }), [period()], amortizing)!
+    const c = pendingCharge(part({ start_date: '2026-03-01', start_balance: 1_000_000, planned_amortization: 3000 }), [period()], amortizing)!
     expect(c.next_date).toBe('2026-07-27')
     expect(c.amortization).toBe(3000)
   })
@@ -1054,7 +1018,7 @@ describe('pendingCharge (rolls past covered months)', () => {
       { ...loggedJuly, amount: 2981.15, balance_after: 988_000 },
       { ...loggedJuly, id: 'pred2', kind: 'amortization' as const, amount: 3000, balance_after: 988_000 },
     ]
-    const c = pendingCharge(part({ start_date: '2026-03-01', start_balance: 1_000_000 }), [period()], amortizing)!
+    const c = pendingCharge(part({ start_date: '2026-03-01', start_balance: 1_000_000, planned_amortization: 3000 }), [period()], amortizing)!
     expect(c.next_date).toBe('2026-08-27')
     expect(c.balance).toBe(988_000)                 // 991 000 − 3 000 predicted amortering
     expect(c.amortization).toBe(3000)
@@ -1071,12 +1035,12 @@ describe('pendingCharge (rolls past covered months)', () => {
       interestRow('2026-06-27', 6100, { id: 'b2', kind: 'payment', description: 'Betalning' }),
     ]
     const halfLogged = [...paired, loggedJuly]
-    const held = pendingCharge(part(), [period()], halfLogged)!
+    const held = pendingCharge(part({ planned_amortization: 3000 }), [period()], halfLogged)!
     expect(held.next_date).toBe('2026-07-27')
 
     const fullyLogged = [...halfLogged,
       { ...loggedJuly, id: 'predB', kind: 'payment' as const, amount: 6000, balance_after: 997_000 }]
-    const rolled = pendingCharge(part(), [period()], fullyLogged)!
+    const rolled = pendingCharge(part({ planned_amortization: 3000 }), [period()], fullyLogged)!
     expect(rolled.next_date).toBe('2026-08-27')
     expect(rolled.balance).toBe(997_000)            // 1 000 000 − 3 000 amortering
     expect(rolled.betalning).toBeCloseTo(rolled.interest + 3000, 2)
@@ -1214,7 +1178,7 @@ describe('pendingChargeSeries (coming-months preview)', () => {
       interestRow('2026-05-27', 3000, { balance_after: 994_000 }),
       interestRow('2026-06-27', 3100, { balance_after: 991_000 }),
     ]
-    const s = pendingChargeSeries(part({ start_date: '2026-03-01', start_balance: 1_000_000 }), [period()], amortizing)
+    const s = pendingChargeSeries(part({ start_date: '2026-03-01', start_balance: 1_000_000, planned_amortization: 3000 }), [period()], amortizing)
     expect(s[0].balance).toBe(991_000)
     expect(s[1].balance).toBe(988_000)                // −3 000 per month
     expect(s[2].balance).toBe(985_000)
@@ -1404,7 +1368,7 @@ describe('expectedCharges / forecastInterest', () => {
 
   it('the household shape: one amortizing part, the rest betalning == ränta', () => {
     // All amortering sits on p1 (betalning 3 000 kr over the ränta); p2 pays
-    // exactly its ränta and stays flat. Each part predicts its OWN pair —
+    // exactly its ränta and stays flat. Each part has its own amount —
     // Nästa avisering mirrors the bank: Ränta + Betalning per part.
     const p2 = part({ id: 'p2', label: 'Del 2' })
     const p2ints = CLEAN.map(p => ({ ...p, id: p.id + '-2', loan_part_id: 'p2', balance_after: 2_000_000, amount: p.amount * 2 }))
@@ -1414,9 +1378,9 @@ describe('expectedCharges / forecastInterest', () => {
       interestRow('2026-05-27', 6000, { id: 'b3', kind: 'payment', description: 'Betalning', loan_part_id: 'p2', balance_after: 2_000_000 }),
       interestRow('2026-06-27', 6200, { id: 'b4', kind: 'payment', description: 'Betalning', loan_part_id: 'p2', balance_after: 2_000_000 }),
     ]
-    const res = expectedCharges([part(), p2], [period(), period({ id: 'r2', loan_part_id: 'p2' })], [...CLEAN, ...p2ints, ...betalningar])
+    const res = expectedCharges([part({ planned_amortization: 3000 }), p2], [period(), period({ id: 'r2', loan_part_id: 'p2' })], [...CLEAN, ...p2ints, ...betalningar])
     expect(res.rows.map(r => [r.loan_part_id, r.amortization, r.betalning])).toEqual([
-      ['p1', 3000, 6000],   // ränta 3 000 + amortering 3 000 (diffs: maj 6 000−3 000, jun 6 100−3 100)
+      ['p1', 3000, 6000],   // ränta 3 000 + the entered 3 000
       ['p2', 0, 6000],      // betalning == ränta (2 000 000 × 3.65 % × 30/365) — stays flat
     ])
   })
@@ -1541,9 +1505,9 @@ describe('hasChargeInMonth (double-log guard)', () => {
   })
 })
 
-// Plan 105 — the owner can DECLARE a fixed rak amortering (kr/mån) on a part;
-// the forecast trusts it over the value derived from ledger history, so a new
-// or changed arrangement is correct immediately instead of lagging ~3 months.
+// Plan 105 — the owner enters the amortering (kr/mån) on a part. It is the only
+// source: nothing is derived from the ledger, so a new or changed arrangement is
+// correct immediately.
 describe('plan 105 — declared amortering', () => {
   // A betalning (bank total-debit) row for a given month.
   function betalning(date: string, amount: number, id: string): Payment {
@@ -1563,7 +1527,7 @@ describe('plan 105 — declared amortering', () => {
     const c = expectedCharge(p, [period()], pays)!
     expect(c.interest).toBe(3000)                    // unchanged: 1 000 000 × 3.65/100 × 30/365
     expect(c.amortization).toBe(8000)                // declared beats the paired 6 000
-    expect(c.amortization_source).toBe('declared')
+    expect(c.amortization_set).toBe(true)
     expect(c.betalning).toBe(11000)                  // ränta 3 000 + declared 8 000
     expect(c.gross).toBe(11000)
     // The rolled avi (August) steps the balance down by the declared 8 000.
@@ -1582,58 +1546,44 @@ describe('plan 105 — declared amortering', () => {
     ]
     const c = expectedCharge(part({ planned_amortization: 0 }), [period()], pays)!
     expect(c.amortization).toBe(0)
-    expect(c.amortization_source).toBe('declared')
+    expect(c.amortization_set).toBe(true)
     expect(c.betalning).toBe(c.interest)             // 3 000 — bank total-debit shape kept
   })
 
-  it('real amortization rows still outrank the declaration (ground-truth precedence)', () => {
+  it('the entered amount wins over real amortering rows', () => {
     const pays = [
       ...CLEAN,
       interestRow('2026-05-27', 3000, { id: 'a1', kind: 'amortization' }),
       interestRow('2026-06-27', 3000, { id: 'a2', kind: 'amortization' }),
     ]
-    const c = expectedCharge(part({ planned_amortization: 8000 }), [period()], pays)!
-    expect(c.amortization).toBe(3000)                // real row median wins over declared 8 000
-    expect(c.amortization_source).toBe('real')
+    expect(expectedCharge(part({ planned_amortization: 8000 }), [period()], pays)!.amortization).toBe(8000)
+    expect(expectedCharge(part({ planned_amortization: 0 }), [period()], pays)!.amortization).toBe(0)
   })
 
-  it('effective-dating: a future start does not alter the current charge but applies from its date (8 000 → 5 000)', () => {
-    // Detection reads 8 000 from the paired history; the owner declares a step
-    // DOWN to 5 000 starting 2026-09-01. Months before the start keep 8 000; the
-    // declared 5 000 applies only from September on.
+  it('effective-dating: 0 until the start, then the entered amount, whatever was paid before', () => {
     const pays = [
       ...CLEAN,
-      betalning('2026-05-27', 11000, 'b1'),  // 11 000 − 3 000 = 8 000
-      betalning('2026-06-27', 11100, 'b2'),  // 11 100 − 3 100 = 8 000
+      betalning('2026-05-27', 11000, 'b1'),  // 11 000 − 3 000 = 8 000, not used
+      betalning('2026-06-27', 11100, 'b2'),
     ]
     const p = part({ planned_amortization: 5000, planned_amortization_start: '2026-09-01' })
     const series = pendingChargeSeries(p, [period()], pays, 4)
-    // [0] Jul 27, [1] Aug 27 — both before the start → detected 8 000.
-    expect(series[0].next_date).toBe('2026-07-27')
-    expect(series[0].amortization).toBe(8000)
-    expect(series[0].amortization_source).toBe('paired')
-    expect(series[1].amortization).toBe(8000)
-    // [2] Sep 27 — on/after the start → declared 5 000.
-    expect(series[2].next_date).toBe('2026-09-27')
-    expect(series[2].amortization).toBe(5000)
-    expect(series[2].amortization_source).toBe('declared')
+    expect(series.map(c => [c.next_date, c.amortization, c.amortization_set])).toEqual([
+      ['2026-07-27', 0, false], ['2026-08-27', 0, false], ['2026-09-27', 5000, true], ['2026-10-27', 5000, true],
+    ])
+    expect(series[3].balance).toBe(995_000)          // one step: 1 000 000 − 5 000
   })
 
-  it('detection is unchanged when nothing is declared (regression guard)', () => {
-    // planned_amortization undefined AND explicit null both reproduce the paired
-    // golden (betalning − ränta = 3 000), byte-for-byte with the pre-105 path.
+  it('nothing entered is 0 kr, and says so, whatever was paid before', () => {
     const pays = [
       ...CLEAN,
       betalning('2026-05-27', 6000, 'b1'),
       betalning('2026-06-27', 6100, 'b2'),
+      interestRow('2026-06-27', 3000, { id: 'a1', kind: 'amortization' }),
     ]
-    const base = expectedCharge(part(), [period()], pays)!
-    expect(base.amortization).toBe(3000)
-    expect(base.amortization_source).toBe('paired')
-    expect(base.betalning).toBe(6000)
-    const withNull = expectedCharge(part({ planned_amortization: null }), [period()], pays)!
-    expect(withNull.amortization).toBe(3000)
-    expect(withNull.betalning).toBe(6000)
+    for (const p of [part(), part({ planned_amortization: null })]) {
+      expect(expectedCharge(p, [period()], pays)).toMatchObject({ amortization: 0, amortization_set: false, interest: 3000, betalning: 3000 })
+    }
   })
 
   it('balance step-down / payoff: declared amortering drives the series and projectBalance, stopping at 0', () => {

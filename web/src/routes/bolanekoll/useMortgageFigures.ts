@@ -141,16 +141,15 @@ export function useMortgageFigures({ workspace, today, valuesUnknown, extraAmort
   // amortisation, which only the changed side has. A rate that is neither typed nor
   // saved follows today's average.
   const extra = Math.max(0, parseAmount(extraAmort) || 0)
-  const amortization = useMemo(() => plannedAmortization(activeViewParts, activeViewPayments, today), [activeViewParts, activeViewPayments, today])
+  const amortization = useMemo(() => plannedAmortization(activeViewParts, today), [activeViewParts, today])
   const partsWithoutAmount = useMemo(
-    () => amortization.source === 'paid' ? []
-      : activeParts.filter(p => effectiveDeclaredAmortization(p, today) == null && (balanceResolutions.get(p.id)?.balance ?? 0) > 0),
-    [amortization, activeParts, today, balanceResolutions])
+    () => activeParts.filter(p => effectiveDeclaredAmortization(p) == null && (balanceResolutions.get(p.id)?.balance ?? 0) > 0),
+    [activeParts, balanceResolutions])
   const savedRate = whatIfRate === null ? null : settings.what_if_rate_pct
   const shownRate = typeof whatIfRate === 'string' ? whatIfRate : savedRate != null ? rateText(savedRate) : rateFixed(blended)
   const hypRate = (typeof whatIfRate === 'string' ? parseScenarioRate(whatIfRate) : null) ?? savedRate ?? blended
   const whatIf = useMemo(
-    () => compareWhatIf({ balance, blended, rate: hypRate, amortization: amortization.amount, extra, householdCosts, deduct: settings.ranteavdrag }),
+    () => compareWhatIf({ balance, blended, rate: hypRate, amortization, extra, householdCosts, deduct: settings.ranteavdrag }),
     [balance, blended, hypRate, amortization, extra, householdCosts, settings.ranteavdrag])
   const debtPlan = useMemo(() => {
     const plan = (extraMonthly: number) => ({

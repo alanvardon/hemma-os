@@ -165,7 +165,7 @@ describe('the loan today beside the new one (plan 125)', () => {
     expect(all).toContain('Bank B kostar 22 425 kr mer varje månad än i dag.')
     expect(all).toContain('Bank A är 1 950 kr billigare än Bank B.')
     // Where today's figures come from, and how the repayment was found.
-    expect(all).toContain('Från Bolånekoll, hämtat nyss. Ingen löpande amortering hittades.')
+    expect(all).toContain('Från Bolånekoll, hämtat nyss. Ingen planerad amortering är angiven i Bolånekoll, så den räknas som 0 kr.')
 
     await userEvent.click(within(screen.getByTestId('mortgage-comparison')).getByRole('button', { name: 'Alla siffror' }))
     const rows = Object.fromEntries(screen.getAllByRole('row').map((row) => [...row.children].map((cell) => plain(cell as HTMLElement))).map(([name, ...cells]) => [name, cells]))

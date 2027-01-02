@@ -112,7 +112,7 @@ describe('activeAgreementMonthlyCost', () => {
     })
   })
 
-  it('uses median real ordinary evidence per part and excludes is_insats and predicted-only evidence', () => {
+  it('never works the amortisation out from payments', () => {
     const parts = [part('a'), part('b')]
     const payments = [
       payment('a-apr', 'a', { date: '2026-04-30', amount: 4_000 }),
@@ -125,7 +125,7 @@ describe('activeAgreementMonthlyCost', () => {
     ]
 
     expect(activeAgreementMonthlyCost([mortgage()], parts, [period('ra', 'a', 3), period('rb', 'b', 3)], payments, '2026-07-21'))
-      .toMatchObject({ regularAmortization: 7_000, amortizationSource: 'observed' })
+      .toMatchObject({ regularAmortization: 0, amortizationSource: 'none' })
   })
 
   // Plan 126 — strict dated resolution. Nuvarande bolån must report a missing

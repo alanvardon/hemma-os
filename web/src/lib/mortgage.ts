@@ -867,12 +867,11 @@ export function monthlyAmortizationRate(parts: LoanPart[], payments: Payment[], 
   return drop > 0 ? r2(drop / (tl.length - 1)) : 0
 }
 
-// Plan 105 — the owner-declared rak amortering (kr/mån) effective on `part` at
-// `asOf`, or null when nothing is declared (→ fall back to detection). Defends
-// against unnormalised cloud rows: a non-finite or negative stored value is
-// treated as "not declared". A declared 0 is authoritative and returned as 0.
-// The optional start/end bound the plan: before start, or after end, it does
-// not apply (null), so a future-dated change never rewrites the current charge.
+// The amortisation (kr/month) that the owner has entered on `part`, as it applies
+// at `asOf`, or null when none does. It is the only source of what is paid off in
+// forecasts: nothing is ever worked out from past payments. Defends against
+// unnormalised cloud rows: a non-finite or negative stored value counts as not
+// entered. Before its optional start, or after its end, the amount does not apply.
 export function effectiveDeclaredAmortization(part: LoanPart | null | undefined, asOf?: string): number | null {
   const raw = part?.planned_amortization
   if (raw == null || (raw as unknown) === '') return null
@@ -887,11 +886,7 @@ export function effectiveDeclaredAmortization(part: LoanPart | null | undefined,
   return r2(v)
 }
 
-// Plan 105 — the summed declared amortering across the active parts, or null
-// when NO part declares one (so the aggregate projection falls back to the
-// existing timeline detection and undeclared behaviour is byte-for-byte
-// unchanged). Parts without a declaration contribute nothing; the household's
-// interest-only flats declare 0 and correctly add nothing.
+// The entered amounts added up over the active parts, or null when NO part has one.
 export function declaredMonthlyAmortization(parts: LoanPart[], asOf?: string): number | null {
   const active = (parts || []).filter(p => p && !p.archived)
   const declared = active.map(p => effectiveDeclaredAmortization(p, asOf))
@@ -899,15 +894,10 @@ export function declaredMonthlyAmortization(parts: LoanPart[], asOf?: string): n
   return r2(declared.reduce((s: number, v) => s + (v ?? 0), 0))
 }
 
-/**
- * The monthly amortisation that both the pay-off date and the monthly cost in the
- * what-if count with (plan 213, Q1): the amount set on the loan parts. Only when
- * none of them has one is it the average paid so far, which also holds one-off
- * extra amortisations.
- */
-export function plannedAmortization(parts: LoanPart[], payments: Payment[], today: string): { amount: number; source: 'set' | 'paid' } {
-  const set = declaredMonthlyAmortization(parts, today)
-  return set != null ? { amount: set, source: 'set' } : { amount: monthlyAmortizationRate(parts, payments), source: 'paid' }
+/** The monthly amortisation that the pay-off date and the monthly cost count with:
+ *  the amounts entered on the loan parts. A part without one counts as 0. */
+export function plannedAmortization(parts: LoanPart[], today: string): number {
+  return declaredMonthlyAmortization(parts, today) ?? 0
 }
 
 function projectBalance(
@@ -915,7 +905,7 @@ function projectBalance(
   opts?: { startBalance?: number; monthlyAmortization?: number; extraMonthly?: number; maxMonths?: number }
 ) {
   const balance = opts?.startBalance ?? totalBalance(parts, payments)
-  const base = opts?.monthlyAmortization ?? plannedAmortization(parts, payments, todayISO()).amount
+  const base = opts?.monthlyAmortization ?? plannedAmortization(parts, todayISO())
   const per = r2((Number(base) || 0) + (Number(opts?.extraMonthly) || 0))
   const horizon = opts?.maxMonths || 1200
   if (per <= 0) return { flat: true, per_month: per, months: null as number | null, start_balance: r2(balance), schedule: [] as Array<{ month_index: number; balance: number }> }
@@ -1059,7 +1049,7 @@ export function mortgageMonthlyFigures(
     status: 'ok',
     figures: {
       ranta: r2(balance * blended / 100 / 12),
-      amortering: declaredMonthlyAmortization(funded, asOf) ?? monthlyAmortizationRate(active, payments, asOf),
+      amortering: plannedAmortization(funded, asOf),
     },
   }
 }
@@ -1578,12 +1568,8 @@ export interface ExpectedCharge {
                               // monthly basis: balance × rate/100 / 12 × period_months
                               // (days basis with a mid-interval boundary: the two segments priced
                               // off the same balance and year basis, summed, rounded once)
-  amortization: number        // observed monthly amortization × period (0 for interest-only)
-  amortization_source: 'real' | 'declared' | 'paired' | 'timeline' | null
-                              // which source the amortering came from: a real
-                              // ledger row, the owner's declared plan (plan 105),
-                              // the paired betalning − ränta diff, or the balance
-                              // timeline. Lets the UI label declared vs detected.
+  amortization: number        // the amount entered on the part × period
+  amortization_set: boolean   // false: no amount applies, so the 0 is for want of one
   gross: number               // interest + amortization
   betalning: number | null    // the bank's per-part TOTAL debit (ränta + amortering) when the
                               // ledger has kind-'payment' betalning rows; null for manual ledgers
@@ -1817,52 +1803,12 @@ export function expectedCharge(part: LoanPart, periods: RatePeriod[], payments: 
   if (!seg) return null
   const rate = seg.rate
 
-  // Amortering, in priority order:
-  // 1. Explicit real amortering rows — manual ledgers. Median of the trailing
-  //    3 (one-off insatser excluded — they don't repeat). Real recorded history
-  //    stays ground truth and outranks even a declared plan.
-  // 2. The owner-DECLARED plan (plan 105): a fixed rak amortering the owner
-  //    stated for this part, effective at next_date. When present (INCLUDING 0)
-  //    it is authoritative and the paired/timeline branches below are skipped —
-  //    so the forecast is correct immediately, not ~3 months late.
-  // 3. The bank's statement shape: per part a Ränta row and a "Betalning" row
-  //    that is the TOTAL debited (ränta included). Amortering is the paired
-  //    difference betalning − ränta within the month — 0 on an interest-only
-  //    part, whose betalning simply equals the ränta. Median of the trailing
-  //    3 paired months so a one-off transfer can't skew it.
-  // 4. The balance-timeline drop — last resort; it dilutes the charge across
-  //    months outside the history and underestimates.
-  const amorts = real.filter(p => p?.loan_part_id === part.id && p.kind === 'amortization'
-    && !p.is_insats && Math.abs(Number(p.amount)) > 0 && p.date)
-    .sort((a, b) => a.date.localeCompare(b.date)).slice(-3)
-    .map(p => Math.abs(Number(p.amount))).sort((a, b) => a - b)
-  const byMonth = new Map<string, { interest: number; betalning: number; hasBetalning: boolean }>()
-  for (const p of real) {
-    if (p?.loan_part_id !== part.id || !p.date) continue
-    const mk = chargeMonth(p.date, billing)
-    if (!mk) continue
-    const m = byMonth.get(mk) || { interest: 0, betalning: 0, hasBetalning: false }
-    if (p.kind === 'interest') m.interest += Math.abs(Number(p.amount) || 0)
-    else if (p.kind === 'payment') { m.betalning += Math.abs(Number(p.amount) || 0); m.hasBetalning = true }
-    byMonth.set(mk, m)
-  }
-  const hasBetalning = [...byMonth.values()].some(m => m.hasBetalning)
-  const paired = [...byMonth.entries()]
-    .filter(([, m]) => m.hasBetalning && m.interest > 0)
-    .sort((a, b) => a[0].localeCompare(b[0])).slice(-3)
-    .map(([, m]) => Math.max(0, m.betalning - m.interest)).sort((a, b) => a - b)
-  // The declared plan, resolved at next_date and expressed per charge (× the
-  // cadence, so a kvartalsvis part gets three months of the monthly figure).
+  // The amortisation is the amount entered on the part, as it applies at next_date,
+  // times the cadence: a kvartalsvis part gets three months of it. Without one it is 0.
   const declaredMonthly = effectiveDeclaredAmortization(part, next_date)
-  const amortization = amorts.length ? r2(amorts[amorts.length >> 1])
-    : declaredMonthly != null ? r2(declaredMonthly * period_months)
-    : paired.length ? r2(paired[paired.length >> 1])
-    : r2(monthlyAmortizationRate([part], real) * period_months)
-  const amortization_source: ExpectedCharge['amortization_source'] =
-    amorts.length ? 'real'
-    : declaredMonthly != null ? 'declared'
-    : paired.length ? 'paired'
-    : 'timeline'
+  const amortization = r2((declaredMonthly ?? 0) * period_months)
+  const amortization_set = declaredMonthly != null
+  const hasBetalning = real.some(p => p?.loan_part_id === part.id && !!p.date && p.kind === 'payment')
 
   // All price the entered rate; they differ in what the bank holds constant:
   //
@@ -1910,13 +1856,13 @@ export function expectedCharge(part: LoanPart, periods: RatePeriod[], payments: 
   return {
     loan_part_id: part.id, next_date, days, period_months, charge_day: chargeDay, balance,
     original_balance: partOriginal(part, real),
-    rate, rate_type, interest, amortization, amortization_source,
+    rate, rate_type, interest, amortization, amortization_set,
     gross: r2(interest + amortization),
     // A part with betalning history predicts the bank's total row; a ledger
     // without one renders the legacy separate amortering line instead. A declared
     // amortering on a part with betalning history keeps the bank's total-debit
     // shape (betalning = interest + declared), even when no paired month exists yet.
-    betalning: (paired.length || (declaredMonthly != null && hasBetalning)) ? r2(interest + amortization) : null,
+    betalning: hasBetalning ? r2(interest + amortization) : null,
     charge_basis: basis, year_basis, billing, banking_days: profile.banking_days, confidence,
     forward_rate: seg.succ_rate,
   }
@@ -1981,12 +1927,12 @@ function rollChargeOnce(part: LoanPart, periods: RatePeriod[], out: ExpectedChar
   const days = interestDays(out.next_date, next_date, out.charge_basis)
   // Plan 105: a declared plan can change the amortering across a roll boundary
   // (a future start date, or a dated step-down). Re-resolve it at the new
-  // next_date — same pattern as the rate above; when present it drives the
-  // amortering and the balance step-down, else the prior amount holds flat.
+  // next_date — same pattern as the rate above.
   const declaredMonthly = effectiveDeclaredAmortization(part, next_date)
-  const amortization = declaredMonthly != null ? r2(declaredMonthly * out.period_months) : out.amortization
-  const amortization_source = declaredMonthly != null ? 'declared' : out.amortization_source
-  const balance = Math.max(0, r2(out.balance - amortization))
+  const amortization = r2((declaredMonthly ?? 0) * out.period_months)
+  const amortization_set = declaredMonthly != null
+  // What the charge before this one paid off, which can be another amount.
+  const balance = Math.max(0, r2(out.balance - out.amortization))
 
   const ratePeriod = effectiveRatePeriod(part, periods, next_date)
   if (!ratePeriod) return null
@@ -2005,7 +1951,7 @@ function rollChargeOnce(part: LoanPart, periods: RatePeriod[], out: ExpectedChar
         : 0
     : 0
   return {
-    ...out, next_date, days, balance, interest, amortization, amortization_source,
+    ...out, next_date, days, balance, interest, amortization, amortization_set,
     rate: seg.rate, rate_type: ratePeriod.rate_type ?? null, forward_rate: seg.succ_rate,
     gross: r2(interest + amortization),
     betalning: out.betalning != null ? r2(interest + amortization) : null,
@@ -2357,7 +2303,7 @@ export function activeAgreementBalance(mortgages: Mortgage[], parts: LoanPart[],
   return totalBalance(ap, pp)
 }
 
-export type RegularAmortizationSource = 'declared' | 'observed' | 'none'
+export type RegularAmortizationSource = 'declared' | 'none'
 
 export interface ActiveAgreementMonthlyCost {
   mortgageId: string | null
@@ -2367,62 +2313,6 @@ export interface ActiveAgreementMonthlyCost {
   regularAmortization: number
   amortizationSource: RegularAmortizationSource
   missingRatePartIds: string[]
-}
-
-function medianTrailing(values: Array<{ date: string; amount: number }>): number | null {
-  const trailing = values
-    .sort((a, b) => a.date.localeCompare(b.date))
-    .slice(-3)
-    .map(row => row.amount)
-    .sort((a, b) => a - b)
-  return trailing.length ? r2(trailing[trailing.length >> 1]) : null
-}
-
-/**
- * Detect ordinary monthly principal from real bank evidence only. Explicit
- * amortisation rows take priority per part; otherwise a statement's payment
- * minus its paired interest is used. One-off insatser and accepted prediction
- * rows are deliberately not recurring evidence.
- */
-function observedRegularAmortization(parts: LoanPart[], payments: Payment[]): { amount: number; found: boolean } {
-  let amount = 0
-  let found = false
-  for (const part of (parts || []).filter(row => row && !row.archived)) {
-    const real = (payments || []).filter(row => row?.loan_part_id === part.id && row.source !== 'predicted' && !row.is_insats)
-    const explicit = medianTrailing(real
-      .filter(row => row.kind === 'amortization' && validLedgerDate(row.date) && positiveLedgerAmount(row.amount) != null)
-      .map(row => ({ date: row.date, amount: positiveLedgerAmount(row.amount)! })))
-    if (explicit != null) {
-      amount += explicit
-      found = true
-      continue
-    }
-
-    const months = new Map<string, { payment: number; interest: number; interestRows: number }>()
-    for (const row of real) {
-      if (!validLedgerDate(row.date) || (row.kind !== 'payment' && row.kind !== 'interest')) continue
-      const key = monthKey(row.date)
-      const month = months.get(key) ?? { payment: 0, interest: 0, interestRows: 0 }
-      if (row.kind === 'payment') {
-        month.payment += positiveLedgerAmount(row.amount) ?? 0
-      } else {
-        const interest = Number(row.amount)
-        if (isFinite(interest) && interest >= 0) {
-          month.interest += r2(interest)
-          month.interestRows++
-        }
-      }
-      months.set(key, month)
-    }
-    const paired = medianTrailing([...months.entries()]
-      .filter(([, month]) => month.payment > 0 && month.interestRows > 0)
-      .map(([date, month]) => ({ date, amount: Math.max(0, r2(month.payment - month.interest)) })))
-    if (paired != null) {
-      amount += paired
-      found = true
-    }
-  }
-  return { amount: r2(amount), found }
 }
 
 /**
@@ -2457,11 +2347,8 @@ export function activeAgreementMonthlyCost(
   }
 
   const declared = declaredMonthlyAmortization(currentParts, asOf)
-  const observed = declared == null ? observedRegularAmortization(currentParts, activePayments) : null
-  const regularAmortization = declared != null ? declared : observed?.amount ?? 0
-  const amortizationSource: RegularAmortizationSource = declared != null
-    ? 'declared'
-    : observed?.found ? 'observed' : 'none'
+  const regularAmortization = declared ?? 0
+  const amortizationSource: RegularAmortizationSource = declared != null ? 'declared' : 'none'
 
   if (balance <= 0 || missingRatePartIds.length || r2(weightedBalance) !== balance) {
     return {

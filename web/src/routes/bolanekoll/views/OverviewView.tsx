@@ -44,7 +44,7 @@ export default function OverviewView({
   const o = t.overview
   const {
     today, balance, value, eq, ltv, hasValuation, estimatedPartIds, hasPurchase, costBasisEq, blended, krav,
-    activeParts, missingRate, missingCurrentRate, reconcile, pendingCharges, pendingEntries, activeViewPayments,
+    activeParts, missingRate, missingCurrentRate, partsWithoutAmount, reconcile, pendingCharges, pendingEntries, activeViewPayments,
     timeline, chartData, me, other, mappedSlot, ownerName,
   } = figures
 
@@ -74,7 +74,8 @@ export default function OverviewView({
   })() : null
   const missing = hasAgreement ? missingRate : []
   const missingToday = hasAgreement ? missingCurrentRate : []
-  const anythingComing = ending.length + missing.length + missingToday.length + reconcile.length > 0 || next || news
+  const noAmount = hasAgreement ? partsWithoutAmount : []
+  const anythingComing = ending.length + missing.length + missingToday.length + noAmount.length + reconcile.length > 0 || next || news
 
   return (
     <>
@@ -162,6 +163,19 @@ export default function OverviewView({
                   {missingToday.map(x => (
                     <button key={x.loan_part_id} type="button" className="btn-quiet" onClick={() => onOpenPart(x.loan_part_id)}>
                       {t.agreement.open(x.label || t.common.partFallback)}
+                    </button>
+                  ))}
+                </span>
+              </div>
+            )}
+            {noAmount.length > 0 && (
+              <div className="line" role="status" data-coming="no-amortisation">
+                <Icon icon={TriangleAlert} size={20} className="line-warn" />
+                <span className="line-text"><b>{t.agreement.noAmountLead}</b><small>{t.agreement.noAmountBody}</small></span>
+                <span className="line-actions">
+                  {noAmount.map(p => (
+                    <button key={p.id} type="button" className="btn-quiet" onClick={() => onOpenPart(p.id)}>
+                      {t.agreement.setAmount(p.label || t.common.partFallback)}
                     </button>
                   ))}
                 </span>

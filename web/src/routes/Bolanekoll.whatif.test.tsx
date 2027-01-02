@@ -165,9 +165,8 @@ describe('the comparison', () => {
   it('says which amortisation it counts with', async () => {
     seed({ mortgage_loan_parts: [part('p1', { planned_amortization: null })] })
     await open()
-    // 273 400 kr in the 34 months from January 2024 to November 2026.
-    expect(row('Amortering')[0]).toBe('8 041,18')
-    expect(document.querySelector('.whatif-notes')).toHaveTextContent('Inget belopp är angett på lånedelarna, så amorteringen är snittet av vad ni har betalat hittills.')
+    expect(row('Amortering')[0]).toBe('0,00')
+    expect(document.querySelector('.whatif-notes')).toHaveTextContent('Utan angivet belopp, och räknas som 0 kr: Del p1.')
   })
 
   it('names the parts that have no set amount when another one has', async () => {

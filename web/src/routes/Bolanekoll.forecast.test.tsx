@@ -220,17 +220,14 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
   })
 
   it('renders ränta and amortering as separate line items and logs both via Logga alla', async () => {
-    // Saldo steps down 3 000 kr/month → the amortering is its own pending
-    // line item. Neither row stores a saldo: only the bank's own is stored.
+    // 3 000 kr/month is entered → the amortering is its own pending line item. Neither row stores a saldo: only the bank's own is stored.
     const amortizing = [
       interestRow('2026-03-27', 3100, { balance_after: 1_000_000 }),
       interestRow('2026-04-27', 3100, { balance_after: 997_000 }),
       interestRow('2026-05-27', 3000, { balance_after: 994_000 }),
       interestRow('2026-06-27', 3100, { balance_after: 991_000 }),
     ]
-    // Anchor the part where the history starts so the balance timeline has no
-    // leading zero-months (start_balance 0 would zero out the observed drop).
-    seedStore(amortizing, { ...PART, start_date: '2026-03-01', start_balance: 1_000_000 })
+    seedStore(amortizing, { ...PART, start_date: '2026-03-01', start_balance: 1_000_000, planned_amortization: 3000 })
     vi.mocked(Store.addPayments).mockImplementation(async (records) =>
       records.map((r, i) => ({ ...r, id: 'new' + i, created_at: '' } as Payment)))
     const user = userEvent.setup()
@@ -266,7 +263,7 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
       interestRow('2026-05-27', 3000, { balance_after: 994_000 }),
       interestRow('2026-06-27', 3100, { balance_after: 991_000 }),
     ]
-    seedStore(amortizing, { ...PART, start_date: '2026-03-01', start_balance: 1_000_000 })
+    seedStore(amortizing, { ...PART, start_date: '2026-03-01', start_balance: 1_000_000, planned_amortization: 3000 })
     vi.mocked(Store.addPayments).mockImplementation(async (records) => {
       const saved = records.map((r, i) => ({ ...r, id: 'new' + i, created_at: '' } as Payment))
       vi.mocked(Store.listPayments).mockResolvedValue([...amortizing, ...saved])
@@ -310,7 +307,7 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
       betalningRow('2026-05-27', 6000, 994_000),
       betalningRow('2026-06-27', 6100, 991_000),
     ]
-    seedStore(paired, { ...PART, start_date: '2026-03-01', start_balance: 1_000_000 })
+    seedStore(paired, { ...PART, start_date: '2026-03-01', start_balance: 1_000_000, planned_amortization: 3000 })
     vi.mocked(Store.addPayments).mockImplementation(async (records) =>
       records.map((r, i) => ({ ...r, id: 'new' + i, created_at: '' } as Payment)))
     const user = userEvent.setup()
@@ -403,6 +400,27 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     }
     expect(() => paymentRow('one')).toThrow()
     view.restore()
+  })
+
+  it('asks for the amortisation of a part without one, and not once 0 is entered', async () => {
+    const part = { ...PART, mortgage_id: 'm1', start_balance: 1_000_000 }
+    const seed = (planned_amortization: number | null) => {
+      seedStore(HISTORY, { ...part, planned_amortization })
+      const mortgages = [{ id: 'm1', created_at: '', bank_id: null, label: 'Bolån', start_date: null, archived: false }]
+      vi.mocked(Store.cachedSnapshot).mockReturnValue({ ...Store.cachedSnapshot()!, mortgages })
+      vi.mocked(Store.listMortgages).mockResolvedValue(mortgages)
+    }
+    seed(null)
+    const user = userEvent.setup()
+    const { unmount } = renderBolanekoll()
+    await openView('overview')
+    await user.click(await screen.findByRole('button', { name: 'Ange amortering: Lånedel 1' }))
+    expect(await screen.findByLabelText('Planerad amortering (kr/mån)')).toHaveValue('')
+    unmount()
+    seed(0)
+    renderBolanekoll()
+    await openView('overview')
+    expect(screen.queryByRole('button', { name: /^Ange amortering/ })).not.toBeInTheDocument()
   })
 
   it('correcting an approved payment corrects the debt, without a balance to fill in', async () => {

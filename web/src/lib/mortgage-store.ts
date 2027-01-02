@@ -200,6 +200,8 @@ const NULLABLE_EXPLICIT: Partial<Record<keyof typeof COLS, ReadonlySet<string>>>
   // database consistency CHECK ((end_date is null) = (not archived)) rejects it.
   // income_surcharge (plan 202): an answer can be set back to "not answered".
   mortgages: new Set(['end_date', 'income_surcharge']),
+  // Without these, an emptied amount or start date would come back.
+  parts: new Set(['planned_amortization', 'planned_amortization_start']),
   periods: new Set(['loan_part_id']),
   // A payment can be reclassified as a kontantinsats. These values must then
   // be cleared in the cloud row rather than omitted from the UPDATE payload.
@@ -215,6 +217,7 @@ const NULLABLE_EXPLICIT: Partial<Record<keyof typeof COLS, ReadonlySet<string>>>
 // answer. end_date needs no entry: the database CHECK rejects such a write.
 const ABSENT_IS_UNKNOWN: Partial<Record<keyof typeof COLS, ReadonlySet<string>>> = {
   mortgages: new Set(['income_surcharge']),
+  parts: new Set(['planned_amortization', 'planned_amortization_start']),
 }
 
 // A full insert row: id + created_at (client-stamped) + the data columns. A

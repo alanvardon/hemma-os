@@ -44,10 +44,10 @@ vi.mock('../lib/date', async (importOriginal) => ({
 
 // ── Fixture ledger ──────────────────────────────────────────────────────────
 // One 3 000 000 kr part, saldo 3 003 000 (2026-01-31) → 3 000 000 (2026-02-28).
-// Amortering reads 3 000 kr/mån off that timeline.
+// 3 000 kr/mån is entered on it.
 const PART: LoanPart = {
   id: 'part-1', created_at: '', label: 'Lånedel 1', loan_number: '1',
-  start_balance: 3_003_000, start_date: '2026-01-01', archived: false,
+  start_balance: 3_003_000, start_date: '2026-01-01', archived: false, planned_amortization: 3_000,
 }
 function amortRow(id: string, date: string, balance_after: number): Payment {
   return {
