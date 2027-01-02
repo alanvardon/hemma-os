@@ -48,6 +48,8 @@ export interface TriageRow {
   classification: 'include' | 'skip'
   specText: string; date: string; kind: Payment['kind']; amount: number; balance_after: number | null
   hasAmount: boolean; loan_part_id: string | null; partMatched: boolean; duplicate: boolean
+  /** The same payment, already entered by hand. */
+  manual: Payment | null
   // Forecast reconcile (plan 23): how this interest row compares to the
   // expected charge — predicted:true when it will supersede a logged
   // source:'predicted' row, false for the read-only ✓/⚠ badge. null = n/a.

@@ -573,7 +573,7 @@ export function useMortgageWorkspace() {
   const approving = useRef(new Set<string>())
 
   async function logPredicted(
-    entries: Array<{ charge: ExpectedCharge; kind: PendingChargeKind; amount: number }>,
+    entries: Array<{ charge: ExpectedCharge; kind: PendingChargeKind; amount: number; edited?: boolean }>,
   ): Promise<boolean> {
     const keyOf = (entry: typeof entries[number]) => JSON.stringify([entry.charge.loan_part_id, chargeMonth(entry.charge.next_date, entry.charge.billing), entry.kind])
     const toLog = entries.filter(entry =>
@@ -594,10 +594,11 @@ export function useMortgageWorkspace() {
         loan_part_id: entry.charge.loan_part_id,
         date: entry.charge.next_date,
         kind: entry.kind,
-        description: t.defaults.approvedForecast,
+        // The owner's own figure is a payment entered by hand, not a forecast.
+        description: entry.edited ? '' : t.defaults.approvedForecast,
         amount: entry.amount,
         balance_after: entry.charge.balance - entry.charge.amortization,
-        source: 'predicted',
+        source: entry.edited ? 'manual' : 'predicted',
       })))
       const ids = saved.map(payment => payment.id)
       undo.offer(t.toast.logged(toLog.length), () => Store.removePayments(ids))

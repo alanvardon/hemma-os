@@ -1774,7 +1774,11 @@ export function expectedCharge(part: LoanPart, periods: RatePeriod[], payments: 
     }
   }
   const days = interestDays(lastDate, next_date, basis)
-  const balance = partBalanceAsOf(part, real, lastDate)
+  // The debt after the last real charge. That charge's own approved rows count:
+  // its interest can be corrected while its amortisation is still as proposed.
+  const lastMonth = chargeMonth(lastDate, billing)
+  const balance = partBalanceAsOf(part, payments.filter(p =>
+    p?.source === 'predicted' ? chargeMonth(p.date, billing) === lastMonth : p?.date <= lastDate))
 
   // Plan 126 — THE RATE IS CONTRACTUAL. It is the listed rate of the single
   // period covering next_date, full stop: the forecast never derives a rate
@@ -2102,6 +2106,24 @@ export function matchPredictedRows(payments: Payment[], drafts: Array<Partial<Pa
     if (!hit) return
     used.add(hit.id)
     out.push({ draftIndex: i, predicted: hit, recon: reconcileCharge(hit.amount, Number(d.amount) || 0) })
+  })
+  return out
+}
+
+/** The payment entered by hand that each incoming row already is, by draft index:
+ *  the same kind, part and charge, whatever the date and amount. What the owner
+ *  has entered is worth as much as an import, so the import doesn't replace it or
+ *  add it once more. `drafts` has null for a row that is already accounted for. */
+export function matchManualRows(payments: Payment[], drafts: Array<Partial<Payment> | null>, opts?: ForecastOpts): Map<number, Payment> {
+  const monthOf = (row: Partial<Payment>) =>
+    chargeMonth(row.date, profileForPart(opts?.parts?.find(p => p?.id === row.loan_part_id), opts).billing.value)
+  const left = (payments || []).filter(p =>
+    p?.source === 'manual' && !p.is_insats && SUPERSEDABLE.has(p.kind) && p.loan_part_id && monthKey(p.date))
+  const out = new Map<number, Payment>()
+  ;(drafts || []).forEach((d, i) => {
+    if (!d?.kind || !d.loan_part_id || !monthKey(d.date)) return
+    const at = left.findIndex(p => p.kind === d.kind && p.loan_part_id === d.loan_part_id && monthOf(p) === monthOf(d))
+    if (at >= 0) out.set(i, left.splice(at, 1)[0])
   })
   return out
 }

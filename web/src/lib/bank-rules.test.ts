@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { bankingDueDate, days30360, isBankingDay, rulesForBank } from './bank-rules'
 import {
-  chargeMonth, effectiveBankProfile, expectedCharge, forecastInterest, hasChargeInMonth, matchPredictedRows,
+  chargeMonth, effectiveBankProfile, expectedCharge, forecastInterest, hasChargeInMonth, matchManualRows, matchPredictedRows,
   pendingCharge, pendingChargeSeries,
   type Bank, type LoanPart, type Mortgage, type Payment, type RatePeriod,
 } from './mortgage'
@@ -148,6 +148,37 @@ describe('Danske: every charge, forecast from the ones before it', () => {
     for (const known of [5, 8, 9, FLAT.length]) {
       expect(forecastInterest([part], [rate()], FLAT.slice(0, known), 12, opts).interest).toBe(57_600)
     }
+  })
+})
+
+describe('a charge entered by hand', () => {
+  const through = (date: string) => FLAT.filter(p => p.date <= date)
+  const december = through('2025-12-30')
+
+  it('is what the next one is calculated from, as an imported one is', () => {
+    const hand = row('2026-01-30', 5000, { id: 'hand', source: 'manual' })
+    const next = (source: string) => pendingCharge(part, [rate()], [...december, { ...hand, source }], opts)
+    expect(next('manual')).toEqual(next('import:bank.csv'))
+    // 30 Jan to 2 Mar is 32 days of 30/360: 1 500 000 × 3.84 % / 360 × 32.
+    expect(next('manual')).toMatchObject({ next_date: '2026-03-02', interest: 5120 })
+    // As a forecast, it was left out: the days were counted from the proposal's own date.
+    expect(next('predicted')!.interest).toBe(4800)
+  })
+
+  it('counts the amortisation approved with it', () => {
+    const hand = row('2026-02-02', 5100, { id: 'hand', source: 'manual', balance_after: null })
+    const amortised = row('2026-02-02', 60_000, { id: 'amort', kind: 'amortization', source: 'predicted', balance_after: 1_440_000 })
+    // 1 440 000 × 3.84 % / 360 × 30.
+    expect(pendingCharge(part, [rate()], [...december, hand, amortised], opts)).toMatchObject({ balance: 1_440_000, interest: 4608 })
+  })
+
+  it('is found again in an import with another date or amount', () => {
+    const hand = row('2026-01-30', 5000, { id: 'hand', source: 'manual' })
+    const drafts = [row('2026-02-02', 5120), row('2026-02-03', 10), row('2026-03-02', 4800), row('2026-02-02', 5120, { kind: 'payment' })]
+    expect([...matchManualRows([hand], drafts, opts)]).toEqual([[0, hand]])
+    expect(matchManualRows([{ ...hand, source: 'import:bank.csv' }], drafts, opts).size).toBe(0)
+    const extra = { ...hand, kind: 'amortization' as const, is_insats: true }
+    expect(matchManualRows([extra], [row('2026-02-02', 2500, { kind: 'amortization' })], opts).size).toBe(0)
   })
 })
 

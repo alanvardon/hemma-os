@@ -17,7 +17,7 @@ import { useMedia } from '../lib/useMedia'
 import {
   parseCsv, parseAmount, autoMapColumns, classifyKind,
   makePayment, flagDuplicates, assignPaymentsToPart,
-  reconcileCharge, matchPredictedRows, chargeMonth, monthKey,
+  reconcileCharge, matchManualRows, matchPredictedRows, chargeMonth, monthKey,
   paymentsToCsv, headerSignature, mappingToNames, applyPreset,
   todayISO,
 } from '../lib/mortgage'
@@ -232,7 +232,14 @@ export default function Bolanekoll() {
     // next file of a queue is read. A forecast is replaced by the real row, so it
     // doesn't make that row a duplicate.
     const known = new Map([...Store.cachedSnapshot().payments, ...payments].map(p => [p.id, p]))
-    const dups = flagDuplicates([...known.values()].filter(p => p.source !== 'predicted'), candidates.map(c => c.hasAmount ? c : null))
+    const real = [...known.values()].filter(p => p.source !== 'predicted')
+    const dups = flagDuplicates(real, candidates.map(c => c.hasAmount ? c : null))
+    // A payment entered by hand is the same one even if the bank's date or amount
+    // differs. Not those that are exactly the same: they are found above.
+    const exact = candidates.filter((_, i) => dups[i])
+    const byHand = matchManualRows(
+      real.filter(p => !flagDuplicates(exact, [p])[0]),
+      candidates.map((c, i) => c.amount > 0 && !dups[i] ? c : null), forecastOpts)
     // Reconcile incoming interest rows against the forecast (plan 23): a row
     // that pairs with a logged predicted row gets the supersede badge; without
     // one, an interest row landing in the expected month still gets a
@@ -246,7 +253,9 @@ export default function Bolanekoll() {
       const pm = predMatches.get(i)
       const exp = c.loan_part_id ? expByPart.get(c.loan_part_id) : undefined
       const expectedNow = exp != null && chargeMonth(c.date, exp.billing) === chargeMonth(exp.next_date, exp.billing)
-      if (pm) recon = { drift: pm.recon.drift, ok: pm.recon.ok, predicted: true }
+      const manual = byHand.get(i) ?? null
+      if (manual) recon = null
+      else if (pm) recon = { drift: pm.recon.drift, ok: pm.recon.ok, predicted: true }
       else if (c.kind === 'interest' && c.amount > 0 && exp && exp.interest > 0 && expectedNow) {
         const r = reconcileCharge(exp, c.amount)
         recon = { drift: r.drift, ok: r.ok, predicted: false }
@@ -256,7 +265,7 @@ export default function Bolanekoll() {
         const r = reconcileCharge(exp.betalning, c.amount)
         recon = { drift: r.drift, ok: r.ok, predicted: false }
       }
-      return { ...c, recon, duplicate: !!dups[i], classification: (dups[i] || !c.hasAmount ? 'skip' : 'include') as 'include' | 'skip' }
+      return { ...c, recon, manual, duplicate: !!dups[i] || !!manual, classification: (dups[i] || manual || !c.hasAmount ? 'skip' : 'include') as 'include' | 'skip' }
     })
   }
   async function loadFile(file: File, sheet?: string): Promise<ImportCfg> {

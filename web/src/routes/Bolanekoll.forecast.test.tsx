@@ -164,7 +164,7 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
 
     await user.click(within(panel).getByRole('button', { name: 'Godkänn ränta' }))
     expect(Store.addPayments).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({
-      loan_part_id: 'p1', date: '2026-07-28', kind: 'interest', amount: 3050.5, balance_after: 1_000_000, source: 'predicted',
+      loan_part_id: 'p1', date: '2026-07-28', kind: 'interest', amount: 3050.5, balance_after: 1_000_000, source: 'manual', description: '',
     })])
     await waitFor(() => expect(panel.open).toBe(false))
     await openCharge()
@@ -368,6 +368,21 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     expect(Store.removePayments).not.toHaveBeenCalled()
   })
 
+  it('an approved forecast that is saved by hand counts as entered by hand', async () => {
+    seedStore([...HISTORY, PREDICTED])
+    vi.mocked(Store.updatePayment).mockResolvedValue(null)
+    const user = userEvent.setup()
+    renderBolanekoll()
+    await openLedger()
+    await user.click(paymentRow('pred1'))
+    const panel = await screen.findByRole('dialog', { name: 'Redigera betalning' })
+    expect(panel).toHaveTextContent('När du sparar räknas den som inlagd för hand')
+    await user.clear(within(panel).getByLabelText('Belopp'))
+    await user.type(within(panel).getByLabelText('Belopp'), '3055')
+    await user.click(within(panel).getByRole('button', { name: 'Spara' }))
+    expect(Store.updatePayment).toHaveBeenCalledExactlyOnceWith('pred1', expect.objectContaining({ amount: 3055, source: 'manual', description: '' }))
+  })
+
   it('shows the month AFTER one already covered, without logging anything', async () => {
     seedStore([...HISTORY, PREDICTED])
     renderBolanekoll()
@@ -500,6 +515,16 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
 describe('Bolånekoll forecast — import supersede (plan 23 phase C)', () => {
   const CSV = (amount: number) =>
     'Datum;Specifikation;Belopp;Saldo\n2026-07-27;Ränta;' + amount + ';1000000\n'
+
+  it('a payment entered by hand is not replaced or added again by the import', async () => {
+    seedStore([...HISTORY, { ...PREDICTED, id: 'hand', date: '2026-07-28', amount: 3055, source: 'manual' }])
+    renderBolanekoll()
+    await openView('payments')
+    await importCsv(CSV(3004))
+    expect((await screen.findByText(/redan inlagd för hand/)).textContent).toMatch(/3\s055/)
+    expect(screen.queryByText('ersätter godkänd prognosrad')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Inget att lägga till' })).toBeDisabled()
+  })
 
   it('silently replaces the predicted row when the import matches within tolerance', async () => {
     seedStore([...HISTORY, PREDICTED])

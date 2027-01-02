@@ -179,6 +179,8 @@ export default function PaymentDialog({ open, id, payments, parts, settings, mor
   }, [mortgages, banks, c, d])
   const needsRepair = isDownPayment && !!id && !rec?.mortgage_id
 
+  const wasForecast = rec?.source === 'predicted'
+
   function submit(e: React.FormEvent) {
     e.preventDefault()
     const kind = paymentKind(form.entryType)
@@ -202,10 +204,12 @@ export default function PaymentDialog({ open, id, payments, parts, settings, mor
         loan_part_id: needsLoanPart ? form.loan_part_id || null : null,
         kind,
         amount: parseAmount(form.amount),
+        // A forecast that the owner saves here is theirs: from now on it counts as
+        // entered by hand.
         // The dialog currently does not edit notes/import provenance. Preserve
         // those canonical fields rather than turning an allocation edit into a
         // lossy rewrite of a bank/imported record.
-        description: rec?.description || '', source: rec?.source || 'manual',
+        description: wasForecast ? '' : rec?.description || '', source: wasForecast ? 'manual' : rec?.source || 'manual',
         // A bank-reported post-transaction Saldo is authoritative for both an
         // ordinary and an extra amortering. Other row types must not retain a
         // hidden balance anchor when reclassified.
@@ -227,7 +231,7 @@ export default function PaymentDialog({ open, id, payments, parts, settings, mor
       <form onSubmit={submit}>
         <PanelHeader title={id ? d.edit : d.add} />
         <PanelBody>
-          <p className="form-hint">{d.hint}</p>
+          <p className="form-hint">{wasForecast ? d.forecastHint : d.hint}</p>
           <div className="form-grid">
             <FormField label={c.type} wide>
               <select className="select" value={form.entryType} onChange={e => set('entryType', e.target.value as EntryType)}>

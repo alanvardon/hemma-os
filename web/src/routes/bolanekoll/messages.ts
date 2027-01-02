@@ -414,6 +414,7 @@ export const m = defineMessages({
       skip: 'Hoppa över',
       noAmount: 'inget belopp',
       duplicate: 'möjlig dubblett',
+      byHand: (amount: string) => 'redan inlagd för hand: ' + amount,
       replacesApproved: 'ersätter godkänd prognosrad',
       matches: 'matchar prognosen',
       drift: (d: string) => 'drift ' + d,
@@ -552,6 +553,7 @@ export const m = defineMessages({
     payDlg: {
       edit: 'Redigera betalning',
       add: 'Lägg till betalning',
+      forecastHint: 'Det här är en godkänd prognos. När du sparar räknas den som inlagd för hand, lika säker som en importerad betalning.',
       hint: 'Betalningar är källan för kontantinsats och amortering. Ränta och Betalning är alltid gemensamma.',
       agreement: T.bolaneavtal.sv,
       chooseAgreement: '— välj avtal —',
@@ -1120,6 +1122,7 @@ export const m = defineMessages({
       skip: 'Skip',
       noAmount: 'no amount',
       duplicate: 'possible duplicate',
+      byHand: (amount: string) => 'already entered by hand: ' + amount,
       replacesApproved: 'replaces an approved forecast row',
       matches: 'matches the forecast',
       drift: (d: string) => 'drift ' + d,
@@ -1258,6 +1261,7 @@ export const m = defineMessages({
     payDlg: {
       edit: 'Edit payment',
       add: 'Add payment',
+      forecastHint: 'This is an approved forecast. Once you save, it counts as entered by hand, as reliable as an imported payment.',
       hint: 'Payments are the source for the down payment and amortisation. Interest and Payment are always joint.',
       agreement: 'Mortgage agreement',
       chooseAgreement: '— choose agreement —',
