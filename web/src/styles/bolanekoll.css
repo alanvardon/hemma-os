@@ -331,8 +331,9 @@
   .charge-rows .prognos-row { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 10px 0; border-bottom: 1px solid var(--rule); }
   .charge-rows .conf-badge { display: block; width: max-content; margin: 2px 0 0 auto; font-size: 11px; color: var(--ink-soft); }
   .charge-rows .conf-badge.is-exact { color: var(--accent); }
-  .charge-editor .panel-note { margin-bottom: 18px; }
-  .charge-editor-total { margin: 18px 0 0; }
+  .charge-editor .panel-note { margin: 14px 0 0; }
+  .charge-actions { display: flex; gap: 4px; flex: none; }
+  .charge-actions .is-approve { color: var(--accent); background: var(--accent-faint); }
   .charge-hint { margin: 12px 0 0; }
   .charge-editor .dialog-error { margin: 12px 0 0; font-size: 13.5px; color: var(--warn); }
   .own-table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }

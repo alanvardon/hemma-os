@@ -130,6 +130,21 @@ describe('a modal panel', () => {
     expect(panel().open).toBe(true)
   })
 
+  it('stays open on Escape when its owner goes back a step instead of closing', async () => {
+    const onClose = vi.fn()
+    render(<DialogShell variant="panel" open onClose={onClose}><button>Knapp</button></DialogShell>)
+    await userEvent.keyboard('{Escape}')
+    expect(onClose).toHaveBeenCalledTimes(1)
+    expect(panel().open).toBe(true)
+  })
+
+  it('tells its owner when the browser closes it without asking', async () => {
+    const onClose = vi.fn()
+    render(<DialogShell variant="panel" open onClose={onClose}><button>Knapp</button></DialogShell>)
+    panel().close()
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+  })
+
   it('opened from a menu gives focus back to the menu button', async () => {
     render(<Page />)
     await press('Meny')

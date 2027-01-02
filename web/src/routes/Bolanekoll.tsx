@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
 import { useReducedMotion } from 'motion/react'
 import { FileUp, House, Percent, Plus, ReceiptText, Settings2, SlidersHorizontal, Trash2, Undo2 } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
@@ -40,6 +40,7 @@ import SurchargeDialog from './bolanekoll/SurchargeDialog'
 import AgreementDialog from './bolanekoll/AgreementDialog'
 import BankChangeWizard from './bolanekoll/BankChangeWizard'
 import AgreementHistoryDialog from './bolanekoll/AgreementHistoryDialog'
+import { withDrafts, type ChargeDrafts } from './bolanekoll/chargeEdit'
 import ImportSection from './bolanekoll/sections/ImportSection'
 import PolicyRateSection from './bolanekoll/sections/PolicyRateSection'
 import ExplainPanel, { type Explained } from './bolanekoll/views/ExplainPanel'
@@ -164,7 +165,11 @@ export default function Bolanekoll() {
   // rate what-if's "total per month" chips. Read-only: never writes the budget.
   useEffect(() => { let live = true; loadBudget().then(b => { if (live && b) setHouseholdCosts(computeBudget(b).costsJoint) }); return () => { live = false } }, [])
   // ── Derived data ───────────────────────────────────────────────────────────
-  const figures = useMortgageFigures({ workspace, today, valuesUnknown, extraAmort, whatIfRate: whatIfRate.draft, householdCosts })
+  const calculated = useMortgageFigures({ workspace, today, valuesUnknown, extraAmort, whatIfRate: whatIfRate.draft, householdCosts })
+  const [chargeDrafts, setChargeDrafts] = useState<ChargeDrafts>({})
+  const pending = useMemo(() => withDrafts(calculated.pendingCharges, calculated.pendingEntries, chargeDrafts),
+    [calculated.pendingCharges, calculated.pendingEntries, chargeDrafts])
+  const figures = { ...calculated, ...pending }
   const {
     activeViewParts, activeViewPayments, activeParts, activeAgreementParts, partNameById,
     estimatedPaymentIds, prognos, forecastOpts, effectiveProfile, agreementCount,
@@ -482,6 +487,11 @@ export default function Bolanekoll() {
     if (last) setExplained(e => (e.what?.what === 'charge' && e.open ? { ...e, open: false } : e))
   }
 
+  /** Changes a proposal, or takes the change back. Nothing is saved until it is approved. */
+  function draftCharge(key: string, draft: ChargeDrafts[string] | null) {
+    setChargeDrafts(({ [key]: _old, ...rest }) => (draft ? { ...rest, [key]: draft } : rest))
+  }
+
   const clearScope = ledger.part === 'all' ? activeViewPayments : activeViewPayments.filter(p => p.loan_part_id === ledger.part)
   async function clearPayments() {
     if (!clearScope.length) return
@@ -639,7 +649,7 @@ export default function Bolanekoll() {
       <ExplainPanel open={explained.open} explained={explained.what} onClose={closeExplained}
         figures={figures} payments={payments} periods={periods} valuations={valuations} settings={settings}
         activeMortgage={activeMortgage} bridgePeriod={bridgePeriod} interest={interest}
-        onEnableTracking={handleEnableTracking} onAskSurcharge={instead(setSurchargeFor)} onApprove={approve}
+        onEnableTracking={handleEnableTracking} onAskSurcharge={instead(setSurchargeFor)} onApprove={approve} onDraft={draftCharge}
         onEditPart={instead(openPart)} onNewRate={instead(partId => handleEditPeriod(partId, null))} onOpenValuation={instead(openValuation)}
         toasts={toastHost === 'explained' && toasts} />
       <PartDialog open={partDlg.open} id={partDlg.id} parts={parts} periods={periods} payments={payments}

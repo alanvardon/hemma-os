@@ -2,60 +2,64 @@ import { useState, type FormEvent } from 'react'
 import FormField from '../../../components/FormField'
 import { useMessages } from '../../../components/LanguageProvider'
 import { PanelBody, PanelFooter, PanelHeader } from '../../../components/PanelParts'
-import { parseAmount, type ExpectedCharge, type Payment } from '../../../lib/mortgage'
-import { chargeDates, draftOf, editedEntries, type ChargeDraft, type ChargeEditError, type ChargeEntry } from '../chargeEdit'
+import { chargeDates, interestOf, readEdit, type ChargeDraft, type ChargeEditError } from '../chargeEdit'
 import { m as bk } from '../messages'
-import { fmtMoney } from '../shared'
+import { fmtMoney, kindLabel } from '../shared'
+import type { MortgageFigures, PendingEntry } from '../useMortgageFigures'
+import type { Payment } from '../../../lib/mortgage'
 
-/** The proposal as a form: what is approved is what is in the fields. */
-export default function ChargeEditor({ name, charge, entries, payments, onApprove, onCancel }: {
-  name: string
-  charge: ExpectedCharge
-  entries: ChargeEntry[]
+/** One proposed row as a form. Saving changes the proposal; approving is done from the rows. */
+export default function ChargeEditor({ entry, figures, payments, onSave, onReset, onBack }: {
+  entry: PendingEntry
+  figures: MortgageFigures
   payments: Payment[]
-  onApprove: (entries: ChargeEntry[]) => void
-  onCancel: () => void
+  onSave: (draft: ChargeDraft) => void
+  onReset: () => void
+  onBack: () => void
 }) {
   const t = useMessages(bk)
-  const dates = chargeDates(charge)
   const e = t.next.editor
-  const [draft, setDraft] = useState<ChargeDraft>(() => draftOf(charge, entries, payments))
+  const { charge, kind } = entry
+  const entries = figures.pendingEntries.filter(x => x.charge.loan_part_id === charge.loan_part_id)
+  const interest = interestOf(charge, entries, payments)
+  const dates = chargeDates(charge)
+  const [form, setForm] = useState({ date: charge.next_date, amount: String(entry.amount).replace('.', ',') })
   const [error, setError] = useState<ChargeEditError | null>(null)
-  const has = (kind: ChargeEntry['kind']) => entries.some(x => x.kind === kind)
-  const set = (key: keyof ChargeDraft, value: string) => { setDraft(d => ({ ...d, [key]: value })); setError(null) }
-  const total = parseAmount(draft.interest) + parseAmount(draft.amortization.trim() || '0')
+  const set = (patch: Partial<typeof form>) => { setForm(f => ({ ...f, ...patch })); setError(null) }
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    const result = editedEntries(entries, draft)
+    const result = readEdit(entry, interest, form)
     if ('error' in result) setError(result.error)
-    else onApprove(result.entries)
+    else onSave(result.draft)
   }
 
-  const field = (key: 'interest' | 'amortization', label: string) => (
-    <FormField label={label}>
-      <input type="text" inputMode="decimal" value={draft[key]} aria-invalid={error === key || undefined}
-        onChange={event => set(key, event.target.value)} />
-    </FormField>
-  )
+  const message = error && {
+    date: e.badDate(dates.first, dates.last),
+    interest: e.badInterest,
+    payment: e.badPayment(fmtMoney(interest)),
+    amortization: e.badAmortization,
+  }[error]
   return (
     <form className="charge-editor" onSubmit={submit} noValidate>
-      <PanelHeader title={name} />
+      <PanelHeader title={kindLabel(kind, t) + ', ' + figures.partNameById(charge.loan_part_id)} />
       <PanelBody>
-        <p className="panel-note">{e.intro}</p>
         <div className="form-grid">
-          <FormField label={t.common.date} wide>
-            <input type="date" min={dates.first} max={dates.last} value={draft.date} aria-invalid={error === 'date' || undefined} onChange={event => set('date', event.target.value)} />
+          <FormField label={t.common.amount}>
+            <input type="text" inputMode="decimal" value={form.amount} aria-invalid={(error && error !== 'date') || undefined}
+              onChange={event => set({ amount: event.target.value })} />
           </FormField>
-          {has('interest') && field('interest', e.interest)}
-          {(has('payment') || has('amortization')) && field('amortization', e.amortization)}
+          <FormField label={t.common.date}>
+            <input type="date" min={dates.first} max={dates.last} value={form.date} aria-invalid={error === 'date' || undefined}
+              onChange={event => set({ date: event.target.value })} />
+          </FormField>
         </div>
-        {has('payment') && Number.isFinite(total) && <p className="charge-editor-total">{e.total} <b>{fmtMoney(total)}</b></p>}
-        {error && <p className="dialog-error" role="alert">{error === 'date' ? e.badDate(dates.first, dates.last) : e[error === 'interest' ? 'badInterest' : 'badAmortization']}</p>}
+        {message && <p className="dialog-error" role="alert">{message}</p>}
+        {entries.length > 1 && <p className="panel-note">{kind === 'interest' && entries.some(x => x.kind === 'payment') ? e.sharedInterest : e.sharedDate}</p>}
       </PanelBody>
-      <PanelFooter>
-        <button type="button" className="btn btn-ghost" onClick={onCancel}>{t.common.cancel}</button>
-        <button type="submit" className="btn btn-primary">{t.ledger.approvePart(name)}</button>
+      <PanelFooter start={entry.edited && <button type="button" className="btn btn-ghost" onClick={onReset}>{e.reset}</button>}>
+        <button type="button" className="btn btn-ghost" onClick={onBack}>{t.common.cancel}</button>
+        <button type="submit" className="btn btn-primary">{t.common.save}</button>
       </PanelFooter>
     </form>
   )

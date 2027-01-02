@@ -225,8 +225,8 @@ export function useMortgageFigures({ workspace, today, valuesUnknown, extraAmort
   // ränta on an interest-only part). Ledgers without betalning rows keep the
   // legacy separate amortering line. Each line is individually loggable and
   // individually guarded.
-  const chargeEntries = (r: ExpectedCharge): Array<{ charge: ExpectedCharge; kind: PendingChargeKind; amount: number }> => {
-    const out: Array<{ charge: ExpectedCharge; kind: PendingChargeKind; amount: number }> = []
+  const chargeEntries = (r: ExpectedCharge): PendingEntry[] => {
+    const out: PendingEntry[] = []
     if (r.interest > 0) out.push({ charge: r, kind: 'interest', amount: r.interest })
     if (r.betalning != null) {
       if (r.betalning > 0) out.push({ charge: r, kind: 'payment', amount: r.betalning })
@@ -321,6 +321,15 @@ export function useMortgageFigures({ workspace, today, valuesUnknown, extraAmort
     // People
     identityView, me, other, mappedSlot, isSelf, isOther, ownerName,
   }
+}
+
+/** One transaction of a coming charge. */
+export interface PendingEntry {
+  charge: ExpectedCharge
+  kind: PendingChargeKind
+  amount: number
+  /** The owner has changed it since it was proposed. */
+  edited?: boolean
 }
 
 export type MortgageFigures = ReturnType<typeof useMortgageFigures>

@@ -125,7 +125,19 @@ export default function PanelShell({ open, onClose, modal = true, contentKey, cl
       aria-label={ariaLabel}
       aria-labelledby={ariaLabel ? undefined : titleId}
       // Escape in a modal panel. A file field inside sends a `cancel` of its own.
-      onCancel={(event) => { if (event.target === event.currentTarget) onClose() }}
+      // `onClose` decides: a panel with steps goes back one and stays open.
+      onCancel={(event) => {
+        if (event.target !== event.currentTarget) return
+        event.preventDefault()
+        onClose()
+      }}
+      // A browser may close it without asking, such as on a second Escape in a row.
+      onClose={(event) => {
+        if (event.target === event.currentTarget && shownAs.current && !event.currentTarget.open) {
+          shownAs.current = null
+          onClose()
+        }
+      }}
       // Selecting text can end outside the panel; that is not a click on the backdrop.
       onClick={(event) => {
         if (blocking && closeOnBackdrop && !pressedInside.current && event.target === event.currentTarget) onClose()
