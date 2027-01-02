@@ -383,7 +383,8 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     expect(Store.updatePayment).toHaveBeenCalledExactlyOnceWith('pred1', expect.objectContaining({ amount: 3055, source: 'manual', description: '' }))
   })
 
-  it('filters by part with buttons only, also with more than three parts', async () => {
+  it.each([['buttons', 1440], ['a dropdown on a phone', 390]])('filters by part with %s, never both', async (_, width) => {
+    const view = installWindowWidth(width)
     seedStore([{ ...PREDICTED, id: 'one' }, { ...PREDICTED, id: 'four', loan_part_id: 'p4' }])
     const parts = [1, 2, 3, 4].map(n => ({ ...PART, id: `p${n}`, label: `Lånedel ${n}` }))
     vi.mocked(Store.cachedSnapshot).mockReturnValue({ ...Store.cachedSnapshot()!, loan_parts: parts })
@@ -391,11 +392,17 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     const user = userEvent.setup()
     renderBolanekoll()
     await openLedger()
-    const filter = screen.getByRole('radiogroup', { name: 'Filtrera betalningar' })
-    expect(within(filter).getAllByRole('radio')).toHaveLength(5)
-    expect(screen.queryByRole('combobox', { name: 'Filtrera betalningar' })).not.toBeInTheDocument()
-    await user.click(within(filter).getByRole('radio', { name: 'Lånedel 4' }))
-    expect(within(filter).getByRole('radio', { name: 'Lånedel 4' })).toBeChecked()
+    const filter = screen.getByLabelText('Filtrera betalningar')
+    expect(paymentRow('one')).toBeInTheDocument()
+    if (width === 390) {
+      expect(within(filter).getAllByRole('option')).toHaveLength(5)
+      await user.selectOptions(filter, 'Lånedel 4')
+    } else {
+      expect(within(filter).getAllByRole('radio')).toHaveLength(5)
+      await user.click(within(filter).getByRole('radio', { name: 'Lånedel 4' }))
+    }
+    expect(() => paymentRow('one')).toThrow()
+    view.restore()
   })
 
   it('correcting an approved payment corrects the debt, without a balance to fill in', async () => {

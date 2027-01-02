@@ -5,6 +5,7 @@ import Collapse from '../../../components/Collapse'
 import Icon from '../../../components/Icon'
 import { useLang, useMessages } from '../../../components/LanguageProvider'
 import Segmented from '../../../components/Segmented'
+import PartFilter from './PartFilter'
 import { extraAmorteringAllocation, hasBankSaldo, isExtraAmortering, monthKey, resolvePartBalance } from '../../../lib/mortgage'
 import type { MortgageSettings, Payment } from '../../../lib/mortgage'
 import { amortisationShare, fmtChargeMonth, monthInText } from '../format'
@@ -113,7 +114,7 @@ function NextChargeBlock({ figures, ledger, onApprove, onExplainPart }: {
         <div className="view-head future-head">
           <p className="view-soft view-small">{t.ledger.estimate}</p>
           {futureParts.length > 1 && (
-            <Segmented value={futureFilter} onChange={setFuturePart} ariaLabel={t.next.filterAria}
+            <PartFilter value={futureFilter} onChange={setFuturePart} ariaLabel={t.next.filterAria}
               options={[{ v: 'all', label: t.next.all }, ...futureParts.map(p => ({ v: p.id, label: p.label || t.next.partFallback }))]} />
           )}
         </div>
@@ -182,7 +183,7 @@ function Ledger({ figures, settings, ledger, onOpenPayment, onAdd, onImport }: {
         <h2>{l.title}</h2>
         <div className="ledger-filters">
           {activeParts.length > 1 && (
-            <Segmented value={part} onChange={choosePart} ariaLabel={l.partAria}
+            <PartFilter value={part} onChange={choosePart} ariaLabel={l.partAria}
               options={[{ v: 'all', label: l.allParts }, ...activeParts.map(p => ({ v: p.id, label: p.label || t.pay.partFallback }))]} />
           )}
           <Segmented<LedgerKind> value={kind} onChange={chooseKind} ariaLabel={l.kindAria}
