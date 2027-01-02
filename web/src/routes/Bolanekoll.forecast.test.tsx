@@ -383,6 +383,21 @@ describe('Bolånekoll forecast — confirm-to-log (plan 23 phase C)', () => {
     expect(Store.updatePayment).toHaveBeenCalledExactlyOnceWith('pred1', expect.objectContaining({ amount: 3055, source: 'manual', description: '' }))
   })
 
+  it('filters by part with buttons only, also with more than three parts', async () => {
+    seedStore([{ ...PREDICTED, id: 'one' }, { ...PREDICTED, id: 'four', loan_part_id: 'p4' }])
+    const parts = [1, 2, 3, 4].map(n => ({ ...PART, id: `p${n}`, label: `Lånedel ${n}` }))
+    vi.mocked(Store.cachedSnapshot).mockReturnValue({ ...Store.cachedSnapshot()!, loan_parts: parts })
+    vi.mocked(Store.listLoanParts).mockResolvedValue(parts)
+    const user = userEvent.setup()
+    renderBolanekoll()
+    await openLedger()
+    const filter = screen.getByRole('radiogroup', { name: 'Filtrera betalningar' })
+    expect(within(filter).getAllByRole('radio')).toHaveLength(5)
+    expect(screen.queryByRole('combobox', { name: 'Filtrera betalningar' })).not.toBeInTheDocument()
+    await user.click(within(filter).getByRole('radio', { name: 'Lånedel 4' }))
+    expect(within(filter).getByRole('radio', { name: 'Lånedel 4' })).toBeChecked()
+  })
+
   it('correcting an approved payment corrects the debt, without a balance to fill in', async () => {
     // Approved with the app's own sum in it, as rows were before.
     const old = { ...PREDICTED, id: 'amort', kind: 'amortization' as const, amount: 3000, balance_after: 997_000 }

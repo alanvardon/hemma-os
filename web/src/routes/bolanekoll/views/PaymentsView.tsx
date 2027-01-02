@@ -182,7 +182,7 @@ function Ledger({ figures, settings, ledger, onOpenPayment, onAdd, onImport }: {
         <h2>{l.title}</h2>
         <div className="ledger-filters">
           {activeParts.length > 1 && (
-            <Segmented value={part} onChange={choosePart} ariaLabel={l.partAria} responsive={activeParts.length > 3}
+            <Segmented value={part} onChange={choosePart} ariaLabel={l.partAria}
               options={[{ v: 'all', label: l.allParts }, ...activeParts.map(p => ({ v: p.id, label: p.label || t.pay.partFallback }))]} />
           )}
           <Segmented<LedgerKind> value={kind} onChange={chooseKind} ariaLabel={l.kindAria}
