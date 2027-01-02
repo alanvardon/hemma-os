@@ -1718,8 +1718,12 @@ export function effectiveBankProfile(bank: Bank | null | undefined): EffectiveBa
   }
 }
 
+// A legacy part without an agreement is shown under the active one
+// (activeAgreementParts), so it follows that agreement's bank too.
 function profileForPart(part: LoanPart | null | undefined, opts?: ForecastOpts): EffectiveBankProfile {
-  return effectiveBankProfile(bankForPart(part, opts?.mortgages ?? [], opts?.banks ?? []))
+  const mortgages = opts?.mortgages ?? []
+  const linked = part && !part.mortgage_id ? { ...part, mortgage_id: activeAgreementMortgage(mortgages)?.id ?? null } : part
+  return effectiveBankProfile(bankForPart(linked, mortgages, opts?.banks ?? []))
 }
 
 export function expectedCharge(part: LoanPart, periods: RatePeriod[], payments: Payment[], opts?: ForecastOpts): ExpectedCharge | null {

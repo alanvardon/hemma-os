@@ -151,6 +151,23 @@ describe('Danske: every charge, forecast from the ones before it', () => {
   })
 })
 
+describe('a loan part without an agreement', () => {
+  const unlinked = { ...part, mortgage_id: null }
+
+  it('follows the bank of the active agreement it is shown under', () => {
+    const old: Mortgage = { ...mortgages[0], id: 'm0', bank_id: 'b0', archived: true }
+    const banks = [danske({ id: 'b0', label: 'Old bank', catalog_id: null }), danske()]
+    const series = pendingChargeSeries(unlinked, [rate()], FLAT, 3, { banks, mortgages: [old, ...mortgages], parts: [unlinked] })
+    expect(series).toEqual(pendingChargeSeries(part, [rate()], FLAT, 3, opts))
+    expect(series[0]).toMatchObject({ next_date: '2026-06-30', interest: 4640, charge_basis: '30/360' })
+  })
+
+  it('uses the default when there is no agreement at all', () => {
+    expect(expectedCharge(unlinked, [rate()], FLAT, { banks: [danske()], mortgages: [], parts: [unlinked] }))
+      .toMatchObject({ charge_basis: 'days', year_basis: 365, confidence: 'assumed' })
+  })
+})
+
 describe('a charge that is paid in the next month', () => {
   it('belongs to the month it is for, at a month-end bank only', () => {
     expect(chargeMonth('2026-02-02', 'month-end')).toBe('2026-01')
