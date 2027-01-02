@@ -44,7 +44,7 @@ export interface ToolBarAction {
  *  "More" menu is the last one in the bar, so that both sides have as many.
  *  Keep `backdrop-filter`, `transform` and `filter` off everything around it:
  *  they would tie the bottom bar to that element instead of to the screen. */
-export default function ToolBar({ path, title, tabs = [], current, add = [], more = [], action, figure, saveVisible = false, switcher = true }: {
+export default function ToolBar({ path, title, tabs = [], current, add = [], more = [], action, figure, saveVisible = false }: {
   /** The tool's address, e.g. '/bolanekoll'. */
   path: string
   title: ReactNode
@@ -59,8 +59,6 @@ export default function ToolBar({ path, title, tabs = [], current, add = [], mor
   /** The page's main number, while the page itself doesn't show it. */
   figure?: ReactNode
   saveVisible?: boolean
-  /** False for a title that is only a title, and doesn't open the list of tools. */
-  switcher?: boolean
 }) {
   const t = useMessages(m).toolBar
   const header = useMessages(sharedM).pageHeader
@@ -106,11 +104,11 @@ export default function ToolBar({ path, title, tabs = [], current, add = [], mor
           <Icon icon={ChevronLeft} size={22} />
         </Link>
         <h1>
-          {switcher ? <button type="button" className="tool-bar-title" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K"
+          <button type="button" className="tool-bar-title" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K"
             title={`${t.switchTool} (${shortcutLabel('K')})`} onClick={openToolSearch}>
             <span>{title}</span>
             <Icon icon={ChevronDown} size={18} />
-          </button> : <span className="tool-bar-name">{title}</span>}
+          </button>
         </h1>
       </div>
       {tabs.length > 0 && (
