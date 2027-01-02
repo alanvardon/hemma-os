@@ -4,6 +4,7 @@
 // Re-exported so Bolanekoll keeps importing them alongside the mortgage math.
 import { todayISO, addDaysISO, dayBefore } from './date'
 import { mortgageComparisonLeg } from './calc'
+import { bankingDueDate, days30360, DEFAULT_BANK_RULES, rulesForBank, type Billing, type ChargeBasis } from './bank-rules'
 export { todayISO, addDaysISO, dayBefore }
 
 function r2(n: number): number { return Math.round((Number(n) || 0) * 100) / 100 }
@@ -37,25 +38,15 @@ export interface LoanPart {
 // 104). A household may use several over time; a Mortgage links to exactly one.
 export interface Bank {
   id: string; created_at: string; household_id?: string; label: string
-  // Plan 104 — per-bank day-count-year profile. `year_basis` is the year the
-  // bank divides by when accruing the listed rate (360 = faktisk/360, 365 =
-  // the Swedish default); null = detect from the ledger. `year_basis_source`
-  // is the provenance: only 'declared' (an owner-confirmed lock) short-circuits
-  // the forecast learner — 'detected'/'suggested'/null fall back to detection.
-  year_basis?: number | null
+  // The owner's own choices for how this bank calculates. Each one counts only
+  // when its source is 'declared'; otherwise the bank's rules apply
+  // (bank-rules.ts). 'detected' values are left from an earlier version that
+  // worked the rules out from the payments, and are ignored.
+  year_basis?: number | null        // 360 | 365
   year_basis_source?: string | null
-  // Plan 104 (Phase 2) — the bank's billing cadence. 'month-end' = the bill
-  // lands on each month's last day; 'fixed' = a fixed day-of-month; null =
-  // detect from the ledger (isMonthEndBilling). Only a 'declared' billing_source
-  // pins the cadence; null/detected/suggested fall back to detection.
-  billing?: string | null
+  billing?: string | null           // 'month-end' | 'fixed'
   billing_source?: string | null
-  // Plan 128 — the bank's räntemodell. 'days' = the charge scales with the day
-  // count (the ordinary Swedish convention); 'monthly' = a flat 30/360 month;
-  // null = detect from the ledger (fitBankProfile). Only a 'declared'
-  // charge_basis_source pins the model; null/detected/suggested fall back to
-  // detection.
-  charge_basis?: string | null
+  charge_basis?: string | null      // 'days' | 'monthly'
   charge_basis_source?: string | null
   // Plan 109a — optional link to the shared read-only bank catalogue
   // (mortgage_bank_catalog). Null = private custom bank / legacy row. The
@@ -75,11 +66,11 @@ export const CHARGE_BASIS_MODES = ['days', 'monthly'] as const
 export const CHARGE_BASIS_SOURCES = YEAR_BASIS_SOURCES
 
 // Normalise a Bank record: default the profile columns to null, clamp
-// `year_basis` to exactly 360 | 365 (anything else → null → detection),
+// `year_basis` to exactly 360 | 365 (anything else → null),
 // `billing` to the allowed cadence set, `charge_basis` to the allowed
 // räntemodell set, and each `*_source` to the allowed provenance set (else
-// null). A malformed profile therefore reads as "no lock" and the forecast
-// falls back to detection, never to a garbage convention.
+// null). A malformed profile therefore reads as "no choice" and the forecast
+// uses the bank's rules, never a garbage convention.
 export function makeBank(b: Partial<Bank>): Omit<Bank, 'id' | 'created_at'> {
   const yb = Number(b.year_basis)
   const year_basis = yb === 360 ? 360 : yb === 365 ? 365 : null
@@ -1396,6 +1387,7 @@ export function intervalRateSegments(
   nextDate: string,
   days: number,
   covering: RatePeriod,
+  basis: ChargeBasis = 'days',
 ): IntervalRateSegments | null {
   const succ_rate = Number(covering.rate)
   if (!Number.isFinite(succ_rate)) return null
@@ -1417,17 +1409,20 @@ export function intervalRateSegments(
   if (!starts.has(covering.start_date)) return null
 
   const boundary = covering.start_date
-  const succ_days = (daysBetween(boundary, nextDate) ?? -1) + 1   // boundary … nextDate, inclusive
+  const before = dayBefore(boundary)
+  if (!before) return null
+  // The boundary day itself is charged at the new rate, so the old one runs to
+  // the day before. 30/360 can give the new rate 0 days (31 Jan → 1 Feb).
+  const succ_days = interestDays(before, nextDate, basis)
   const pred_days = days - succ_days
   // INVARIANT — the segments must partition the interval EXACTLY. Anything
   // else is an arithmetic error in the day attribution above, and a silently
   // mispriced ränta is worse than a missing one, so the charge is dropped
   // rather than approximated.
-  if (succ_days <= 0 || pred_days < 0 || pred_days + succ_days !== days) return null
+  if (succ_days < 0 || pred_days < 0) return null
   if (pred_days === 0) return uniform            // boundary is the interval's first day
 
-  const before = dayBefore(boundary)
-  const predecessor = before ? effectiveRatePeriod(part, periods, before) : null
+  const predecessor = effectiveRatePeriod(part, periods, before)
   if (!predecessor) return null
   const pred_rate = Number(predecessor.rate)
   if (!Number.isFinite(pred_rate)) return null
@@ -1566,7 +1561,7 @@ export function derivedRate(part: LoanPart, payments: Payment[], opts?: { traili
 export interface ExpectedCharge {
   loan_part_id: string
   next_date: string           // day-of-month pattern from history, NOT last+median-gap
-  days: number                // daysBetween(last interest date, next_date)
+  days: number                // interest days from the last charge to next_date, as the bank counts them
   period_months: number       // charge cadence: 1 (monthly) or 3 (kvartalsvis)
   charge_day: number          // the UNCLAMPED billing day — day 31 stays 31 even when next_date clamped to the 30th
   balance: number             // partBalanceAsOf(part, payments, last interest date)
@@ -1578,7 +1573,7 @@ export interface ExpectedCharge {
                               // single DAY-WEIGHTED figure across the two segments, which is what
                               // Sats shows and what `interest` below reproduces.
   rate_type: 'rörlig' | 'bunden' | null
-  interest: number            // days basis: balance × rate/100 × days/year_basis
+  interest: number            // days and 30/360: balance × rate/100 × days/year_basis
                               // monthly basis: balance × rate/100 / 12 × period_months
                               // (days basis with a mid-interval boundary: the two segments priced
                               // off the same balance and year basis, summed, rounded once)
@@ -1591,17 +1586,13 @@ export interface ExpectedCharge {
   gross: number               // interest + amortization
   betalning: number | null    // the bank's per-part TOTAL debit (ränta + amortering) when the
                               // ledger has kind-'payment' betalning rows; null for manual ledgers
-  charge_basis: 'days' | 'monthly'  // 'monthly' = flat 30/360 billing: ränta is balance × rate/12
-                                    // per month and does NOT scale with the interval's day count
-  year_basis: 360 | 365       // the year the bank divides by when accruing the listed rate —
-                              // 365 (Swedish convention) or a 360-day bankår (Danske). Resolved
-                              // by effectiveBankProfile. Used ONLY on the days basis; the
-                              // monthly branch divides by 12 months and never by a year.
-  confidence: 'exact' | 'assumed'   // plan 126: how well the bank's CONVENTIONS are known, not
-                                    // whether a binding is live. 'exact' = every convention the
-                                    // arithmetic consumed came from a declared lock or a
-                                    // confident detection; 'assumed' = one fell through to the
-                                    // catalogue or the generic default.
+  charge_basis: ChargeBasis   // how the bank turns the rate into a charge (bank-rules.ts)
+  year_basis: 360 | 365       // the year the days are divided by. Not used when monthly.
+  billing: Billing            // decides which month the charge is for (chargeMonth)
+  banking_days: boolean       // due dates move to a banking day
+  confidence: 'exact' | 'assumed'   // how well the bank's CONVENTIONS are known, not
+                                    // whether a binding is live: 'assumed' = at least
+                                    // one is the Swedish default.
   forward_rate: number | null // FORECAST MECHANICS, never rendered: the rate that governs a FULL
                               // interval from here on — the covering period's listed rate. Equals
                               // `rate` unless this interval split, in which case `rate` is the
@@ -1644,33 +1635,36 @@ function lastDayOfMonth(y: number, m: number): number {
   return new Date(y, m, 0).getDate()
 }
 
-// Does the bank bill on the LAST day of the month (Danske) rather than a fixed
-// day-of-month? Month-end charges surface in the ledger as dates clustered at
-// month boundaries: the 28th–31st, OR the 1st–3rd of the next month when
-// month-end fell on a weekend and rolled to the next banking day. A fixed
-// mid-month day (the 15th, the 27th) never clusters there; a bank that bills on
-// the 1st sits only at the START edge — so we also require at least two genuine
-// late-month dates to tell month-end apart from a 1st-of-month biller.
-function isMonthEndBilling(sortedDates: string[]): boolean {
-  if (sortedDates.length < 3) return false
-  let late = 0, boundary = 0
-  for (const d of sortedDates) {
-    const y = +d.slice(0, 4), m = +d.slice(5, 7), day = +d.slice(8, 10)
-    if (day >= lastDayOfMonth(y, m) - 2) { late++; boundary++ } // 28th–31st
-    else if (day <= 3) boundary++                               // rolled month-end
-  }
-  return boundary / sortedDates.length >= 0.7 && late >= 2
-}
-
 // The month-end a charge BELONGS to. A late-month date is its own month's end;
-// an early-month date (≤ 3, a weekend-rolled charge) belongs to the PREVIOUS
-// month's end — so the next charge is one month on from there, never a
-// double-counted 60-day jump.
+// an early date is the PREVIOUS month's end, moved to the next banking day — so
+// the next charge is one month on from there, never a double-counted 60-day
+// jump. The latest it can move is the 4th (31 March on Good Friday).
 function logicalMonthEnd(dateStr: string): string {
   let y = +dateStr.slice(0, 4), m = +dateStr.slice(5, 7)
   const day = +dateStr.slice(8, 10)
-  if (day <= 3) { m -= 1; if (m < 1) { m = 12; y -= 1 } }
+  if (day <= 4) { m -= 1; if (m < 1) { m = 12; y -= 1 } }
   return y + '-' + String(m).padStart(2, '0') + '-' + String(lastDayOfMonth(y, m)).padStart(2, '0')
+}
+
+/**
+ * The month a charge is FOR, which is not always the month it is paid in: at a
+ * month-end bank January's charge can be paid on 1 February, and February then
+ * has a charge of its own. Everything that asks "is this month's charge here
+ * already?" compares this, not the calendar month.
+ */
+export function chargeMonth(date: string | null | undefined, billing: Billing): string {
+  const month = monthKey(date)
+  return month && billing === 'month-end' ? logicalMonthEnd(date as string).slice(0, 7) : month
+}
+
+// One charge on from `fromDate`, on the day the bank takes it.
+function nextChargeDate(fromDate: string, months: number, day: number, billing: Billing, bankingDays: boolean): string {
+  const due = addMonthsAtDay(billing === 'month-end' ? logicalMonthEnd(fromDate) : fromDate, months, day)
+  return bankingDays ? bankingDueDate(due) : due
+}
+
+function interestDays(from: string, to: string, basis: ChargeBasis): number {
+  return basis === '30/360' ? days30360(from, to) : daysBetween(from, to) ?? 0
 }
 
 // Median gap between interest rows, snapped to whole months: monthly (≤ 45
@@ -1688,378 +1682,51 @@ function chargePeriodMonths(sortedDates: string[]): number {
   return median <= 45 ? 1 : 3
 }
 
-// Plan 104 — optional entity context threaded into the forecast so it can read
-// the part's bank profile (part → mortgage → bank) and pool the convention
-// learner across all of that bank's parts. Plan 126 adds `catalogBanks` so the
-// forecast resolves the SAME effectiveBankProfile the Bankvillkor UI displays
-// (declared lock > confident detection > catalogue > default) instead of a
-// parallel detector. Omitting the bag still works: no bank context resolves to
-// the generic Swedish defaults.
-export interface ForecastOpts { banks?: Bank[]; mortgages?: Mortgage[]; parts?: LoanPart[]; catalogBanks?: CatalogBank[] }
+// What the forecast needs to find a part's bank (part → agreement → bank).
+// Without it the part is priced on the default rules.
+export interface ForecastOpts { banks?: Bank[]; mortgages?: Mortgage[]; parts?: LoanPart[] }
 
-// Plan 104 (Phase 2) — the declared billing cadence for a part's bank, or null
-// when there is no declared pin. Only a 'declared' billing_source overrides
-// isMonthEndBilling; null/detected/suggested fall back to ledger detection.
-export function profileBilling(part: LoanPart | null | undefined, mortgages: Mortgage[], banks: Bank[]): 'month-end' | 'fixed' | null {
-  const bank = bankForPart(part, mortgages, banks)
-  if (!bank || bank.billing_source !== 'declared') return null
-  return bank.billing === 'month-end' ? 'month-end' : bank.billing === 'fixed' ? 'fixed' : null
-}
-
-export interface LearnedBasis { basis: 360 | 365; confident: boolean; used: number; windows: number }
-
-// Plan 104 (Phase 2) — window-scoped, bank-pooled year-basis learner. The old
-// trailing-6 detector (interestYearBasis) scores the last ≤6 charges regardless
-// of rate period; under a rolling 3-month bunden those straddle two listed rates,
-// both the /360 and /365 scores blow up, and it reverts to the 365 default —
-// re-introducing the ~1,4 % undershoot every quarter. This scores integer-day-ness
-// WITHIN each rate period (inside one window the listed rate is constant, so a
-// faktisk/360 bank's charge ÷ (saldo × listed/360) is a whole number of days) and
-// POOLS the evidence across every bunden window of every part on the bank. A pair
-// whose accrual straddles a villkorsändring (prev + current charge in different
-// periods) is skipped, so a mixed-rate boundary never corrupts a score. Reuses
-// interestYearBasis's decision thresholds on the pooled evidence. Pure.
-export function learnYearBasis(bankParts: LoanPart[], periods: RatePeriod[], payments: Payment[]): LearnedBasis {
-  const real = (payments || []).filter(p => p?.source !== 'predicted')
-  let err360 = 0, err365 = 0, used = 0
-  const windows = new Set<string>()
-  for (const part of bankParts || []) {
-    if (!part) continue
-    const intRows = real
-      .filter(p => p?.loan_part_id === part.id && p.kind === 'interest' && p.date && Math.abs(Number(p.amount)) > 0)
-      .sort((a, b) => String(a.date).localeCompare(String(b.date)))
-    for (let i = 1; i < intRows.length; i++) {
-      const prevDate = String(intRows[i - 1].date), date = String(intRows[i].date)
-      // Whole accrual must sit inside ONE bunden period (constant listed rate).
-      const rp = effectiveRatePeriod(part, periods, date)
-      const rpPrev = effectiveRatePeriod(part, periods, prevDate)
-      if (!rp || rp.rate_type !== 'bunden' || !rpPrev || rpPrev.id !== rp.id) continue
-      const listed = rp.rate == null ? null : Number(rp.rate)
-      if (listed == null || !(listed > 0)) continue
-      const bal = partBalanceAsOf(part, real, prevDate)
-      const amt = Math.abs(Number(intRows[i].amount))
-      if (bal <= 0 || !(amt > 0)) continue
-      const d360 = amt / (bal * listed / 100 / 360)
-      const d365 = amt / (bal * listed / 100 / 365)
-      if (d360 < 1) continue // sub-day charge: integer distance is meaningless
-      err360 += Math.abs(d360 - Math.round(d360))
-      err365 += Math.abs(d365 - Math.round(d365))
-      used++; windows.add(rp.id)
-    }
-  }
-  const clear360 = used >= 3 && err360 < 0.05 * used && err365 > 0.2 * used
-  const basis: 360 | 365 = clear360 ? 360 : 365
-  // Suggest (cross the confidence gate) only on a clear 360 signal pooled from
-  // ≥ 2 windows — one thin quarter is not enough to lock a convention, and 365
-  // is the default (no lock to suggest).
-  const confident = clear360 && windows.size >= 2
-  return { basis, confident, used, windows: windows.size }
-}
-
-// Plan 128 §1 — ONE replay fitter, replacing three independent guesses.
-// `learnYearBasis`, `chargeBasis` and `isMonthEndBilling` each answer one
-// question with its own threshold, and none of them proves the resulting
-// profile reproduces what the bank actually charged. This replays every
-// historical interest charge from the balance at interval start, the listed
-// rate covering that interval and the observed dates, scores each candidate
-// model by its absolute kronor residual, and only calls the answer `proven`
-// when the winner both reproduces the ledger within tolerance AND beats the
-// runner-up by a wide margin. An ambiguous history proves nothing, so nothing
-// is persisted from it.
-//
-// Amount candidates are THREE, not four: `year_basis` does not appear in the
-// flat-monthly formula at all (see the branch comment in expectedCharge), so
-// (360, monthly) and (365, monthly) are the same model — carrying both would
-// make the runner-up trivially equal the winner and void the uniqueness proof.
-// A monthly win reports the inert generic default 365 as its year basis.
-//
-// Date conventions (billing) never move a replayed amount, only the prediction
-// of the next date, so `billing` is fitted straight from the date pattern.
-export interface ProfileFit {
-  year_basis: 360 | 365
-  charge_basis: 'days' | 'monthly'
-  billing: 'month-end' | 'fixed'
-  /** Charges replayed — only intervals with both a charge and a covering rate. */
-  covered: number
-  /** Total absolute kronor error across the replayed charges, for the winner. */
-  residual: number
-  /** Residual of the next-best DISTINCT model; the margin proves uniqueness. */
-  runner_up_residual: number
-  proven: boolean
-}
-
-interface ReplayInterval { balance: number; rate: number; days: number; amount: number; period_months: number }
-
-export function fitBankProfile(parts: LoanPart[], periods: RatePeriod[], payments: Payment[]): ProfileFit | null {
-  const real = (payments || []).filter(p => p?.source !== 'predicted')
-  const intervals: ReplayInterval[] = []
-  const allDates: string[] = []
-  for (const part of parts || []) {
-    if (!part) continue
-    const intRows = real
-      .filter(p => p?.loan_part_id === part.id && p.kind === 'interest' && p.date && Math.abs(Number(p.amount)) > 0)
-      .sort((a, b) => String(a.date).localeCompare(String(b.date)))
-    const dates = intRows.map(r => String(r.date))
-    allDates.push(...dates)
-    // The flat-monthly multiplier production uses, read off this part's own
-    // cadence — a bank's parts may bill monthly and kvartalsvis side by side.
-    const period_months = chargePeriodMonths(dates)
-    for (let i = 1; i < intRows.length; i++) {
-      const prevDate = dates[i - 1], date = dates[i]
-      // The whole accrual must sit inside ONE rate period (constant listed
-      // rate) — a pair straddling a villkorsändring is not replayable against
-      // a single rate, so it is skipped rather than mispriced.
-      const rp = effectiveRatePeriod(part, periods, date)
-      const rpPrev = effectiveRatePeriod(part, periods, prevDate)
-      if (!rp || !rpPrev || rpPrev.id !== rp.id) continue
-      const rate = rp.rate == null ? null : Number(rp.rate)
-      if (rate == null || !(rate > 0)) continue
-      const days = daysBetween(prevDate, date)
-      if (days == null || days <= 0) continue
-      const balance = partBalanceAsOf(part, real, prevDate)
-      const amount = Math.abs(Number(intRows[i].amount))
-      if (balance <= 0 || !(amount > 0)) continue
-      intervals.push({ balance, rate, days, amount, period_months })
-    }
-  }
-  // No interval has both a charge and a single covering rate → nothing to fit.
-  // Returning null is honest; a guessed year basis is not.
-  if (!intervals.length) return null
-
-  // Every candidate replays the SAME interval set, so `covered` is one number.
-  // Each prediction is rounded to öre exactly as expectedCharge rounds it.
-  const residualOf = (predict: (iv: ReplayInterval) => number) =>
-    intervals.reduce((sum, iv) => sum + Math.abs(iv.amount - r2(predict(iv))), 0)
-  const candidates: Array<{ year_basis: 360 | 365; charge_basis: 'days' | 'monthly'; residual: number }> = [
-    { year_basis: 360, charge_basis: 'days', residual: residualOf(iv => iv.balance * iv.rate / 100 * iv.days / 360) },
-    { year_basis: 365, charge_basis: 'days', residual: residualOf(iv => iv.balance * iv.rate / 100 * iv.days / 365) },
-    { year_basis: 365, charge_basis: 'monthly', residual: residualOf(iv => iv.balance * iv.rate / 100 / 12 * iv.period_months) },
-  ]
-  const ranked = candidates.slice().sort((a, b) => a.residual - b.residual)
-  const winner = ranked[0]
-  // Reported and decided-on figures are the same rounded kronor, so the
-  // evidence line the owner reads is exactly what `proven` was judged on.
-  const residual = r2(winner.residual)
-  const runner_up_residual = r2(ranked[1].residual)
-  const charged = intervals.reduce((sum, iv) => sum + iv.amount, 0)
-  const covered = intervals.length
-  const proven = covered >= 4
-    && residual <= Math.max(5, 0.005 * charged)
-    && runner_up_residual >= 4 * residual
-  return {
-    year_basis: winner.year_basis, charge_basis: winner.charge_basis,
-    billing: isMonthEndBilling(allDates.slice().sort((a, b) => a.localeCompare(b))) ? 'month-end' : 'fixed',
-    covered, residual, runner_up_residual, proven,
-  }
-}
-
-// The parts sharing `part`'s bank (for pooling the learner). Falls back to just
-// `part` when there is no bank context or the part has no resolvable bank.
-function sameBankParts(part: LoanPart, opts?: ForecastOpts): LoanPart[] {
-  const all = opts?.parts
-  if (!all || !all.length) return [part]
-  const bank = bankForPart(part, opts?.mortgages ?? [], opts?.banks ?? [])
-  if (!bank) return [part]
-  const pooled = all.filter(p => p && bankForPart(p, opts?.mortgages ?? [], opts?.banks ?? [])?.id === bank.id)
-  return pooled.length ? pooled : [part]
-}
-
-// Plan 126 — the conventions the forecast runs on, resolved exactly once and
-// exactly as the Bankvillkor UI resolves them (effectiveBankProfile: declared
-// lock > confident detection > catalogue > generic default). The forecast used
-// to run a parallel single-part day-count detector on the locked-bunden path
-// only; two resolvers for one question is how a displayed convention and a
-// billed convention drift apart. Ledger evidence is pooled across the bank's
-// parts (sameBankParts), so a thin part inherits its siblings' evidence.
-function forecastProfile(part: LoanPart, periods: RatePeriod[], real: Payment[], opts?: ForecastOpts): EffectiveBankProfile {
-  const bank = bankForPart(part, opts?.mortgages ?? [], opts?.banks ?? [])
-  const catalog = bank?.catalog_id
-    ? ((opts?.catalogBanks ?? []).find(c => c?.id === bank.catalog_id) ?? null)
-    : null
-  return effectiveBankProfile(bank, catalog, sameBankParts(part, opts), periods, real)
-}
-
-// Plan 104 (Phase 2) — the suggest→confirm payload for a bank's Bankvillkor UI.
-// Runs the learner across the bank's parts and reports each field's provisional
-// value plus whether the pooled evidence crossed the confidence gate (→ offer a
-// "Lås detta?"). Billing is only ever suggested as 'month-end' when the ledger
-// reads clearly month-end across the bank's parts.
-export interface BankProfileSuggestion {
-  year_basis: { value: 360 | 365; confident: boolean }
-  billing: { value: 'month-end' | 'fixed'; confident: boolean }
-}
-export function suggestBankProfile(parts: LoanPart[], periods: RatePeriod[], payments: Payment[]): BankProfileSuggestion {
-  const learned = learnYearBasis(parts || [], periods, payments)
-  const real = (payments || []).filter(p => p?.source !== 'predicted')
-  const ints = (parts || []).flatMap(p => real
-    .filter(r => r?.loan_part_id === p?.id && r.kind === 'interest' && r.date)
-    .map(r => String(r.date))).sort((a, b) => a.localeCompare(b))
-  const monthEnd = isMonthEndBilling(ints)
-  return {
-    year_basis: { value: learned.basis, confident: learned.confident },
-    // Cadence is a lower-stakes convention; suggest it whenever there is a
-    // month-end-shaped history to confirm (≥ 4 dated charges), never 'fixed'
-    // (fixed is the unremarkable default that needs no lock).
-    billing: { value: monthEnd ? 'month-end' : 'fixed', confident: monthEnd && ints.length >= 4 },
-  }
-}
-
-// ── Effective bank profile (plan 109b) ───────────────────────────────────────
-// Resolves the convention values the UI presents (and 109c wires into the
-// forecast context) with the owner-confirmed precedence (2026-07-16):
-//
-//   1. household-declared lock        (the owner's stated contract fact)
-//   2. stored fitted value            (proven by replay and PERSISTED, plan 128)
-//   3. fresh proven fit               (the household's own ledger is direct
-//                                      evidence, not yet written down)
-//   4. curated catalogue value        (a generic default for the bank)
-//   5. generic fallback               (365 / fixed / days — the Swedish
-//                                      conventions)
-//
-// Tiers 1 and 2 are the same code path: a STORED value short-circuits, whatever
-// its provenance. Plan 128 decision 2 — "a stored profile is write-once; a
-// profile that silently re-fits is persistence without determinism". Before
-// plan 128 nothing but a 'declared' value was ever written, so only a lock could
-// short-circuit and detection was recomputed on every call (the plan-104 phase-1
-// rule); now that `autoFitBankProfiles` persists a proven fit with source
-// 'detected', that stored value is read back as stable input. Same inputs, same
-// Nästa avisering — a later import nudging the fitter cannot move a figure
-// behind the owner's back.
-//
-// EVIDENCE THRESHOLD — one gate for all three conventions, and a
-// financial-correctness parameter: `fitBankProfile` replays the bank's own
-// historical charges and only reports `proven` when the winning model
-// reproduces them within tolerance AND beats the runner-up by a wide margin
-// (≥ 4 covered intervals; see its own comment). An unproven fit contributes
-// nothing to any field — the three plan-104 threshold detectors
-// (`learnYearBasis`, `isMonthEndBilling`, `chargeBasis`) are no longer
-// *decision* functions here. Note the consequence for billing: a fixed-day
-// reading IS now promotable evidence, because the replay proof stands behind
-// it, where the old `suggestBankProfile` criterion could only ever promote
-// 'month-end'.
-//
-// A conflict between a stored/catalogue value and fresh proven evidence is
-// returned as typed DRIFT — the resolution never silently rewrites either
-// profile. Profiles carry parameters, not algorithms: no `if (bank === ...)`.
-
-// The shared read-only catalogue row (mortgage_bank_catalog, plan 109a) as the
-// domain layer consumes it. Nullable curated parameters; unknown facts stay null.
+// The shared read-only catalogue row (mortgage_bank_catalog): which banks can be
+// picked. How a bank calculates is in bank-rules.ts, not in the row.
 export interface CatalogBank {
   id: string
   slug?: string
   label: string
-  year_basis?: number | null
-  billing?: string | null
-  // Plan 128 — the curated räntemodell. Null until verified against the bank's
-  // own documentation; a household's fitted value is never promoted here.
-  charge_basis?: string | null
 }
 
-export type ConventionSource = 'declared' | 'detected' | 'catalog' | 'default'
+// ── Effective bank profile ───────────────────────────────────────────────────
+// Each convention is the owner's own choice, else the bank's investigated rule
+// (bank-rules.ts), else the Swedish default. Nothing is read from the payments.
+export type ConventionSource = 'declared' | 'bank' | 'default'
 export interface EffectiveConvention<T> { value: T; source: ConventionSource }
-
-type ConventionValue = 360 | 365 | 'month-end' | 'fixed' | 'days' | 'monthly'
-export interface ConventionDriftWarning {
-  field: 'year_basis' | 'billing' | 'charge_basis'
-  /**
-   * Which profile the fresh proven evidence contradicts: the owner's own lock,
-   * the value a previous load fitted and stored, or the curated catalogue.
-   */
-  against: 'declared' | 'detected' | 'catalog'
-  /** The value that profile holds. */
-  held: ConventionValue
-  /** What a fresh proven replay of the household's own ledger reads. */
-  observed: ConventionValue
-  /** The value the resolution actually uses (the stored value when against 'declared'/'detected'; the fresh fit when against 'catalog'). */
-  effective: ConventionValue
-}
 
 export interface EffectiveBankProfile {
   year_basis: EffectiveConvention<360 | 365>
-  billing: EffectiveConvention<'month-end' | 'fixed'>
-  charge_basis: EffectiveConvention<'days' | 'monthly'>
-  drift: ConventionDriftWarning[]
+  billing: EffectiveConvention<Billing>
+  charge_basis: EffectiveConvention<ChargeBasis>
+  banking_days: boolean
 }
 
-// One field's precedence walk. `persisted` is what the bank row holds and
-// `persistedSource` its provenance — either 'declared' (the owner stated it) or
-// 'detected' (a previous load fitted and wrote it); both short-circuit, so the
-// stored profile is the resolution's stable input. `fresh` is a proven replay
-// fit that has not been written down yet.
-//
-// A drift entry is appended when fresh proven evidence contradicts the stored
-// value it lost to, or the catalogue value it outranked — the "would have used
-// a different number" cases the owner must see (plan 109 adversarial review
-// 2026-07-16, extended to stored 'detected' values by plan 128 §4). Nothing is
-// ever auto-corrected here: a stored profile changes only when the owner does.
-function resolveConvention<T extends ConventionValue>(
-  field: ConventionDriftWarning['field'],
-  persisted: T | null, persistedSource: 'declared' | 'detected' | null,
-  fresh: T | null, catalogValue: T | null, fallback: T,
-  drift: ConventionDriftWarning[],
-): EffectiveConvention<T> {
-  if (persisted != null && persistedSource != null) {
-    if (fresh != null && fresh !== persisted)
-      drift.push({ field, against: persistedSource, held: persisted, observed: fresh, effective: persisted })
-    return { value: persisted, source: persistedSource }
+export function effectiveBankProfile(bank: Bank | null | undefined): EffectiveBankProfile {
+  const known = rulesForBank(bank?.catalog_id)
+  const rules = known ?? DEFAULT_BANK_RULES
+  // Only 'declared' counts. 'detected' is what an earlier version worked out
+  // from the payments and saved; those rows stay, and are not used. A value
+  // outside the allowed set is not a choice either.
+  const resolve = <T>(value: unknown, source: string | null | undefined, allowed: readonly T[], rule: T): EffectiveConvention<T> => {
+    const own = source === 'declared' ? allowed.find(a => a === value) : undefined
+    return own !== undefined ? { value: own, source: 'declared' } : { value: rule, source: known ? 'bank' : 'default' }
   }
-  if (fresh != null) {
-    if (catalogValue != null && catalogValue !== fresh)
-      drift.push({ field, against: 'catalog', held: catalogValue, observed: fresh, effective: fresh })
-    return { value: fresh, source: 'detected' }
-  }
-  if (catalogValue != null) return { value: catalogValue, source: 'catalog' }
-  return { value: fallback, source: 'default' }
-}
-
-// A stored provenance, or null when the field has never been written. The
-// persisted enum also allows 'suggested' — "offered, not accepted", which
-// nothing in this codebase writes — so it does not count as stored, exactly as
-// `autoFitBankProfiles` treats it.
-function storedConventionSource(source: string | null | undefined): 'declared' | 'detected' | null {
-  return source === 'declared' ? 'declared' : source === 'detected' ? 'detected' : null
-}
-
-// `parts` are the bank's parts (pool the ledger evidence across them, exactly
-// as the forecast and `autoFitBankProfiles` pool them). Malformed stored or
-// catalogue values (a year_basis of 400, a billing of 'weird') are void — they
-// fall through the precedence rather than becoming a garbage convention, and a
-// valid provenance string does not rescue them.
-export function effectiveBankProfile(
-  bank: Bank | null | undefined,
-  catalog: CatalogBank | null | undefined,
-  parts: LoanPart[], periods: RatePeriod[], payments: Payment[],
-): EffectiveBankProfile {
-  // Plan 128 — ONE fresh-evidence source for all three conventions: the replay
-  // fitter, whose single `proven` flag covers year_basis, charge_basis and
-  // billing together. It replaces the three plan-104 threshold detectors as
-  // decision functions, so a convention is only ever detected from evidence
-  // that actually reproduced the bank's own charges.
-  const fit = fitBankProfile(parts || [], periods || [], payments || [])
-  const proven = fit?.proven ? fit : null
-  const drift: ConventionDriftWarning[] = []
-  const asYearBasis = (v: unknown): 360 | 365 | null => v === 360 ? 360 : v === 365 ? 365 : null
-  const asBilling = (v: unknown): 'month-end' | 'fixed' | null =>
-    v === 'month-end' ? 'month-end' : v === 'fixed' ? 'fixed' : null
-  const asChargeBasis = (v: unknown): 'days' | 'monthly' | null =>
-    v === 'days' ? 'days' : v === 'monthly' ? 'monthly' : null
   return {
-    year_basis: resolveConvention('year_basis',
-      asYearBasis(bank?.year_basis), storedConventionSource(bank?.year_basis_source),
-      proven ? proven.year_basis : null,
-      asYearBasis(catalog?.year_basis), 365, drift),
-    billing: resolveConvention('billing',
-      asBilling(bank?.billing), storedConventionSource(bank?.billing_source),
-      proven ? proven.billing : null,
-      asBilling(catalog?.billing), 'fixed', drift),
-    // 'days' is the generic Swedish fallback (charges scale with the day
-    // count); 'monthly' is the flat 30/360 exception, never assumed.
-    charge_basis: resolveConvention('charge_basis',
-      asChargeBasis(bank?.charge_basis), storedConventionSource(bank?.charge_basis_source),
-      proven ? proven.charge_basis : null,
-      asChargeBasis(catalog?.charge_basis), 'days', drift),
-    drift,
+    year_basis: resolve<360 | 365>(bank?.year_basis, bank?.year_basis_source, YEAR_BASES, rules.year_basis),
+    billing: resolve<Billing>(bank?.billing, bank?.billing_source, BILLING_MODES, rules.billing),
+    charge_basis: resolve<ChargeBasis>(bank?.charge_basis, bank?.charge_basis_source, CHARGE_BASIS_MODES, rules.charge_basis),
+    banking_days: rules.banking_days,
   }
+}
+
+function profileForPart(part: LoanPart | null | undefined, opts?: ForecastOpts): EffectiveBankProfile {
+  return effectiveBankProfile(bankForPart(part, opts?.mortgages ?? [], opts?.banks ?? []))
 }
 
 export function expectedCharge(part: LoanPart, periods: RatePeriod[], payments: Payment[], opts?: ForecastOpts): ExpectedCharge | null {
@@ -2079,41 +1746,23 @@ export function expectedCharge(part: LoanPart, periods: RatePeriod[], payments: 
   const period_months = chargePeriodMonths(ints)
   let chargeDay: number
   let next_date: string
-  let days: number
 
-  // The bank's conventions, resolved ONCE for the whole charge (declared lock >
-  // stored fit > fresh proven fit > catalogue > default), pooled across the
-  // bank's parts. Resolved here rather than further down because the cadence
-  // below consumes it too. year_basis is read at the interest branch; it is
-  // consumed ONLY there — a flat-monthly bank divides by 12 months and never by
-  // a year, so its charge carries no day-count exposure at all.
-  const profile = forecastProfile(part, periods, real, opts)
+  // How the bank calculates, resolved ONCE for the whole charge: dates here,
+  // the amount further down.
+  const profile = profileForPart(part, opts)
+  const billing = profile.billing.value
+  const basis = profile.charge_basis.value
+  // 30/360 is a 360-day year by definition, whatever the year setting says.
+  const year_basis = basis === '30/360' ? 360 : profile.year_basis.value
 
-  // Plan 128 — the CADENCE comes from that same resolved profile, so a stored
-  // convention pins Nästa avisering exactly as it pins the amount. It used to
-  // read a declared pin (plan 104 Phase 2) and otherwise re-derive the pattern
-  // from this one part's own dates on every call, which left a fitted-and-stored
-  // 'detected' billing visible in Bankprofil but absent from the forecast — the
-  // one place decision 2's stable stored value did not hold. `isMonthEndBilling`
-  // survives only for a bank whose profile says nothing at all: a 'default'
-  // resolution means nothing is known, and the ledger's own shape is still the
-  // best available reading. (A declared pin now arrives as source 'declared',
-  // so the old profileBilling call would be unreachable here.)
-  const monthEndBilling = profile.billing.source === 'default'
-    ? isMonthEndBilling(ints)
-    : profile.billing.value === 'month-end'
-  if (monthEndBilling) {
-    // Bill lands on each month's last day (charge_day 31 makes addMonthsAtDay
-    // clamp to the real length: Jul→31, Sep→30, Feb→28/29). Anchor on the last
-    // charge's LOGICAL month-end so a weekend-rolled date (e.g. 1 Jun for May's
-    // charge) advances one true month, not two.
+  if (billing === 'month-end') {
+    // charge_day 31 makes addMonthsAtDay clamp to the real length
+    // (Jul→31, Sep→30, Feb→28/29).
     chargeDay = 31
-    next_date = addMonthsAtDay(logicalMonthEnd(lastDate), period_months, chargeDay)
-    days = daysBetween(lastDate, next_date) ?? 0
+    next_date = nextChargeDate(lastDate, period_months, chargeDay, billing, profile.banking_days)
   } else {
     chargeDay = ints.length ? chargeDayMode(ints) : +lastDate.slice(8, 10)
-    next_date = addMonthsAtDay(lastDate, period_months, chargeDay)
-    days = daysBetween(lastDate, next_date) ?? 0
+    next_date = nextChargeDate(lastDate, period_months, chargeDay, billing, profile.banking_days)
     // A moved fixed billing day (e.g. the bank shifting the charge from the 27th
     // to the 1st) leaves the all-history day-mode stale: it still points at the
     // old day, roughly a full month PAST the true next charge, so a monthly
@@ -2122,12 +1771,12 @@ export function expectedCharge(part: LoanPart, periods: RatePeriod[], payments: 
     // interval is 28–31 days; > 45 means the mode disagrees with where the bank
     // now bills, so anchor to the most recent bill's own day — one month out is
     // 28–31 days, so this always resolves in a single step.
-    if (period_months === 1 && days > 45) {
+    if (period_months === 1 && (daysBetween(lastDate, next_date) ?? 0) > 45) {
       chargeDay = +lastDate.slice(8, 10)
-      next_date = addMonthsAtDay(lastDate, period_months, chargeDay)
-      days = daysBetween(lastDate, next_date) ?? 0
+      next_date = nextChargeDate(lastDate, period_months, chargeDay, billing, profile.banking_days)
     }
   }
+  const days = interestDays(lastDate, next_date, basis)
   const balance = partBalanceAsOf(part, real, lastDate)
 
   // Plan 126 — THE RATE IS CONTRACTUAL. It is the listed rate of the single
@@ -2157,11 +1806,9 @@ export function expectedCharge(part: LoanPart, periods: RatePeriod[], payments: 
   // belong to the predecessor. One balance, one year basis, two rates. When
   // nothing splits this passes the listed rate straight through, so the
   // no-boundary arithmetic below is bit-for-bit what it always was.
-  const seg = intervalRateSegments(part, periods, lastDate, next_date, days, ratePeriod)
+  const seg = intervalRateSegments(part, periods, lastDate, next_date, days, ratePeriod, basis)
   if (!seg) return null
   const rate = seg.rate
-
-  const year_basis = profile.year_basis.value
 
   // Amortering, in priority order:
   // 1. Explicit real amortering rows — manual ledgers. Median of the trailing
@@ -2185,7 +1832,7 @@ export function expectedCharge(part: LoanPart, periods: RatePeriod[], payments: 
   const byMonth = new Map<string, { interest: number; betalning: number; hasBetalning: boolean }>()
   for (const p of real) {
     if (p?.loan_part_id !== part.id || !p.date) continue
-    const mk = monthKey(p.date)
+    const mk = chargeMonth(p.date, billing)
     if (!mk) continue
     const m = byMonth.get(mk) || { interest: 0, betalning: 0, hasBetalning: false }
     if (p.kind === 'interest') m.interest += Math.abs(Number(p.amount) || 0)
@@ -2210,27 +1857,12 @@ export function expectedCharge(part: LoanPart, periods: RatePeriod[], payments: 
     : paired.length ? 'paired'
     : 'timeline'
 
-  // Plan 126 — TWO BRANCHES, NO PRECEDENCE. Both price the entered rate; they
-  // differ only in what the bank holds constant across an interval:
+  // All price the entered rate; they differ in what the bank holds constant:
   //
-  //   'days'    → balance × rate/100 × days / year_basis   (Swedish actual/365,
-  //               or Danske's faktisk/360 bankår)
-  //   'monthly' → balance × rate/100 / 12 × period_months  (flat 30/360: the
-  //               charge does NOT scale with the interval's day count, so a
-  //               30-day and a 31-day month carry the same ränta — and no year
-  //               basis appears in the arithmetic at all)
-  //
-  // The monthly branch used to extrapolate from the LAST CHARGE scaled by the
-  // balance step, which made it rate-blind: an entered rate could never move
-  // it, and Sats had to be reverse-engineered back out of the amount. It is now
-  // rate-driven like the days branch, so `rate` is simply reported as listed.
-  //
-  // Plan 128 — the basis is the RESOLVED profile value (declared lock > stored
-  // fit > fresh proven fit > catalogue), the same one Bankprofil displays. The
-  // per-ledger `chargeBasis` heuristic survives only as plan 126's interim
-  // source, for a bank whose profile has none of those — a 'default' resolution
-  // means nothing is known about this bank, and reading the last two intervals
-  // is still better than assuming days.
+  //   'days'    → balance × rate/100 × calendar days / year_basis
+  //   '30/360'  → the same, with days counted as 30 a month and a 360-day year
+  //   'monthly' → balance × rate/100 / 12 × period_months: the charge does NOT
+  //               scale with the interval's day count, and no year basis appears
   //
   // Plan 126 §4 — a rate change INSIDE the interval:
   //
@@ -2250,7 +1882,6 @@ export function expectedCharge(part: LoanPart, periods: RatePeriod[], payments: 
   //
   // seg.pred_days is 0 when nothing splits, so the days branch reduces to the
   // plain single-rate product term for term.
-  const basis = profile.charge_basis.source === 'default' ? chargeBasis(intRows) : profile.charge_basis.value
   const interest = balance > 0
     ? basis === 'monthly'
       ? r2(balance * rate / 100 / 12 * period_months)
@@ -2260,25 +1891,14 @@ export function expectedCharge(part: LoanPart, periods: RatePeriod[], payments: 
         : 0
     : 0
 
-  // Plan 126 — confidence is now about the CONVENTIONS, not the binding: how
-  // well we know the arithmetic the bank applies, given that the rate itself is
-  // contractual either way. 'exact' only when every convention the branch above
-  // consumed came from a declared lock or a confident detection off the
-  // household's own ledger; 'assumed' when one fell through to the catalogue or
-  // the generic Swedish default. The monthly FORMULA consumes no year basis —
-  // rate/12 needs no year — so year_basis is scored on the days branch only
-  // (plan 126: exposure is ≤ 1,4 % on a days-basis bank and zero on a
-  // flat-monthly one).
-  //
-  // Plan 128 — the CHOICE of branch is itself a convention, and it moves the
-  // number more than 360-vs-365 does, so its provenance counts on both
-  // branches. A basis that came from the interim per-ledger heuristic resolves
-  // as 'default' and must not read as 'exact'.
+  // Confidence is about the bank's CONVENTIONS: the rate is contractual either
+  // way. 'exact' when every convention the amount used is the owner's choice or
+  // the bank's investigated rule, 'assumed' when one is the Swedish default.
+  // Only the days basis uses the year setting.
   const conventions: ConventionSource[] = basis === 'days'
     ? [profile.year_basis.source, profile.charge_basis.source]
     : [profile.charge_basis.source]
-  const confidence: ExpectedCharge['confidence'] =
-    conventions.every(s => s === 'declared' || s === 'detected') ? 'exact' : 'assumed'
+  const confidence: ExpectedCharge['confidence'] = conventions.includes('default') ? 'assumed' : 'exact'
 
   return {
     loan_part_id: part.id, next_date, days, period_months, charge_day: chargeDay, balance,
@@ -2290,30 +1910,9 @@ export function expectedCharge(part: LoanPart, periods: RatePeriod[], payments: 
     // amortering on a part with betalning history keeps the bank's total-debit
     // shape (betalning = interest + declared), even when no paired month exists yet.
     betalning: (paired.length || (declaredMonthly != null && hasBetalning)) ? r2(interest + amortization) : null,
-    charge_basis: basis, year_basis, confidence,
+    charge_basis: basis, year_basis, billing, banking_days: profile.banking_days, confidence,
     forward_rate: seg.succ_rate,
   }
-}
-
-// Which quantity the bank holds constant across an interval: 'days' (charge ∝
-// day count, the classic actual/365 model) or 'monthly' (flat charge per
-// month, 30/360). Decided on the NEWEST pair of trailing intervals with
-// differing day counts: if the charges differ far less than the day counts do,
-// the bank bills flat months. A rate change breaks the flatness for one
-// import, falling back to the days model until the next charge confirms.
-function chargeBasis(intRows: Payment[]): ExpectedCharge['charge_basis'] {
-  const t = intRows.slice(-4)
-  const iv: Array<{ d: number; c: number }> = []
-  for (let i = 1; i < t.length; i++) {
-    const d = daysBetween(String(t[i - 1].date), String(t[i].date))
-    const c = Math.abs(Number(t[i].amount))
-    if (d != null && d > 0 && c > 0) iv.push({ d, c })
-  }
-  for (let j = iv.length - 1; j > 0; j--)
-    for (let i = j - 1; i >= 0; i--)
-      if (iv[i].d !== iv[j].d)
-        return Math.abs(iv[j].c / iv[i].c - 1) < Math.abs(iv[j].d / iv[i].d - 1) / 2 ? 'monthly' : 'days'
-  return 'days'
 }
 
 // The next charge NOT yet in the ledger: expectedCharge rolled forward past
@@ -2331,10 +1930,10 @@ export function pendingCharge(part: LoanPart, periods: RatePeriod[], payments: P
   // has one, else the legacy amortering line. Logging just one of the two
   // keeps the month visible so the other stays loggable.
   const covered = (x: ExpectedCharge) =>
-    hasChargeInMonth(payments, x.loan_part_id, x.next_date, 'interest') &&
+    hasChargeInMonth(payments, x.loan_part_id, x.next_date, 'interest', x.billing) &&
     (x.betalning != null
-      ? (x.betalning <= 0 || hasChargeInMonth(payments, x.loan_part_id, x.next_date, 'payment'))
-      : (x.amortization <= 0 || hasChargeInMonth(payments, x.loan_part_id, x.next_date, 'amortization')))
+      ? (x.betalning <= 0 || hasChargeInMonth(payments, x.loan_part_id, x.next_date, 'payment', x.billing))
+      : (x.amortization <= 0 || hasChargeInMonth(payments, x.loan_part_id, x.next_date, 'amortization', x.billing)))
   let out = c
   for (let i = 0; i < 24 && covered(out); i++) {
     const next = rollChargeOnce(part, periods, out)
@@ -2371,8 +1970,8 @@ export function pendingCharge(part: LoanPart, periods: RatePeriod[], payments: P
 // payment (source 'predicted') and is frozen forever — plan 126 §5, the
 // acceptance boundary — so repricing here can never rewrite one.
 function rollChargeOnce(part: LoanPart, periods: RatePeriod[], out: ExpectedCharge): ExpectedCharge | null {
-  const next_date = addMonthsAtDay(out.next_date, out.period_months, out.charge_day)
-  const days = daysBetween(out.next_date, next_date) ?? 0
+  const next_date = nextChargeDate(out.next_date, out.period_months, out.charge_day, out.billing, out.banking_days)
+  const days = interestDays(out.next_date, next_date, out.charge_basis)
   // Plan 105: a declared plan can change the amortering across a roll boundary
   // (a future start date, or a dated step-down). Re-resolve it at the new
   // next_date — same pattern as the rate above; when present it drives the
@@ -2384,10 +1983,10 @@ function rollChargeOnce(part: LoanPart, periods: RatePeriod[], out: ExpectedChar
 
   const ratePeriod = effectiveRatePeriod(part, periods, next_date)
   if (!ratePeriod) return null
-  const seg = intervalRateSegments(part, periods, out.next_date, next_date, days, ratePeriod)
+  const seg = intervalRateSegments(part, periods, out.next_date, next_date, days, ratePeriod, out.charge_basis)
   if (!seg) return null
 
-  // The same two branches expectedCharge uses, on the same conventions —
+  // The same branches expectedCharge uses, on the same conventions —
   // year_basis and charge_basis describe the bank, not the month, so they are
   // inherited rather than re-detected.
   const interest = balance > 0
@@ -2449,13 +2048,14 @@ export function stalePredictedRows(parts: LoanPart[], periods: RatePeriod[], pay
   for (const part of (parts || []).filter(p => p && !p.archived)) {
     const mine = preds.filter(p => p.loan_part_id === part.id)
     if (!mine.length) continue
-    const lastMk = mine.map(p => monthKey(p.date) as string).sort()[mine.length - 1]
+    const billing = profileForPart(part, opts).billing.value
+    const lastMk = mine.map(p => chargeMonth(p.date, billing)).sort()[mine.length - 1]
     let c = expectedCharge(part, periods, payments, opts)
     for (let i = 0; c && i < 24; i++, c = rollChargeOnce(part, periods, c)) {
-      const mk = monthKey(c.next_date)
+      const mk = chargeMonth(c.next_date, billing)
       if (!mk || mk > lastMk) break
       for (const p of mine) {
-        if (monthKey(p.date) !== mk) continue
+        if (chargeMonth(p.date, billing) !== mk) continue
         const expected = p.kind === 'interest' ? c.interest
           : p.kind === 'payment' ? (c.betalning ?? c.gross)
           : p.kind === 'amortization' ? c.amortization : null
@@ -2484,16 +2084,19 @@ export function expectedCharges(parts: LoanPart[], periods: RatePeriod[], paymen
 // holding balance and rate flat. Caveat: a flat balance slightly overstates
 // interest for an amortizing part — acceptable because the household's parts
 // are interest-only and the figure is labelled an estimate.
-export function forecastInterest(parts: LoanPart[], periods: RatePeriod[], payments: Payment[], months = 12):
+export function forecastInterest(parts: LoanPart[], periods: RatePeriod[], payments: Payment[], months = 12, opts?: ForecastOpts):
   { interest: number; deduction: number; net: number; assumed: boolean } {
-  const { rows } = expectedCharges(parts, periods, payments)
+  const { rows } = expectedCharges(parts, periods, payments, opts)
   // Extrapolating a SPLIT charge would carry its day-weighted blend across the
   // whole horizon, and that blend describes one interval only — the same
   // artefact rollChargeOnce avoids. Rebase the interval onto the successor's
   // rate before scaling it out. The factor is exactly 1 whenever nothing split.
   const forwardScale = (r: ExpectedCharge) =>
     r.forward_rate != null && r.rate ? r.forward_rate / r.rate : 1
-  const interest = r2(rows.reduce((s, r) => s + r.interest * forwardScale(r) * (months / r.period_months), 0))
+  // A 30/360 year is twelve 30-day months, but one charge can be for 29 or 32
+  // days: scale it to a whole period before multiplying it up.
+  const wholePeriod = (r: ExpectedCharge) => r.charge_basis === '30/360' && r.days > 0 ? 30 * r.period_months / r.days : 1
+  const interest = r2(rows.reduce((s, r) => s + r.interest * forwardScale(r) * wholePeriod(r) * (months / r.period_months), 0))
   const deduction = ranteavdrag(interest)
   // `assumed` renders "(förutsatt oförändrade räntor)" — a statement about the
   // RATE holding for the horizon, which is exactly what a live binding
@@ -2509,31 +2112,35 @@ export function forecastInterest(parts: LoanPart[], periods: RatePeriod[], payme
   return { interest, deduction, net: r2(interest - deduction), assumed: rows.some(r => !stillBound(r)) }
 }
 
-// Expected vs actual, tolerance max(50 kr, 1 %): inside it a real import
-// silently supersedes the predicted row; outside it the drift IS the alarm
-// (rate reset, fee, extra amortering).
+// Expected vs actual. Inside the tolerance a real import silently replaces the
+// predicted row; outside it the drift IS the alarm: a rate change, a fee, extra
+// amortering, or a bank rule that is wrong (bank-rules.ts). Banks round to whole
+// kronor, so a few kronor is all a correct rule needs.
+export const RECONCILE_TOLERANCE_KR = 5
 export function reconcileCharge(expected: ExpectedCharge | number, actualInterest: number):
   { expected: number; actual: number; drift: number; ok: boolean } {
   const exp = r2(typeof expected === 'number' ? expected : expected.interest)
   const actual = r2(Math.abs(Number(actualInterest) || 0))
   const drift = r2(actual - exp)
-  return { expected: exp, actual, drift, ok: Math.abs(drift) <= Math.max(50, exp * 0.01) + 1e-9 }
+  return { expected: exp, actual, drift, ok: Math.abs(drift) <= RECONCILE_TOLERANCE_KR }
 }
 
 // Pairs each incoming ränta/betalning/amortering draft with an existing
-// source:'predicted' row of the SAME kind on the same loan_part_id + month.
+// source:'predicted' row of the SAME kind on the same loan_part_id + charge month.
 // Deliberately NOT flagDuplicates: that needs the exact date and amount, and a
 // forecast can miss both.
 const SUPERSEDABLE: ReadonlySet<PaymentKind> = new Set(['interest', 'amortization', 'payment'])
-export function matchPredictedRows(payments: Payment[], drafts: Array<Partial<Payment>>):
+export function matchPredictedRows(payments: Payment[], drafts: Array<Partial<Payment>>, opts?: ForecastOpts):
   Array<{ draftIndex: number; predicted: Payment; recon: ReturnType<typeof reconcileCharge> }> {
   const preds = (payments || []).filter(p =>
     p?.source === 'predicted' && SUPERSEDABLE.has(p.kind) && p.loan_part_id && monthKey(p.date))
+  const monthOf = (row: Partial<Payment>) =>
+    chargeMonth(row.date, profileForPart(opts?.parts?.find(p => p?.id === row.loan_part_id), opts).billing.value)
   const used = new Set<string>()
   const out: Array<{ draftIndex: number; predicted: Payment; recon: ReturnType<typeof reconcileCharge> }> = []
   ;(drafts || []).forEach((d, i) => {
     if (!d || !d.kind || !SUPERSEDABLE.has(d.kind) || !d.loan_part_id || !monthKey(d.date)) return
-    const hit = preds.find(p => !used.has(p.id) && p.kind === d.kind && p.loan_part_id === d.loan_part_id && monthKey(p.date) === monthKey(d.date))
+    const hit = preds.find(p => !used.has(p.id) && p.kind === d.kind && p.loan_part_id === d.loan_part_id && monthOf(p) === monthOf(d))
     if (!hit) return
     used.add(hit.id)
     out.push({ draftIndex: i, predicted: hit, recon: reconcileCharge(hit.amount, Number(d.amount) || 0) })
@@ -2543,11 +2150,11 @@ export function matchPredictedRows(payments: Payment[], drafts: Array<Partial<Pa
 
 // Double-log guard for confirm-to-log: a row of that kind (predicted or real)
 // already covering the part + month means the charge is accounted for.
-export function hasChargeInMonth(payments: Payment[], loanPartId: string | null, date: string, kind: PaymentKind = 'interest'): boolean {
-  const mk = monthKey(date)
+export function hasChargeInMonth(payments: Payment[], loanPartId: string | null, date: string, kind: PaymentKind = 'interest', billing: Billing = 'fixed'): boolean {
+  const mk = chargeMonth(date, billing)
   if (!mk || !loanPartId) return false
   return (payments || []).some(p =>
-    p?.kind === kind && p.loan_part_id === loanPartId && monthKey(p.date) === mk)
+    p?.kind === kind && p.loan_part_id === loanPartId && chargeMonth(p.date, billing) === mk)
 }
 
 // ── Amorteringskrav ────────────────────────────────────────────────────────

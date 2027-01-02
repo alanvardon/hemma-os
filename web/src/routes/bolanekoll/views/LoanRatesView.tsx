@@ -45,7 +45,7 @@ export default function LoanRatesView({
   const t = useMessages(bk)
   const l = t.loan
   const c = t.common
-  const { today, activeParts, archivedParts, balance, blended, effectiveProfile } = figures
+  const { today, activeParts, archivedParts, balance, blended } = figures
   const line = useMemo(() => rateTimeline(activeParts, periods, today), [activeParts, periods, today])
   const bankName = activeBank?.label || c.unknownBank
 
@@ -68,11 +68,6 @@ export default function LoanRatesView({
           </div>
           {activeMortgage && (
             <span className="line-actions">
-              {effectiveProfile && effectiveProfile.drift.length > 0 && (
-                <button type="button" className="agreement-drift-badge" onClick={onOpenProfile} title={t.agreement.driftTitle}>
-                  <Icon icon={TriangleAlert} size={14} className="flag-icon" />{t.agreement.driftBadge}
-                </button>
-              )}
               <ActionMenu label={l.menu} className="btn-quiet" items={[
                 { id: 'profile', label: t.agreement.bankProfile, hint: l.profileHint(bankName), icon: Landmark, onSelect: onOpenProfile },
                 { id: 'surcharge', label: t.surcharge.action, icon: Percent, onSelect: () => onOpenSurcharge(activeMortgage) },

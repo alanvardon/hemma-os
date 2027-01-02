@@ -93,7 +93,6 @@ beforeEach(() => {
   vi.mocked(Store.getSettings).mockResolvedValue(defaultSettings())
   vi.mocked(Store.listBanks).mockResolvedValue([bank])
   vi.mocked(Store.listCatalogBanks).mockResolvedValue([])
-  vi.mocked(Store.autoFitBankProfiles).mockResolvedValue([])
 })
 afterEach(() => { report([...LOANS, VALUES], 'cloud') })
 

@@ -17,7 +17,7 @@ import { useMedia } from '../lib/useMedia'
 import {
   parseCsv, parseAmount, autoMapColumns, classifyKind,
   makePayment, flagDuplicates, assignPaymentsToPart,
-  reconcileCharge, matchPredictedRows, monthKey,
+  reconcileCharge, matchPredictedRows, chargeMonth, monthKey,
   paymentsToCsv, headerSignature, mappingToNames, applyPreset,
   todayISO,
 } from '../lib/mortgage'
@@ -167,7 +167,7 @@ export default function Bolanekoll() {
   const figures = useMortgageFigures({ workspace, today, valuesUnknown, extraAmort, whatIfRate: whatIfRate.draft, householdCosts })
   const {
     activeViewParts, activeViewPayments, activeParts, activeAgreementParts, partNameById,
-    estimatedPaymentIds, prognos, effectiveProfile, bankSuggestion, agreementCount, activeBankFit,
+    estimatedPaymentIds, prognos, forecastOpts, effectiveProfile, agreementCount,
     canRevertBankChange, identityView, mappedSlot, ownerName,
   } = figures
 
@@ -233,18 +233,19 @@ export default function Bolanekoll() {
     // one, an interest row landing in the expected month still gets a
     // read-only ✓ matched / ⚠ drift check against expectedCharge.
     const predMatches = new Map(matchPredictedRows(payments,
-      candidates.map(c => ({ loan_part_id: c.loan_part_id, date: c.date, kind: c.kind, amount: c.amount })),
+      candidates.map(c => ({ loan_part_id: c.loan_part_id, date: c.date, kind: c.kind, amount: c.amount })), forecastOpts,
     ).map(m => [m.draftIndex, m]))
     const expByPart = new Map(prognos.rows.map(r => [r.loan_part_id, r]))
     return candidates.map((c, i) => {
       let recon: TriageRow['recon'] = null
       const pm = predMatches.get(i)
       const exp = c.loan_part_id ? expByPart.get(c.loan_part_id) : undefined
+      const expectedNow = exp != null && chargeMonth(c.date, exp.billing) === chargeMonth(exp.next_date, exp.billing)
       if (pm) recon = { drift: pm.recon.drift, ok: pm.recon.ok, predicted: true }
-      else if (c.kind === 'interest' && c.amount > 0 && exp && exp.interest > 0 && monthKey(c.date) === monthKey(exp.next_date)) {
+      else if (c.kind === 'interest' && c.amount > 0 && exp && exp.interest > 0 && expectedNow) {
         const r = reconcileCharge(exp, c.amount)
         recon = { drift: r.drift, ok: r.ok, predicted: false }
-      } else if (c.kind === 'payment' && c.amount > 0 && exp?.betalning != null && exp.betalning > 0 && monthKey(c.date) === monthKey(exp.next_date)) {
+      } else if (c.kind === 'payment' && c.amount > 0 && exp?.betalning != null && exp.betalning > 0 && expectedNow) {
         // The bank's betalning row (total debit) checks against the predicted
         // betalning the same way the ränta row checks against the interest.
         const r = reconcileCharge(exp.betalning, c.amount)
@@ -341,7 +342,7 @@ export default function Bolanekoll() {
     // tolerance is replaced silently; drift outside it requires an explicit
     // go-ahead — the drift itself is the alarm (rate reset, fee, extra
     // amortering) — and on confirm the actual still replaces the prediction.
-    const matches = matchPredictedRows(payments, drafts)
+    const matches = matchPredictedRows(payments, drafts, forecastOpts)
     const drifted = matches.filter(m => !m.recon.ok)
     if (drifted.length) {
       const lines = drifted.map(m =>
@@ -669,7 +670,7 @@ export default function Bolanekoll() {
         onExportJSON={handleExportJSON} onExportCSV={handleExportCSV} onImportJSON={handleImportJSON} />
 
       <BankProfileDialog open={profileDlg} bank={activeBank} banks={banks} catalogBanks={catalogBanks}
-        effective={effectiveProfile} suggestion={bankSuggestion} agreementCount={agreementCount} fit={activeBankFit}
+        effective={effectiveProfile} agreementCount={agreementCount}
         onSave={handleSaveBankProfile} onClose={() => setProfileDlg(false)} />
 
       <SurchargeDialog agreement={surchargeFor}

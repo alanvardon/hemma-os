@@ -121,8 +121,8 @@ describe('Bolanekoll — change-bank wizard (plan 109c Stage 2)', () => {
     const danske: Bank = { ...b1, catalog_id: 'catalog-danske' }
     seedStore({ banks: [danske] })
     vi.mocked(Store.listCatalogBanks).mockResolvedValue([
-      { id: 'catalog-danske', slug: 'danske', label: 'Danske', year_basis: null, billing: null },
-      { id: 'catalog-swedbank', slug: 'swedbank', label: 'Swedbank', year_basis: null, billing: null },
+      { id: 'catalog-danske', slug: 'danske', label: 'Danske' },
+      { id: 'catalog-swedbank', slug: 'swedbank', label: 'Swedbank' },
     ])
     renderBolanekoll()
 

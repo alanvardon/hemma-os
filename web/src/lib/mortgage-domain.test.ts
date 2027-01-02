@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest'
 import {
   makeLoanPart, mortgageForPart, bankForPart, reconcileBalance,
   totalAmortized, groupLoanParts, effectiveRatePeriod, strictRatePeriodCoverage,
-  learnYearBasis,
 } from './mortgage'
 import type { LoanPart, Payment, Bank, Mortgage, RatePeriod } from './mortgage'
 
@@ -202,36 +201,6 @@ describe('effectiveRatePeriod — strict dated coverage', () => {
     expect(strictRatePeriodCoverage(p, [], '2026-07-31')).toBe('unconfigured')
     expect(strictRatePeriodCoverage(p, [rp({ id: 'norate', rate: null })], '2026-07-31')).toBe('unconfigured')
     expect(strictRatePeriodCoverage(p, [rp({ id: 'other', loan_part_id: 'p2' })], '2026-07-31')).toBe('unconfigured')
-  })
-})
-
-// ── learnYearBasis no longer scores pairs outside the entered terms ──────────
-describe('learnYearBasis — strict resolution skips out-of-coverage pairs', () => {
-  const B = 1_200_000
-  const learner = part({ id: 'p1', mortgage_id: 'm1', start_balance: B, start_date: '2025-12-01' })
-  // 1 200 000 × 3,60 % / 360 = 120 kr/day → 30 whole /360 days per charge.
-  const interest = (date: string, amount: number): Payment => ({
-    id: 'i-' + date, created_at: 't', loan_part_id: 'p1', date, kind: 'interest',
-    description: 'Ränta', amount, balance_after: B, paid_by: 'joint', source: 'import',
-  })
-  const rows = [interest('2026-05-31', 3600), interest('2026-06-30', 3600)]
-  const terms = (end_date: string | null): RatePeriod[] => [
-    { id: 'w1', created_at: 't', loan_part_id: 'p1', start_date: '2026-01-01', end_date, rate: 3.6, rate_type: 'bunden' },
-  ]
-
-  it('scores a pair whose whole accrual sits inside one bunden period', () => {
-    const r = learnYearBasis([learner], terms('2026-12-31'), rows)
-    expect(r.used).toBe(1)
-    expect(r.windows).toBe(1)
-  })
-
-  it('REGRESSION: an expired period no longer swallows charges billed after it', () => {
-    // Both dates fall after 2026-03-31. The old fallback resolved both to the
-    // same latest period, so `rpPrev.id === rp.id` passed and the pair was
-    // scored against terms that had already lapsed.
-    const r = learnYearBasis([learner], terms('2026-03-31'), rows)
-    expect(r.used).toBe(0)
-    expect(r.windows).toBe(0)
   })
 })
 

@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import DialogShell from '../../components/DialogShell'
 import Segmented from '../../components/Segmented'
-import { money } from '../../lib/format'
-import type { Bank, CatalogBank, EffectiveBankProfile, BankProfileSuggestion, ConventionSource, ConventionDriftWarning, ProfileFit } from '../../lib/mortgage'
+import type { Bank, CatalogBank, EffectiveBankProfile, EffectiveConvention } from '../../lib/mortgage'
 import BankPicker, { type BankSelection } from './BankPicker'
 import { useLang, useMessages } from '../../components/LanguageProvider'
 import { m, saveErrorText, type BolanekollMessages } from './messages'
@@ -10,13 +9,8 @@ import { m, saveErrorText, type BolanekollMessages } from './messages'
 // What a profile save intends: which bank the agreement points at (null = keep
 // the current one) and the household's convention locks. Opening the modal never
 // saves — the parent commits this on the explicit Spara press.
-// A field is present only when the owner actually touched its control this
-// session — see the touched-vs-initial diff in `submit` below. Omitting an
-// untouched field (rather than sending its Auto-mapped null) matters the
-// moment a control shows Auto because the stored value is merely 'detected',
-// not 'declared': a save that resent every field unconditionally would erase
-// that undeclared-but-fitted value back to null, silently undoing plan 128's
-// write-once guarantee for the two fields the owner never meant to touch.
+// A field is present only when the owner changed its control, so a save never
+// touches the ones they left alone.
 export interface BankProfileSaveInput {
   selection: BankSelection
   year_basis?: 360 | 365 | null
@@ -28,51 +22,23 @@ type YearBasisChoice = 'auto' | '360' | '365'
 type BillingChoice = 'auto' | 'month-end' | 'fixed'
 type ChargeBasisChoice = 'auto' | 'days' | 'monthly'
 
-function sourceLabel(src: ConventionSource, t: BolanekollMessages): string {
-  return t.profile.sources[src]
+// What the forecast uses now and where it comes from, so that Auto is never a
+// riddle: "Bankens regler: 30 dagar/mån".
+function inUse(c: EffectiveConvention<keyof BolanekollMessages['profile']['values']>, t: BolanekollMessages): string {
+  return t.profile.inUse(t.profile.sources[c.source], t.profile.values[c.value])
 }
 
-function conventionValueLabel(v: ConventionDriftWarning['held'], t: BolanekollMessages): string {
-  const l = t.profile.values
-  switch (v) {
-    case 360: return l.y360
-    case 365: return l.y365
-    case 'month-end': return l.monthEnd
-    case 'fixed': return l.fixed
-    case 'days': return l.days
-    case 'monthly': return l.monthly
-  }
-}
-
-// Which profile the fresh evidence contradicts (t.profile.against). 'detected'
-// is a value a previous load FITTED AND STORED (plan 128) — it is the
-// household's own record, not the catalogue's, and must not be attributed to
-// the catalogue.
-function driftLabel(d: ConventionDriftWarning, t: BolanekollMessages): string {
-  return t.profile.drift(
-    t.profile.fields[d.field],
-    t.profile.against[d.against],
-    conventionValueLabel(d.held, t),
-    conventionValueLabel(d.observed, t),
-    conventionValueLabel(d.effective, t),
-  )
-}
-
-// The bank-profile modal owns bank selection and the convention locks. Catalogue
-// values are read-only identity; the household's own locks are the only editable
-// controls. Drift (fresh evidence contradicting a lock or the catalogue value)
-// is explained here in full — the card only badges it.
+// The bank-profile modal owns bank selection and the household's own choices.
+// Auto follows the bank's rules (lib/bank-rules.ts), which are read-only here.
 export default function BankProfileDialog({
-  open, bank, banks, catalogBanks, effective, suggestion, agreementCount, fit, onSave, onClose,
+  open, bank, banks, catalogBanks, effective, agreementCount, onSave, onClose,
 }: {
   open: boolean
   bank: Bank | null
   banks: Bank[]
   catalogBanks: CatalogBank[]
   effective: EffectiveBankProfile | null
-  suggestion: BankProfileSuggestion | null
   agreementCount: number
-  fit: ProfileFit | null
   onSave: (input: BankProfileSaveInput) => Promise<void>
   onClose: () => void
 }) {
@@ -84,9 +50,7 @@ export default function BankProfileDialog({
   const [yearBasis, setYearBasis] = useState<YearBasisChoice>('auto')
   const [billing, setBilling] = useState<BillingChoice>('auto')
   const [chargeBasis, setChargeBasis] = useState<ChargeBasisChoice>('auto')
-  // The choice each control opened on, so `submit` can tell an owner EDIT
-  // apart from a field that merely rendered as Auto because it holds an
-  // undeclared 'detected'/'catalog'/'default' value — see BankProfileSaveInput.
+  // The choice each control opened on, so `submit` can tell what the owner changed.
   const [initialYearBasis, setInitialYearBasis] = useState<YearBasisChoice>('auto')
   const [initialBilling, setInitialBilling] = useState<BillingChoice>('auto')
   const [initialChargeBasis, setInitialChargeBasis] = useState<ChargeBasisChoice>('auto')
@@ -132,12 +96,6 @@ export default function BankProfileDialog({
     }
   }
 
-  // "Lås detta" — the learner is confident and the current value isn't already
-  // locked to it. Only offered for a /360 year-basis reading (365 is the default
-  // and needs no lock).
-  const suggestYb = suggestion?.year_basis
-  const offerLockYb = !!suggestYb && suggestYb.confident && suggestYb.value === 360 && yearBasis !== '360'
-
   return (
     <DialogShell open={open} onClose={onClose} className="bk-dialog" ariaLabel={p.title}>
       <form className="dialog-body" onSubmit={submit}>
@@ -157,7 +115,7 @@ export default function BankProfileDialog({
         <div className="bankprofil-section">
           <div className="bankprofil-row-head">
             <span className="bankprofil-label">{p.yearBasis}</span>
-            {effective && <span className="bankprofil-source">{sourceLabel(effective.year_basis.source, t)}</span>}
+            {effective && <span className="bankprofil-source">{inUse(effective.year_basis, t)}</span>}
           </div>
           <Segmented<YearBasisChoice>
             value={yearBasis}
@@ -169,18 +127,12 @@ export default function BankProfileDialog({
               { v: '365', label: p.seg365 },
             ]}
           />
-          {offerLockYb && (
-            <p className="bankprofil-suggest">
-              {p.suggests360}
-              <button type="button" className="btn btn-ghost btn-xs" onClick={() => setYearBasis('360')}>{p.lock}</button>
-            </p>
-          )}
         </div>
 
         <div className="bankprofil-section">
           <div className="bankprofil-row-head">
             <span className="bankprofil-label">{p.billing}</span>
-            {effective && <span className="bankprofil-source">{sourceLabel(effective.billing.source, t)}</span>}
+            {effective && <span className="bankprofil-source">{inUse(effective.billing, t)}</span>}
           </div>
           <Segmented<BillingChoice>
             value={billing}
@@ -197,7 +149,7 @@ export default function BankProfileDialog({
         <div className="bankprofil-section">
           <div className="bankprofil-row-head">
             <span className="bankprofil-label">{p.chargeBasis}</span>
-            {effective && <span className="bankprofil-source">{sourceLabel(effective.charge_basis.source, t)}</span>}
+            {effective && <span className="bankprofil-source">{inUse(effective.charge_basis, t)}</span>}
           </div>
           <Segmented<ChargeBasisChoice>
             value={chargeBasis}
@@ -210,20 +162,6 @@ export default function BankProfileDialog({
             ]}
           />
         </div>
-
-        {fit && (
-          <p className="bankprofil-evidence">
-            {fit.proven
-              ? p.proven(fit.covered, money(fit.residual))
-              : p.unproven(fit.covered, money(fit.residual))}
-          </p>
-        )}
-
-        {effective && effective.drift.length > 0 && (
-          <div className="bankprofil-drift" role="status">
-            {effective.drift.map((d, i) => <p key={i}>⚠ {driftLabel(d, t)}</p>)}
-          </div>
-        )}
 
         <p className="form-hint">
           {p.hint}
