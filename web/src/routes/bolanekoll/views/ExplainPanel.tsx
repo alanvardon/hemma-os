@@ -360,11 +360,11 @@ function ChargeDetails({ figures, partId, onApprove, onEdit }: Shared & {
                 </span>
                 <span className="line-number">
                   <b>{!e.edited && '~'}{fmtMoney(e.amount)}</b>
-                  {e.edited ? <small className="conf-badge">{t.next.edited}</small> : isInterest ? (
+                  {e.edited ? <small className="conf-badge">{t.next.edited}</small> : isInterest && (
                     // Plan 126 — the rate is always the entered one; the badge now
                     // reports how well the bank's day-count conventions are known.
                     <small className={'conf-badge' + (r.confidence === 'exact' ? ' is-exact' : '')}>{r.confidence === 'exact' ? t.next.exact : t.next.est}</small>
-                  ) : r.amortization_source === 'declared' && <small className="conf-badge is-exact">{t.next.declared}</small>}
+                  )}
                 </span>
                 <span className="charge-actions">
                   <button type="button" className="icon-button" aria-label={t.next.editRow(kindLabel(e.kind, t))} title={t.next.editRow(kindLabel(e.kind, t))}
@@ -377,7 +377,7 @@ function ChargeDetails({ figures, partId, onApprove, onEdit }: Shared & {
           })}
         </ul>
         <p className="panel-note">{charge.confidence === 'exact' ? t.next.exactTitle : t.next.estTitle}.</p>
-        {charge.amortization_source === 'declared' && <p className="panel-note">{t.next.declaredTitle}.</p>}
+        {!charge.amortization_set && <p className="panel-note">{t.next.noAmortisation}</p>}
       </>)}
     </PanelBody>
     {entries.length > 1 && (

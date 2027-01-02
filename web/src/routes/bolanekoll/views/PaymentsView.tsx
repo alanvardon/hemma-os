@@ -129,7 +129,6 @@ function NextChargeBlock({ figures, ledger, onApprove, onExplainPart }: {
                   <small>
                     <span className="col-date">{fmtChargeMonth(r.next_date, lang)}</span> · <span className="col-part">{partNameById(r.loan_part_id)}</span>
                     {pct != null && <> · <span className="col-rate">{fmtPct(pct)}</span></>}
-                    {e.kind !== 'interest' && r.amortization_source === 'declared' && <> · {t.next.declared}</>}
                   </small>
                 </span>
                 <span className="line-number"><b>~{fmtMoney(e.amount)}</b></span>

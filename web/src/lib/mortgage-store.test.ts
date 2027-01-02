@@ -316,6 +316,16 @@ describe('write path', () => {
     expect((cache().loan_parts as LoanPart[])[0].planned_amortization).toBe(5000)
   })
 
+  it('updateLoanPart: an emptied amount and start date are cleared in the cloud too, and only then', async () => {
+    mock().tables.mortgage_loan_parts = [loanPart('p1', { revision: 1, planned_amortization: 8000, planned_amortization_start: '2026-09-01' })]
+    await store.listLoanParts()
+    await store.updateLoanPart('p1', { label: 'Ny' })
+    expect(mock().tables.mortgage_loan_parts[0]).toMatchObject({ planned_amortization: 8000, planned_amortization_start: '2026-09-01' })
+    await store.updateLoanPart('p1', { planned_amortization: null, planned_amortization_start: null })
+    expect(mock().tables.mortgage_loan_parts[0]).toMatchObject({ label: 'Ny', planned_amortization: null, planned_amortization_start: null })
+    expect((await store.listLoanParts())[0].planned_amortization).toBeNull()
+  })
+
   it('addLoanPart: a cloud error keeps the declared amortering dirty for replay', async () => {
     mock().control.failing.add('mortgage_loan_parts')
     await expect(store.addLoanPart({

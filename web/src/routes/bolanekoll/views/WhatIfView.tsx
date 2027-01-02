@@ -32,7 +32,7 @@ export default function WhatIfView({ figures, hasValuation, deduct, rate, extraA
   const { lang } = useLang()
   const p = t.proj
   const {
-    today, activeParts, balance, blended, hypRate, shownRate, extra, amortization, partsWithoutAmount, whatIf, debtPlan, debtOverTime,
+    today, activeParts, balance, blended, hypRate, shownRate, extra, partsWithoutAmount, whatIf, debtPlan, debtOverTime,
     missingRate, missingCurrentRate, prognos, forecast,
   } = figures
   const { today: now, hyp } = debtPlan
@@ -161,7 +161,7 @@ export default function WhatIfView({ figures, hasValuation, deduct, rate, extraA
       </table>
       <div className="whatif-notes">
         <p>
-          {amortization.source === 'set' ? p.amountSet : p.amountPaid}
+          {p.amountSet}
           {partsWithoutAmount.length > 0 && ' ' + p.amountMissing(names(partsWithoutAmount))}
           {hasValuation && ' ' + p.valueFlat}
         </p>

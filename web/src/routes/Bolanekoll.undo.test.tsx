@@ -187,7 +187,7 @@ describe('a payment', () => {
     await waitFor(async () => expect(await debt()).toBe(2_990_000))
     expect(await split()).not.toBe(splitBefore)
     await openView('payments')
-    expect(chargeText()).not.toBe(chargeBefore)
+    expect(chargeText()).toBe(chargeBefore) // what was paid off before doesn't change the amortisation
     expect(ids('mortgage_payments')).not.toContain('extra')
 
     await user.click(undoButton()!)

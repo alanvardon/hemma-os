@@ -124,7 +124,7 @@ describe('Danske: every charge, forecast from the ones before it', () => {
   it('an amortising loan, within the bank’s rounding to whole kronor', () => {
     const dates = [...new Set(AMORTISING.map(p => p.date))]
     for (let i = 1; i < dates.length; i++) {
-      const charge = expectedCharge(part, [rate()], AMORTISING.filter(p => p.date < dates[i]), opts)!
+      const charge = expectedCharge({ ...part, planned_amortization: 6000 }, [rate()], AMORTISING.filter(p => p.date < dates[i]), opts)!
       const [interest, payment] = AMORTISING.filter(p => p.date === dates[i])
       expect(charge.next_date).toBe(dates[i])
       expect(Math.abs(charge.interest - interest.amount), dates[i]).toBeLessThanOrEqual(0.5)
